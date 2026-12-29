@@ -515,17 +515,94 @@ Result<TurnEnvelope> turningEnvelope(const TopoDS_Shape& s, int sections) {
     return out;
 }
 
-Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDeg, double sweepDeg) {
+Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDeg, double sweepDeg, const std::vector<ThreadCut>& cuts) {
     struct V { gp_Pnt p; gp_Dir n; };
     std::vector<V> nodes;
     std::vector<std::array<int, 3>> tris;
     const int steps = std::max(8, static_cast<int>(sweepDeg / 4.0));
+    // Does a thread change this piece of the outline?
+    const auto cuts_ = [&](const ThreadCut& c, Point a, Point b, double nx) {
+        double reach = 0, high = 0;
+        for (const Point p : c.tooth) { reach = std::max(reach, std::abs(p.z)); high = std::max(high, p.x); }
+        if (std::max(a.z, b.z) < c.low.z - reach || std::min(a.z, b.z) > c.high.z + reach) return false;
+        if (c.inside ? nx > 1e-6 : nx < -1e-6) return false;
+        // Only surfaces the tooth reaches: from its tip and as high as it is.
+        const double tip = c.inside ? std::max(c.low.x, c.high.x) : std::min(c.low.x, c.high.x);
+        return c.inside ? std::min(a.x, b.x) < tip && std::max(a.x, b.x) > tip - 3 * high : std::max(a.x, b.x) > tip;
+    };
+    const auto threaded = [&](Point a, Point b, double nx) { return std::ranges::any_of(cuts, [&](const ThreadCut& c) { return cuts_(c, a, b, nx); }); };
+    // The piece is divided along the helix, so that crests and roots become sharp lines.
+    const auto helix = [&](Point a, Point b, double nx, double nz) {
+        std::vector<ThreadCut> mine;
+        for (const ThreadCut& c : cuts) if (cuts_(c, a, b, nx)) mine.push_back(c);
+        const ThreadCut& main = mine.front();
+        const double lo = std::min(a.z, b.z), hi = std::max(a.z, b.z);
+        const auto surface = [&](double z, double turn) { return threadedRadius(mine, z, turn, std::abs(hi - lo) < 1e-9 ? 0.0 : a.x + (b.x - a.x) * (z - a.z) / (b.z - a.z)); };
+        const auto place = [&](double x, double z, double t) { return gp_Pnt(x * std::cos(t), x * std::sin(t), z); };
+        if (hi - lo < 1e-9) { // a flat face: its edge follows the thread
+            const int base = static_cast<int>(nodes.size());
+            for (int k = 0; k <= steps; ++k) {
+                const double deg = startDeg + sweepDeg * k / steps, t = radians(deg);
+                for (const Point p : {a, b}) nodes.push_back({place(threadedRadius(mine, p.z, deg / 360.0, p.x), p.z, t), gp_Dir(0, 0, nz)});
+            }
+            for (int k = 0; k < steps; ++k) {
+                const int q = base + 2 * k + 1;
+                tris.push_back({q, q + 1, q + 2});
+                tris.push_back({q + 1, q + 3, q + 2});
+            }
+            return;
+        }
+        // Rows at the corners of the tooth and where neighbouring grooves meet the surface.
+        std::vector<double> rows;
+        const double turns = (hi - lo) / main.lead;
+        const int fine = turns > 150 ? 6 : 16;
+        for (int i = 0; i < fine; ++i) rows.push_back(main.lead * i / fine);
+        for (const ThreadCut& c : mine) for (const Point p : c.tooth) rows.push_back(std::fmod(std::fmod(p.z + c.phase - main.phase, main.lead) + main.lead, main.lead));
+        std::ranges::sort(rows);
+        std::vector<double> kept;
+        for (const double v : rows) if (kept.empty() || v - kept.back() > main.lead / (fine * 2.5)) kept.push_back(v);
+        const double from = startDeg / 360.0, to = (startDeg + sweepDeg) / 360.0;
+        const int first = static_cast<int>(std::floor((lo - main.phase) / main.lead - to)) - 1, last = static_cast<int>(std::ceil((hi - main.phase) / main.lead - from)) + 1;
+        const auto rowZ = [&](int row, double turn) {
+            const int n = static_cast<int>(kept.size());
+            return std::clamp(main.phase + main.lead * (turn + first + row / n) + kept[static_cast<std::size_t>(row % n)], lo, hi);
+        };
+        const int count = (last - first) * static_cast<int>(kept.size());
+        for (int row = 0; row < count; ++row) {
+            const int base = static_cast<int>(nodes.size());
+            std::vector<std::pair<double, double>> below, above; // z and radius per angle
+            bool seen = false;
+            for (int k = 0; k <= steps; ++k) {
+                const double turn = (startDeg + sweepDeg * k / steps) / 360.0;
+                const double z0 = rowZ(row, turn), z1 = rowZ(row + 1, turn);
+                below.emplace_back(z0, surface(z0, turn));
+                above.emplace_back(z1, surface(z1, turn));
+                seen = seen || z1 - z0 > 1e-9;
+            }
+            if (!seen) continue;
+            for (int k = 0; k <= steps; ++k) {
+                const double t = radians(startDeg + sweepDeg * k / steps);
+                const auto [z0, x0] = below[static_cast<std::size_t>(k)];
+                const auto [z1, x1] = above[static_cast<std::size_t>(k)];
+                const double side = nx < 0 ? -1.0 : 1.0, l = std::hypot(z1 - z0, x1 - x0);
+                const gp_Dir n = l < 1e-9 ? gp_Dir(nx * std::cos(t), nx * std::sin(t), nz) : gp_Dir(side * (z1 - z0) / l * std::cos(t), side * (z1 - z0) / l * std::sin(t), -side * (x1 - x0) / l);
+                nodes.push_back({place(x0, z0, t), n});
+                nodes.push_back({place(x1, z1, t), n});
+            }
+            for (int k = 0; k < steps; ++k) {
+                const int q = base + 2 * k + 1;
+                if (nx > 0) { tris.push_back({q + 1, q, q + 3}); tris.push_back({q, q + 2, q + 3}); }
+                else { tris.push_back({q, q + 1, q + 2}); tris.push_back({q + 1, q + 3, q + 2}); }
+            }
+        }
+    };
     for (const Polyline& path : r)
         for (std::size_t i = 0; i < path.size(); ++i) {
             const Point a = path[i], b = path[(i + 1) % path.size()];
             const double len = distance(a, b);
             if (len < 1e-7 || (a.x < 1e-6 && b.x < 1e-6)) continue;
             const double nz = (b.x - a.x) / len, nx = -(b.z - a.z) / len; // outward for counter-clockwise loops
+            if (threaded(a, b, nx)) { helix(a, b, nx, nz); continue; }
             const int base = static_cast<int>(nodes.size());
             for (int k = 0; k <= steps; ++k) {
                 const double t = radians(startDeg + sweepDeg * k / steps);
@@ -539,9 +616,9 @@ Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDeg, double
                 tris.push_back({q + 1, q + 3, q + 2});
             }
         }
-    if (sweepDeg < 359.9) {
+    if (sweepDeg < 359.9) for (const double deg : {startDeg, startDeg + sweepDeg}) {
         std::vector<Profile> loops;
-        for (const Polyline& path : r) {
+        for (const Polyline& path : cuts.empty() ? r : threadSection(r, cuts, deg / 360.0)) {
             Profile p;
             for (std::size_t i = 0; i < path.size(); ++i) p.push_back({path[i], path[(i + 1) % path.size()], {}, false});
             loops.push_back(std::move(p));
@@ -553,7 +630,7 @@ Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDeg, double
             TopLoc_Location loc;
             const auto flat = BRep_Tool::Triangulation(*face, loc);
             if (flat.IsNull()) continue;
-            for (const double deg : {startDeg, startDeg + sweepDeg}) {
+            {
                 const double t = radians(deg);
                 const double side = deg == startDeg ? 1.0 : -1.0;
                 const gp_Dir n(std::sin(t) * side, -std::cos(t) * side, 0);

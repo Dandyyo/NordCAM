@@ -1,4 +1,5 @@
 #pragma once
+#include "core/catalog.hpp"
 #include "core/region.hpp"
 #include <string>
 
@@ -23,12 +24,31 @@ struct Tool {
     Rotation rotation{Rotation::Cw};
     int tile{0};                // place in the tool list
     std::string comment, holder, material;
+    // Standard insert; without a shape letter the angles above are used as they are.
+    std::string insert;         // ISO shape letter
+    std::string insertType{"NMG"}; // clearance, tolerance and type letters
+    std::string style;          // ISO letter of the holder
+    double inscribed{12.7};     // diameter of the inscribed circle
+    double thickness{4.76};
+    double clearanceAngle{0};
+    // Threading inserts
+    ThreadForm threadForm{ThreadForm::Metric};
+    bool fullProfile{false};
+    double pitchMin{0}, pitchMax{0}; // 0 = any pitch
+    double tipFlat{0};          // width of a flat tip
+    double toothHeight{0};      // 0 = no body behind the tooth is known
+    double edgeOffset{0};       // from the middle of the tooth to the side of the insert
     friend bool operator==(const Tool&, const Tool&) = default;
 
     [[nodiscard]] bool inside() const {
         return kind == ToolKind::Inside || kind == ToolKind::GrooveInside || kind == ToolKind::ThreadInside;
     }
     [[nodiscard]] bool groove() const { return kind == ToolKind::Groove || kind == ToolKind::GrooveInside; }
+    [[nodiscard]] bool threading() const { return kind == ToolKind::Thread || kind == ToolKind::ThreadInside; }
+    [[nodiscard]] double cornerLength() const; // cutting edge length of the standard insert
+    // The insert behind the tooth of a threading tool, around the nose centre; empty when unknown.
+    [[nodiscard]] Polyline body() const;
+    [[nodiscard]] Region outline() const;      // everything there is to draw of the insert
     // Programmed tip relative to the nose centre.
     [[nodiscard]] Point tipOffset() const;
     // Convex cutting shape around the nose centre, grown by `extra`.

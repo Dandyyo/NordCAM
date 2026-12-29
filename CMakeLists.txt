@@ -40,7 +40,7 @@ endif()
 find_package(Lua REQUIRED)
 
 add_library(nordcam_core STATIC
-  src/core/geometry.cpp src/core/sketch.cpp src/core/expert.cpp src/core/region.cpp src/core/tool.cpp src/core/turning.cpp src/core/simulate.cpp src/core/post.cpp src/core/machine.cpp)
+  src/core/geometry.cpp src/core/sketch.cpp src/core/expert.cpp src/core/region.cpp src/core/tool.cpp src/core/catalog.cpp src/core/turning.cpp src/core/simulate.cpp src/core/post.cpp src/core/machine.cpp)
 target_include_directories(nordcam_core PUBLIC src PRIVATE SYSTEM ${LUA_INCLUDE_DIR})
 target_link_libraries(nordcam_core PUBLIC nordcam_flags PRIVATE ${NORDCAM_CLIPPER} ${LUA_LIBRARIES})
 

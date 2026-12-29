@@ -10,11 +10,11 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 
 1. **Dokument**: maskin, materiale, emne og klaringer. Her ligger også Ny, Åpne og Lagre.
 2. **Geometri** eller **Solider**: tegn formen, eller importer en modell (STEP, STL, IGES, BREP) og rett den inn mot spindelen.
-3. Dobbeltklikk på en tom plass i verktøylisten for å lage et verktøy.
+3. Dobbeltklikk på en tom plass i verktøylisten for å lage et verktøy. Skriv skjærkoden (`CNMG 120408`, `16ER AG60`, `16ER 1.5 ISO`), eller velg skjærform og holder med knappene.
 4. **Bearbeiding**: dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode) og et verktøy til samme plass i prosesslisten.
 5. Velg formen, og sett start- og sluttmarkør om bare en del av den skal kjøres.
 6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
-7. **Simulering** viser kjøringen, og kan gjøre det simulerte emnet til en modell.
+7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
 8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.
 
 **Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
@@ -66,7 +66,8 @@ Windows bruker vcpkg og `--preset windows`. **Det er ikke prøvd ennå.**
 ## Begrensninger
 
 - Verktøyholdere kontrolleres ikke for kollisjon. Skjæret og bearbeidingen kontrolleres mot emne og ferdig del.
-- Gjenger vises ikke som fjernet materiale i simuleringen.
+- Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
+- Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
 - Fresing er ikke laget ennå. Det er heller ikke tommer, flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
 - Klaringsflater for Air og Rapid på geometri lagres og vises, men påvirker ikke verktøybanene.
 - Deler som ikke er runde, dreies til formen de dekker når de roterer (hull og fresinger regnes som fylte der noe av snittet har materiale).

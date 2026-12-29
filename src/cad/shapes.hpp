@@ -1,6 +1,7 @@
 // Solid modelling, STEP/STL exchange and turning profiles, on top of Open CASCADE.
 #pragma once
 #include "core/region.hpp"
+#include "core/simulate.hpp"
 #include <Poly_Triangulation.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Dir.hxx>
@@ -72,7 +73,8 @@ struct TurnEnvelope { Region part; std::vector<Segment> arcs; double length{}; d
 Result<TurnEnvelope> turningEnvelope(const TopoDS_Shape& s, int sections);
 
 // Display mesh of a region revolved around Z, with flat caps when open.
-Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDegrees, double sweepDegrees);
+// With thread cuts, `r` is the stock without the grooves and the grooves are laid in as real helixes.
+Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDegrees, double sweepDegrees, const std::vector<ThreadCut>& cuts = {});
 
 struct Extents { gp_XYZ lo, hi; };
 Extents extents(const TopoDS_Shape& s);

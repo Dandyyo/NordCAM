@@ -76,6 +76,7 @@ public:
     [[nodiscard]] const nc::Machine& machine() const { return machine_; }
     [[nodiscard]] Palette* postPalette() const { return post_; }
     [[nodiscard]] Palette* camPalette() const { return cam_; }
+    [[nodiscard]] double played() const { return played_; }
     [[nodiscard]] Palette* simPalette() const { return sim_; }
 
 signals:
@@ -125,7 +126,8 @@ private:
     std::optional<nc::PostResult> program(bool selectedOnly);
     std::pair<Source, int> source() const;
     std::optional<nc::Box> limitsFromSelection(nc::Side side) const;
-    [[nodiscard]] std::pair<std::size_t, std::size_t> locate(int position) const;
+    [[nodiscard]] std::pair<std::size_t, double> locate(double position) const;
+    [[nodiscard]] double playSpeed() const;
     [[nodiscard]] int toolAt(int tile) const;       // index in the document, or -1
     [[nodiscard]] int processAt(int tile) const;
     [[nodiscard]] int operationAt(int tile) const;
@@ -157,7 +159,10 @@ private:
     QAction *undo_, *redo_, *paths_;
     QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
     QLabel *cursor_, *info_, *hint_, *simText_;
-    QComboBox *postChoice_, *postWhich_, *speed_;
+    QComboBox *postChoice_, *postWhich_;
+    QSlider* speed_;
+    QLabel* speedText_;
+    double played_{0};                  // moves, with a part of the one that is running
     QLineEdit* postFile_;
     QCheckBox* postSend_;
     QPlainTextEdit* postText_;
@@ -175,6 +180,8 @@ private:
     QFutureWatcher<std::vector<nc::OperationResult>> watcher_;
     std::vector<nc::OperationResult> results_;
     nc::Job job_;                       // the job the results belong to
+    struct SimAt { int operation{-1}; double moves{0}; nc::Region stock; nc::Threads threads; } simAt_;
+    nc::Threads shownThreads_;
     nc::Region shownStock_;             // from the simulation, in the frame it was made
     bool again_{false}, shownSub_{false};
 };

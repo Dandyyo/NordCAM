@@ -295,3 +295,170 @@ TEST(Post, ThreadCycle) {
     ASSERT_TRUE(out);
     EXPECT_NE(out->text.find("G32"), std::string::npos);
 }
+
+// ---- Standard inserts and threads ------------------------------------------------------
+TEST(Catalog, InsertsFollowTheirCode) {
+    const auto edge = [](const char* code) { Tool t; EXPECT_TRUE(applyInsertCode(t, code)) << code; EXPECT_EQ(insertCode(t), code); return t.edgeLength; };
+    // Cutting edge lengths from the catalogues.
+    EXPECT_NEAR(edge("CNMG 120408"), 12.9, 0.05);
+    EXPECT_NEAR(edge("DNMG 150608"), 15.5, 0.05);
+    EXPECT_NEAR(edge("VBMT 160404"), 16.6, 0.05);
+    EXPECT_NEAR(edge("WNMG 080412"), 8.7, 0.05);
+    EXPECT_NEAR(edge("TNMG 160408"), 16.5, 0.05);
+    EXPECT_NEAR(edge("SNMG 120412"), 12.7, 0.05);
+    EXPECT_NEAR(edge("DCMT 11T304"), 11.6, 0.05);
+    EXPECT_NEAR(edge("KNUX 160405"), 16.5, 0.4);
+    Tool r;
+    ASSERT_TRUE(applyInsertCode(r, "RCMT 1204M0"));
+    EXPECT_DOUBLE_EQ(r.noseRadius, 6.0);
+    Tool same;
+    EXPECT_FALSE(applyInsertCode(same, "MY OWN TOOL 1"));
+    EXPECT_EQ(same, Tool{});
+}
+TEST(Catalog, EveryShapeHasItsInscribedCircle) {
+    for (const InsertShape& s : insertShapes()) {
+        Tool t;
+        ASSERT_TRUE(applyInsertCode(t, std::string(1, s.letter) + "NMG " + insertSizes(s.letter)[4 % insertSizes(s.letter).size()].code + "0408")) << s.letter;
+        t.leadAngle = s.letter == 'R' ? 45 : std::min(95.0, 180 - t.tipAngle);
+        EXPECT_EQ(t.problem(), "") << s.letter;
+        // Eroding by the inscribed radius leaves nothing; a little less leaves something.
+        const Region outline{t.shape()};
+        EXPECT_GT(area(inflate(outline, -(t.inscribed / 2 - 0.05))), 0) << s.letter;
+        EXPECT_LT(std::abs(area(inflate(outline, -(t.inscribed / 2 + 0.01)))), 1e-6) << s.letter;
+        // The nose touches both axes at the programmed tip.
+        const auto b = bounds(outline);
+        if (s.letter != 'R' && t.leadAngle > 90 && t.leadAngle + t.tipAngle <= 180) { EXPECT_NEAR(b->zMin, -t.noseRadius, 1e-3) << s.letter; EXPECT_NEAR(b->xMin, -t.noseRadius, 1e-3) << s.letter; }
+    }
+}
+TEST(Catalog, ThreadDepthsAgreeWithInsertMakers) {
+    using enum ThreadForm;
+    const auto depth = [](ThreadForm f, double p, bool in = false) { return threadTooth(f, p, in).depth; };
+    EXPECT_NEAR(depth(Metric, 1.5), 0.92, 0.01);
+    EXPECT_NEAR(depth(Metric, 3), 1.84, 0.01);
+    EXPECT_NEAR(depth(Metric, 1.5, true), 0.87, 0.01);
+    EXPECT_NEAR(depth(PipeTaper, 25.4 / 11), 1.48, 0.01);
+    EXPECT_NEAR(depth(Trapezoidal, 4), 2.25, 0.01);
+    EXPECT_NEAR(depth(Trapezoidal, 6), 3.50, 0.01);
+    EXPECT_NEAR(depth(Acme, 25.4 / 8), 1.84, 0.01);
+    EXPECT_NEAR(depth(Round, 25.4 / 4), 3.18, 0.01);
+    EXPECT_NEAR(depth(ButtressMetric, 3), 2.60, 0.01);
+    EXPECT_NEAR(depth(ButtressMetric, 3, true), 2.25, 0.01);
+    EXPECT_NEAR(depth(ButtressAmerican, 25.4 / 8), 2.10, 0.01);
+    EXPECT_NEAR(depth(ButtressBritish, 25.4 / 8), 1.61, 0.01);
+    // The full profile inserts have the nose radius of the thread; a sharper one goes deeper.
+    Tool full, part;
+    ASSERT_TRUE(applyInsertCode(full, "16ER 1.5 ISO"));
+    ASSERT_TRUE(applyInsertCode(part, "16ER AG60"));
+    EXPECT_EQ(insertCode(full), "16ER 1.5 ISO");
+    EXPECT_EQ(insertCode(part), "16ER AG60");
+    EXPECT_NEAR(full.noseRadius, 0.1443 * 1.5, 0.001);
+    EXPECT_NEAR(threadDepthFor(Metric, 1.5, false, full), 0.92, 0.01);
+    EXPECT_NEAR(threadDepthFor(Metric, 1.5, false, part), 1.0567, 0.01);
+    for (int f = 0; f < kThreadForms; ++f) for (const bool in : {false, true}) {
+        const ThreadTooth t = threadTooth(static_cast<ThreadForm>(f), 3, in);
+        EXPECT_GT(t.depth, 0.5) << f;
+        EXPECT_GT(t.radius + t.flat, 0.05) << f;
+    }
+}
+namespace {
+Job threadJob(const char* insert, double dia, double pitch, ThreadForm form, double bore = 0) {
+    Job j;
+    Tool t; t.number = 20;
+    EXPECT_TRUE(applyInsertCode(t, insert)) << insert;
+    j.tools = {t};
+    j.work.stock = cylinderStock(60, bore > 0 ? bore + 30 : dia, bore, 0, 20);
+    Operation o; o.process = Process::Thread; o.css = false; o.rpm = 800;
+    o.approach = bore > 0 ? Approach::Inside : Approach::Outside;
+    o.threadForm = form; o.threadDiameter = bore > 0 ? bore : dia; o.pitch = pitch;
+    o.threadDepth = threadDepthFor(form, pitch, bore > 0, t); o.firstCut = firstCutFor(pitch, o.threadDepth, o.threadAllowance);
+    o.limits.zStart = 0; o.limits.zEnd = -20;
+    j.operations = {o};
+    return j;
+}
+}
+TEST(Thread, SimulationCutsTheHelix) {
+    for (const auto& [code, form, pitch, bore] : {std::tuple{"16ER 1.5 ISO", ThreadForm::Metric, 1.5, 0.0}, {"16IR 1.5 ISO", ThreadForm::Metric, 1.5, 28.376}, {"16ER AG60", ThreadForm::Metric, 1.5, 0.0}, {"22ER 4 TR", ThreadForm::Trapezoidal, 4.0, 0.0},
+             {"27ER 4 SAGE", ThreadForm::ButtressMetric, 4.0, 0.0}, {"16ER 14 NPT", ThreadForm::Npt, 25.4 / 14, 0.0}, {"16ER 11 BSPT", ThreadForm::PipeTaper, 25.4 / 11, 0.0}, {"22IR 5 TR", ThreadForm::Trapezoidal, 5.0, 40.0}}) {
+        const Job j = threadJob(code, 30, pitch, form, bore);
+        const auto r = calculate(j);
+        ASSERT_TRUE(r[0].error.empty()) << code << r[0].error;
+        for (const auto& p : r[0].problems) ADD_FAILURE() << code << ": " << p;
+        const Operation& o = j.operations[0];
+        const bool in = bore > 0;
+        // One groove per lead, as deep as asked for, and nothing beyond the end.
+        ASSERT_EQ(r[0].threadsAfter.cuts.size(), 1u) << code;
+        const auto& cuts = r[0].threadsAfter.cuts;
+        double low = 1e9, high = -1e9;
+        for (int i = 0; i < 400; ++i) { const double q = threadedRadius(cuts, -10 + pitch * i / 400, 0.3, in ? 0 : 1e9); low = std::min(low, q); high = std::max(high, q); }
+        const double taper = threadShape(form).taper * (10 + pitch), crest = o.threadDiameter / 2;
+        if (in) EXPECT_NEAR(high, crest + o.threadDepth, 0.01 + taper) << code; else EXPECT_NEAR(low, crest - o.threadDepth, 0.01 + taper) << code;
+        // A right-hand thread: a quarter of a turn moves it a quarter of the lead.
+        for (const double z : {-5.0, -8.3, -12.1}) EXPECT_NEAR(threadedRadius(cuts, z, 0, 15), threadedRadius(cuts, z + pitch / 4, 0.25, 15), 0.02) << code;
+        EXPECT_NEAR(threadedRadius(cuts, -30, 0, 15), 15, 1e-9);
+        const double removed = revolvedVolume(r[0].before.stock) - revolvedVolume(r[0].stockAfter);
+        EXPECT_GT(removed, 0.25 * 2 * std::numbers::pi * crest * 20 * o.threadDepth) << code;
+        EXPECT_LT(removed, 0.85 * 2 * std::numbers::pi * (crest + o.threadDepth) * 22 * o.threadDepth) << code;
+    }
+}
+TEST(Thread, PlaybackStopsInsideACut) {
+    const Job j = threadJob("16ER 2 ISO", 40, 2, ThreadForm::Metric);
+    const auto r = calculate(j);
+    const auto& path = r[0].path;
+    std::size_t k = 0;
+    while (path.moves[k].kind != MoveKind::Thread) ++k;
+    const double n = static_cast<double>(k);
+    const Simulation half = simulate(j.operations[0], j.tools[0], path, {}, j.work.stock, {}, 0, n + 0.5);
+    ASSERT_EQ(half.threads.cuts.size(), 1u);
+    EXPECT_NEAR(half.threads.cuts[0].low.z, positionAt(path, n + 0.5).z, 1e-9);
+    // Going on from there is the same as doing it in one go.
+    const auto end = static_cast<double>(path.moves.size());
+    const Simulation part = simulate(j.operations[0], j.tools[0], path, {}, j.work.stock, {}, 0, n + 1);
+    const Simulation rest = simulate(j.operations[0], j.tools[0], path, {}, part.stock, part.threads, n + 1, end);
+    EXPECT_NEAR(revolvedVolume(rest.stock), revolvedVolume(r[0].stockAfter), 1e-3);
+    EXPECT_EQ(rest.threads.cuts.size(), 1u);
+}
+TEST(Thread, StopsBeforeAShoulderAndWarnsAboutTheInsert) {
+    Job j = threadJob("16ER 1.5 ISO", 30, 1.5, ThreadForm::Metric);
+    j.work = makeWorkpiece({{{{0, 0}, {0, 15}, {}, false}, {{0, 15}, {-20, 15}, {}, false}, {{-20, 15}, {-20, 25}, {}, false}, {{-20, 25}, {-40, 25}, {}, false}, {{-40, 25}, {-40, 0}, {}, false}, {{-40, 0}, {0, 0}, {}, false}}}, {});
+    j.work.stock = j.work.part;
+    auto r = calculate(j); // a typed end is kept, and the insert would hit
+    EXPECT_NE(std::ranges::find(r[0].problems, "The threading insert hits the workpiece beside the tooth."), r[0].problems.end());
+    j.operations[0].endByMarker = true;
+    r = calculate(j);
+    ASSERT_TRUE(r[0].error.empty()) << r[0].error;
+    EXPECT_TRUE(r[0].problems.empty());
+    EXPECT_EQ(r[0].path.notes.size(), 1u);
+    EXPECT_NEAR(r[0].threadsAfter.cuts[0].low.z, -20 + j.tools[0].edgeOffset + 0.1, 1e-6);
+    j.operations[0].pitch = 2;
+    r = calculate(j);
+    EXPECT_NE(std::ranges::find(r[0].problems, "The insert is not made for this pitch."), r[0].problems.end());
+    Job miss = threadJob("16ER 1.5 ISO", 30, 1.5, ThreadForm::Metric);
+    miss.operations[0].threadDiameter = 40;
+    r = calculate(miss);
+    EXPECT_NE(std::ranges::find(r[0].problems, "The thread does not touch the workpiece. Check the diameter."), r[0].problems.end());
+}
+TEST(Thread, CycleStartsClearOfTheMaterial) {
+    const auto text = [](const Job& j) { const auto out = runPost(read("posts/mazak-integrex-i450hs.lua"), "mazak", j, calculate(j)); EXPECT_TRUE(out) << (out ? "" : out.error()); return out ? out->text : std::string(); };
+    Job j = threadJob("16ER 1.5 ISO", 30, 1.5, ThreadForm::Metric);
+    std::string t = text(j);
+    // The cycle returns to the X where it began: that must be outside the major diameter.
+    EXPECT_NE(t.find("\nX34."), std::string::npos) << t;
+    EXPECT_NE(t.find("Z3."), std::string::npos) << t;
+    EXPECT_NE(t.find("G276P010060R.1"), std::string::npos) << t;
+    EXPECT_NE(t.find("Z-20.P.9201"), std::string::npos) << t;
+    j.operations[0].threadStarts = 2;
+    j.operations[0].threadRunOut = 1.0;
+    t = text(j);
+    EXPECT_NE(t.find("G276P011060"), std::string::npos) << t;
+    EXPECT_NE(t.find("F3."), std::string::npos) << t;
+    EXPECT_NE(t.find("G0Z7.5"), std::string::npos) << t; // the second start, one pitch further out
+    // Taper: smaller at the start than at the end, so R is negative outside and positive inside.
+    j = threadJob("16ER 14 NPT", 33.401, 25.4 / 14, ThreadForm::Npt);
+    t = text(j);
+    EXPECT_NE(t.find("R-.738"), std::string::npos) << t; // 23.6286 mm / 32
+    j = threadJob("16IR 1.5 ISO", 30, 1.5, ThreadForm::Metric, 28.376);
+    t = text(j);
+    EXPECT_NE(t.find("\nX24.376"), std::string::npos) << t;
+    j = threadJob("22ER 4 TR", 30, 4, ThreadForm::Trapezoidal);
+    EXPECT_NE(text(j).find("G276P010030"), std::string::npos);
+}

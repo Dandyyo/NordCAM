@@ -58,7 +58,26 @@ int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4
 // Settings that follow from the tool a process gets.
 void fitTool(Operation& o, const Tool& t) {
     if (t.inside()) o.approach = Approach::Inside; else if (o.approach == Approach::Inside) o.approach = Approach::Outside;
+    if (o.process == Process::Thread && t.threading()) {
+        if (t.fullProfile) { o.threadForm = t.threadForm; o.pitch = t.pitchMax; }
+        else if (threadShape(o.threadForm).lead != threadShape(t.threadForm).lead) o.threadForm = t.threadForm;
+        o.threadDepth = std::round(threadDepthFor(o.threadForm, o.pitch, t.inside(), t) * 1000) / 1000;
+        o.firstCut = std::round(firstCutFor(o.pitch, o.threadDepth, o.threadAllowance) * 100) / 100;
+    }
     if (o.process == Process::Drill && t.kind == ToolKind::Drill) o.rpm = clearRpm(o.cuttingSpeed, t.diameter);
+}
+// A thread belongs to one cylinder (or a slight cone) of the shape: the one with its diameter, else the first from the front.
+std::optional<Box> threadSpan(const Profile& shape, const Operation& o) {
+    std::optional<Box> best;
+    double score = 1e18;
+    for (const Segment& g : shape) {
+        const double dz = std::abs(g.b.z - g.a.z), dx = std::abs(g.b.x - g.a.x);
+        if (g.center || dz < o.pitch || dx > 0.06 * dz) continue;
+        const Box b{std::min(g.a.z, g.b.z), std::max(g.a.z, g.b.z), std::min(g.a.x, g.b.x), std::max(g.a.x, g.b.x)};
+        const double away = o.threadFromShape ? 0.0 : std::abs((o.approach == Approach::Inside ? b.xMin : b.xMax) * 2 - o.threadDiameter);
+        if (const double q = away * 1e4 - b.zMax; q < score) { score = q; best = b; }
+    }
+    return best ? best : bounds({toPolyline(shape, 0.01)});
 }
 QString shortText(const QString& file) {
     QFile f(file);
@@ -129,10 +148,23 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         results_ = watcher_.result();
         showResults();
     });
-    timer_.setInterval(40);
+    timer_.setInterval(33);
     connect(&timer_, &QTimer::timeout, this, [this] {
-        if (slider_->value() >= slider_->maximum()) { playButton_->setChecked(false); return; }
-        slider_->setValue(slider_->value() + 1);
+        // The slider is a multiple of the time the machine takes.
+        double left = timer_.interval() / 60000.0 * playSpeed();
+        while (left > 0 && played_ < slider_->maximum()) {
+            const auto [i, n] = locate(played_ + 1e-9);
+            const Toolpath& path = results_[i].path;
+            const auto k = static_cast<std::size_t>(n);
+            if (k >= path.moves.size()) { played_ = std::floor(played_) + 1; continue; }
+            const double done = n - static_cast<double>(k);
+            const double time = k == 0 ? 0.0 : moveMinutes(job_.operations[i], path.moves[k - 1].to, path.moves[k]);
+            const double rest = time * (1.0 - done);
+            if (rest <= left) { left -= rest; played_ = std::floor(played_ + 1e-9) + 1; } else { played_ += left / time; left = 0; }
+        }
+        { const QSignalBlocker block(slider_); slider_->setValue(static_cast<int>(played_)); }
+        showPlayback();
+        if (played_ >= slider_->maximum()) playButton_->setChecked(false);
     });
     qApp->installEventFilter(this);
     resize(1440, 900);
@@ -293,9 +325,10 @@ void MainWindow::buildSim() {
     button("rewind", tr("To the start"), tr("Shows the stock before the first operation."), [this] { setPlayback(0); });
     playButton_ = button("play", tr("Play"), tr("Runs the operations. Press again to stop."), [] {});
     playButton_->setCheckable(true);
+    playButton_->setObjectName("play");
     connect(playButton_, &QToolButton::toggled, this, [this](bool on) {
         playButton_->setIcon(uiIcon(on ? "pause" : "play"));
-        if (on && slider_->value() >= slider_->maximum()) slider_->setValue(0);
+        if (on && played_ >= slider_->maximum()) slider_->setValue(0);
         if (on) { showPlayback(); timer_.start(); } else timer_.stop();
     });
     button("step", tr("One move"), tr("Runs one single move."), [this] { setPlayback(slider_->value() + 1); });
@@ -312,17 +345,28 @@ void MainWindow::buildSim() {
     glass_ = button("glass", tr("See through"), tr("Makes the workpiece transparent."), [this] { showPlayback(); });
     glass_->setCheckable(true);
     button("model", tr("Make model"), tr("Turns the simulated workpiece into a model, which can be stock for the next setup."), [this] { stockToModel(); });
+    row->addSpacing(8);
     row->addWidget(new QLabel(tr("Speed")));
-    speed_ = new QComboBox;
-    speed_->addItems({"1×", "2×", "5×", "20×"});
-    speed_->setCurrentIndex(1);
-    connect(speed_, &QComboBox::currentIndexChanged, this, [this](int i) { timer_.setInterval(std::array{80, 40, 16, 4}[static_cast<std::size_t>(i)]); });
+    speed_ = new QSlider(Qt::Horizontal);
+    speed_->setObjectName("speed");
+    speed_->setRange(0, 100);
+    speed_->setFixedWidth(140);
+    setBalloon(speed_, tr("<b>Speed</b><br>1× is the time the machine takes. Drag to the right for faster."));
+    speedText_ = new QLabel;
+    speedText_->setMinimumWidth(44);
+    connect(speed_, &QSlider::valueChanged, this, [this](int v) {
+        const double k = playSpeed();
+        speedText_->setText(QString::number(k, 'f', k < 10 ? 1 : 0) + QStringLiteral("×"));
+        QSettings().setValue("simSpeed", v);
+    });
     row->addWidget(speed_);
+    row->addWidget(speedText_);
+    speed_->setValue(std::max(1, QSettings().value("simSpeed", 48).toInt()));
     row->addStretch(1);
     sim_->body()->addLayout(row);
     slider_ = new QSlider(Qt::Horizontal);
     slider_->setMinimumWidth(420);
-    connect(slider_, &QSlider::valueChanged, this, &MainWindow::showPlayback);
+    connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; showPlayback(); });
     sim_->body()->addWidget(slider_);
     simText_ = new QLabel;
     sim_->body()->addWidget(simText_);
@@ -740,7 +784,7 @@ void MainWindow::refreshTiles() {
             QStringList tips;
             if (!r.error.empty()) tips << coreText(r.error);
             for (const auto& p : r.problems) tips << coreText(p);
-            for (const auto& w : r.path.warnings) tips << coreText(w);
+            for (const auto& w : r.path.notes) tips << coreText(w);
             i.tip = tips.isEmpty() ? tr("%1 min").arg(r.cuttingTime, 0, 'f', 2) : tips.join("\n");
             i.error = !r.error.empty() || !r.problems.empty();
         }
@@ -792,7 +836,12 @@ void MainWindow::openMachine() {
 void MainWindow::openTool(int tile) {
     commitForms();
     if (toolAt(tile) < 0) {
-        Tool t;
+        Tool t = defaultTools().front(); // a complete standard insert to start from
+        applyInsertCode(t, "CNMG 120408");
+        t.name = insertCode(t);
+        t.bAxis = 0;
+        t.rotation = Rotation::Cw;
+        t.number = 1;
         t.tile = tile;
         for (const Tool& o : doc_.state().tools) t.number = std::max(t.number, std::min(998, o.number) + 1);
         doc_.edit(tr("New tool"), [&](State& s) { s.tools.push_back(t); });
@@ -1090,10 +1139,7 @@ void MainWindow::operationMenu(int tile, QPoint at) {
 
 // ---- Processes and operations ---------------------------------------------------------
 int MainWindow::suitableTool(Process p) const {
-    const auto fits = [p](const Tool& t) {
-        const bool thread = t.kind == ToolKind::Thread || t.kind == ToolKind::ThreadInside, drill = t.kind == ToolKind::Drill;
-        return p == Process::Thread ? thread : p == Process::Drill ? drill : p == Process::Groove || p == Process::CutOff ? t.groove() : !thread && !drill && !t.groove();
-    };
+    const auto fits = [p](const Tool& t) { return toolFits(p, t); };
     const auto& tools = doc_.state().tools;
     if (tools_->selection().size() == 1) if (const int i = toolAt(*tools_->selection().begin()); i >= 0 && fits(tools[static_cast<std::size_t>(i)])) return i;
     int best = -1;
@@ -1131,6 +1177,8 @@ void MainWindow::placeProcess(Process kind, int tile) {
         if (kind == Process::Rough) o.finishStock = 0.2;
         if (kind == Process::Thread || kind == Process::Drill) o.css = false;
         if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
+        // A tool that cannot do this is replaced by one that can.
+        if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && kind != Process::Code) p.hasTool = false;
         if (!p.hasTool && found >= 0) { o.toolId = found; p.hasTool = true; }
         if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
         p.tile = tile;
@@ -1218,10 +1266,11 @@ bool MainWindow::doIt(bool redo) {
                 o.endByMarker = !o.limits.zEnd;
                 if (!o.limits.zEnd) o.limits.zEnd = l.zEnd;
                 if (!o.limits.xMin) o.limits.xMin = l.xMin;
-            } else if (const auto b = bounds({toPolyline(between(whole, o.markerA, o.markerB), 0.01)})) {
+            } else if (const auto b = threadSpan(between(whole, o.markerA, o.markerB), o)) {
                 if (!o.limits.zStart) o.limits.zStart = b->zMax;
+                o.endByMarker = !o.limits.zEnd; // the thread then stops clear of a shoulder
                 if (!o.limits.zEnd) o.limits.zEnd = b->zMin;
-                o.threadDiameter = 2 * (o.approach == Approach::Inside ? b->xMin : b->xMax);
+                if (o.threadFromShape) o.threadDiameter = 2 * (o.approach == Approach::Inside ? b->xMin : b->xMax);
             }
         } else if (cutsShape(o.process) && n.part.empty()) { error(tr("Select the shape to machine, or choose a finished part first.")); return false; }
         made.push_back(std::move(o));
@@ -1285,7 +1334,7 @@ void MainWindow::openOperation(int tile) {
             const Profile whole = cuttingLine(*r, o.approach == Approach::Inside);
             const auto same = [](std::optional<double>& a, const std::optional<double>& b) { if (a && b && std::abs(*a - *b) < 1e-6) a.reset(); };
             Limits l = limitsBetween(whole, o.markerA, o.markerB, o.approach);
-            if (o.process == Process::Thread) if (const auto b = bounds({toPolyline(between(whole, o.markerA, o.markerB), 0.01)})) { l.zStart = b->zMax; l.zEnd = b->zMin; }
+            if (o.process == Process::Thread) if (const auto b = threadSpan(between(whole, o.markerA, o.markerB), o)) { l.zStart = b->zMax; l.zEnd = b->zMin; }
             same(p.op.limits.zStart, l.zStart); same(p.op.limits.zEnd, l.zEnd); same(p.op.limits.xMin, l.xMin);
         }
         p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear();
@@ -1493,6 +1542,8 @@ void MainWindow::showResults() {
     double minutes = 0;
     for (const auto& r : results_) minutes += r.cuttingTime;
     { const QSignalBlocker block(slider_); slider_->setRange(0, playbackLength()); }
+    played_ = std::min(played_, static_cast<double>(slider_->maximum()));
+    simAt_ = {};
     std::set<int> chosen;
     for (const int t : operations_->selection()) if (const int i = operationAt(t); i >= 0) chosen.insert(i);
     viewer_->showPaths(paths_->isChecked() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
@@ -1504,46 +1555,60 @@ int MainWindow::playbackLength() const {
     for (const auto& r : results_) n += r.path.moves.size();
     return static_cast<int>(n);
 }
-std::pair<std::size_t, std::size_t> MainWindow::locate(int position) const {
-    auto left = static_cast<std::size_t>(std::max(0, position));
+double MainWindow::playSpeed() const { return 0.2 * std::pow(2500.0, speed_->value() / 100.0); } // 0.2 to 500 times
+std::pair<std::size_t, double> MainWindow::locate(double position) const {
+    double left = std::max(0.0, position);
     std::size_t last = 0;
     for (std::size_t i = 0; i < results_.size(); ++i) {
-        const std::size_t n = results_[i].path.moves.size();
+        const auto n = static_cast<double>(results_[i].path.moves.size());
         if (n == 0) continue;
         if (left <= n) return {i, left};
         left -= n;
         last = i;
     }
-    return {last, results_.empty() ? 0 : results_[last].path.moves.size()};
+    return {last, results_.empty() ? 0.0 : static_cast<double>(results_[last].path.moves.size())};
 }
 void MainWindow::setPlayback(int position) {
     if (!sim_->isVisible()) sim_->open();
     { const QSignalBlocker block(slider_); slider_->setValue(position); }
+    played_ = slider_->value();
     showPlayback();
 }
 void MainWindow::showPlayback() {
     const double length = job_.partLength;
     if (playbackLength() == 0) {
         shownStock_ = job_.work.stock;
+        shownThreads_ = {};
         shownSub_ = false;
         simText_->setText(tr("There are no toolpaths yet; this is the stock."));
-        viewer_->showStock(shownStock_, cut_->isChecked(), glass_->isChecked());
+        viewer_->showStock(shownStock_, {}, cut_->isChecked(), glass_->isChecked());
         return;
     }
-    const auto [i, n] = locate(slider_->value());
+    const auto [i, n] = locate(played_);
     if (i >= job_.operations.size()) return;
     const Operation& op = job_.operations[i];
     const OperationResult& r = results_[i];
     const Tool* tool = findTool(job_, op);
     if (!tool) return;
-    shownStock_ = simulate(op, *tool, r.path, r.before.part, r.before.stock, n).stock;
+    // Whole moves are kept, so that playing on does not cut everything again.
+    const double whole = std::floor(n);
+    if (simAt_.operation != static_cast<int>(i) || simAt_.moves > whole) simAt_ = {static_cast<int>(i), 0, r.before.stock, r.threadsBefore};
+    if (whole > simAt_.moves) {
+        Simulation done = simulate(op, *tool, r.path, {}, simAt_.stock, simAt_.threads, simAt_.moves, whole);
+        simAt_ = {static_cast<int>(i), whole, std::move(done.stock), std::move(done.threads)};
+    }
+    shownStock_ = simAt_.stock;
+    shownThreads_ = simAt_.threads;
+    if (n > whole) { Simulation now = simulate(op, *tool, r.path, {}, simAt_.stock, simAt_.threads, whole, n); shownStock_ = std::move(now.stock); shownThreads_ = std::move(now.threads); }
     shownSub_ = op.side == Side::Sub;
+    const Threads world = shownSub_ ? shownThreads_.flipped(length) : shownThreads_;
     Workpiece w;
     w.stock = shownStock_;
-    viewer_->showStock(shownSub_ ? w.flipped(length).stock : shownStock_, cut_->isChecked(), glass_->isChecked());
-    viewer_->showTool(tool, n > 0 ? r.path.moves[n - 1].to : r.path.moves.front().to, shownSub_, length);
+    viewer_->showStock(!world.cuts.empty() ? world.solid : shownSub_ ? w.flipped(length).stock : shownStock_, world.cuts, cut_->isChecked(), glass_->isChecked());
+    viewer_->showTool(tool, positionAt(r.path, n), shownSub_, length);
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
-    for (const auto& p : r.problems) t += "   <span style='color:#b3261e'>" + coreText(p) + "</span>";
+    for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
+    for (const auto& p : r.path.notes) t += "   <span style='color:#d9a441'>" + coreText(p) + "</span>";
     simText_->setText(t);
 }
 bool MainWindow::stockToModel() {
@@ -1552,7 +1617,7 @@ bool MainWindow::stockToModel() {
     if (shownStock_.empty()) { error(tr("Simulate the part first.")); return false; }
     const Wait wait;
     Workpiece w;
-    w.stock = shownStock_;
+    w.stock = shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid; // a model gets the plain cylinder, not rings
     if (shownSub_) w = w.flipped(job_.partLength);
     // Turn the many small steps back into lines and exact arcs.
     std::vector<Point> corners;

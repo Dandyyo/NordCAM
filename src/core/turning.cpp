@@ -41,7 +41,6 @@ Polyline negated(Polyline p) {
     return p;
 }
 
-Point lerp(Point a, Point b, double t) { return a + (b - a) * t; }
 
 // Keep the longest run of the polyline inside the window.
 Polyline clip(const Polyline& line, const Window& w) {
@@ -496,35 +495,61 @@ std::expected<Toolpath, Error> drill(const Operation& op, const Tool& tool, cons
     return t;
 }
 
-std::expected<Toolpath, Error> thread(const Operation& op, const Tool& tool) {
-    if (tool.kind != ToolKind::Thread && tool.kind != ToolKind::ThreadInside) return std::unexpected("Threading needs a threading tool.");
+std::expected<Toolpath, Error> thread(const Operation& op, const Tool& tool, const Workpiece& work) {
+    if (!tool.threading()) return std::unexpected("Threading needs a threading tool.");
     if (op.pitch <= 0 || op.threadDepth <= 0 || op.firstCut <= 0) return std::unexpected("Pitch, thread depth and first cut must be positive.");
     if (!op.limits.zStart || !op.limits.zEnd || *op.limits.zStart <= *op.limits.zEnd) return std::unexpected("The thread needs a start Z above its end Z.");
-    const double s = tool.kind == ToolKind::ThreadInside ? -1.0 : 1.0;
-    const double major = op.threadDiameter / 2.0;
-    // For inside threads the diameter is the hole; the thread grows outwards.
-    const double clear = major + s * op.clearance;
-    if (clear <= 0) return std::unexpected("The threading tool does not fit in the hole.");
-    const double z0 = *op.limits.zStart + std::max(op.clearance, 2.0 * op.pitch);
-    const double z1 = *op.limits.zEnd;
+    const bool in = tool.kind == ToolKind::ThreadInside;
+    const double s = in ? -1.0 : 1.0;
+    const ThreadShape& form = threadShape(op.threadForm);
+    const double lead = op.pitch * std::max(1, op.threadStarts);
+    const double first = *op.limits.zStart;
+    double z1 = *op.limits.zEnd;
     Toolpath t;
-    t.moves.push_back({MoveKind::Rapid, {z0, clear}, {}, false, 0});
+    // The crest: the major diameter outside, the hole inside. A taper grows towards the chuck outside.
+    const auto crest = [&](double z) { return op.threadDiameter / 2.0 + s * form.taper * (first - z); };
+    // An end that follows the shape stops before a shoulder, so the side of the insert goes clear of it.
+    if (op.endByMarker && tool.edgeOffset > 0 && !work.part.empty()) {
+        const double c = crest(z1) + s * 0.05, far = c + s * tool.edgeLength;
+        if (const auto wall = bounds(intersect(work.part, rectangle({z1 - tool.edgeOffset - 0.1, z1 + tool.edgeOffset, std::max(0.0, std::min(c, far)), std::max(c, far)}))); wall && wall->xMax - wall->xMin > 0.01) {
+            z1 = wall->zMax + tool.edgeOffset + 0.1;
+            if (z1 >= first) return std::unexpected("There is no room for the threading insert before the shoulder.");
+            t.notes.emplace_back("The thread ends before the shoulder, so that the insert goes clear.");
+        }
+    }
+    if (std::abs(tool.tipAngle - form.lead - form.trail) > 0.6 || (tool.fullProfile && tool.threadForm != op.threadForm))
+        t.warnings.emplace_back("The insert is made for another thread form.");
+    if (tool.pitchMax > 0 && (op.pitch < tool.pitchMin - 0.01 || op.pitch > tool.pitchMax + 0.01)) t.warnings.emplace_back("The insert is not made for this pitch.");
+    if (tool.toothHeight > 0 && op.threadDepth > tool.toothHeight) t.warnings.emplace_back("The thread is deeper than the tooth of the insert.");
+
+    const double z0 = first + std::max(op.clearance, 2.0 * lead);
+    const double clear = in ? std::min(crest(z0), crest(z1)) - op.clearance : std::max(crest(z0), crest(z1)) + op.clearance;
+    if (clear <= 0) return std::unexpected("The threading tool does not fit in the hole.");
     const double rough = std::max(op.firstCut, op.threadDepth - op.threadAllowance);
     std::vector<double> depths;
     for (int n = 1; n < 500; ++n) {
         const double d = op.firstCut * std::sqrt(n);
-        if (d >= rough) break;
+        if (d >= std::min(rough, op.threadDepth)) break;
         depths.push_back(d);
     }
     if (op.threadAllowance > 0 && rough < op.threadDepth) depths.push_back(rough);
     for (int i = 0; i < std::max(1, op.springPasses); ++i) depths.push_back(op.threadDepth);
-    for (double d : depths) {
-        const double x = major - s * d;
-        t.moves.push_back({MoveKind::Rapid, {z0, x}, {}, false, 0});
-        t.moves.push_back({MoveKind::Thread, {z1, x}, {}, false, op.pitch});
-        t.moves.push_back({MoveKind::Rapid, {z1, clear}, {}, false, 0});
-        t.moves.push_back({MoveKind::Rapid, {z0, clear}, {}, false, 0});
+    const double out = std::clamp(op.threadRunOut * lead, 0.0, (first - z1) * 0.9);
+    const double lean = op.flankInfeed ? std::tan(radians(form.trail)) : 0.0;
+    for (int k = 0; k < std::max(1, op.threadStarts); ++k) {
+        for (const double d : depths) {
+            // Earlier cuts start further out, so that they follow the back flank of the finished thread.
+            const double z = z0 + k * op.pitch + (op.threadDepth - d) * lean;
+            const auto at = [&](double q) { return Point{q, crest(q) - s * d}; };
+            t.moves.push_back({MoveKind::Rapid, {z, clear}, {}, false, 0});
+            t.moves.push_back({MoveKind::Rapid, at(z), {}, false, 0});
+            t.moves.push_back({MoveKind::Thread, at(z1 + out), {}, false, lead});
+            // The run-out leaves the material at 45 degrees while the thread is still turning.
+            if (out > 0) t.moves.push_back({MoveKind::Thread, {z1, at(z1 + out).x + s * out}, {}, false, lead});
+            t.moves.push_back({MoveKind::Rapid, {z1, clear}, {}, false, 0});
+        }
     }
+    t.moves.push_back({MoveKind::Rapid, {z0, clear}, {}, false, 0});
     return t;
 }
 
@@ -647,11 +672,11 @@ std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& too
     if ((op.css && (op.cuttingSpeed <= 0 || op.maxRpm <= 0)) || (!op.css && op.rpm <= 0)) return std::unexpected("The spindle speed must be positive.");
     switch (op.process) {
     case Process::Drill: return drill(op, tool, work);
-    case Process::Thread: return thread(op, tool);
+    case Process::Thread: return thread(op, tool, work);
     case Process::CutOff: return cutOff(op, tool, work);
     default: break;
     }
-    if (tool.kind == ToolKind::Drill || tool.kind == ToolKind::Thread || tool.kind == ToolKind::ThreadInside)
+    if (tool.kind == ToolKind::Drill || tool.threading())
         return std::unexpected("This tool cannot be used for this process.");
     if (op.approach == Approach::Outside && tool.inside()) return std::unexpected("Use an outside tool for outside turning.");
     if (op.approach == Approach::Inside && !tool.inside()) return std::unexpected("Use an inside tool for inside turning.");

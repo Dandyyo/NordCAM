@@ -21,7 +21,7 @@ public:
 
     void show(const State& s);
     void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
-    void showStock(const nc::Region& stock, bool section, bool translucent);
+    void showStock(const nc::Region& stock, const std::vector<nc::ThreadCut>& threads, bool section, bool translucent);
     void hideStock();
     void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength);
     void setPickMode(PickMode m);

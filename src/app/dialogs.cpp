@@ -88,6 +88,11 @@ std::optional<std::vector<double>> askNumbers(QWidget* parent, const QString& ti
     return out;
 }
 
+bool toolFits(Process p, const Tool& t) {
+    const bool drill = t.kind == ToolKind::Drill;
+    return p == Process::Thread ? t.threading() : p == Process::Drill ? drill : p == Process::CutOff ? t.kind == ToolKind::Groove : p == Process::Groove ? t.groove() : !t.threading() && !drill;
+}
+
 QString processName(Process p) {
     switch (p) {
     case Process::Rough: return Text::tr("Rough");
@@ -236,113 +241,6 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     return {w, read};
 }
 
-Sheet<Tool> toolEditor(const Tool& t) {
-    auto* w = new QWidget;
-    auto* all = new QHBoxLayout(w);
-    all->setContentsMargins(0, 0, 0, 0);
-    auto* left = new QVBoxLayout;
-    all->addLayout(left);
-    // Tool type and insert shape as buttons, the way a tool drawer is laid out.
-    auto* kinds = new QButtonGroup(w);
-    auto* matrix = new QGridLayout;
-    matrix->setSpacing(2);
-    for (int i = 0; i < 7; ++i) {
-        Tool sample;
-        sample.kind = static_cast<ToolKind>(i);
-        if (sample.kind == ToolKind::Inside) { sample.tipAngle = 55; sample.leadAngle = 93; }
-        if (sample.kind == ToolKind::Thread || sample.kind == ToolKind::ThreadInside) { sample.tipAngle = 60; sample.leadAngle = 60; }
-        auto* b = new QToolButton;
-        b->setIcon(toolIcon(sample));
-        b->setIconSize({34, 34});
-        b->setCheckable(true);
-        b->setToolTip(toolKindName(sample.kind));
-        b->setText(toolKindName(sample.kind));
-        kinds->addButton(b, i);
-        matrix->addWidget(b, i / 4, i % 4);
-    }
-    kinds->button(static_cast<int>(t.kind))->setChecked(true);
-    auto* kindBox = new QGroupBox(Text::tr("Tool type"));
-    kindBox->setLayout(matrix);
-    left->addWidget(kindBox);
-    const QString deg = QStringLiteral("°");
-    auto* nose = number(t.noseRadius, 0, 50), *tip = number(t.tipAngle, 1, 170, deg), *lead = number(t.leadAngle, 1, 170, deg), *edge = number(t.edgeLength, 0.1, 1000);
-    auto* width = number(t.width, 0.1, 100), *dia = number(t.diameter, 0.1, 500), *point = number(t.pointAngle, 11, 179, deg), *b = number(t.bAxis, -30, 210, deg);
-    auto* inserts = new QGroupBox(Text::tr("Insert"));
-    auto* ig = new QGridLayout(inserts);
-    ig->setSpacing(2);
-    int col = 0;
-    for (const auto& [letter, angle] : {std::pair{"C", 80.0}, {"D", 55.0}, {"V", 35.0}, {"T", 60.0}, {"W", 80.0}, {"S", 90.0}, {"K", 55.0}, {"E", 75.0}}) {
-        auto* k = new QToolButton;
-        k->setText(QString(letter) + "\n" + num(angle) + deg);
-        k->setMinimumWidth(38);
-        QObject::connect(k, &QToolButton::clicked, w, [tip, angle] { tip->setValue(angle); });
-        ig->addWidget(k, col / 4, col % 4);
-        ++col;
-    }
-    left->addWidget(inserts);
-    auto* preview = new QLabel;
-    preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumSize(130, 130);
-    preview->setStyleSheet("background:#e9eef3;border:1px solid #9fb0bf");
-    left->addWidget(preview, 1);
-    auto* form = new QFormLayout;
-    all->addLayout(form);
-    auto* num_ = integer(t.number, 1, 999), *suffix = integer(t.suffix, 1, 99);
-    auto* name = new QLineEdit(QString::fromStdString(t.name)), *holder = new QLineEdit(QString::fromStdString(t.holder)), *material = new QLineEdit(QString::fromStdString(t.material)), *comment = new QLineEdit(QString::fromStdString(t.comment));
-    auto* rot = new QComboBox;
-    rot->addItems({Text::tr("Forward (M203 / M303)"), Text::tr("Reverse (M204 / M304)")});
-    rot->setCurrentIndex(static_cast<int>(t.rotation));
-    auto* problem = new QLabel;
-    problem->setStyleSheet("color:#b3261e");
-    problem->setWordWrap(true);
-    form->addRow(Text::tr("Tool number and ID suffix"), rowWidget({num_, suffix}));
-    form->addRow(Text::tr("Name"), name);
-    form->addRow(Text::tr("Nose radius"), nose);
-    form->addRow(Text::tr("Insert angle"), tip);
-    form->addRow(Text::tr("Lead angle"), lead);
-    form->addRow(Text::tr("Cutting edge length / reach"), edge);
-    form->addRow(Text::tr("Width"), width);
-    form->addRow(Text::tr("Diameter"), dia);
-    form->addRow(Text::tr("Point angle"), point);
-    auto* angles = new QWidget;
-    auto* al = new QHBoxLayout(angles);
-    al->setContentsMargins(0, 0, 0, 0);
-    al->addWidget(b, 1);
-    for (const int a : {0, 45, 90}) { auto* k = new QToolButton; k->setText(QString::number(a) + deg); QObject::connect(k, &QToolButton::clicked, w, [b, a] { b->setValue(a); }); al->addWidget(k); }
-    form->addRow(Text::tr("B axis, main spindle"), angles);
-    form->addRow(Text::tr("Spindle direction"), rot);
-    form->addRow(Text::tr("Holder"), holder);
-    form->addRow(Text::tr("Tool material"), material);
-    form->addRow(Text::tr("Comment"), comment);
-    form->addRow(problem);
-    const auto read = [=] {
-        Tool n = t;
-        n.number = num_->value(); n.suffix = suffix->value(); n.name = name->text().toStdString(); n.kind = static_cast<ToolKind>(kinds->checkedId());
-        n.noseRadius = nose->value(); n.tipAngle = tip->value(); n.leadAngle = lead->value(); n.edgeLength = edge->value(); n.width = width->value();
-        n.diameter = dia->value(); n.pointAngle = point->value(); n.bAxis = b->value(); n.rotation = static_cast<Rotation>(rot->currentIndex());
-        n.holder = holder->text().toStdString(); n.material = material->text().toStdString(); n.comment = comment->text().toStdString();
-        return n;
-    };
-    const auto update = [=] {
-        const Tool n = read();
-        const bool drill = n.kind == ToolKind::Drill;
-        inserts->setEnabled(!drill && !n.groove());
-        form->setRowVisible(nose, !drill);
-        form->setRowVisible(tip, !drill && !n.groove());
-        form->setRowVisible(lead, !drill && !n.groove());
-        form->setRowVisible(width, n.groove());
-        form->setRowVisible(dia, drill);
-        form->setRowVisible(point, drill);
-        const std::string p = n.problem();
-        problem->setText(p.empty() ? QString() : coreText(p));
-        if (p.empty()) preview->setPixmap(toolIcon(n).pixmap(120, 120));
-    };
-    for (auto* s : {nose, tip, lead, edge, width, dia, point}) QObject::connect(s, &QDoubleSpinBox::valueChanged, w, update);
-    QObject::connect(kinds, &QButtonGroup::idClicked, w, update);
-    update();
-    return {w, read, [read] { const std::string p = read().problem(); return p.empty() ? QString() : coreText(p); }};
-}
-
 Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick) {
     auto* w = new QWidget;
     auto* outer = new QVBoxLayout(w);
@@ -373,14 +271,21 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     const bool shaped = op.process == Process::Rough || op.process == Process::Contour || op.process == Process::Groove;
     auto* g1 = group(Text::tr("Process"));
     auto* tool = new QComboBox;
-    for (const Tool& t : tools) tool->addItem(toolIcon(t), QStringLiteral("T%1.%2  %3").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')).arg(QString::fromStdString(t.name)));
-    tool->setCurrentIndex(op.toolId);
+    tool->setObjectName("tool");
+    for (int i = 0; i < static_cast<int>(tools.size()); ++i) {
+        const Tool& t = tools[static_cast<std::size_t>(i)];
+        if (i == op.toolId || toolFits(op.process, t)) tool->addItem(toolIcon(t), QStringLiteral("T%1.%2  %3").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')).arg(QString::fromStdString(t.name)), i);
+    }
+    tool->setCurrentIndex(std::max(0, tool->findData(op.toolId)));
+    const auto toolNow = [tools, tool] { return tools[static_cast<std::size_t>(std::clamp(tool->currentData().toInt(), 0, static_cast<int>(tools.size()) - 1))]; };
     auto* approach = new QComboBox;
     for (int i = 0; i < 3; ++i) approach->addItem(approachName(static_cast<Approach>(i)));
     approach->setCurrentIndex(static_cast<int>(op.approach));
     g1->addRow(Text::tr("Tool"), tool);
     g1->addRow(Text::tr("Spindle"), side);
     if (shaped) g1->addRow(Text::tr("Approach type"), approach);
+    // An inside tool can only work inside, and the other way round.
+    QObject::connect(tool, &QComboBox::currentIndexChanged, w, [=] { const bool in = toolNow().inside(); if (in != (approach->currentIndex() == static_cast<int>(Approach::Inside))) approach->setCurrentIndex(static_cast<int>(in ? Approach::Inside : Approach::Outside)); });
     g1->addRow(Text::tr("Comment"), comment);
     auto* depth = number(op.depthOfCut, 0.01, 100), *stock = number(op.finishStock, 0, 50), *xs = number(op.xStock * 2, 0, 50), *zs = number(op.zStock, 0, 50);
     auto* clr = number(op.clearance, 0.1, 100), *pull = number(op.pullOff, 0, 20), *peck = number(op.peck, 0, 500), *hole = number(op.depth, 0.1, 5000), *cut = number(op.cutOffX * 2, -10, 5000);
@@ -397,16 +302,98 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* major = number(op.threadDiameter, 0.1), *pitch = number(op.pitch, 0.05, 100), *tdepth = number(op.threadDepth, 0.01, 50), *first = number(op.firstCut, 0.01, 20), *allow = number(op.threadAllowance, 0, 5);
     auto* spring = integer(op.springPasses, 1, 20);
     auto* cycle = check(Text::tr("Use the thread cycle of the machine"), op.threadCycle);
+    auto* form = new QComboBox, *standard = new QComboBox, *infeed = new QComboBox;
+    auto* tpi = number(25.4 / op.pitch, 0.25, 200, Text::tr(" per inch"));
+    auto* starts = integer(op.threadStarts, 1, 12);
+    auto* runOut = number(op.threadRunOut, 0, 9.9, Text::tr(" × lead"), 1);
+    auto* fromShape = check(Text::tr("Diameter from the selected shape"), op.threadFromShape);
+    auto* passes = new QLabel;
     if (op.process == Process::Thread) {
-        auto* t = group(Text::tr("Thread"));
+        auto* box = new QGroupBox(Text::tr("Thread")); // on the left, or the window becomes too tall
+        auto* t = new QFormLayout(box);
+        left->addWidget(box);
+        form->setObjectName("form"); standard->setObjectName("standard"); major->setObjectName("threadDiameter"); pitch->setObjectName("pitch"); tdepth->setObjectName("threadDepth");
+        for (int i = 0; i < kThreadForms; ++i) form->addItem(threadIcon(static_cast<ThreadForm>(i)), coreText(threadShape(static_cast<ThreadForm>(i)).name));
+        form->setIconSize({44, 26});
+        form->setCurrentIndex(static_cast<int>(op.threadForm));
+        infeed->addItems({Text::tr("Along the flank"), Text::tr("Straight in")});
+        infeed->setCurrentIndex(op.flankInfeed ? 0 : 1);
+        standard->setMaxVisibleItems(24);
+        t->addRow(Text::tr("Thread form"), form);
+        t->addRow(Text::tr("Standard thread"), standard);
         t->addRow(Text::tr("Diameter (outside: major, inside: hole)"), major);
+        t->addRow(fromShape);
         t->addRow(Text::tr("Pitch"), pitch);
-        t->addRow(Text::tr("Thread depth (radius)"), tdepth);
+        t->addRow(Text::tr("Threads per inch"), tpi);
+        t->addRow(Text::tr("Number of starts"), starts);
+        auto* best = new QToolButton;
+        best->setText(Text::tr("Calculate"));
+        best->setToolTip(Text::tr("The depth for this thread and the nose radius of the chosen insert"));
+        t->addRow(Text::tr("Thread depth (radius)"), rowWidget({best, tdepth}));
         t->addRow(Text::tr("First cut (radius)"), first);
         t->addRow(Text::tr("Finishing allowance (radius)"), allow);
         t->addRow(Text::tr("Finishing passes"), spring);
+        t->addRow(Text::tr("Infeed"), infeed);
+        t->addRow(Text::tr("Run-out"), runOut);
         t->addRow(cycle);
-        QObject::connect(pitch, &QDoubleSpinBox::valueChanged, w, [=](double p) { tdepth->setValue(p * (tools[static_cast<std::size_t>(std::max(0, tool->currentIndex()))].inside() ? 0.5413 : 0.6134)); });
+        t->addRow(passes);
+        const auto formNow = [=] { return static_cast<ThreadForm>(form->currentIndex()); };
+        const auto count = [=] {
+            const double rough = std::max(first->value(), tdepth->value() - allow->value());
+            int n = std::max(1, spring->value());
+            for (int k = 1; k < 500 && first->value() * std::sqrt(k) < std::min(rough, tdepth->value()); ++k) ++n;
+            if (allow->value() > 0 && rough < tdepth->value()) ++n;
+            passes->setText(Text::tr("%1 passes").arg(n * starts->value()));
+        };
+        const auto fill = [=] { // the standard threads of this form
+            const QSignalBlocker quiet(standard);
+            const bool in = toolNow().inside();
+            standard->clear();
+            standard->addItem(Text::tr("Own measures"), -1);
+            const auto& all = threadSizes();
+            for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+                const ThreadSize& z = all[static_cast<std::size_t>(i)];
+                if (z.form != formNow() && !(formNow() == ThreadForm::MetricJ && z.form == ThreadForm::Metric)) continue;
+                standard->addItem(QString::fromStdString(z.name), i);
+                if (std::abs(z.pitch - pitch->value()) < 0.002 && std::abs(threadDiameterOf(z, in) - major->value()) < 0.002) standard->setCurrentIndex(standard->count() - 1);
+            }
+        };
+        const auto calculate = [=] {
+            const double d = std::round(threadDepthFor(formNow(), pitch->value(), toolNow().inside(), toolNow()) * 1000) / 1000;
+            tdepth->setValue(d);
+            first->setValue(std::round(firstCutFor(pitch->value(), d, allow->value()) * 100) / 100);
+            count();
+        };
+        QObject::connect(best, &QToolButton::clicked, w, calculate);
+        QObject::connect(form, &QComboBox::activated, w, [=] { fill(); calculate(); });
+        QObject::connect(standard, &QComboBox::activated, w, [=](int i) {
+            const int k = standard->itemData(i).toInt();
+            if (k < 0) return;
+            const ThreadSize& z = threadSizes()[static_cast<std::size_t>(k)];
+            major->setValue(threadDiameterOf(z, toolNow().inside()));
+            fromShape->setChecked(false);
+            pitch->setValue(z.pitch);
+            calculate();
+            const QSignalBlocker quiet(standard);
+            standard->setCurrentIndex(i);
+        });
+        QObject::connect(tool, &QComboBox::currentIndexChanged, w, [=] { // the same thread with another insert
+            const int k = standard->currentData().toInt();
+            if (k >= 0) major->setValue(threadDiameterOf(threadSizes()[static_cast<std::size_t>(k)], toolNow().inside()));
+            const Tool n = toolNow();
+            if (n.fullProfile) { form->setCurrentIndex(static_cast<int>(n.threadForm)); pitch->setValue(n.pitchMax); }
+            fill();
+            calculate();
+        });
+        QObject::connect(pitch, &QDoubleSpinBox::valueChanged, w, [=](double p) { { const QSignalBlocker quiet(tpi); tpi->setValue(25.4 / p); } fill(); calculate(); });
+        QObject::connect(tpi, &QDoubleSpinBox::valueChanged, w, [=](double n) { pitch->setValue(25.4 / n); });
+        QObject::connect(major, &QDoubleSpinBox::valueChanged, w, fill);
+        QObject::connect(fromShape, &QCheckBox::toggled, major, &QWidget::setDisabled);
+        major->setDisabled(op.threadFromShape);
+        for (auto* box : {tdepth, first, allow}) QObject::connect(box, &QDoubleSpinBox::valueChanged, w, count);
+        for (auto* box : {spring, starts}) QObject::connect(box, &QSpinBox::valueChanged, w, count);
+        fill();
+        count();
     }
 
     auto* g2 = group(Text::tr("Machining markers"));
@@ -464,7 +451,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         suggest(n, material);
         speed->setValue(n.cuttingSpeed);
         feed->setValue(n.feed);
-        const Tool& t = tools[static_cast<std::size_t>(std::max(0, tool->currentIndex()))];
+        const Tool t = toolNow();
         const double d = op.process == Process::Thread ? major->value() : t.kind == ToolKind::Drill ? t.diameter : 0;
         if (d > 0) rpm->setValue(std::min(4000.0, n.cuttingSpeed * 1000 / (std::numbers::pi * d)));
     });
@@ -478,9 +465,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     const auto read = [=] {
         Operation n = op;
         n.comment = comment->text().toStdString();
-        n.toolId = tool->currentIndex();
+        n.toolId = tool->currentData().toInt();
         n.side = static_cast<Side>(side->currentIndex());
-        n.approach = static_cast<Approach>(approach->currentIndex());
+        n.approach = shaped ? static_cast<Approach>(approach->currentIndex()) : op.process == Process::Thread ? (toolNow().inside() ? Approach::Inside : Approach::Outside) : op.approach;
         n.limits = {z0.value(), z1.value(), x0.value(), x1.value()};
         n.depthOfCut = depth->value(); n.finishStock = stock->value(); n.xStock = xs->value() / 2; n.zStock = zs->value();
         n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
@@ -490,6 +477,10 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         for (const Row& r : coolants) if (r.on->isChecked()) n.coolants.push_back({r.id, r.level ? r.level->currentData().toString().toStdString() : std::string()});
         n.threadDiameter = major->value(); n.pitch = pitch->value(); n.threadDepth = tdepth->value(); n.firstCut = first->value();
         n.threadAllowance = allow->value(); n.springPasses = spring->value(); n.threadCycle = cycle->isChecked();
+        if (op.process == Process::Thread) {
+            n.threadForm = static_cast<ThreadForm>(form->currentIndex()); n.threadStarts = starts->value(); n.threadRunOut = runOut->value();
+            n.flankInfeed = infeed->currentIndex() == 0; n.threadFromShape = fromShape->isChecked();
+        }
         return n;
     };
     left->addStretch(1);
