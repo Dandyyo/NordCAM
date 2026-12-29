@@ -55,6 +55,7 @@ struct Operation {
     std::vector<Segment> shapeArcs;
     std::vector<int> features;  // the geometry it came from
     Point markerA, markerB;     // machining markers on that geometry
+    bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
     // List and output
     int tile{0};
     int link{0};                // operations made by the same Do It

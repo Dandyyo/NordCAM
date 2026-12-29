@@ -34,6 +34,13 @@ public:
     void zoom(double factor);
     void setDrawing(bool on);            // clicks give points in the active plane
     [[nodiscard]] bool drawing() const { return drawing_; }
+    void setMeasuring(bool on) { measuring_ = on; } // clicks select what to measure; right-click and Esc end it
+    // The dimension follows the mouse as it will look; nullopt removes it.
+    void previewDimension(const std::optional<Dimension>& d);
+    std::function<std::optional<Measure>(const Dimension&)> measureOf;
+    std::function<QString(nc::Point)> coordinates; // shown at the mouse while drawing and measuring
+    std::function<const nc::Element*(int)> elementOf;
+    std::function<bool(QPoint)> overTrash;         // global position
     void setSnap(double grid) { grid_ = grid; }
     void setMulti(bool on) { multi_ = on; } // clicks add to the selection without Ctrl
     void setPreview(const std::vector<nc::Segment>& lines);
@@ -46,8 +53,8 @@ public:
         std::vector<TopoDS_Shape> shapes;  // from solids
         std::vector<Uid> bodies;
         std::vector<int> geometry;         // element ids, in the order they were clicked
-        int dimension{0};
-        [[nodiscard]] bool empty() const { return shapes.empty() && bodies.empty() && geometry.empty() && !dimension; }
+        std::vector<int> dimensions;
+        [[nodiscard]] bool empty() const { return shapes.empty() && bodies.empty() && geometry.empty() && dimensions.empty(); }
     };
     [[nodiscard]] Selection selection() const;
     void clearSelection();
@@ -59,6 +66,7 @@ public:
 signals:
     void pointClicked(nc::Point p);
     void drawingFinished();
+    void deletePressed();
     void cursorMoved(nc::Point p);
     void selectionChanged();
     void featureDoubleClicked(int id);
@@ -67,6 +75,7 @@ signals:
     void candidatePicked(int index);
     void markersMoved(nc::Point start, nc::Point end);
     void dimensionMoved(int id, nc::Point at);
+    void dimensionsDropped(const QList<int>& ids); // on the trash
     void filesDropped(const QStringList& files);
 
 protected:
@@ -89,6 +98,10 @@ private:
     void activate(const Object& o);
     void drawMarkers();
     void drawDimensions(const State& s);
+    void showDimension(const Dimension& d, const Measure& m, const nc::cad::Plane& plane, const Quantity_Color& c, std::vector<Object>& to);
+    void colourDimensions();
+    [[nodiscard]] int dimensionAt(QPoint px, bool lines) const;
+    void showCoordinates(std::optional<nc::Point> p);
     Object label(const QString& text, const gp_Pnt& at, const Quantity_Color& c, double height);
     [[nodiscard]] QPoint pixel(QPointF p) const;
     [[nodiscard]] QPoint pixel(const gp_Pnt& p) const;
@@ -108,8 +121,11 @@ private:
     Handle(AIS_RubberBand) band_;
     nc::cad::Plane plane_;
     std::vector<nc::Point> snaps_;
-    std::vector<Dimension> dims_;
-    int dimension_{0}, activePlane_{0};
+    struct ShownDim { Dimension d; Measure m; nc::cad::Plane plane; std::vector<Object> objects; };
+    std::vector<ShownDim> dims_;        // the visible ones
+    std::vector<int> dimPicked_;
+    int dragged_{0}, activePlane_{0};
+    std::vector<Object> coordinate_;
     std::optional<nc::Point> moved_;
     nc::Profile markerShape_;
     std::array<nc::Point, 2> marker_{};
@@ -117,7 +133,7 @@ private:
     double markerLength_{0};
     enum class Drag { None, Start, End, Dimension } drag_{Drag::None};
     PickMode mode_{PickMode::Faces};
-    bool bodiesVisible_{true}, drawing_{false}, first_{true}, labels_{false}, multi_{false}, doubled_{false};
+    bool bodiesVisible_{true}, drawing_{false}, first_{true}, labels_{false}, multi_{false}, doubled_{false}, measuring_{false}, onWhite_{false};
     double grid_{0.5};
     QPoint last_, pressed_;
 };

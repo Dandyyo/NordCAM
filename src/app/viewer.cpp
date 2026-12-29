@@ -155,6 +155,7 @@ Viewer::Object Viewer::label(const QString& text, const gp_Pnt& at, const Quanti
     l->SetPosition(at);
     l->SetColor(c);
     l->SetHeight(height);
+    l->SetFont(Font_NOF_SANS_SERIF);
     l->SetZLayer(Graphic3d_ZLayerId_Topmost);
     context_->Display(l, 0, -1, false);
     return l;
@@ -247,30 +248,79 @@ void Viewer::show(const State& s) {
     std::vector<int> still;
     for (const int id : keepGeometry) if (const Element* e = s.sketch.find(id); e && e->group == s.activeGroup) still.push_back(id);
     if (!still.empty()) select(still, true);
-    dims_ = s.dimensions;
     activePlane_ = s.activePlane;
-    if (std::ranges::none_of(dims_, [this](const Dimension& d) { return d.id == dimension_; })) dimension_ = 0;
     drawDimensions(s);
     if (first_ && !(bodies_.empty() && geometry_.empty())) { first_ = false; fitAll(); }
     view_->Redraw();
     emit selectionChanged();
 }
 void Viewer::drawDimensions(const State& s) {
-    for (const Dimension& d : dims_) {
+    dims_.clear();
+    for (const Dimension& d : s.dimensions) {
         const Workgroup* g = s.group(d.group);
         const auto m = measure(s, d);
-        if (!g || !g->visible || !m) continue;
-        const cad::Plane& p = s.planes[static_cast<std::size_t>(d.plane)];
-        const Quantity_Color c = d.id == dimension_ ? rgb(255, 90, 215) : rgb(225, 232, 240);
-        Handle(Primitives) o = new Primitives;
-        Primitives::Lines l{{}, c, Aspect_TOL_SOLID, 1.0};
-        for (const Segment& q : m->lines) { l.points.push_back(p.at(q.a)); l.points.push_back(p.at(q.b)); }
-        o->lines = {std::move(l)};
-        o->SetZLayer(Graphic3d_ZLayerId_Top);
-        context_->Display(o, 0, -1, false);
-        dimensions_.push_back(o);
-        dimensions_.push_back(label(m->text, p.at(d.at), c, 16));
+        if (g && g->visible && m) dims_.push_back({d, *m, s.planes[static_cast<std::size_t>(d.plane)], {}});
     }
+    std::erase_if(dimPicked_, [this](int id) { return std::ranges::none_of(dims_, [id](const ShownDim& d) { return d.d.id == id; }); });
+    colourDimensions();
+}
+void Viewer::colourDimensions() {
+    clear(dimensions_);
+    for (ShownDim& d : dims_) {
+        d.objects.clear();
+        const bool chosen = std::ranges::find(dimPicked_, d.d.id) != dimPicked_.end();
+        showDimension(d.d, d.m, d.plane, onWhite_ ? rgb(0, 0, 0) : chosen ? rgb(255, 90, 215) : rgb(225, 232, 240), d.objects);
+        dimensions_.insert(dimensions_.end(), d.objects.begin(), d.objects.end());
+    }
+}
+void Viewer::showDimension(const Dimension& d, const Measure& m, const cad::Plane& p, const Quantity_Color& c, std::vector<Object>& to) {
+    Handle(Primitives) o = new Primitives;
+    Primitives::Lines l{{}, c, Aspect_TOL_SOLID, 1.0};
+    for (const Segment& q : m.lines) { l.points.push_back(p.at(q.a)); l.points.push_back(p.at(q.b)); }
+    o->lines = {std::move(l)};
+    o->SetZLayer(Graphic3d_ZLayerId_Top);
+    context_->Display(o, 0, -1, false);
+    to.push_back(o);
+    const Object t = label(m.text, p.at(d.at), c, 18);
+    // On a patch of background, so that the line does not run through the number.
+    Handle(AIS_TextLabel)::DownCast(t)->SetDisplayType(Aspect_TODT_SUBTITLE);
+    Handle(AIS_TextLabel)::DownCast(t)->SetColorSubTitle(onWhite_ ? rgb(255, 255, 255) : rgb(32, 70, 114));
+    Handle(AIS_TextLabel)::DownCast(t)->SetHJustification(Graphic3d_HTA_CENTER);
+    Handle(AIS_TextLabel)::DownCast(t)->SetVJustification(Graphic3d_VTA_CENTER);
+    context_->Redisplay(t, false);
+    to.push_back(t);
+}
+void Viewer::previewDimension(const std::optional<Dimension>& d) {
+    clear(preview_);
+    if (d && measureOf) if (const auto m = measureOf(*d)) showDimension(*d, *m, plane_, rgb(120, 255, 140), preview_);
+    view_->Redraw();
+}
+// The text is the handle, with some room around it; the lines can be used as well when nothing else is there.
+int Viewer::dimensionAt(QPoint px, bool lines) const {
+    for (auto it = dims_.rbegin(); it != dims_.rend(); ++it) {
+        const QPoint at = pixel(it->plane.at(it->d.at));
+        const int half = static_cast<int>(it->m.text.size()) * 6 + 10;
+        if (QRect(at.x() - half, at.y() - 18, 2 * half, 36).contains(px)) return it->d.id;
+    }
+    if (lines) for (const ShownDim& d : dims_) for (const Segment& s : d.m.lines) {
+        const QPointF a = pixel(d.plane.at(s.a)), b = pixel(d.plane.at(s.b)), u = b - a, q = QPointF(px) - a;
+        const double n = QPointF::dotProduct(u, u), t = n > 0 ? std::clamp(QPointF::dotProduct(q, u) / n, 0.0, 1.0) : 0.0;
+        const QPointF off = q - u * t;
+        if (std::hypot(off.x(), off.y()) < 6) return d.d.id;
+    }
+    return 0;
+}
+// The coordinates stand beside the mouse, where one is looking.
+void Viewer::showCoordinates(std::optional<Point> p) {
+    if (!p && coordinate_.empty()) return;
+    clear(coordinate_);
+    if (p && coordinates) {
+        const auto cam = view_->Camera();
+        const gp_Dir up = cam->Up(), right = cam->Direction().Crossed(up);
+        const double k = view_->Convert(14);
+        coordinate_.push_back(label(coordinates(*p), plane_.at(*p).Translated(gp_Vec(right) * k + gp_Vec(up) * k), rgb(255, 240, 150), 18));
+    }
+    view_->Redraw();
 }
 void Viewer::setPreview(const std::vector<Segment>& lines) {
     if (preview_.empty() && lines.empty()) return;
@@ -449,7 +499,11 @@ void Viewer::fitAll() {
     view_->Redraw();
 }
 void Viewer::zoom(double f) { view_->SetZoom(f); view_->Redraw(); }
-void Viewer::setDrawing(bool on) { drawing_ = on; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); }
+void Viewer::setDrawing(bool on) {
+    drawing_ = on;
+    if (!on) showCoordinates({});
+    setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+}
 
 std::optional<Point> Viewer::inPlane(QPoint px, bool snap, const cad::Plane& plane) const {
     double x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 0;
@@ -472,7 +526,7 @@ std::optional<Point> Viewer::inPlane(QPoint px, bool snap, const cad::Plane& pla
 Viewer::Selection Viewer::selection() const {
     Selection out;
     out.geometry = picked_;
-    out.dimension = dimension_;
+    out.dimensions = dimPicked_;
     for (context_->InitSelected(); context_->MoreSelected(); context_->NextSelected()) {
         const auto o = context_->SelectedInteractive();
         if (o.IsNull()) continue;
@@ -485,7 +539,7 @@ Viewer::Selection Viewer::selection() const {
 }
 void Viewer::clearSelection() {
     picked_.clear();
-    dimension_ = 0;
+    if (!dimPicked_.empty()) { dimPicked_.clear(); colourDimensions(); }
     context_->ClearSelected(true);
     emit selectionChanged();
 }
@@ -512,10 +566,12 @@ void Viewer::selectBodies(const std::vector<Uid>& uids) {
     emit selectionChanged();
 }
 bool Viewer::saveImage(const QString& file, bool onWhite) {
+    onWhite_ = onWhite;
+    if (onWhite) colourDimensions();
     if (onWhite) { view_->SetBgGradientColors(rgb(255, 255, 255), rgb(255, 255, 255), Aspect_GFM_NONE); view_->SetBackgroundColor(rgb(255, 255, 255)); }
     view_->Redraw();
     const bool ok = view_->Dump(file.toUtf8().constData());
-    if (onWhite) { view_->SetBgGradientColors(rgb(20, 48, 88), rgb(44, 92, 140), Aspect_GFM_VER); view_->Redraw(); }
+    if (onWhite) { view_->SetBgGradientColors(rgb(20, 48, 88), rgb(44, 92, 140), Aspect_GFM_VER); onWhite_ = false; colourDimensions(); view_->Redraw(); }
     return ok;
 }
 
@@ -545,7 +601,10 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
     // The end marker is drawn on top of the start marker.
     if (!markerShape_.empty() && close(markerAt(marker_[1]), 16)) drag_ = Drag::End;
     else if (!markerShape_.empty() && close(markerAt(marker_[0]), 16)) drag_ = Drag::Start;
-    else for (const Dimension& d : dims_) if (d.plane == activePlane_ && close(plane_.at(d.at), 22)) { drag_ = Drag::Dimension; dimension_ = d.id; moved_.reset(); }
+    else if (!measuring_) {
+        detect(pressed_);
+        if (const int id = dimensionAt(pressed_, !context_->HasDetected())) { drag_ = Drag::Dimension; dragged_ = id; moved_.reset(); }
+    }
 }
 void Viewer::mouseMoveEvent(QMouseEvent* e) {
     const QPoint p = pixel(e->position());
@@ -560,7 +619,16 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
             drawMarkers();
         }
     } else if (drag_ == Drag::Dimension) {
-        if (here && (p - pressed_).manhattanLength() > 6) { moved_ = here; setPreview({{*here + Point{-1, 0}, *here + Point{1, 0}, {}, false}, {*here + Point{0, -1}, *here + Point{0, 1}, {}, false}}); }
+        const auto d = std::ranges::find(dims_, dragged_, [](const ShownDim& o) { return o.d.id; });
+        if (here && d != dims_.end() && d->d.plane == activePlane_ && (moved_ || (p - pressed_).manhattanLength() > 6)) {
+            if (!moved_) for (const auto& o : d->objects) context_->Erase(o, false);
+            moved_ = here;
+            Dimension now = d->d;
+            now.at = *here;
+            previewDimension(now);
+            showCoordinates(here);
+            setCursor(overTrash && overTrash(e->globalPosition().toPoint()) ? Qt::ForbiddenCursor : Qt::SizeAllCursor);
+        }
     } else if (e->buttons() & Qt::LeftButton) {
         if (!drawing_ && answers_.empty() && (p - pressed_).manhattanLength() >= 6) {
             int w = 0, h = 0;
@@ -572,6 +640,14 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
     } else {
         detect(p);
         view_->RedrawImmediate();
+        if (drawing_) showCoordinates(here);
+        else {
+            // Points tell where they are before they are clicked.
+            const Element* at = nullptr;
+            if (const auto g = context_->HasDetected() ? geoIndex_.find(context_->DetectedInteractive().get()) : geoIndex_.end(); g != geoIndex_.end() && elementOf) at = elementOf(g->second);
+            showCoordinates(at && at->kind == Kind::Point ? std::optional(at->p) : std::nullopt);
+            setCursor(!measuring_ && dimensionAt(p, !context_->HasDetected()) ? Qt::SizeAllCursor : measuring_ ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        }
     }
     last_ = p;
     if (here) emit cursorMoved(*here);
@@ -581,7 +657,20 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     const bool click = (p - pressed_).manhattanLength() < 6;
     if (context_->IsDisplayed(band_)) context_->Remove(band_, false);
     if (doubled_) { doubled_ = false; return; } // the second release of a double click
-    if (e->button() == Qt::RightButton && click) { if (drawing_) emit drawingFinished(); else emit menuRequested(e->globalPosition().toPoint()); return; }
+    if (e->button() == Qt::RightButton && click) {
+        if (drawing_ || measuring_) { emit drawingFinished(); return; }
+        detect(p);
+        if (const int id = dimensionAt(p, !context_->HasDetected()); id && std::ranges::find(dimPicked_, id) == dimPicked_.end()) { // the menu is for what was clicked
+            picked_.clear();
+            context_->ClearSelected(false);
+            dimPicked_ = {id};
+            colourDimensions();
+            view_->Redraw();
+            emit selectionChanged();
+        }
+        emit menuRequested(e->globalPosition().toPoint());
+        return;
+    }
     if (e->button() != Qt::LeftButton) return;
     if (drawing_) { if (const auto q = inPlane(p, true, plane_)) emit pointClicked(*q); return; }
     if (!answers_.empty()) {
@@ -595,12 +684,29 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     const Drag was = std::exchange(drag_, Drag::None);
     if (was == Drag::Start || was == Drag::End) { emit markersMoved(marker_[0], marker_[1]); return; }
     if (was == Drag::Dimension) {
-        setPreview({});
-        if (moved_) emit dimensionMoved(dimension_, *moved_); else emit selectionChanged();
+        const int id = dragged_;
+        const auto to = std::exchange(moved_, std::nullopt);
+        previewDimension({});
+        showCoordinates({});
+        setCursor(Qt::ArrowCursor);
+        if (to && overTrash && overTrash(e->globalPosition().toPoint())) {
+            QList<int> ids{id};
+            if (std::ranges::find(dimPicked_, id) != dimPicked_.end()) ids = QList<int>(dimPicked_.begin(), dimPicked_.end());
+            colourDimensions(); // it was hidden while it was dragged
+            emit dimensionsDropped(ids);
+        } else if (to) emit dimensionMoved(id, *to);
+        else {
+            const bool more = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier), had = std::ranges::find(dimPicked_, id) != dimPicked_.end();
+            if (!more) { picked_.clear(); context_->ClearSelected(false); dimPicked_.clear(); }
+            if (more && had) std::erase(dimPicked_, id); else dimPicked_.push_back(id);
+            colourDimensions();
+            view_->Redraw();
+            emit selectionChanged();
+        }
         return;
     }
-    dimension_ = 0;
     const bool add = multi_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
+    if (!add && !dimPicked_.empty()) { dimPicked_.clear(); colourDimensions(); }
     const auto scheme = add ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace;
     if (click) {
         detect(p);
@@ -608,6 +714,9 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         if (context_->HasDetected() || !multi_) context_->SelectDetected(scheme);
     } else {
         context_->SelectRectangle(Graphic3d_Vec2i(std::min(p.x(), pressed_.x()), std::min(p.y(), pressed_.y())), Graphic3d_Vec2i(std::max(p.x(), pressed_.x()), std::max(p.y(), pressed_.y())), view_, scheme);
+        const QRect box = QRect(pressed_, p).normalized();
+        for (const ShownDim& d : dims_) if (box.contains(pixel(d.plane.at(d.d.at))) && std::ranges::find(dimPicked_, d.d.id) == dimPicked_.end()) dimPicked_.push_back(d.d.id);
+        colourDimensions();
     }
     std::vector<int> now;
     for (context_->InitSelected(); context_->MoreSelected(); context_->NextSelected()) if (const auto g = geoIndex_.find(context_->SelectedInteractive().get()); g != geoIndex_.end()) now.push_back(g->second);
@@ -634,8 +743,9 @@ void Viewer::wheelEvent(QWheelEvent* e) {
     view_->ZoomAtPoint(0, 0, d * 2, 0);
 }
 void Viewer::keyPressEvent(QKeyEvent* e) {
-    if (e->key() == Qt::Key_Escape && drawing_) emit drawingFinished();
+    if (e->key() == Qt::Key_Escape && (drawing_ || measuring_)) emit drawingFinished();
     else if (e->key() == Qt::Key_Escape && !selection().empty()) clearSelection();
+    else if (e->key() == Qt::Key_Delete && !selection().empty()) emit deletePressed();
     else QWidget::keyPressEvent(e);
 }
 void Viewer::dragEnterEvent(QDragEnterEvent* e) { if (e->mimeData()->hasUrls()) e->acceptProposedAction(); }

@@ -166,7 +166,8 @@ private:
     QTimer timer_;
     bool balloons_{false}, committing_{false}, calculated_{false}, loading_{false};
 
-    nc::Point markerA_, markerB_;       // on markerShape_, in the frame of its spindle
+    std::array<std::pair<nc::Point, nc::Point>, 2> markers_; // on markerShape_, in the frame of its spindle; [1] is for facing
+    bool markerFace_{false};
     nc::Profile markerShape_;
     nc::Side markerSide_{nc::Side::Main};
     std::vector<int> markerFeatures_;

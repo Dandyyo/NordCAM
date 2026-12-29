@@ -165,13 +165,22 @@ GeometryUi::GeometryUi(Document& doc, Viewer* viewer, QWidget* owner) : QObject(
         std::vector<Point> pts;
         for (const Element& e : picked().points) pts.push_back(e.p);
         form_->offerPoints(pts);
+        if (measure_ && placing_.empty()) measureSelection();
     });
+    viewer_->measureOf = [this](const Dimension& d) { return measure(doc_.state(), d); };
+    viewer_->elementOf = [this](int id) { return doc_.state().sketch.find(id); };
+    viewer_->coordinates = [this](Point p) { return h() + " " + num(p.z) + "   " + (doc_.state().lathe() ? doc_.state().setup.diameters ? QStringLiteral("X ⌀") : QStringLiteral("X R") : QStringLiteral("V ")) + num(p.x * doc_.state().vScale()); };
+    connect(dims_, &Palette::closed, this, &GeometryUi::stopMeasuring);
+    connect(dims_, &Palette::escaped, this, &GeometryUi::stopMeasuring);
     connect(viewer_, &Viewer::pointClicked, this, &GeometryUi::click);
     connect(viewer_, &Viewer::drawingFinished, this, [this] {
+        if (measure_) return stopMeasuring();
         finishDraw();
         startDraw(Draw::None); // clicks select again
     });
-    connect(viewer_, &Viewer::cursorMoved, this, [this](Point p) { if (draw_ != Draw::None && !clicked_.empty()) viewer_->setPreview(drawn(p)); });
+    connect(viewer_, &Viewer::cursorMoved, this, [this](Point p) {
+        if (!placing_.empty()) { Dimension d = placing_.front(); d.at = p; viewer_->previewDimension(d); return; }
+        if (draw_ != Draw::None && !clicked_.empty()) viewer_->setPreview(drawn(p)); });
     connect(viewer_, &Viewer::candidatePicked, this, [this](int i) {
         if (!several_) std::fill(chosen_.begin(), chosen_.end(), false);
         chosen_[static_cast<std::size_t>(i)] = !chosen_[static_cast<std::size_t>(i)];
@@ -293,6 +302,7 @@ void GeometryUi::change(const QString& what, const std::function<void(Element&)>
 }
 
 void GeometryUi::back() {
+    stopMeasuring();
     startDraw(Draw::None);
     viewer_->setMulti(false);
     for (auto& [n, p] : subs_) p->close();
@@ -400,6 +410,7 @@ bool GeometryUi::take(Take how) {
 }
 
 void GeometryUi::startDraw(Draw d) {
+    if (d != Draw::None) stopMeasuring();
     draw_ = d;
     clicked_.clear();
     viewer_->setPreview({});
@@ -431,6 +442,7 @@ std::vector<Segment> GeometryUi::drawn(std::optional<Point> cursor) const {
     return out;
 }
 void GeometryUi::click(Point p) {
+    if (!placing_.empty()) return placeDimension(p);
     if (draw_ == Draw::None) return;
     if (draw_ == Draw::Point) { report(edit(tr("Point"), [&](State& s) { s.pen().point(p); return QString(); })); return; }
     if (!clicked_.empty() && distance(clicked_.back(), p) < 1e-6) return;
@@ -454,7 +466,8 @@ void GeometryUi::finishDraw() {
     }));
 }
 
-void GeometryUi::addDimension(DimKind k) {
+// What can be measured in the selection.
+std::vector<Dimension> GeometryUi::dimensionsFor(DimKind k) const {
     const Picked p = picked();
     std::vector<Dimension> made;
     const auto add = [&](int a, int b, Point at) { made.push_back({0, k, {a, b}, at, {}, 0, 0}); };
@@ -464,13 +477,7 @@ void GeometryUi::addDimension(DimKind k) {
         add(a.id, b.id, k == DimKind::Horizontal ? Point{m.z, std::max(a.p.x, b.p.x) + off} : k == DimKind::Vertical ? Point{std::max(a.p.z, b.p.z) + off, m.x} : m + Point{-d.x / l, d.z / l} * off);
     };
     switch (k) {
-    case DimKind::Text: {
-        openForm({tr("Text"), {"P"}, false, {{Field::Text, "text", tr("Text")}}, [this](const Input& in) {
-            if (in.text("text").isEmpty()) return tr("Type the text.");
-            return edit(tr("Dimension"), [&](State& s) { int id = 1; for (const Dimension& d : s.dimensions) id = std::max(id, d.id + 1); s.dimensions.push_back({id, DimKind::Text, {}, in.points[0], in.text("text"), s.activeGroup, s.activePlane}); return QString(); });
-        }});
-        return;
-    }
+    case DimKind::Text: break;
     case DimKind::Aligned: case DimKind::Horizontal: case DimKind::Vertical:
         for (std::size_t i = 1; i < p.points.size(); i += manyDims_ ? 1 : 2) between(p.points[i - 1], p.points[i]);
         for (const Element& l : p.lines) if (doc_.state().sketch.trimmed(l.id)) {
@@ -489,13 +496,78 @@ void GeometryUi::addDimension(DimKind k) {
     case DimKind::Angle: if (p.lines.size() == 2) { const auto x = intersections(p.lines[0], p.lines[1]); if (!x.empty()) add(p.lines[0].id, p.lines[1].id, x[0] + (p.lines[0].dir() + p.lines[1].dir()) * 10); } break;
     case DimKind::AngleToH: case DimKind::AngleToV: for (const Element& e : p.lines) add(e.id, 0, e.p + Point{12, 6}); break;
     }
-    if (made.empty()) return report(tr("Select the points, lines or arcs to measure first."));
+    return made;
+}
+void GeometryUi::storeDimensions(std::vector<Dimension> made) {
     report(edit(tr("Dimension"), [&](State& s) {
         int id = 0;
         for (const Dimension& d : s.dimensions) id = std::max(id, d.id);
         for (Dimension d : made) { d.id = ++id; d.group = s.activeGroup; d.plane = s.activePlane; s.dimensions.push_back(d); }
         return QString();
     }));
+}
+// With something selected it is measured at once. Otherwise the function stays on, and measures what is clicked.
+void GeometryUi::addDimension(DimKind k) {
+    const bool again = measure_ == k;
+    stopMeasuring();
+    if (again) return;
+    if (k == DimKind::Text) {
+        openForm({tr("Text"), {"P"}, false, {{Field::Text, "text", tr("Text")}}, [this](const Input& in) {
+            if (in.text("text").isEmpty()) return tr("Type the text.");
+            return edit(tr("Dimension"), [&](State& s) { int id = 1; for (const Dimension& d : s.dimensions) id = std::max(id, d.id + 1); s.dimensions.push_back({id, DimKind::Text, {}, in.points[0], in.text("text"), s.activeGroup, s.activePlane}); return QString(); });
+        }});
+        return;
+    }
+    if (auto made = dimensionsFor(k); !made.empty()) return storeDimensions(std::move(made));
+    back();
+    viewer_->clearSelection();
+    measure_ = k;
+    viewer_->setMulti(true);
+    viewer_->setMeasuring(true);
+    dimButtons_[k]->setChecked(true);
+    askForMeasure();
+}
+void GeometryUi::askForMeasure() {
+    const Picked p = picked();
+    const QString t = !measure_ ? tr("Choose a function and click what to measure, or select first.")
+        : !placing_.empty() ? tr("Move the mouse and click where the dimension shall stand.")
+        : *measure_ == DimKind::Radius || *measure_ == DimKind::Diameter ? tr("Click a circle or an arc.")
+        : *measure_ == DimKind::Angle ? (p.lines.empty() ? tr("Click the first line.") : tr("Click the second line."))
+        : *measure_ == DimKind::AngleToH || *measure_ == DimKind::AngleToV ? tr("Click a line.")
+        : *measure_ == DimKind::FromOriginH || *measure_ == DimKind::FromOriginV || *measure_ == DimKind::Point ? tr("Click a point.")
+        : !p.lines.empty() && p.points.empty() ? tr("This line has no ends. Click two points instead.")
+        : p.points.empty() ? tr("Click two points, or a line with two ends.") : tr("Click the second point.");
+    dimHint_->setText(measure_ ? t + " " + tr("Right-click or Esc ends.") : t);
+}
+void GeometryUi::measureSelection() {
+    auto made = dimensionsFor(*measure_);
+    if (made.empty()) return askForMeasure();
+    placing_ = {made.front()};
+    placing_[0].plane = doc_.state().activePlane;
+    viewer_->clearSelection();
+    viewer_->setDrawing(true);
+    viewer_->previewDimension(placing_[0]);
+    askForMeasure();
+}
+void GeometryUi::placeDimension(Point p) {
+    auto made = std::exchange(placing_, {});
+    made[0].at = p;
+    viewer_->setDrawing(false);
+    viewer_->previewDimension({});
+    storeDimensions(std::move(made));
+    askForMeasure(); // ready for the next one
+}
+void GeometryUi::stopMeasuring() {
+    if (!measure_) return;
+    dimButtons_[*measure_]->setChecked(false);
+    measure_.reset();
+    placing_.clear();
+    viewer_->setMeasuring(false);
+    viewer_->setMulti(false);
+    viewer_->setDrawing(false);
+    viewer_->previewDimension({});
+    viewer_->clearSelection();
+    askForMeasure();
 }
 
 void GeometryUi::show(const QString& tool, Form f) { form_->setProperty("tool", tool); openForm(f); }
@@ -880,8 +952,10 @@ void GeometryUi::build() {
         {"dim_radius", tr("Radius"), DimKind::Radius}, {"dim_diameter", tr("Diameter"), DimKind::Diameter}, {"dim_ah", tr("Angle to the horizontal axis"), DimKind::AngleToH}, {"dim_av", tr("Angle to the vertical axis"), DimKind::AngleToV}};
     int i = 0;
     for (const auto& [name, label, kind] : kinds) {
-        auto* b = iconButton(uiIcon(name), label, tr("Select what to measure first. The text can be dragged to a better place."));
-        connect(b, &QToolButton::clicked, this, [this, kind] { addDimension(kind); });
+        auto* b = iconButton(uiIcon(name), label, tr("Click the function and then what to measure, or select first. Drag the text to move it, or onto the trash to delete it."));
+        b->setCheckable(true);
+        dimButtons_[kind] = b;
+        connect(b, &QToolButton::clicked, this, [this, b, kind] { b->setChecked(false); addDimension(kind); });
         tools_[name] = [this, kind] { addDimension(kind); };
         grid->addWidget(b, i / 6, i % 6);
         ++i;
@@ -890,6 +964,11 @@ void GeometryUi::build() {
     auto* many = new QCheckBox(tr("From point to point through the whole selection"));
     connect(many, &QCheckBox::toggled, this, [this](bool on) { manyDims_ = on; });
     dims_->body()->addWidget(many);
+    dimHint_ = new QLabel;
+    dimHint_->setWordWrap(true);
+    dimHint_->setMinimumHeight(2 * dimHint_->fontMetrics().lineSpacing());
+    dims_->body()->addWidget(dimHint_);
+    askForMeasure();
 }
 
 // ---- Geometry Expert ------------------------------------------------------------

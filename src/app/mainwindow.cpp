@@ -86,7 +86,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     info_ = new QLabel;
     hint_ = new QLabel;
     auto* trash = new Trash;
-    setBalloon(trash, tr("<b>Trash</b><br>Drag tools, processes or operations here to delete them."));
+    setBalloon(trash, tr("<b>Trash</b><br>Drag tools, processes, operations or dimensions here to delete them."));
     trash->setToolTip(tr("Trash"));
     connect(trash, &Trash::dropped, this, &MainWindow::deleteTiles);
     statusBar()->addWidget(hint_);
@@ -103,7 +103,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     });
     connect(viewer_, &Viewer::selectionChanged, this, [this] {
         const auto s = viewer_->selection();
-        const auto n = s.shapes.size() + s.geometry.size();
+        const auto n = s.shapes.size() + s.geometry.size() + s.dimensions.size();
         QString t = n ? tr("%1 selected").arg(n) : QString();
         if (s.geometry.size() == 1 && s.shapes.empty()) if (const Element* e = doc_.state().sketch.find(s.geometry[0])) {
             const double k = doc_.state().vScale();
@@ -117,8 +117,11 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(viewer_, &Viewer::featureDoubleClicked, geometry_, &GeometryUi::selectShape);
     connect(viewer_, &Viewer::bodyDoubleClicked, this, [this](int uid) { doc_.edit(tr("Put in the bag"), [uid](State& s) { for (Body& b : s.bodies) if (b.uid == uid) b.visible = false; }); });
     connect(viewer_, &Viewer::menuRequested, this, &MainWindow::workspaceMenu);
-    connect(viewer_, &Viewer::markersMoved, this, [this](Point a, Point b) { markerA_ = a; markerB_ = b; });
+    connect(viewer_, &Viewer::markersMoved, this, [this](Point a, Point b) { markers_[markerFace_] = {a, b}; });
     connect(viewer_, &Viewer::dimensionMoved, this, [this](int id, Point at) { doc_.edit(tr("Move dimension"), [&](State& s) { for (Dimension& d : s.dimensions) if (d.id == id) d.at = at; }); });
+    connect(viewer_, &Viewer::deletePressed, this, &MainWindow::deleteSelected, Qt::QueuedConnection);
+    viewer_->overTrash = [trash](QPoint p) { return trash->rect().adjusted(-12, -12, 12, 12).contains(trash->mapFromGlobal(p)); };
+    connect(viewer_, &Viewer::dimensionsDropped, this, [this](const QList<int>& ids) { doc_.edit(tr("Delete"), [&](State& s) { std::erase_if(s.dimensions, [&](const Dimension& d) { return ids.contains(d.id); }); }); });
     connect(viewer_, &Viewer::filesDropped, this, [this](const QStringList& files) { for (const QString& f : files) if (!f.endsWith(".ncam", Qt::CaseInsensitive) || confirmDiscard()) openPath(f); });
     connect(&doc_, &Document::changed, this, &MainWindow::refresh);
     connect(&watcher_, &QFutureWatcherBase::finished, this, [this] {
@@ -938,7 +941,7 @@ void MainWindow::deleteSelected() {
     doc_.edit(tr("Delete"), [&](State& s) {
         s.sketch.erase(sel.geometry);
         for (const Uid u : sel.bodies) s.removeBody(u);
-        if (sel.dimension) std::erase_if(s.dimensions, [&](const Dimension& d) { return d.id == sel.dimension; });
+        std::erase_if(s.dimensions, [&](const Dimension& d) { return std::ranges::find(sel.dimensions, d.id) != sel.dimensions.end(); });
     });
 }
 void MainWindow::toolMenu(int tile, QPoint at) {
@@ -1161,12 +1164,18 @@ void MainWindow::updateMarkers() {
     Profile shape;
     if (!features.empty()) if (auto r = latheProfile(s, features, p->op.side)) shape = cuttingLine(std::move(*r), p->op.approach == Approach::Inside);
     if (shape.empty()) { markerShape_.clear(); markerFeatures_.clear(); viewer_->setMarkers({}, {}, {}, false, 0); return; }
-    if (features != markerFeatures_ || p->op.side != markerSide_ || markerShape_.empty()) { markerA_ = shape.front().a; markerB_ = shape.back().b; }
-    else { markerA_ = nearest(shape, markerA_).p; markerB_ = nearest(shape, markerB_).p; }
+    const bool same = features == markerFeatures_ && p->op.side == markerSide_ && !markerShape_.empty();
+    // Facing has markers of its own, so that turning the whole shape does not move them.
+    for (const bool face : {false, true}) {
+        auto& m = markers_[face];
+        if (same) m = {nearest(shape, m.first).p, nearest(shape, m.second).p};
+        else m = defaultMarkers(shape, face ? Approach::Face : Approach::Outside);
+    }
+    markerFace_ = p->op.approach == Approach::Face;
     markerShape_ = shape;
     markerFeatures_ = features;
     markerSide_ = p->op.side;
-    viewer_->setMarkers(shape, markerA_, markerB_, p->op.side == Side::Sub, s.setup.partLength);
+    viewer_->setMarkers(shape, markers_[markerFace_].first, markers_[markerFace_].second, p->op.side == Side::Sub, s.setup.partLength);
 }
 bool MainWindow::doIt(bool redo) {
     commitForms();
@@ -1192,20 +1201,21 @@ bool MainWindow::doIt(bool redo) {
         o.features.clear();
         o.shape.clear();
         o.shapeArcs.clear();
+        o.endByMarker = false;
         if (!features.empty() && (cutsShape(o.process) || o.process == Process::Thread)) {
             const auto r = latheProfile(n, features, o.side);
             if (!r) { error(r.error()); return false; }
             const Profile whole = cuttingLine(*r, o.approach == Approach::Inside);
             // Markers belong to one spindle; a process on the other one takes the whole shape.
             const bool mine = o.side == markerSide_ && !markerShape_.empty();
-            o.markerA = mine ? markerA_ : whole.front().a;
-            o.markerB = mine ? markerB_ : whole.back().b;
+            std::tie(o.markerA, o.markerB) = mine ? markers_[o.approach == Approach::Face] : defaultMarkers(whole, o.approach);
             o.features = features;
             if (cutsShape(o.process)) {
                 if (const auto e = refreshShape(n, o); !e.empty()) { error(e); return false; }
                 const Limits l = limitsBetween(whole, o.markerA, o.markerB, o.approach);
                 // Limits typed in the process come before the markers.
                 if (!o.limits.zStart) o.limits.zStart = l.zStart;
+                o.endByMarker = !o.limits.zEnd;
                 if (!o.limits.zEnd) o.limits.zEnd = l.zEnd;
                 if (!o.limits.xMin) o.limits.xMin = l.xMin;
             } else if (const auto b = bounds({toPolyline(between(whole, o.markerA, o.markerB), 0.01)})) {
@@ -1289,9 +1299,8 @@ void MainWindow::openOperation(int tile) {
     processes_->select({open});
     updateMarkers();
     if (!markerShape_.empty()) {
-        markerA_ = clicked.markerA;
-        markerB_ = clicked.markerB;
-        viewer_->setMarkers(markerShape_, markerA_, markerB_, clicked.side == Side::Sub, doc_.state().setup.partLength);
+        markers_[markerFace_] = {clicked.markerA, clicked.markerB};
+        viewer_->setMarkers(markerShape_, clicked.markerA, clicked.markerB, clicked.side == Side::Sub, doc_.state().setup.partLength);
     }
     openProcess(open);
     operations_->select(tiles);
@@ -1352,7 +1361,7 @@ void MainWindow::workspaceMenu(QPoint at) {
         m.addAction(tr("Straight at the coordinate system"), this, [this] { viewer_->lookAt(doc_.state().plane()); });
         m.addAction(tr("Document control…"), this, &MainWindow::openSetup);
     }
-    if (!sel.empty()) { m.addSeparator(); m.addAction(tr("Move and turn…"), this, [this] { solids_->press("move"); }); m.addAction(tr("Delete"), this, [this] { viewer_->setFocus(); deleteSelected(); }); }
+    if (!sel.empty()) { m.addSeparator(); if (!sel.geometry.empty() || !sel.bodies.empty()) m.addAction(tr("Move and turn…"), this, [this] { solids_->press("move"); }); m.addAction(tr("Delete"), this, [this] { viewer_->setFocus(); deleteSelected(); }); }
     m.exec(at);
 }
 void MainWindow::properties() {

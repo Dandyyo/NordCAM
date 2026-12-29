@@ -408,6 +408,100 @@ private slots:
         QCOMPARE(doc.state().sketch.items.size(), items);
         QCOMPARE(chosen().size(), 1u);
     }
+    void measuringWithTheMouse() {
+        Viewer* v = w->viewer();
+        GeometryUi* g = w->geometry();
+        const auto at = [&](Point p) { return v->onScreen(doc.state().plane().at(p)); };
+        const auto click = [&](QPoint p, Qt::MouseButton b = Qt::LeftButton, Qt::KeyboardModifiers m = {}) { QTest::mouseMove(v, p); QTest::mouseClick(v, b, m, p); };
+        const auto dims = [&]() -> const std::vector<Dimension>& { return doc.state().dimensions; };
+        const auto text = [&](std::size_t i) { return measure(doc.state(), dims()[i])->text; };
+        draw({line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        v->lookAt(doc.state().plane());
+        v->zoom(0.6);
+        QTest::qWait(100);
+        g->dimensions()->open();
+        // The function first, then the point, then the place.
+        g->press("dim_point");
+        QTest::mouseMove(v, at({0, 20}));
+        shot("maal_peker");
+        click(at({0, 20}));
+        QVERIFY(dims().empty());
+        QTest::mouseMove(v, at({12, 30}));
+        shot("maal_plasseres");
+        click(at({12, 30}));
+        QCOMPARE(dims().size(), 1u);
+        QVERIFY(distance(dims()[0].at, {12, 30}) < 1);
+        QCOMPARE(text(0), QString("Z0  X⌀40"));
+        // It stays on for the next point.
+        click(at({-30, 35}));
+        click(at({-20, 50}));
+        QCOMPARE(dims().size(), 2u);
+        g->press("dim_h"); // two points
+        click(at({0, 20}));
+        QCOMPARE(dims().size(), 2u);
+        click(at({-30, 35}));
+        click(at({-15, -8}));
+        QCOMPARE(dims().size(), 3u);
+        QCOMPARE(text(2), QString("30"));
+        click(at({-45, 35})); // a line with two ends is enough
+        click(at({-45, 48}));
+        QCOMPARE(dims().size(), 4u);
+        click(at({30, -15}), Qt::RightButton);
+        // The function is off: a click selects, a drag moves.
+        const auto label = [&](std::size_t i) { return at(dims()[i].at) + QPoint(6, -4); };
+        click(label(2));
+        QCOMPARE(v->selection().dimensions, std::vector<int>{dims()[2].id});
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(v, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 5; ++i) QTest::mouseMove(v, from + (to - from) * i / 5);
+        };
+        drag(label(2), at({-15, -20}));
+        shot("maal_flyttes");
+        QTest::mouseRelease(v, Qt::LeftButton, {}, at({-15, -20}));
+        QVERIFY(std::abs(dims()[2].at.x + 20) < 1.5);
+        shot("maal");
+        // Delete key, and undo.
+        click(label(2));
+        click(label(3), Qt::LeftButton, Qt::ControlModifier);
+        QCOMPARE(v->selection().dimensions.size(), 2u);
+        QTest::keyClick(v, Qt::Key_Delete);
+        QTRY_COMPARE(dims().size(), 2u);
+        QCOMPARE(dims().size(), 2u);
+        QCOMPARE(doc.state().sketch.shapes(1).size(), 1u); // the geometry is still there
+        doc.undo();
+        QCOMPARE(dims().size(), 4u);
+        // Onto the trash.
+        auto* trash = w->findChild<Trash*>();
+        const QPoint bin = v->mapFromGlobal(trash->mapToGlobal(trash->rect().center()));
+        const int gone = dims()[1].id;
+        drag(label(1), bin);
+        QTest::mouseRelease(v, Qt::LeftButton, {}, bin);
+        QCOMPARE(dims().size(), 3u);
+        QVERIFY(std::ranges::none_of(dims(), [&](const Dimension& d) { return d.id == gone; }));
+        // Selecting first still works.
+        v->clearSelection();
+        click(at({-30, 20}));
+        g->press("dim_ov");
+        QCOMPARE(dims().size(), 4u);
+        QCOMPARE(text(3), QString("⌀40"));
+    }
+    // Turning and facing in the same process list, on the whole shape.
+    void facingStopsAtTheFrontFace() {
+        draw({line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        doc.edit("processes", [](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            ProcessTile a{1, true, true, {}}, b{2, true, true, {}};
+            a.op.approach = Approach::Face; b.op.approach = Approach::Outside;
+            s.processes = {a, b};
+        });
+        w->viewer()->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto lowest = [&](std::size_t i) { double z = 1e9; for (const Move& m : w->results()[i].path.moves) z = std::min(z, m.to.z); return z; };
+        QCOMPARE(doc.state().operations.size(), 2u);
+        QVERIFY2(std::abs(lowest(0)) < 1e-3, qPrintable(QString::number(lowest(0))));
+        QVERIFY(lowest(1) < -50);
+    }
     void coolantFromTheMachineDefinition() {
         const auto programText = [&] { const QString f = dir.filePath("kjoling.EIA"); if (!w->post(f)) return QString(); QFile r(f); return r.open(QIODevice::ReadOnly) ? QString::fromUtf8(r.readAll()).remove('\r') : QString(); };
         QFile::remove(machineFile(doc.state().setup.post));

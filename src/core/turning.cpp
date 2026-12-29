@@ -118,6 +118,7 @@ public:
             forbidden_ = intersect(forbidden_, rectangle({-kFar, kFar, pb.xMin - 40.0, kFar}));
             floor_ = pb.xMin - 40.0;
         }
+        limitTip();
         const Region window = rectangle({window_.uEnd, kFar, -kFar, kFar});
         const auto sb = bounds(intersect(stock_, window));
         if (!sb) return std::unexpected("The stock is outside the machining limits.");
@@ -149,6 +150,29 @@ private:
     double r_{}, floor_{-kFar};
     bool cutting_{false};
     Toolpath path_;
+
+    // The end Z is where the tip of the insert stops; the window is for the nose centre, one radius above it.
+    void limitTip() {
+        const auto& end = op_.limits.zEnd;
+        if (op_.approach != Approach::Face) {
+            // A marker is the last point of the shape that is cut; the nose has to reach over it.
+            if (end && !op_.endByMarker) window_.uEnd = *end + r_;
+            return;
+        }
+        if (!end && part_.empty()) return;
+        // Facing without an end Z stops at the front face of the part.
+        const double lowest = end.value_or(part_.empty() ? 0.0 : bounds(part_)->xMax) + r_;
+        // A face at the limit keeps its finish stock, and the cut does not step down beside it.
+        const double stock = extra() + axisStock().second;
+        std::optional<double> flat;
+        if (!forbidden_.empty()) {
+            const Polyline line = chain(forbidden_);
+            for (std::size_t i = 1; i < line.size(); ++i)
+                if (std::abs(line[i].x - line[i - 1].x) < 1e-5 && std::abs(line[i].z - line[i - 1].z) > 0.01 && line[i].x > lowest - 1e-3 && line[i].x < lowest + stock + 1e-3) flat = line[i].x;
+        }
+        if (flat) window_.vMin = *flat;
+        else if (!end || !op_.endByMarker || op_.process != Process::Contour) window_.vMin = lowest;
+    }
 
     [[nodiscard]] double extra() const { return op_.finishStock; }
     [[nodiscard]] std::pair<double, double> axisStock() const { // canonical u, v
