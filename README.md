@@ -17,6 +17,8 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 7. **Simulering** viser kjøringen, og kan gjøre det simulerte emnet til en modell.
 8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.
 
+**Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
+
 Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
 
 ### Geometri
@@ -26,6 +28,7 @@ Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen
 - **Geometry Expert** beskriver en form rad for rad.
 - **Geometri fra solider** henter kanter, flater, punkter, hull, snitt, dreid omriss og omriss inn i gjeldende koordinatsystem.
 - Koordinatsystemer lages fra en flate, fra tre punkter eller med tall.
+- **Mål**: velg funksjonen, klikk på det som skal måles, og klikk der målet skal stå. Dra teksten for å flytte det. Slett med Delete eller ved å dra det til søppelet.
 - **Flytt og drei** virker på modeller og geometri i alle akser, med eller uten kopier.
 
 ### Mus

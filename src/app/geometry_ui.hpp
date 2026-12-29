@@ -138,6 +138,12 @@ private:
     void finishDraw();
     [[nodiscard]] std::vector<nc::Segment> drawn(std::optional<nc::Point> cursor) const;
     void addDimension(DimKind k);
+    [[nodiscard]] std::vector<Dimension> dimensionsFor(DimKind k) const;
+    void storeDimensions(std::vector<Dimension> made);
+    void askForMeasure();
+    void measureSelection();
+    void placeDimension(nc::Point p);
+    void stopMeasuring();
     void fromSolids();
     [[nodiscard]] QString h() const;
     [[nodiscard]] QString v() const;
@@ -148,6 +154,10 @@ private:
     std::map<QString, Palette*> subs_;
     std::map<QString, std::function<void()>> tools_;
     FormPalette* form_;
+    std::optional<DimKind> measure_;    // the function that is on
+    std::vector<Dimension> placing_;    // follows the mouse until it is placed
+    std::map<DimKind, QToolButton*> dimButtons_;
+    QLabel* dimHint_{nullptr};
     ExpertPalette* expert_;
     std::vector<nc::Element> answers_;
     std::vector<bool> chosen_;

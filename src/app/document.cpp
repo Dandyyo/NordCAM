@@ -224,6 +224,15 @@ std::string refreshShape(const State& s, Operation& op) {
     op.shapeArcs = std::move(c->arcs);
     return {};
 }
+std::pair<Point, Point> defaultMarkers(const Profile& shape, Approach approach) {
+    if (shape.empty()) return {};
+    Point end = shape.back().b;
+    if (approach == Approach::Face) { // only the front face; the rest of the shape is not faced unless it is asked for
+        end = shape.front().a;
+        for (const Segment& s : shape) { if (s.center || std::abs(s.b.z - shape.front().a.z) > 1e-6) break; end = s.b; }
+    }
+    return {shape.front().a, end};
+}
 Limits limitsBetween(const Profile& whole, Point a, Point b, Approach approach) {
     Limits l;
     const auto all = bounds({toPolyline(whole, 0.01)}), part = bounds({toPolyline(between(whole, a, b), 0.01)});
@@ -269,7 +278,7 @@ std::optional<Measure> measure(const State& s, const Dimension& d) {
     case DimKind::Vertical: if (!two) return {}; span(p, q, {d.at.z, p.x}, {d.at.z, q.x}); m.text = num(std::abs(p.x - q.x)); return m;
     case DimKind::FromOriginH: if (!a || a->feature()) return {}; span({0, 0}, a->p, {0, d.at.x}, {a->p.z, d.at.x}); m.text = num(a->p.z); return m;
     case DimKind::FromOriginV: if (!a || a->feature()) return {}; span({0, 0}, a->p, {d.at.z, 0}, {d.at.z, a->p.x}); m.text = x + num(a->p.x * k); return m;
-    case DimKind::Point: if (!a || a->feature()) return {}; line(a->p, d.at); arrow(a->p, d.at); m.text = num(a->p.z) + "; " + x + num(a->p.x * k); return m;
+    case DimKind::Point: if (!a || a->feature()) return {}; line(a->p, d.at); arrow(a->p, d.at); m.text = (cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "Z" : "H") + num(a->p.z) + "  " + (cs.v.IsEqual(gp_Dir(1, 0, 0), 1e-9) && cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "X" : "V") + x + num(a->p.x * k); return m;
     case DimKind::Radius: case DimKind::Diameter: {
         if (!a || a->kind != Kind::Circle) return {};
         const double l = std::max(1e-9, distance(d.at, a->p));
@@ -401,7 +410,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("pitch", o.pitch); f("threadDepth", o.threadDepth); f("firstCut", o.firstCut); f("allowance", o.threadAllowance);
     f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX); f("code", o.code);
     f("tile", o.tile); f("link", o.link); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
-    f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x);
+    f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
 }
 template <class V> void fields(V&& f, Element& e) {
     f("id", e.id); f.range("kind", e.kind, 4); f("group", e.group); f("plane", e.plane); f("depth", e.depth); f("h", e.p.z); f("v", e.p.x);

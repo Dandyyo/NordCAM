@@ -238,6 +238,35 @@ TEST(Post, Coolant) {
     EXPECT_NE(out.error().find("80 bar"), std::string::npos);
 }
 
+TEST(Turning, ZLimitIsWhereTheTipStops) {
+    Workpiece w;
+    w.part = rectangle({-60, 0, 0, 35});
+    w.stock = rectangle({-90, 3, 0, 50}); // 15 mm of stock outside the part
+    Tool t; t.noseRadius = 1.2; t.number = 1;
+    const auto lowest = [&](const Operation& o) {
+        const auto r = makeToolpath(o, t, w);
+        EXPECT_TRUE(r) << r.error();
+        double z = 1e9;
+        if (r) for (const Move& m : r->moves) z = std::min(z, m.to.z);
+        return z;
+    };
+    for (const Process p : {Process::Rough, Process::Contour}) {
+        Operation o; o.process = p; o.approach = Approach::Face;
+        EXPECT_NEAR(lowest(o), 0, 1e-3);          // facing stops at the front face by itself
+        o.limits.zEnd = 0;
+        EXPECT_NEAR(lowest(o), 0, 1e-3);
+        o.finishStock = 0.3;
+        EXPECT_NEAR(lowest(o), 0.3, 1e-3);        // and never cuts a step beside the part
+        o.finishStock = 0;
+        o.endByMarker = true;
+        EXPECT_NEAR(lowest(o), 0, 1e-3);
+        Operation od; od.process = p; od.limits.zEnd = -20;
+        EXPECT_NEAR(lowest(od), -20, 1e-3);
+    }
+    Operation deep; deep.approach = Approach::Face; deep.limits.zEnd = -10;
+    EXPECT_NEAR(lowest(deep), -10, 1e-3);
+}
+
 TEST(Post, FunctionsAndErrors) {
     const Job j = shaftJob();
     const auto r = calculate(j);

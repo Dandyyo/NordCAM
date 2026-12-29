@@ -144,6 +144,7 @@ nc::cad::Result<Outline> groupOutline(const State& s, int group);
 nc::cad::Result<nc::Profile> latheProfile(const State& s, const std::vector<int>& features, nc::Side side);
 // Fills in the cutting shape of an operation from its geometry.
 std::string refreshShape(const State& s, nc::Operation& op);
+std::pair<nc::Point, nc::Point> defaultMarkers(const nc::Profile& shape, nc::Approach approach);
 nc::Limits limitsBetween(const nc::Profile& p, nc::Point a, nc::Point b, nc::Approach approach);
 struct Measure { QString text; std::vector<nc::Segment> lines; }; // lines and arrows in the plane of the dimension
 std::optional<Measure> measure(const State& s, const Dimension& d);
