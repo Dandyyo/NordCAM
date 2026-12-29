@@ -1,4 +1,5 @@
 #pragma once
+#include "core/machine.hpp"
 #include "core/tool.hpp"
 #include <cstdint>
 
@@ -10,6 +11,7 @@ enum class Side { Main, Sub };
 
 struct Limits { // the machining markers; radius values
     std::optional<double> zStart, zEnd, xMin, xMax;
+    friend bool operator==(const Limits&, const Limits&) = default;
 };
 
 struct Operation {
@@ -33,7 +35,7 @@ struct Operation {
     double rpm{1000.0};
     double maxRpm{1200.0};
     double feed{0.25};          // mm/rev
-    bool coolant{true};
+    std::vector<CoolantUse> coolants;
     // Thread
     double threadDiameter{30.0};
     double pitch{1.5};
@@ -48,6 +50,18 @@ struct Operation {
     double cutOffX{0.0};
     // Code
     std::string code;
+    // The shape this operation cuts, in the frame of its spindle; empty = the whole part.
+    Region shape;
+    std::vector<Segment> shapeArcs;
+    std::vector<int> features;  // the geometry it came from
+    Point markerA, markerB;     // machining markers on that geometry
+    // List and output
+    int tile{0};
+    int link{0};                // operations made by the same Do It
+    bool lockData{false};       // Redo keeps speed, feed, coolant and comment
+    int stop{0};                // 0 none, 1 optional stop, 2 program stop, after the operation
+    std::string textBefore, textAfter;
+    friend bool operator==(const Operation&, const Operation&) = default;
 };
 
 enum class MoveKind { Rapid, Feed, Arc, Thread };
@@ -70,15 +84,20 @@ struct Workpiece {
     std::vector<Segment> arcs;  // exact arcs of the part, for G2/G3 recovery
     Region stock;
     [[nodiscard]] Workpiece flipped(double length) const;
+    friend bool operator==(const Workpiece&, const Workpiece&) = default;
 };
 
 struct Job {
     std::string name{"PART"};
+    std::string comment;
+    bool comments{true};        // write operation comments
     int programNumber{1};
     double partLength{100.0};
+    Machine machine;            // only needed by the post
     Workpiece work;
     std::vector<Tool> tools;
     std::vector<Operation> operations;
+    friend bool operator==(const Job&, const Job&) = default;
 };
 
 } // namespace nc

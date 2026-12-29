@@ -21,6 +21,9 @@ struct Tool {
     double pointAngle{140.0};   // drills
     double bAxis{0.0};          // milling head angle for the main spindle side
     Rotation rotation{Rotation::Cw};
+    int tile{0};                // place in the tool list
+    std::string comment, holder, material;
+    friend bool operator==(const Tool&, const Tool&) = default;
 
     [[nodiscard]] bool inside() const {
         return kind == ToolKind::Inside || kind == ToolKind::GrooveInside || kind == ToolKind::ThreadInside;

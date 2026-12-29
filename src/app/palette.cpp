@@ -1,0 +1,270 @@
+#include "palette.hpp"
+#include "icons.hpp"
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDrag>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QScreen>
+#include <QScrollBar>
+#include <QSizeGrip>
+#include <QTimer>
+#include <algorithm>
+
+namespace {
+constexpr auto kMime = "application/x-nordcam-tiles";
+void drag(QWidget* from, const QString& kind, const QList<int>& what, const QPixmap& picture) {
+    QStringList l;
+    for (const int i : what) l << QString::number(i);
+    auto* data = new QMimeData;
+    data->setData(kMime, (kind + ":" + l.join(',')).toUtf8());
+    auto* d = new QDrag(from);
+    d->setMimeData(data);
+    d->setPixmap(picture);
+    d->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
+}
+std::pair<QString, QList<int>> read(const QMimeData* d) {
+    const QString t = QString::fromUtf8(d->data(kMime));
+    QList<int> out;
+    for (const QString& s : t.section(':', 1).split(',', Qt::SkipEmptyParts)) out << s.toInt();
+    return {t.section(':', 0, 0), out};
+}
+} // namespace
+
+Palette::Palette(const QString& title, QWidget* owner, bool resizable) : QWidget(owner, Qt::Tool | Qt::FramelessWindowHint), owner_(owner) {
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setObjectName("palette");
+    auto* all = new QVBoxLayout(this);
+    all->setContentsMargins(1, 1, 1, 1);
+    all->setSpacing(0);
+    header_ = new QWidget;
+    header_->setObjectName("paletteHeader");
+    top_ = new QHBoxLayout(header_);
+    top_->setContentsMargins(8, 2, 2, 2);
+    top_->setSpacing(1);
+    title_ = new QLabel(title);
+    top_->addWidget(title_, 1);
+    const auto button = [&](const QString& t, const QString& tip, auto f) {
+        auto* b = new QToolButton;
+        b->setText(t);
+        b->setAutoRaise(true);
+        b->setFixedSize(20, 20);
+        b->setToolTip(tip);
+        b->setFocusPolicy(Qt::NoFocus);
+        connect(b, &QToolButton::clicked, this, f);
+        top_->addWidget(b);
+    };
+    button(QStringLiteral("–"), tr("Fold in or out"), [this] { content_->setVisible(!content_->isVisible()); QTimer::singleShot(0, this, [this] { adjustSize(); }); });
+    button(QStringLiteral("×"), tr("Close"), [this] { close(); });
+    all->addWidget(header_);
+    content_ = new QWidget;
+    content_->setObjectName("paletteContent");
+    body_ = new QVBoxLayout(content_);
+    body_->setContentsMargins(6, 6, 6, 6);
+    body_->setSpacing(5);
+    all->addWidget(content_, 1);
+    if (resizable) all->addWidget(new QSizeGrip(this), 0, Qt::AlignRight);
+    else all->setSizeConstraint(QLayout::SetFixedSize);
+    setWindowTitle(title);
+    setStyleSheet("#palette{background:#2b6ca8} #paletteHeader{background:#2f7dc4} #paletteHeader QLabel{color:white;font-weight:600} #paletteHeader QToolButton{color:white;border:none} "
+                  "#paletteHeader QToolButton:hover{background:#1f5d96}");
+    content_->setAutoFillBackground(true);
+}
+void Palette::addHeader(QWidget* w) { top_->insertWidget(top_->count() - 2, w); }
+void Palette::place(QPoint offset) { offset_ = offset; placed_ = false; }
+void Palette::open() {
+    if (!placed_) {
+        adjustSize();
+        QPoint p = owner_->mapToGlobal(offset_);
+        if (const QScreen* s = owner_->screen()) { const QRect r = s->availableGeometry(); p = {std::clamp(p.x(), r.left(), std::max(r.left(), r.right() - width())), std::clamp(p.y(), r.top(), std::max(r.top(), r.bottom() - height()))}; }
+        move(p);
+        placed_ = true;
+    }
+    show();
+    raise();
+}
+void Palette::mousePressEvent(QMouseEvent* e) {
+    if (e->button() == Qt::LeftButton && header_->geometry().contains(e->position().toPoint())) { moving_ = true; grab_ = e->globalPosition().toPoint() - pos(); }
+}
+void Palette::mouseMoveEvent(QMouseEvent* e) { if (moving_) move(e->globalPosition().toPoint() - grab_); }
+void Palette::mouseReleaseEvent(QMouseEvent*) { moving_ = false; }
+void Palette::keyPressEvent(QKeyEvent* e) { if (e->key() == Qt::Key_Escape) emit escaped(); else QWidget::keyPressEvent(e); }
+void Palette::closeEvent(QCloseEvent* e) { if (onClose && !onClose()) { e->ignore(); return; } QWidget::closeEvent(e); emit closed(); }
+void Palette::showEvent(QShowEvent* e) { QWidget::showEvent(e); emit visibilityChanged(true); }
+void Palette::hideEvent(QHideEvent* e) { QWidget::hideEvent(e); emit visibilityChanged(false); }
+
+void setBalloon(QWidget* w, const QString& text) { w->setWhatsThis(text); }
+QToolButton* iconButton(const QIcon& icon, const QString& name, const QString& balloon, int size) {
+    auto* b = new QToolButton;
+    b->setIcon(icon);
+    b->setIconSize({size, size});
+    b->setAutoRaise(true);
+    b->setToolTip(name);
+    b->setAccessibleName(name);
+    b->setFocusPolicy(Qt::NoFocus);
+    setBalloon(b, "<b>" + name + "</b><br>" + balloon);
+    return b;
+}
+
+// ---- Tiles ----------------------------------------------------------------
+class TileCanvas : public QWidget {
+public:
+    explicit TileCanvas(TileList* l) : l_(l) { setAcceptDrops(true); setMouseTracking(true); }
+    [[nodiscard]] int step() const { return l_->large_ ? 62 : 34; }
+    [[nodiscard]] int at(QPoint p) const { return std::clamp(p.y() / step() + 1, 1, l_->limit_); }
+    void paintEvent(QPaintEvent* e) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const int h = step();
+        for (int n = e->rect().top() / h + 1; n <= std::min(l_->limit_, e->rect().bottom() / h + 1); ++n) {
+            const QRect r(3, (n - 1) * h + 2, width() - 6, h - 4);
+            const Tile* t = l_->find(n);
+            const bool on = l_->selected_.contains(n);
+            p.setPen(QPen(over_ == n ? QColor("#e08a00") : t ? QColor("#6d7f90") : QColor("#b9c4ce"), over_ == n ? 2 : 1));
+            p.setBrush(on ? QColor("#ffe14d") : t ? QColor("#f4f7fa") : QColor("#dfe5ea"));
+            p.drawRoundedRect(r, 4, 4);
+            QFont f = font();
+            f.setPixelSize(10);
+            p.setFont(f);
+            p.setPen(QColor(t ? "#27343f" : "#96a3ae"));
+            p.drawText(r.adjusted(4, 2, -4, -2), Qt::AlignTop | Qt::AlignLeft, QString::number(n));
+            if (!t) continue;
+            const int icon = l_->large_ ? 36 : 24;
+            const QRect box(r.right() - icon - 4, r.top() + (l_->large_ ? 3 : 3), icon, icon);
+            t->icon.paint(&p, box);
+            p.setPen(t->error ? QColor("#c01818") : QColor("#1c2730"));
+            f.setPixelSize(l_->large_ ? 11 : 10);
+            f.setBold(true);
+            p.setFont(f);
+            const QRect text(r.left() + (l_->large_ ? 4 : 20), l_->large_ ? r.top() + 14 : r.top() + 2, box.left() - r.left() - (l_->large_ ? 6 : 22), l_->large_ ? 24 : r.height() - 4);
+            p.drawText(text, (l_->large_ ? Qt::AlignTop : Qt::AlignVCenter) | Qt::AlignLeft | Qt::TextWordWrap, t->title);
+            if (l_->large_) {
+                f.setBold(false);
+                f.setPixelSize(10);
+                p.setFont(f);
+                p.drawText(QRect(r.left() + 4, r.bottom() - 15, r.width() - 8, 14), Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(t->detail, Qt::ElideRight, r.width() - 8));
+            }
+            if (t->error) { p.setPen(QPen(QColor("#c01818"), 2)); p.setBrush(Qt::NoBrush); p.drawRoundedRect(r, 4, 4); }
+            p.setPen(Qt::NoPen);
+            if (t->markers) { p.fillRect(r.left() + 20, r.top() + 4, 6, 6, QColor("#1f9d3a")); p.fillRect(r.left() + 28, r.top() + 4, 6, 6, QColor("#cf2b22")); }
+            if (t->locked) uiIcon("lock").paint(&p, QRect(r.left() + 36, r.top() + 1, 12, 12));
+            if (t->extra) { p.setPen(QColor("#1f5d96")); p.drawText(r.left() + 50, r.top() + 11, "+"); }
+        }
+    }
+    void mousePressEvent(QMouseEvent* e) override {
+        const int n = at(e->position().toPoint());
+        from_ = e->position().toPoint();
+        dragging_ = false;
+        const bool there = l_->find(n) != nullptr;
+        if (e->button() == Qt::RightButton) {
+            if (there && !l_->selected_.contains(n)) { l_->selected_ = {n}; update(); emit l_->selectionChanged(); }
+            emit l_->menuRequested(n, e->globalPosition().toPoint());
+            return;
+        }
+        if (e->button() != Qt::LeftButton) return;
+        single_ = 0;
+        auto& s = l_->selected_;
+        if (e->modifiers() & Qt::ControlModifier) { if (there && !s.insert(n).second) s.erase(n); }
+        else if (e->modifiers() & Qt::ShiftModifier) { s.clear(); for (const Tile& t : l_->tiles_) if (t.number >= std::min(n, l_->anchor_) && t.number <= std::max(n, l_->anchor_)) s.insert(t.number); }
+        else if (there && s.contains(n)) single_ = n; // decided on release, so several can be dragged
+        else { s.clear(); if (there) s.insert(n); }
+        if (!(e->modifiers() & Qt::ShiftModifier)) l_->anchor_ = n;
+        update();
+        emit l_->selectionChanged();
+    }
+    void mouseMoveEvent(QMouseEvent* e) override {
+        const Tile* under = l_->find(at(e->position().toPoint()));
+        setToolTip(under ? under->tip : QString());
+        if (!(e->buttons() & Qt::LeftButton) || dragging_ || (e->position().toPoint() - from_).manhattanLength() < QApplication::startDragDistance()) return;
+        const Tile* t = l_->find(at(from_));
+        if (!t || !l_->selected_.contains(t->number)) return;
+        dragging_ = true;
+        drag(this, l_->kind_, QList<int>(l_->selected_.begin(), l_->selected_.end()), t->icon.pixmap(40, 40));
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton || dragging_) return;
+        if (single_ && l_->selected_.size() > 1) { l_->selected_ = {single_}; update(); emit l_->selectionChanged(); }
+        emit l_->clicked(at(e->position().toPoint()), e->modifiers());
+    }
+    void mouseDoubleClickEvent(QMouseEvent* e) override {
+        const int n = at(e->position().toPoint());
+        const auto m = e->modifiers();
+        // The list may be rebuilt by the answer, so leave this handler first.
+        if (e->button() == Qt::LeftButton) QMetaObject::invokeMethod(l_, [l = l_, n, m] { emit l->opened(n, m); }, Qt::QueuedConnection);
+    }
+    void dragEnterEvent(QDragEnterEvent* e) override { if (e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }
+    void dragMoveEvent(QDragMoveEvent* e) override { over_ = at(e->position().toPoint()); update(); e->acceptProposedAction(); l_->ensureVisible(10, e->position().toPoint().y(), 0, 30); }
+    void dragLeaveEvent(QDragLeaveEvent*) override { over_ = 0; update(); }
+    void dropEvent(QDropEvent* e) override {
+        const auto [kind, what] = read(e->mimeData());
+        const int n = at(e->position().toPoint());
+        const auto m = e->modifiers();
+        over_ = 0;
+        update();
+        e->acceptProposedAction();
+        QMetaObject::invokeMethod(l_, [l = l_, kind, what, n, m] { emit l->dropped(kind, what, n, m); }, Qt::QueuedConnection);
+    }
+private:
+    TileList* l_;
+    QPoint from_;
+    int over_{0}, single_{0};
+    bool dragging_{false};
+};
+
+TileList::TileList(const QString& kind, int limit, QWidget* parent) : QScrollArea(parent), kind_(kind), limit_(limit) {
+    setWidget(new TileCanvas(this));
+    setWidgetResizable(true);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setFrameShape(QFrame::NoFrame);
+    layoutTiles();
+}
+void TileList::layoutTiles() {
+    const int last = tiles_.empty() ? 0 : std::ranges::max(tiles_, {}, &Tile::number).number;
+    widget()->setMinimumHeight(static_cast<TileCanvas*>(widget())->step() * std::clamp(last + 3, 3, limit_));
+    widget()->update();
+}
+void TileList::setTiles(std::vector<Tile> t) {
+    tiles_ = std::move(t);
+    std::erase_if(selected_, [this](int n) { return !find(n); });
+    layoutTiles();
+}
+void TileList::select(const std::set<int>& t) { selected_ = t; std::erase_if(selected_, [this](int n) { return !find(n); }); widget()->update(); emit selectionChanged(); }
+void TileList::setLarge(bool on) { large_ = on; layoutTiles(); }
+void TileList::reveal(int n) { ensureVisible(10, centre(n).y(), 0, 40); }
+QPoint TileList::centre(int n) const { const int h = static_cast<TileCanvas*>(widget())->step(); return {widget()->width() / 2, (n - 1) * h + h / 2}; }
+const Tile* TileList::find(int n) const { const auto i = std::ranges::find(tiles_, n, &Tile::number); return i == tiles_.end() ? nullptr : &*i; }
+
+Trash::Trash(QWidget* parent) : QLabel(parent) { setPixmap(uiIcon("trash").pixmap(26, 26)); setAcceptDrops(true); }
+void Trash::dragEnterEvent(QDragEnterEvent* e) { if (e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }
+void Trash::dropEvent(QDropEvent* e) {
+    const auto [kind, what] = read(e->mimeData());
+    e->acceptProposedAction();
+    QMetaObject::invokeMethod(this, [this, kind, what] { emit dropped(kind, what); }, Qt::QueuedConnection);
+}
+void DragButton::mousePressEvent(QMouseEvent* e) { from_ = e->position().toPoint(); QToolButton::mousePressEvent(e); }
+void DragButton::mouseMoveEvent(QMouseEvent* e) {
+    if (!(e->buttons() & Qt::LeftButton) || (e->position().toPoint() - from_).manhattanLength() < QApplication::startDragDistance()) return;
+    setDown(false);
+    drag(this, kind_, {value_}, icon().pixmap(40, 40));
+}
+void DragButton::mouseDoubleClickEvent(QMouseEvent* e) { emit doubleClicked(e->modifiers()); }
+
+std::vector<std::pair<int, int>> rearrange(std::vector<int> tiles, std::vector<int> moved, int to) {
+    std::ranges::sort(tiles);
+    std::ranges::sort(moved);
+    std::vector<std::pair<int, int>> out;
+    for (std::size_t i = 0; i < moved.size(); ++i) out.emplace_back(moved[i], to + static_cast<int>(i));
+    int next = to + static_cast<int>(moved.size());
+    bool pushing = true;
+    for (const int t : tiles) {
+        if (std::ranges::find(moved, t) != moved.end()) continue;
+        if (t < to) { out.emplace_back(t, t); continue; }
+        const int n = pushing ? std::max(t, next) : t;
+        pushing = n != t;
+        out.emplace_back(t, n);
+        next = n + 1;
+        if (n == t) pushing = false;
+    }
+    return out;
+}

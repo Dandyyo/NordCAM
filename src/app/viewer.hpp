@@ -5,8 +5,10 @@
 #include <AIS_Shape.hxx>
 #include <AIS_Triangulation.hxx>
 #include <QWidget>
+#include <AIS_RubberBand.hxx>
 #include <V3d_View.hxx>
 #include <map>
+#include <set>
 
 enum class PickMode { Bodies, Faces, Edges, Points };
 
@@ -18,32 +20,54 @@ public:
     QPaintEngine* paintEngine() const override { return nullptr; }
 
     void show(const State& s);
-    void showPaths(const std::vector<nc::OperationResult>& results, const State& s, int selectedOperation);
+    void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
     void showStock(const nc::Region& stock, bool section, bool translucent);
     void hideStock();
     void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength);
     void setPickMode(PickMode m);
-    void setBodiesVisible(bool on);
+    [[nodiscard]] PickMode pickMode() const { return mode_; }
+    void setBodiesVisible(bool on) { bodiesVisible_ = on; }
+    void setLabels(bool on) { labels_ = on; }
     void setView(const gp_Dir& eye, const gp_Dir& up);
     void lookAt(const nc::cad::Plane& p);
     void fitAll();
+    void zoom(double factor);
     void setDrawing(bool on);            // clicks give points in the active plane
+    [[nodiscard]] bool drawing() const { return drawing_; }
     void setSnap(double grid) { grid_ = grid; }
+    void setMulti(bool on) { multi_ = on; } // clicks add to the selection without Ctrl
+    void setPreview(const std::vector<nc::Segment>& lines);
+    // Possible answers to choose between; a click near one of them picks it.
+    void setCandidates(const std::vector<nc::Element>& answers, const std::vector<bool>& chosen);
+    // Machining markers on a shape, in the frame of the given spindle. An empty profile removes them.
+    void setMarkers(const nc::Profile& shape, nc::Point start, nc::Point end, bool sub, double partLength);
 
     struct Selection {
         std::vector<TopoDS_Shape> shapes;  // from solids
-        std::vector<int> bodies;
-        std::vector<int> geometry;         // indices in State::geometry
+        std::vector<Uid> bodies;
+        std::vector<int> geometry;         // element ids, in the order they were clicked
+        int dimension{0};
+        [[nodiscard]] bool empty() const { return shapes.empty() && bodies.empty() && geometry.empty() && !dimension; }
     };
     [[nodiscard]] Selection selection() const;
     void clearSelection();
-    bool saveImage(const QString& file);
+    void select(const std::vector<int>& geometry, bool add = false);
+    void selectBodies(const std::vector<Uid>& uids);
+    bool saveImage(const QString& file, bool onWhite = false);
+    [[nodiscard]] QPoint onScreen(const gp_Pnt& p) const; // widget position, for tests
 
 signals:
     void pointClicked(nc::Point p);
     void drawingFinished();
-    void cursorMoved(nc::Point p, bool lathe);
+    void cursorMoved(nc::Point p);
     void selectionChanged();
+    void featureDoubleClicked(int id);
+    void bodyDoubleClicked(int uid);
+    void menuRequested(QPoint global);
+    void candidatePicked(int index);
+    void markersMoved(nc::Point start, nc::Point end);
+    void dimensionMoved(int id, nc::Point at);
+    void filesDropped(const QStringList& files);
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -51,27 +75,48 @@ protected:
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dropEvent(QDropEvent*) override;
 
 private:
+    using Object = Handle(AIS_InteractiveObject);
     void init();
-    void clear(std::vector<Handle(AIS_InteractiveObject)>& list);
-    void activate(const Handle(AIS_InteractiveObject)& o);
+    void clear(std::vector<Object>& list);
+    void activate(const Object& o);
+    void drawMarkers();
+    void drawDimensions(const State& s);
+    Object label(const QString& text, const gp_Pnt& at, const Quantity_Color& c, double height);
     [[nodiscard]] QPoint pixel(QPointF p) const;
-    [[nodiscard]] std::optional<nc::Point> inPlane(QPoint px, bool snap) const;
+    [[nodiscard]] QPoint pixel(const gp_Pnt& p) const;
+    [[nodiscard]] std::optional<nc::Point> inPlane(QPoint px, bool snap, const nc::cad::Plane& plane) const;
+    [[nodiscard]] gp_Pnt markerAt(nc::Point p) const;
 
     Handle(V3d_Viewer) viewer_;
     Handle(V3d_View) view_;
     Handle(AIS_InteractiveContext) context_;
-    std::vector<Handle(AIS_InteractiveObject)> bodies_, geometry_, paths_;
+    struct Shown { TopoDS_Shape shape; Object object; };
+    std::map<Uid, Shown> bodies_;
+    std::vector<Object> geometry_, paths_, preview_, candidates_, markers_, dimensions_;
     std::map<const Standard_Transient*, int> bodyIndex_, geoIndex_;
-    Handle(AIS_InteractiveObject) stock_, tool_, axes_;
-    const nc::Tool* shownTool_{nullptr};
+    std::vector<int> picked_;           // geometry in click order
+    std::vector<nc::Element> answers_;
+    Object stock_, tool_, axes_;
+    Handle(AIS_RubberBand) band_;
     nc::cad::Plane plane_;
     std::vector<nc::Point> snaps_;
+    std::vector<Dimension> dims_;
+    int dimension_{0}, activePlane_{0};
+    std::optional<nc::Point> moved_;
+    nc::Profile markerShape_;
+    std::array<nc::Point, 2> marker_{};
+    bool markerSub_{false};
+    double markerLength_{0};
+    enum class Drag { None, Start, End, Dimension } drag_{Drag::None};
     PickMode mode_{PickMode::Faces};
-    bool bodiesVisible_{true}, drawing_{false}, first_{true};
+    bool bodiesVisible_{true}, drawing_{false}, first_{true}, labels_{false}, multi_{false}, doubled_{false};
     double grid_{0.5};
     QPoint last_, pressed_;
 };

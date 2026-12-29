@@ -3,8 +3,11 @@
 #pragma once
 #include "cad/shapes.hpp"
 #include "core/simulate.hpp"
+#include "core/sketch.hpp"
 #include <QObject>
+#include <array>
 #include <memory>
+#include <optional>
 
 // Id of a model; stays the same when the model is moved or changed.
 using Uid = int;
@@ -14,13 +17,15 @@ struct Body {
     TopoDS_Shape shape;
     bool visible{true};
 };
-struct GeoItem {
-    nc::Segment seg;            // a point when both ends are equal
-    int plane{0};
-    int group{0};
-    [[nodiscard]] bool isPoint() const { return !seg.center && nc::distance(seg.a, seg.b) < 1e-7; }
+// A workgroup holds geometry. Only the current one can be changed.
+struct Workgroup {
+    int number{1};
+    QString name;               // the comment column
+    QString category;
+    bool visible{true};
+    bool stock{false};          // "part stock" instead of "part geometry"
 };
-struct Workgroup { QString name; bool visible{true}; };
+struct Cs : nc::cad::Plane { QString category; };
 // The stock and the finished part can each come from a workgroup or a model.
 enum class Source { None, Cylinder, Workgroup, Model };
 struct Setup {                  // the "document control" values
@@ -32,35 +37,66 @@ struct Setup {                  // the "document control" values
     double backAllowance{30};
     double partLength{100};
     QString post{"mazak-integrex-i450hs.lua"};
+    QString comment;            // shown when opening, and written in the program
+    int material{0};
+    bool diameters{true};       // X shown as a diameter
+    double clearance{2};        // given to new processes
+    double tolerance{0.01};     // for curves taken out of models
+    friend bool operator==(const Setup&, const Setup&) = default;
+};
+// One tile in the process list: a process, a tool, or both.
+struct ProcessTile { int tile{1}; bool hasProcess{false}, hasTool{false}; nc::Operation op; };
+enum class DimKind { Text, Aligned, Horizontal, Vertical, FromOriginH, FromOriginV, Point, Angle, Radius, Diameter, AngleToH, AngleToV };
+struct Dimension {
+    int id{0};
+    DimKind kind{DimKind::Text};
+    std::array<int, 2> on{};    // elements it measures
+    nc::Point at;               // place of the text
+    QString text;
+    int group{1}, plane{0};
 };
 struct State {
     Setup setup;
     std::vector<Body> bodies;
-    std::vector<GeoItem> geometry;
-    std::vector<nc::cad::Plane> planes{nc::cad::Plane{}};
+    nc::Sketch sketch;
+    std::vector<Dimension> dimensions;
+    std::vector<Cs> planes{Cs{}};
     int activePlane{0};
-    std::vector<Workgroup> groups{{QStringLiteral("1"), true}};
-    int activeGroup{0};
+    std::vector<Workgroup> groups{Workgroup{1, QString(), QString(), true, false}};
+    int activeGroup{1};         // workgroup number
     int nextUid{1};
     Source partFrom{Source::None}, stockFrom{Source::Cylinder};
-    int partId{0}, stockId{0};  // workgroup index or model uid
+    int partId{0}, stockId{0};  // workgroup number or model uid
     nc::Region part;            // turned outline used for toolpaths
     std::vector<nc::Segment> partArcs;
     nc::Region stock;           // empty when the stock is the cylinder
+    std::vector<nc::Tool> tools;
+    std::vector<ProcessTile> processes;
+    std::vector<nc::Operation> operations; // sorted by tile
 
     void addBody(const QString& name, const TopoDS_Shape& s) { bodies.push_back({nextUid++, name, s, true}); }
     [[nodiscard]] const Body* body(Uid uid) const;
     void removeBody(Uid uid);
-    void removeGroup(int index);
+    [[nodiscard]] const Workgroup* group(int number) const;
+    [[nodiscard]] Workgroup* group(int number);
+    int addGroup(const QString& name); // takes the first free number, and makes it current
+    void removeGroup(int number);
+    [[nodiscard]] const Cs& plane() const { return planes[static_cast<std::size_t>(activePlane)]; }
+    [[nodiscard]] const Cs& planeOf(const nc::Element& e) const { return planes[static_cast<std::size_t>(e.plane)]; }
+    [[nodiscard]] bool lathe() const;  // the current CS is the lathe plane
+    [[nodiscard]] double vScale() const { return lathe() && setup.diameters ? 2.0 : 1.0; } // shown V per real V
+    nc::Sketch& pen();                 // the sketch, set to draw in the current workgroup and CS
+    std::vector<int> addExtracted(const nc::cad::Extracted& e);
     // Recalculates the outlines after their sources changed; returns an error or nothing.
     std::string refreshPart();
     std::string refreshStock();
-    void refreshGroups(); // cheap; keeps outlines from workgroups live
+    void refresh();       // cheap; keeps everything that comes from geometry live
     // Moves geometry; a move out of its plane gives it a coordinate system of its own.
-    void transformGeometry(const std::vector<int>& items, const gp_Trsf& t, bool copy);
-    std::vector<nc::Tool> tools;
-    std::vector<nc::Operation> operations;
+    std::vector<int> transformGeometry(const std::vector<int>& items, const gp_Trsf& t, bool copy);
     [[nodiscard]] nc::Job job() const;
+    [[nodiscard]] int freeTile(const std::vector<int>& used) const;
+    void sortOperations();
+    void removeTool(int index);
 };
 
 class Document : public QObject {
@@ -72,7 +108,7 @@ public:
     template <class F> void edit(const QString& what, F&& change) {
         auto next = std::make_shared<State>(state());
         change(*next);
-        next->refreshGroups();
+        next->refresh();
         push(what, std::move(next));
     }
     void undo();
@@ -86,6 +122,8 @@ public:
     void reset();
     QString save(const QString& file); // empty on success, else an error text
     QString load(const QString& file);
+    QString saveDefault(const QString& file); // setup and tools for new parts
+    void begin(const QString& defaults);     // a new part, from the defaults when they exist
     QString path;
 
 signals:
@@ -102,7 +140,19 @@ private:
 struct Outline { nc::Region region; std::vector<nc::Segment> arcs; };
 // Closed outline of a workgroup in the lathe plane; open ends are closed to the centre line.
 nc::cad::Result<Outline> groupOutline(const State& s, int group);
+// A connected shape in the lathe plane, seen from one spindle.
+nc::cad::Result<nc::Profile> latheProfile(const State& s, const std::vector<int>& features, nc::Side side);
+// Fills in the cutting shape of an operation from its geometry.
+std::string refreshShape(const State& s, nc::Operation& op);
+nc::Limits limitsBetween(const nc::Profile& p, nc::Point a, nc::Point b, nc::Approach approach);
+struct Measure { QString text; std::vector<nc::Segment> lines; }; // lines and arrows in the plane of the dimension
+std::optional<Measure> measure(const State& s, const Dimension& d);
+QString num(double v, int decimals = 3); // without trailing zeros
 std::vector<nc::Profile> closedToAxis(std::vector<nc::Profile> loops);
 
+// The machine definition that belongs to a post processor; the built-in one until it is changed.
+QString machineFile(const QString& post);
+nc::Machine loadMachine(const QString& post);
+QString saveMachine(const QString& post, const nc::Machine& m); // an error text or nothing
 std::vector<nc::Tool> defaultTools();
 QString coreText(const std::string& s); // translated message from the core

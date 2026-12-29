@@ -4,6 +4,7 @@
 #include "core/region.hpp"
 #include <array>
 #include <expected>
+#include <functional>
 #include <string>
 
 namespace nc {
@@ -79,12 +80,27 @@ struct Sketch {
     Connection connect(const std::vector<int>& selection, const std::vector<Point>& chosen = {});
     void erase(const std::vector<int>& ids);
     void reverse(int arc);
+    // Moves, turns, mirrors or scales; joints to elements that stay are broken.
+    void apply(const std::vector<int>& ids, const std::function<Point(Point)>& map);
+    std::vector<int> copy(const std::vector<int>& ids); // joints between the copies are kept
+    void detach(const std::vector<int>& ids);
+    [[nodiscard]] std::vector<int> withPoints(const std::vector<int>& ids) const; // adds the trimming points
     std::expected<std::vector<int>, std::string> fillet(int connector, double radius);
     std::expected<std::vector<int>, std::string> chamfer(int connector, double size, ChamferBy by);
 
 private:
     void replaceCorner(int connector, int a, int b, Point onA, Point onB, int middle);
 };
+
+// ---- Places on a profile, for the machining markers ----
+struct OnProfile { std::size_t segment{0}; double t{0}; Point p; };
+OnProfile nearest(const Profile& p, Point q);
+Profile between(const Profile& p, Point a, Point b); // the part from a to b, in the profile's direction
+// The material a cutting shape stands for, seen from its spindle. `profile` is in that frame.
+struct CutShape { Region region; std::vector<Segment> arcs; };
+std::expected<CutShape, std::string> cutShape(Profile profile, bool inside, const Region& stock);
+Profile frontFirst(Profile p, bool inside); // starts at the front face
+Profile cuttingLine(Profile p, bool inside); // the same, without a closing line along the centre
 
 // ---- Constructions; several answers mean that the user has to choose ------
 std::vector<Point> intersections(const Element& a, const Element& b);

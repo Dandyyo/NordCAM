@@ -198,6 +198,29 @@ TEST(Expert, ShaftWithFilletAndChamfer) {
     const auto again = solveExpert(toExpert(shape));
     EXPECT_NEAR(lengthOf(again.base), lengthOf(shape.profile()), 1e-6);
 }
+TEST(Expert, OnlyEndPoints) {
+    std::vector<ExpertRow> r(4);
+    r[0].epH = 0; r[0].epV = 0;
+    r[1].epH = 0; r[1].epV = 20;
+    r[2].type = RowType::Fillet; r[2].angle = 3;
+    r[3].epH = -40; r[3].epV = 20;
+    const auto e = solveExpert(r);
+    ASSERT_EQ(e.base.size(), 2u);
+    ASSERT_EQ(e.corners.size(), 1u);
+    EXPECT_NEAR(distance(e.base[1].b, {-40, 20}), 0, 1e-9);
+}
+TEST(Shapes, CuttingLineOfAClosedOutline) {
+    // Closed along the centre line: that line is not cut, whichever way the outline runs.
+    Profile p{{{-30, 0}, {0, 0}, {}, false}, {{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-30, 0}, {}, false}};
+    for (int i = 0; i < 2; ++i) {
+        const Profile c = cuttingLine(p, false);
+        ASSERT_EQ(c.size(), 3u);
+        EXPECT_NEAR(distance(c.front().a, {0, 0}), 0, 1e-9);
+        EXPECT_NEAR(distance(c.back().b, {-30, 0}), 0, 1e-9);
+        std::ranges::reverse(p);
+        for (Segment& s : p) s = s.reversed();
+    }
+}
 TEST(Expert, FloatingFeaturesAndLargeArc) {
     // A line, a floating arc of R5, and a line: the arc is tangent to both.
     std::vector<ExpertRow> r(4);

@@ -29,6 +29,7 @@ return {
 
   program_start = [[
 O{number}( {title} )
+{?part_comment}{part_comment}
 G21G90G40G80G49
 G69G18
 ( OUTPUT IN ABSOLUTE MILLIMETERS )
@@ -57,8 +58,9 @@ M107
 {!css}G97S{rpm}{turn}{spindle.r}
 G10.9X1.
 G18
-{G0}G95H{tool}Y0.{Z}{coolant?M131M100}
+{G0}G95H{tool}Y0.{Z}{coolant}
 {X}
+{?coolant_more}{coolant_more}
 M250
 ]],
 
@@ -71,6 +73,7 @@ M250
 {?css}G92S{max_rpm}{spindle.r}
 {?css}G96S{speed}{spindle.r}
 {!css}G97S{rpm}{spindle.r}
+{?coolant_change}{coolant_change}
 G0G95{z}
 {x}
 M250
@@ -81,7 +84,7 @@ G97
 {?stop_spindle}{spindle.stop}
 {G0}G53X0.Y0.
 G53Z0.
-M9
+{coolant_off}
 M1
 ]],
 

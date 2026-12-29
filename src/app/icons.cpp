@@ -1,6 +1,9 @@
 #include "icons.hpp"
 #include <QPainter>
+#include <QPalette>
+#include <QHash>
 #include <QPainterPath>
+#include <QStringList>
 
 using namespace nc;
 namespace {
@@ -55,4 +58,77 @@ QIcon processIcon(Process process) {
         default: break;
         }
     });
+}
+
+// A tiny drawing language on a 32 x 32 grid. Upper case is the feature that is made,
+// lower case is what it is made from:
+//   L x y x y   line      C x y r  circle     A x y r a0 sweep  arc     P x y  point
+//   R x y w h   box       F x y w h  filled box   T x y text    Z closed polygon: n x y ...
+QIcon uiIcon(const QString& name) {
+    // Light lines on a dark desktop.
+    static const QColor dark = QPalette().color(QPalette::Window).lightness() < 128 ? QColor(176, 190, 204) : kDark;
+    static const QHash<QString, QString> pictures{
+        {"point", "P 16 16"}, {"line", "L 5 27 27 5 p 5 27 p 27 5"}, {"circle", "C 16 16 11"}, {"shape", "R 4 5 12 9 C 23 9 5 Z 3 10 28 16 17 22 28"},
+        {"curve", "A 10 16 7 0 180 A 24 16 7 180 180"}, {"corner", "L 5 27 5 14 L 14 5 27 5 A 14 14 9 90 90"}, {"solidgeo", "r 5 12 14 14 l 5 12 12 5 l 19 12 26 5 l 12 5 26 5 l 26 5 26 19 l 26 19 19 26 L 5 26 19 26 L 19 12 19 26"},
+        {"connect", "l 5 27 27 5 l 5 5 27 27 S 16 16"}, {"expert", "r 4 5 24 22 l 4 12 28 12 l 4 19 28 19 l 12 5 12 27 l 20 5 20 27 L 14 15 18 15"},
+        {"p_explicit", "T 16 18 x,y P 16 26"}, {"p_polar", "l 5 26 27 26 l 5 26 23 9 a 5 26 13 0 42 P 23 9"}, {"p_bolt", "c 16 16 10 P 16 6 P 25 21 P 7 21"},
+        {"p_matrix", "P 7 7 P 16 7 P 25 7 P 7 16 P 16 16 P 25 16 P 7 25 P 16 25 P 25 25"}, {"p_centre", "c 16 16 11 P 16 16"}, {"p_middle", "l 5 24 27 8 p 5 24 p 27 8 P 16 16"},
+        {"p_arc", "c 16 16 10 l 16 16 24 10 P 24 10"}, {"mouse_point", "P 8 8 M 14 12"}, {"p_cross", "l 5 27 27 5 l 5 9 27 23 P 17 16"},
+        {"l_two", "L 6 26 26 6 p 6 26 p 26 6"}, {"l_angle", "L 5 26 25 8 l 5 26 27 26 p 5 26"}, {"l_tangent", "c 12 20 8 L 6 5 29 22"}, {"l_parallel", "l 4 20 20 4 L 11 27 27 11"},
+        {"l_normal", "l 4 26 28 26 L 16 26 16 5 p 16 5"}, {"l_axis", "L 8 26 8 5 L 8 26 28 26"}, {"mouse_line", "L 4 10 14 4 M 14 12"},
+        {"c_centre", "C 16 16 11 p 16 16 l 16 16 24 8"}, {"c_edge", "C 16 16 11 p 16 16 p 27 16"}, {"c_two", "C 16 16 11 p 8 8 p 24 8"}, {"c_touch", "C 16 16 9 l 3 7 29 7 l 7 3 7 29"}, {"c_three", "C 16 16 9 l 3 7 29 7 l 7 3 7 29 l 27 10 14 29"},
+        {"mouse_circle", "C 11 11 7 M 16 13"}, {"s_text", "T 16 23 Aa"}, {"s_offset", "r 9 9 14 14 R 4 4 24 24"}, {"s_rectangle", "R 4 8 24 16"}, {"s_polygon", "Z 6 16 4 27 10 27 22 16 28 5 22 5 10"},
+        {"s_ellipse", "E 16 16 13 7"}, {"s_gear", "C 16 16 4 Z 16 14 3 18 3 19 8 24 8 24 13 29 14 29 18 24 19 24 24 19 24 18 29 14 29 13 24 8 24 8 19 3 18 8 13"}, {"s_cam", "A 16 16 8 90 180 A 14 16 12 -90 180 c 15 16 3"},
+        {"s_combine", "C 12 16 8 C 20 16 8"}, {"mouse_shape", "R 3 4 14 10 M 14 12"}, {"b_line", "p 4 24 p 12 8 p 20 22 p 28 6 L 4 24 12 8 L 12 8 20 22 L 20 22 28 6"}, {"b_curve", "p 4 16 p 16 16 p 28 16 A 10 16 6 0 180 A 22 16 6 180 180"},
+        {"b_control", "p 4 26 p 10 4 p 28 6 l 4 26 10 4 l 10 4 28 6 A 28 30 24 92 80"}, {"b_segment", "a 16 24 14 0 180 L 2 24 8 13 L 8 13 24 13 L 24 13 30 24"},
+        {"f_fillet", "l 5 27 5 14 l 14 5 27 5 A 14 14 9 90 90"}, {"f_side", "l 5 27 5 14 l 14 5 27 5 L 5 14 14 5 T 22 20 a"}, {"f_depth", "l 5 27 5 14 l 14 5 27 5 L 5 14 14 5 l 5 5 10 10"}, {"f_length", "l 5 27 5 14 l 14 5 27 5 L 5 14 14 5 T 22 24 L"},
+        {"g_extract", "r 5 9 18 18 L 5 9 23 9 L 23 9 23 27"}, {"g_holes", "r 4 6 24 20 C 11 16 4 C 22 16 4"}, {"g_section", "r 5 5 22 22 L 2 16 30 16"}, {"g_spun", "l 3 26 29 26 L 5 26 5 18 L 5 18 14 18 L 14 18 14 8 L 14 8 28 8"}, {"g_outline", "R 4 4 24 24 c 16 16 7"},
+        {"document", "r 7 3 18 26 l 11 10 21 10 l 11 15 21 15 l 11 20 21 20"}, {"workgroups", "r 3 5 16 13 r 8 9 16 13 R 13 13 16 13"}, {"cs", "L 7 25 7 5 L 7 25 27 25 l 7 25 19 13"}, {"geometry", "L 4 27 18 8 C 21 13 8"},
+        {"solids", "r 4 11 16 16 l 4 11 11 4 l 20 11 28 4 l 11 4 28 4 l 28 4 28 20 l 28 20 20 27"}, {"tools", "l 18 14 28 4 l 14 18 4 28 Z 4 12 10 22 10 22 20 12 22"}, {"cam", "r 3 16 22 12 L 28 10 14 10 L 14 10 14 14 T 22 9 T"}, {"sim", "F 4 14 22 12 Z 3 12 4 22 9 12 14"}, {"post", "T 16 14 G01 T 16 27 X10"},
+        {"dimensions", "l 5 8 5 26 l 27 8 27 26 L 6 13 26 13 T 16 26 25"}, {"bag", "r 5 11 22 17 a 16 11 6 0 180"}, {"trash", "r 8 10 16 18 l 5 9 27 9 l 13 5 19 5 l 13 14 13 25 l 19 14 19 25"}, {"lock", "F 8 15 16 13 a 16 15 6 0 180"},
+        {"dim_text", "T 16 23 ABC"}, {"dim_aligned", "l 5 22 20 5 L 11 28 26 11 l 5 22 12 29 l 20 5 27 12"}, {"dim_h", "l 5 5 5 24 l 27 5 27 24 L 5 20 27 20"}, {"dim_v", "l 5 5 24 5 l 5 27 24 27 L 20 5 20 27"}, {"dim_oh", "l 5 5 5 27 l 24 12 24 24 L 5 20 24 20 T 12 14 0"}, {"dim_ov", "l 5 27 27 27 l 12 8 24 8 L 20 8 20 27 T 10 20 0"},
+        {"dim_point", "p 7 25 L 7 25 18 12 T 22 11 x,y"}, {"dim_angle", "l 5 27 28 27 l 5 27 22 8 A 5 27 16 0 48"}, {"dim_radius", "c 14 18 10 L 14 18 24 8 T 26 9 R"}, {"dim_diameter", "c 16 16 11 L 8 24 24 8"}, {"dim_ah", "L 5 26 22 8 l 5 26 28 26 T 24 22 H"}, {"dim_av", "L 6 28 22 12 l 6 28 6 4 T 16 9 V"},
+        {"sphere", "C 16 16 11 e 16 16 11 4"}, {"cuboid", "R 4 11 16 16 L 4 11 11 4 L 20 11 28 4 L 11 4 28 4 L 28 4 28 20 L 28 20 20 27"}, {"cylinder", "E 16 7 9 4 L 7 7 7 25 L 25 7 25 25 A 16 25 9 180 180"}, {"extrude", "r 4 16 12 12 L 16 16 28 4 L 4 16 16 4 L 16 28 28 16 L 16 4 28 4 L 28 4 28 16"},
+        {"revolve", "l 16 3 16 29 e 16 20 12 5 L 16 8 24 8 L 24 8 28 20"}, {"loft", "r 11 3 10 6 r 4 22 24 7 L 11 9 4 22 L 21 9 28 22"}, {"sweep", "c 7 24 4 A 7 6 18 -90 80 L 3 24 3 20"}, {"solidify", "r 6 6 20 20 F 10 10 12 12"},
+        {"offset3", "R 3 3 26 26 r 9 9 14 14"}, {"shell", "L 4 6 4 27 L 4 27 28 27 L 28 27 28 6 l 9 6 9 22 l 9 22 23 22 l 23 22 23 6"}, {"round", "L 5 27 5 14 L 14 5 27 5 A 14 14 9 90 90"}, {"chamfer3", "L 5 27 5 14 L 5 14 14 5 L 14 5 27 5"}, {"unstitch", "R 3 10 11 14 R 18 10 11 14"}, {"heal", "F 13 5 6 22 F 5 13 22 6"}, {"draft", "Z 4 9 5 23 5 28 27 4 27"},
+        {"slice", "r 6 6 20 20 L 2 26 30 6"}, {"swap", "L 4 11 27 11 L 27 11 22 6 L 28 21 5 21 L 5 21 10 26"}, {"replace", "r 3 5 11 11 R 18 16 11 11 L 14 10 22 14"}, {"add", "C 12 16 8 C 20 16 8 T 27 9 +"}, {"subtract", "C 12 16 8 c 20 16 8 T 27 9 -"}, {"intersect", "c 12 16 8 c 20 16 8 F 14 12 4 8"}, {"separate", "R 3 10 10 12 C 23 16 6"},
+        {"align", "l 3 16 29 16 R 8 9 16 14"}, {"move", "L 16 4 16 28 L 4 16 28 16 L 16 4 12 8 L 16 4 20 8 L 28 16 24 12 L 28 16 24 20"}, {"mirror", "l 16 3 16 29 Z 3 3 26 13 26 13 8 z 3 29 26 19 26 19 8"},
+        {"sheet_plane", "Z 4 9 8 29 8 23 24 3 24"}, {"sheet_extrude", "l 4 26 14 26 L 4 26 12 6 L 14 26 24 6 L 12 6 24 6"}, {"sheet_revolve", "e 16 7 10 3 L 6 7 9 26 L 26 7 23 26 e 16 26 7 3"}, {"coons", "A 16 30 20 45 90 A 16 2 20 225 90 L 3 9 2 22 L 29 9 30 22"}, {"sheet_face", "l 4 11 11 4 l 11 4 28 4 l 28 4 28 20 F 4 11 16 16"}, {"stitch", "R 3 8 12 16 R 17 8 12 16 L 13 12 19 12 L 13 20 19 20"}, {"extend", "r 9 9 14 14 L 23 16 30 16 L 30 16 27 13 L 30 16 27 19"}, {"sheets", "Z 4 9 5 29 5 23 15 3 15 Z 4 9 17 29 17 23 27 3 27"}, {"advanced", "r 5 5 22 22 A 14 14 9 90 90 L 9 20 23 20"},
+        {"cs_xz", "L 6 26 6 6 L 6 26 28 26 T 14 12 X T 24 22 Z"}, {"cs_xy", "L 6 26 6 6 L 6 26 28 26 T 14 12 Y T 24 22 X"}, {"cs_yz", "L 6 26 6 6 L 6 26 28 26 T 14 12 Y T 24 22 Z"}, {"cs_face", "F 5 12 15 15 L 12 19 26 6"}, {"cs_points", "P 6 26 P 26 26 P 6 6 l 6 26 26 26 l 6 26 6 6"}, {"cs_flip", "L 12 28 12 5 L 12 5 7 10 L 20 5 20 28 L 20 28 25 23"}, {"cs_origin", "C 16 16 5 l 16 3 16 29 l 3 16 29 16"}, {"cs_edit", "T 16 22 123"},
+        {"view_fit", "L 4 10 4 4 L 4 4 10 4 L 22 4 28 4 L 28 4 28 10 L 28 22 28 28 L 28 28 22 28 L 10 28 4 28 L 4 28 4 22"}, {"view_plane", "R 6 6 20 20"}, {"view_face", "C 16 16 11 c 16 16 4"}, {"view_iso", "l 16 3 28 10 l 28 10 28 22 l 28 22 16 29 l 16 29 4 22 l 4 22 4 10 l 4 10 16 3 L 16 16 28 10 L 16 16 4 10 L 16 16 16 29"}, {"view_top", "Z 4 16 6 28 16 16 26 4 16"},
+        {"pick_bodies", "F 6 6 20 20"}, {"pick_faces", "r 5 5 22 22 F 9 9 14 14"}, {"pick_edges", "l 5 27 5 5 L 5 5 27 5"}, {"pick_points", "l 5 27 5 5 l 5 5 27 5 P 5 5"}, {"labels", "l 4 26 18 6 T 23 27 L1"}, {"paths", "l 3 26 28 26 L 28 8 6 8 L 6 13 28 13 L 28 18 6 18"}, {"part", "R 4 12 11 14 R 15 7 13 24"}, {"stock", "F 4 8 24 16"},
+        {"rewind", "F 6 7 3 18 z 3 25 7 25 25 11 16"}, {"play", "z 3 9 6 9 26 26 16"}, {"pause", "F 8 7 6 18 F 18 7 6 18"}, {"step", "F 7 7 3 18 z 3 13 7 13 25 26 16"}, {"next_op", "z 3 5 7 5 25 14 16 z 3 14 7 14 25 23 16 F 24 7 3 18"}, {"to_end", "z 3 7 7 7 25 21 16 F 23 7 3 18"}, {"cut_open", "Z 6 16 3 27 9 16 16 16 29 5 23 5 9"}, {"glass", "r 6 6 20 20 c 16 16 6"}, {"model", "F 8 12 16 14 L 16 2 16 9 L 16 9 12 6 L 16 9 20 6"},
+        {"balloon", "r 4 5 24 16 l 10 21 10 28 l 10 28 16 21 T 16 18 ?"}, {"save", "r 5 5 22 22 F 10 5 12 8 r 9 17 14 10"}, {"open", "Z 5 3 26 3 7 12 7 15 11 28 11"}, {"import", "r 5 14 22 14 L 16 3 16 20 L 16 20 11 15 L 16 20 21 15"}, {"undo", "A 16 18 9 0 180 L 7 18 3 13 L 7 18 12 14"}, {"redo", "A 16 18 9 0 180 L 25 18 20 14 L 25 18 29 13"}, {"return", "L 26 7 26 18 L 26 18 7 18 L 7 18 13 12 L 7 18 13 24"},
+        {"one", "L 7 25 25 7"}, {"many", "L 3 25 15 7 L 10 25 22 7 L 17 25 29 7"}, {"new", "r 7 3 18 26 L 16 10 16 22 L 10 16 22 16"}};
+    static QHash<QString, QIcon> made;
+    if (const auto i = made.constFind(name); i != made.cend()) return *i;
+    const QStringList w = pictures.value(name, "T 16 22 ?").split(' ');
+    const QIcon icon = draw([&](QPainter& p) {
+        p.scale(3, 3);
+        qsizetype i = 0;
+        const auto n = [&] { return i < w.size() ? w[i++].toDouble() : 0.0; };
+        while (i < w.size()) {
+            const char c = w[i++].at(0).toLatin1();
+            const bool solid = c >= 'A' && c <= 'Z';
+            const QColor ink = solid ? kCut : dark;
+            p.setPen(QPen(ink, solid ? 2.4 : 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(Qt::NoBrush);
+            switch (c | 32) {
+            case 'l': { const double a = n(), b = n(), d = n(), e = n(); p.drawLine(QPointF(a, b), QPointF(d, e)); break; }
+            case 'c': { const double a = n(), b = n(), r = n(); p.drawEllipse(QPointF(a, b), r, r); break; }
+            case 'e': { const double a = n(), b = n(), r = n(), q = n(); p.drawEllipse(QPointF(a, b), r, q); break; }
+            case 'a': { const double a = n(), b = n(), r = n(), s = n(), t = n(); p.drawArc(QRectF(a - r, b - r, 2 * r, 2 * r), qRound(s * 16), qRound(t * 16)); break; }
+            case 'p': { const double a = n(), b = n(); p.setBrush(ink); p.setPen(Qt::NoPen); p.drawEllipse(QPointF(a, b), solid ? 3 : 2.2, solid ? 3 : 2.2); break; }
+            case 's': { const double a = n(), b = n(); p.fillRect(QRectF(a - 3.5, b - 3.5, 7, 7), ink); break; }
+            case 'r': { const double a = n(), b = n(), d = n(), e = n(); p.drawRect(QRectF(a, b, d, e)); break; }
+            case 'f': { const double a = n(), b = n(), d = n(), e = n(); p.fillRect(QRectF(a, b, d, e), kCut); break; }
+            case 'm': { const double a = n(), b = n(); p.setPen(QPen(dark, 1)); p.setBrush(Qt::white); p.drawPolygon(QPolygonF({{a, b}, {a, b + 14}, {a + 4, b + 11}, {a + 7, b + 17}, {a + 9, b + 16}, {a + 7, b + 10}, {a + 11, b + 10}})); break; }
+            case 'z': { QPolygonF g; const int k = static_cast<int>(n()); for (int j = 0; j < k; ++j) { const double a = n(), b = n(); g << QPointF(a, b); } if (!solid) p.setBrush(dark); p.drawPolygon(g); break; }
+            case 't': { const double a = n(), b = n(); QFont f = p.font(); f.setPixelSize(12); f.setBold(true); p.setFont(f); p.setPen(kCut); p.drawText(QRectF(a - 16, b - 14, 32, 16), Qt::AlignCenter, i < w.size() ? w[i++] : QString()); break; }
+            default: break;
+            }
+        }
+    });
+    made.insert(name, icon);
+    return icon;
 }
