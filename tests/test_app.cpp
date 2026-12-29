@@ -347,6 +347,67 @@ private slots:
         w->camPalette()->close();
     }
 
+    // Selecting with real mouse clicks, as the user does it.
+    void clicksSelectGeometry() {
+        Viewer* v = w->viewer();
+        GeometryUi* g = w->geometry();
+        const auto at = [&](Point p) { return v->onScreen(doc.state().plane().at(p)); };
+        const auto click = [&](Point p, Qt::KeyboardModifiers m = {}, Qt::MouseButton b = Qt::LeftButton) {
+            QVERIFY(v->rect().contains(at(p)));
+            QTest::mouseMove(v, at(p));
+            QTest::mouseClick(v, b, m, at(p));
+        };
+        using Ids = std::vector<int>;
+        const auto chosen = [&] { Ids i = v->selection().geometry; std::ranges::sort(i); return i; };
+        for (const bool onModel : {false, true}) for (const bool straight : {false, true}) {
+            doc.reset();
+            int a = 0, b = 0, c = 0, p = 0;
+            doc.edit("lines", [&](State& n) {
+                if (onModel) n.addBody("bar", *cad::cylinder(90, 80, -80));
+                a = n.pen().line({0, 20}, 0);
+                b = n.pen().line({-30, 0}, std::acos(0.0));
+                c = n.pen().circle({-30, 20}, 35);
+                p = n.pen().point({-10, 5});
+            });
+            if (straight) v->lookAt(doc.state().plane()); else v->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
+            QTest::qWait(50);
+            click({-15, 20});
+            QCOMPARE(chosen(), Ids{a});
+            if (onModel) { click({-20, 13}); QCOMPARE(v->selection().bodies.size(), 1u); QCOMPARE(chosen(), Ids{}); }
+            click({-30, 5});
+            QCOMPARE(chosen(), Ids{b});
+            click({-30 + 35 * std::sqrt(0.5), 20 + 35 * std::sqrt(0.5)});
+            QCOMPARE(chosen(), Ids{c});
+            click({-10, 5});
+            QCOMPARE(chosen(), Ids{p});
+            click({-15, 20});
+            click({-30, 5}, Qt::ControlModifier);
+            QCOMPARE(chosen(), (Ids{a, b}));
+            g->press("connect");
+            QVERIFY(doc.state().sketch.connected(a).features.size() == 2);
+            QTest::qWait(50);
+            // The corner itself, and what is left of a line, can be selected too.
+            click({-30, 20});
+            QCOMPARE(chosen().size(), 1u);
+            QCOMPARE(doc.state().sketch.find(chosen()[0])->state(), PointState::Connector);
+        }
+        // Lines drawn with the mouse: right-click ends, and then clicks select.
+        doc.reset();
+        doc.edit("frame", [](State& n) { n.pen().circle({-30, 20}, 35); });
+        v->lookAt(doc.state().plane());
+        g->palette()->open();
+        g->press("line");
+        g->press("mouse_line");
+        click({-40, 10});
+        click({-20, 10});
+        click({-20, 30});
+        click({-20, 30}, {}, Qt::RightButton);
+        QCOMPARE(doc.state().sketch.shapes(1).size(), 2u);
+        const auto items = doc.state().sketch.items.size();
+        click({-30, 10});
+        QCOMPARE(doc.state().sketch.items.size(), items);
+        QCOMPARE(chosen().size(), 1u);
+    }
     void coolantFromTheMachineDefinition() {
         const auto programText = [&] { const QString f = dir.filePath("kjoling.EIA"); if (!w->post(f)) return QString(); QFile r(f); return r.open(QIODevice::ReadOnly) ? QString::fromUtf8(r.readAll()).remove('\r') : QString(); };
         QFile::remove(machineFile(doc.state().setup.post));
