@@ -90,8 +90,8 @@ M1
 
   -- G276: P = finishing passes, run-out and thread angle (manual 13-6-7)
   thread_cycle = [[
-G276P{thread.passes:2}0060R{thread.allowance}
-G276X{thread.x}Z{thread.z}P{thread.depth}Q{thread.first}F{thread.pitch}
+G276P{thread.passes:2}{thread.run_out:2}{thread.angle:2}R{thread.allowance}
+G276X{thread.x}Z{thread.z}{thread.taper_word}P{thread.depth}Q{thread.first}F{thread.pitch}
 G0
 ]],
 

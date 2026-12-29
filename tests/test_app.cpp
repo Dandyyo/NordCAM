@@ -5,6 +5,8 @@
 #include "core/turning.hpp"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QElapsedTimer>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QTableWidget>
 #include <clocale>
@@ -501,6 +503,152 @@ private slots:
         QCOMPARE(doc.state().operations.size(), 2u);
         QVERIFY2(std::abs(lowest(0)) < 1e-3, qPrintable(QString::number(lowest(0))));
         QVERIFY(lowest(1) < -50);
+    }
+    // The whole dialog with real clicks: every kind, shape and holder gives a tool that works.
+    void toolDialog() {
+        const auto tool = [&](int tile) { for (const Tool& t : doc.state().tools) if (t.tile == tile) return t; return Tool{}; };
+        w->openTool(50);
+        Palette* p = w->toolPalette();
+        const auto click = [&](const QString& name) { auto* b = p->findChild<QToolButton*>(name); if (!b) { QFAIL(qPrintable(name)); } QTest::mouseClick(b, Qt::LeftButton); };
+        const auto problem = [&] { return p->findChild<QLabel*>("toolProblem"); };
+        QTest::qWait(100);
+        shot("verktoy_platte");
+        for (const InsertShape& s : insertShapes()) {
+            click(QStringLiteral("shape_") + QLatin1Char(s.letter));
+            w->commitForms();
+            const Tool t = tool(50);
+            QCOMPARE(t.insert, std::string(1, s.letter));
+            QVERIFY2(t.problem().empty(), t.problem().c_str());
+            QVERIFY2(QString::fromStdString(t.name).startsWith(QLatin1Char(s.letter)), t.name.c_str());
+            QVERIFY2(problem()->text().isEmpty(), qPrintable(QString(QLatin1Char(s.letter)) + problem()->text()));
+        }
+        click("shape_D");
+        click("style_J");
+        w->commitForms();
+        QCOMPARE(tool(50).leadAngle, 93.0);
+        QCOMPARE(tool(50).tipAngle, 55.0);
+        QCOMPARE(p->findChild<QLineEdit*>("insertCode")->text(), QString("DNMG 150408"));
+        auto* code = p->findChild<QLineEdit*>("insertCode");
+        code->setFocus();
+        code->selectAll();
+        QTest::keyClicks(code, "WNMG 080408");
+        w->commitForms();
+        QCOMPARE(tool(50).name, std::string("WNMG 080408"));
+        QCOMPARE(tool(50).tipAngle, 80.0);
+        QCOMPARE(tool(50).noseRadius, 0.8);
+        shot("verktoy_wnmg");
+        click("kind_4"); // outside thread
+        w->commitForms();
+        QCOMPARE(tool(50).kind, ToolKind::Thread);
+        QCOMPARE(tool(50).name, std::string("16ER AG60"));
+        shot("verktoy_gjenge");
+        auto* form = p->findChild<QComboBox*>("threadForm");
+        for (int i = 0; i < form->count(); ++i) {
+            form->setCurrentIndex(i);
+            emit form->activated(i);
+            w->commitForms();
+            QCOMPARE(static_cast<int>(tool(50).threadForm), i);
+            QVERIFY(tool(50).problem().empty());
+            QVERIFY(tool(50).toothHeight > 0.5 && tool(50).edgeOffset > 0.5);
+            if (static_cast<ThreadForm>(i) == ThreadForm::Trapezoidal) shot("verktoy_trapes");
+        }
+        click("kind_5");
+        w->commitForms();
+        QCOMPARE(tool(50).kind, ToolKind::ThreadInside);
+        QVERIFY(tool(50).name.contains("IR"));
+        click("kind_2"); // groove, with a full radius
+        QTest::mouseClick(p->findChild<QCheckBox*>("fullRadius"), Qt::LeftButton, {}, QPoint(8, 8));
+        w->commitForms();
+        QCOMPARE(tool(50).noseRadius, 1.5);
+        QVERIFY(tool(50).problem().empty());
+        shot("verktoy_spor");
+        click("kind_6");
+        w->commitForms();
+        QCOMPARE(tool(50).kind, ToolKind::Drill);
+        shot("verktoy_bor");
+        // Everything survives a save.
+        const Tool before = tool(20);
+        const QString f = dir.filePath("verktoy.ncam");
+        QVERIFY(doc.save(f).isEmpty());
+        QVERIFY(doc.load(f).isEmpty());
+        QCOMPARE(tool(20), before);
+    }
+    void threadFromTileToProgram() {
+        // A shaft with a thread up to a shoulder.
+        draw({line(0, 0, 0, 30), line(0, 30, -30, 30), line(-30, 30, -30, 50), line(-30, 50, -60, 50)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 50; s.setup.partLength = 60; });
+        w->placeTool(1, 1); // a turning tool first: it cannot make threads, so a threading tool takes over
+        w->placeProcess(Process::Thread, 1);
+        QCOMPARE(doc.state().tools[static_cast<std::size_t>(doc.state().processes[0].op.toolId)].kind, ToolKind::Thread);
+        auto* standard = w->processPalette()->findChild<QComboBox*>("standard");
+        QVERIFY(standard);
+        QTest::qWait(100);
+        shot("gjenge_prosess");
+        const int m30 = standard->findText("M30x1.5");
+        QVERIFY(m30 > 0);
+        standard->setCurrentIndex(m30);
+        emit standard->activated(m30);
+        QCOMPARE(standard->currentText(), QString("M30x1.5"));
+        w->commitForms();
+        const Operation& o = doc.state().processes[0].op;
+        QCOMPARE(o.pitch, 1.5);
+        QCOMPARE(o.threadDiameter, 30.0);
+        QVERIFY2(std::abs(o.threadDepth - 1.057) < 0.002, qPrintable(QString::number(o.threadDepth)));
+        w->processPalette()->close();
+        // Rough the seat first, then the thread on what is left.
+        ProcessTile rough{2, true, true, {}};
+        doc.edit("rough", [&](State& s) { s.processes.push_back(rough); std::swap(s.processes[0].op, s.processes[1].op); });
+        const auto features = doc.state().sketch.connected(1).features;
+        w->viewer()->select(features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 2u);
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        const auto& th = w->results()[1];
+        QVERIFY2(th.problems.empty(), th.problems.empty() ? "" : th.problems[0].c_str());
+        QCOMPARE(th.path.notes.size(), 1u); // it says that the thread ends before the shoulder
+        QCOMPARE(th.threadsAfter.cuts.size(), 1u);
+        QVERIFY(th.threadsAfter.cuts[0].low.z > -29);
+        w->setPlayback(w->playbackLength());
+        shot("gjenge_ferdig");
+        w->viewer()->setView(gp_Dir(-1, -1.6, 0.9), gp_Dir(1, 0, 0));
+        shot("gjenge_skraa");
+        const QString f = dir.filePath("gjenge.EIA");
+        QVERIFY(w->post(f));
+        QFile r(f);
+        QVERIFY(r.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(r.readAll());
+        QVERIFY2(text.contains("G276"), qPrintable(text));
+        QVERIFY2(text.contains(QRegularExpression("X(3[1-9]|[45]\\d)[.\\d]*\\s+(M\\S+\\s+)*G276P010060")), qPrintable(text));
+    }
+    void speedSliderPlaysMoves() {
+        draw({line(0, 30, -30, 30)});
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 30; s.setup.partLength = 30;
+            Operation o; o.process = Process::Thread; o.css = false; o.rpm = 500; o.tile = 1;
+            for (int i = 0; i < static_cast<int>(s.tools.size()); ++i) if (s.tools[static_cast<std::size_t>(i)].kind == ToolKind::Thread) o.toolId = i;
+            o.limits.zStart = 0; o.limits.zEnd = -20;
+            s.operations = {o};
+        });
+        w->waitForPaths();
+        auto* speed = w->simPalette()->findChild<QSlider*>("speed");
+        QVERIFY(speed && !w->simPalette()->findChild<QComboBox*>());
+        w->setPlayback(0);
+        speed->setValue(0);
+        auto* play = w->findChild<QToolButton*>("play");
+        QVERIFY(play);
+        const auto run = [&](int value) { w->setPlayback(0); speed->setValue(value); play->setChecked(true); QTest::qWait(700); play->setChecked(false); return w->played(); };
+        const double slow = run(20), fast = run(65);
+        QVERIFY2(fast > slow * 3, qPrintable(QString("%1 %2").arg(slow).arg(fast)));
+        QVERIFY(slow > 0);
+        shot("fart");
+        // One picture of a running thread has to be quick enough to look smooth.
+        w->setPlayback(w->playbackLength());
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 10; ++i) w->setPlayback(w->playbackLength() - (i % 2));
+        qInfo("%lld ms per picture", t.elapsed() / 10);
+        QVERIFY(t.elapsed() / 10 < 150);
     }
     void coolantFromTheMachineDefinition() {
         const auto programText = [&] { const QString f = dir.filePath("kjoling.EIA"); if (!w->post(f)) return QString(); QFile r(f); return r.open(QIODevice::ReadOnly) ? QString::fromUtf8(r.readAll()).remove('\r') : QString(); };

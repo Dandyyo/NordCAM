@@ -150,13 +150,34 @@ int buildJob(lua_State* L) {
             const double s = t && t->inside() ? -1.0 : 1.0;
             lua_newtable(L);
             set(L, "cycle", op.threadCycle);
-            set(L, "pitch", op.pitch);
+            const int starts = std::max(1, op.threadStarts);
+            set(L, "pitch", op.pitch * starts); // F is the lead
+            set(L, "starts", starts);
+            set(L, "distance", op.pitch * zs);  // between the starts
+            // The words come from the path, which knows about shoulders and tapers.
+            Point begin{}, end{*op.limits.zEnd, 0}, previous{};
+            double out = 0;
+            for (std::size_t n = 0; n < r.path.moves.size(); ++n) {
+                const Move& m = r.path.moves[n];
+                if (m.kind == MoveKind::Thread && n > 0) {
+                    if (r.path.moves[n - 1].kind != MoveKind::Thread) { begin = previous; end = m.to; out = 0; }
+                    else { out = std::abs(m.to.z - end.z); }
+                }
+                previous = m.to;
+            }
+            begin.z -= (starts - 1) * op.pitch;
+            set(L, "start", zs * begin.z);
+            const ThreadShape& form = threadShape(op.threadForm);
+            const double crest = s * form.taper * out; // the cycle counts to the end of the run-out
+            set(L, "angle", op.flankInfeed ? form.cycleAngle : 0);
+            set(L, "run_out", static_cast<int>(std::clamp(std::lround(10.0 * out / (op.pitch * starts)), 0L, 99L)));
+            set(L, "taper", -s * form.taper * (begin.z - end.z + out));
             set(L, "depth", op.threadDepth);
             set(L, "first", op.firstCut);
             set(L, "allowance", 2.0 * op.threadAllowance); // diameter value
             set(L, "passes", std::max(1, op.springPasses));
-            set(L, "x", op.threadDiameter - s * 2.0 * op.threadDepth);
-            set(L, "z", zs * op.limits.zEnd.value_or(0.0));
+            set(L, "x", 2.0 * (end.x + crest));
+            set(L, "z", zs * (end.z - out));
             lua_setfield(L, -2, "thread");
         }
         lua_createtable(L, static_cast<int>(r.path.moves.size()), 0);

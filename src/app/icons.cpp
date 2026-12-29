@@ -1,4 +1,5 @@
 #include "icons.hpp"
+#include "core/simulate.hpp"
 #include <QPainter>
 #include <QPalette>
 #include <QHash>
@@ -20,17 +21,100 @@ const QColor kMetal(150, 162, 175), kDark(48, 58, 68), kInsert(236, 184, 40), kC
 
 QIcon toolIcon(const Tool& t) {
     return draw([&](QPainter& p) {
-        Polyline s = t.shape();
-        if (t.kind == ToolKind::Drill) for (Point& q : s) q.z = std::min(q.z, t.diameter * 3);
-        const Box b = *bounds({s});
+        Region s = t.outline();
+        if (t.kind == ToolKind::Drill) for (Point& q : s[0]) q.z = std::min(q.z, t.diameter * 3);
+        const Box b = *bounds(s);
         const double k = 74.0 / std::max({b.zMax - b.zMin, b.xMax - b.xMin, 0.1});
-        QPolygonF poly;
-        for (Point q : s) poly << QPointF(48 + (q.z - (b.zMin + b.zMax) / 2) * k, 48 - (q.x - (b.xMin + b.xMax) / 2) * k);
         p.setPen(QPen(kDark, 3));
         p.setBrush(t.kind == ToolKind::Drill ? kMetal : kInsert);
+        QPolygonF poly;
+        for (const Polyline& part : s) {
+        poly.clear();
+        for (Point q : part) poly << QPointF(48 + (q.z - (b.zMin + b.zMax) / 2) * k, 48 - (q.x - (b.xMin + b.xMax) / 2) * k);
         p.drawPolygon(poly);
+        }
         if (!t.groove() && t.kind != ToolKind::Drill) { p.setBrush(kDark); p.drawEllipse(poly.boundingRect().center(), 7, 7); }
     });
+}
+namespace {
+void drawOutline(QPainter& p, const Region& s, QRectF to) {
+    const Box b = *bounds(s);
+    const double k = std::min(to.width() / (b.zMax - b.zMin), to.height() / (b.xMax - b.xMin));
+    for (const Polyline& part : s) {
+        QPolygonF poly;
+        for (const Point q : part) poly << QPointF(to.center().x() + (q.z - (b.zMin + b.zMax) / 2) * k, to.center().y() - (q.x - (b.xMin + b.xMax) / 2) * k);
+        p.drawPolygon(poly);
+    }
+}
+} // namespace
+QIcon insertIcon(char letter) {
+    return draw([&](QPainter& p) {
+        Tool t;
+        t.insert = std::string(1, letter);
+        const InsertShape* s = insertShape(t.insert);
+        t.tipAngle = s->angle > 0 ? s->angle : 80;
+        t.leadAngle = 90 - t.tipAngle / 2; // the corner straight down
+        t.noseRadius = letter == 'R' ? t.inscribed / 2 : 0.6;
+        p.setPen(QPen(kDark, 3));
+        p.setBrush(kInsert);
+        drawOutline(p, {t.shape()}, {8, 8, 80, 80});
+        p.setBrush(kDark);
+        p.drawEllipse(QPointF(48, 48), 6, 6);
+    });
+}
+QIcon holderIcon(const HolderStyle& h) {
+    return draw([&](QPainter& p) {
+        Tool t;
+        // The insert that is usual with this angle.
+        const double lean = h.endCutting ? h.angle - 90 : 90 - h.angle;
+        applyInsertCode(t, h.straight && h.angle > 60 && h.angle < 74 ? "VNMG 160408" : h.angle > 100 ? "DNMG 110408" : h.angle < 90 || lean < -0.1 ? (h.angle < 76 ? "SNMG 120408" : "CNMG 120408") : "CNMG 120408");
+        t.leadAngle = leadAngleOf(h, t.tipAngle);
+        const Polyline s = t.shape();
+        const Box b = *bounds({s});
+        const double k = 40.0 / std::max(b.zMax - b.zMin, b.xMax - b.xMin);
+        QPolygonF poly;
+        for (const Point q : s) poly << QPointF(14 + (q.z - b.zMin) * k, 88 - (q.x - b.xMin) * k);
+        const QPointF c = poly.boundingRect().center();
+        p.setPen(QPen(kDark, 3));
+        p.setBrush(kMetal);
+        const double shift = h.straight ? 0 : 14;
+        p.drawPolygon(QPolygonF({{c.x() - 12, c.y()}, {c.x() - 16 + shift, 34}, {c.x() - 16 + shift, 2}, {c.x() + 20 + shift, 2}, {c.x() + 20 + shift, 34}, {c.x() + 16, c.y()}}));
+        p.setBrush(kInsert);
+        p.drawPolygon(poly);
+        // The edge that does the work.
+        const double a = radians(180.0 - t.leadAngle - (h.endCutting ? t.tipAngle : 0.0));
+        const QPointF nose(14 + (-b.zMin) * k, 88 - (-b.xMin) * k);
+        p.setPen(QPen(kCut, 7, Qt::SolidLine, Qt::RoundCap));
+        const QPointF out = h.endCutting ? QPointF(std::sin(a), std::cos(a)) : QPointF(-std::sin(a), -std::cos(a));
+        const QPointF start = nose + out * t.noseRadius * k;
+        p.drawLine(start, start + QPointF(std::cos(a), -std::sin(a)) * 28);
+    });
+}
+QIcon threadIcon(ThreadForm f) {
+    QPixmap pm(132, 78);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    Tool t;
+    t.kind = ToolKind::Thread;
+    t.threadForm = f;
+    t.fullProfile = true;
+    t.pitchMin = t.pitchMax = 3;
+    fitThreadInsert(t);
+    ThreadCut c;
+    c.low = {-100, 0};
+    c.high = {100, 0};
+    c.lead = 3;
+    for (const Point q : t.shape()) c.tooth.push_back({q.z, q.x + t.noseRadius});
+    const double depth = threadTooth(f, 3, false).depth;
+    QPolygonF poly;
+    poly << QPointF(0, 78);
+    for (int x = 0; x <= 132; ++x) poly << QPointF(x, 62 - threadedRadius({c}, x / 14.0, 0, depth) * 14 * 1.3);
+    poly << QPointF(132, 78);
+    p.setPen(QPen(kDark, 3));
+    p.setBrush(kInsert);
+    p.drawPolygon(poly);
+    return QIcon(pm);
 }
 QIcon processIcon(Process process) {
     return draw([&](QPainter& p) {

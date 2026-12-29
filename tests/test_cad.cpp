@@ -217,3 +217,33 @@ TEST(Cad, PrivatePart) {
               && distance(mv[i - 1].to, {-36.5, 62.7}) < 0.003 && distance(mv[i].to, {-38.3, 64.5}) < 0.003;
     EXPECT_TRUE(found);
 }
+
+TEST(Cad, ThreadMeshIsARealHelix) {
+    for (const bool inside : {false, true}) {
+        Job j;
+        Tool t;
+        ASSERT_TRUE(applyInsertCode(t, inside ? "16IR 3 ISO" : "16ER 3 ISO"));
+        j.tools = {t};
+        j.work.stock = inside ? cylinderStock(40, 60, 26.752, 0, 0) : cylinderStock(40, 30, 0, 0, 0);
+        Operation o; o.process = Process::Thread; o.css = false; o.threadDiameter = inside ? 26.752 : 30; o.pitch = 3; o.threadDepth = threadDepthFor(o.threadForm, 3, inside, t);
+        o.limits.zStart = 0; o.limits.zEnd = -24;
+        j.operations = {o};
+        const auto r = calculate(j);
+        ASSERT_TRUE(r[0].error.empty());
+        const Threads& th = r[0].threadsAfter;
+        const auto mesh = cad::revolvedMesh(th.solid, 0, 360, th.cuts);
+        ASSERT_FALSE(mesh.IsNull());
+        double volume = 0;
+        for (int i = 1; i <= mesh->NbTriangles(); ++i) {
+            int a = 0, b = 0, c = 0;
+            mesh->Triangle(i).Get(a, b, c);
+            volume += mesh->Node(a).XYZ().Dot(mesh->Node(b).XYZ().Crossed(mesh->Node(c).XYZ())) / 6;
+        }
+        double exact = 0;
+        for (int k = 0; k < 24; ++k) exact += revolvedVolume(threadSection(th.solid, th.cuts, k / 24.0)) / 24;
+        const double cut = revolvedVolume(th.solid) - exact;
+        EXPECT_GT(cut, 500);
+        EXPECT_NEAR(std::abs(volume), exact, 0.05 * cut) << inside;
+        EXPECT_FALSE(cad::revolvedMesh(th.solid, 90, 270, th.cuts).IsNull());
+    }
+}

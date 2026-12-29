@@ -10,6 +10,7 @@
 struct NumberField { QString label; double value{0}; double min{-10000}; double max{10000}; QString unit{" mm"}; };
 std::optional<std::vector<double>> askNumbers(QWidget* parent, const QString& title, const std::vector<NumberField>& fields, const QString& note = {});
 
+bool toolFits(nc::Process p, const nc::Tool& t);
 QString processName(nc::Process p);
 QString approachName(nc::Approach a);
 QString toolKindName(nc::ToolKind k);

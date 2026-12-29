@@ -44,6 +44,11 @@ struct Operation {
     double threadAllowance{0.05};
     int springPasses{1};
     bool threadCycle{true};
+    ThreadForm threadForm{ThreadForm::Metric};
+    bool threadFromShape{true}; // the diameter follows the selected shape
+    bool flankInfeed{true};     // in along the back flank, otherwise straight in
+    int threadStarts{1};
+    double threadRunOut{0};     // length of the run-out, as a part of the lead
     // Drill / cut-off
     double depth{30.0};
     double peck{0.0};
@@ -76,6 +81,7 @@ struct Move {
 struct Toolpath {
     std::vector<Move> moves;
     std::vector<std::string> warnings;
+    std::vector<std::string> notes;   // good to know, but nothing is wrong
 };
 
 // The workpiece as seen in one setup. The chucked end is at negative z and the

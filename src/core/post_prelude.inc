@@ -153,12 +153,21 @@ return function(post, job)
       local second = op.moves[2]
       -- The approach goes to the Z of the first point, then to X.
       op.x, op.z = first.x, first.z
+      local cycle = op.thread and op.thread.cycle and post.thread_cycle
+      if cycle then
+        op.z = op.thread.start
+        op.thread.taper_word = math.abs(op.thread.taper) > 0.0005 and "R" .. M.number(op.thread.taper) or ""
+      end
       local skip = 1
-      if second and second.kind == "rapid" and second.z == first.z then op.x = second.x skip = 2 end
+      -- A thread cycle goes back to the X where it was started, so that has to be clear of the thread.
+      if not op.thread and second and second.kind == "rapid" and second.z == first.z then op.x = second.x skip = 2 end
       if not op.same_tool then state.last = {} end
       emit(op.same_tool and "same_tool" or "tool_change", op)
-      if op.thread and op.thread.cycle and post.thread_cycle then
-        emit("thread_cycle", op)
+      if cycle then
+        for k = 1, op.thread.starts do
+          if k > 1 then raw("G0Z" .. M.number(op.z + (k - 1) * op.thread.distance)) end
+          emit("thread_cycle", op)
+        end
         state.last = {}
       else
         for i = skip + 1, #op.moves do

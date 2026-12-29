@@ -308,25 +308,27 @@ std::optional<Measure> measure(const State& s, const Dimension& d) {
 }
 
 std::vector<Tool> defaultTools() {
-    const auto make = [](int n, const char* name, ToolKind k, double nose, double tip, double lead, double edge, double b, Rotation r) {
+    const auto make = [](int n, ToolKind k, const char* code, double lead, const char* style, double b, Rotation r) {
         Tool t;
-        t.number = n; t.name = name; t.kind = k; t.noseRadius = nose; t.tipAngle = tip; t.leadAngle = lead; t.edgeLength = edge; t.bAxis = b; t.rotation = r;
+        t.number = n; t.name = code; t.kind = k; t.bAxis = b; t.rotation = r;
+        applyInsertCode(t, code);
+        if (lead > 0) { t.leadAngle = lead; t.style = style; }
         return t;
     };
     using enum ToolKind;
     std::vector<Tool> v{
-        make(1, "CNMG 120412", Outside, 1.2, 80, 95, 12, 45, Rotation::Ccw),
-        make(7, "CNMG 120404", Outside, 0.4, 80, 95, 12, 45, Rotation::Ccw),
-        make(18, "VBMT 160404", Outside, 0.4, 35, 93, 16, 0, Rotation::Cw),
-        make(12, "GROOVE 3 MM R0.2", Groove, 0.2, 80, 95, 20, 0, Rotation::Ccw),
-        make(17, "DCMT 11T308", Inside, 0.8, 55, 93, 11, 0, Rotation::Cw),
-        make(16, "DCMT 11T304", Inside, 0.4, 55, 93, 11, 0, Rotation::Cw),
-        make(20, "THREAD 60 DEG", Thread, 0.1, 60, 60, 10, 0, Rotation::Cw),
-        make(21, "THREAD 60 DEG INSIDE", ThreadInside, 0.1, 60, 60, 10, 0, Rotation::Cw),
-        make(66, "D25 DRILL", Drill, 0, 80, 95, 60, 0, Rotation::Cw),
+        make(1, Outside, "CNMG 120412", 95, "L", 45, Rotation::Ccw),
+        make(7, Outside, "CNMG 120404", 95, "L", 45, Rotation::Ccw),
+        make(18, Outside, "VBMT 160404", 93, "J", 0, Rotation::Cw),
+        make(12, Groove, "GROOVE 3 MM R0.2", 0, "", 0, Rotation::Ccw),
+        make(17, Inside, "DCMT 11T308", 93, "J", 0, Rotation::Cw),
+        make(16, Inside, "DCMT 11T304", 93, "J", 0, Rotation::Cw),
+        make(20, Thread, "16ER AG60", 0, "", 0, Rotation::Cw),
+        make(21, ThreadInside, "16IR AG60", 0, "", 0, Rotation::Cw),
+        make(66, Drill, "D25 DRILL", 0, "", 0, Rotation::Cw),
     };
-    v[8].diameter = 25;
-    v[8].pointAngle = 140;
+    v[3].noseRadius = 0.2; v[3].edgeLength = 20;
+    v[8].diameter = 25; v[8].pointAngle = 140; v[8].noseRadius = 0; v[8].edgeLength = 60;
     for (Tool& t : v) t.tile = t.number;
     std::ranges::sort(v, {}, &Tool::tile);
     return v;
@@ -400,6 +402,9 @@ template <class V> void fields(V&& f, Tool& t) {
     f("tip", t.tipAngle); f("lead", t.leadAngle); f("edge", t.edgeLength); f("width", t.width); f("diameter", t.diameter);
     f("point", t.pointAngle); f("b", t.bAxis); f.range("rotation", t.rotation, 2);
     f("tile", t.tile); f("comment", t.comment); f("holder", t.holder); f("material", t.material);
+    f("insert", t.insert); f("type", t.insertType); f("style", t.style); f("ic", t.inscribed); f("thickness", t.thickness); f("clearance", t.clearanceAngle);
+    f.range("form", t.threadForm, kThreadForms); f("full", t.fullProfile); f("pitchMin", t.pitchMin); f("pitchMax", t.pitchMax);
+    f("flat", t.tipFlat); f("tooth", t.toothHeight); f("side", t.edgeOffset);
 }
 template <class V> void fields(V&& f, Operation& o) {
     f("id", o.id); f.range("process", o.process, 7); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
@@ -408,7 +413,8 @@ template <class V> void fields(V&& f, Operation& o) {
     f("pullOff", o.pullOff); f("finishPass", o.finishPass); f("undercuts", o.undercuts); f("css", o.css); f("speed", o.cuttingSpeed);
     f("rpm", o.rpm); f("maxRpm", o.maxRpm); f("feed", o.feed); f("threadDiameter", o.threadDiameter);
     f("pitch", o.pitch); f("threadDepth", o.threadDepth); f("firstCut", o.firstCut); f("allowance", o.threadAllowance);
-    f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX); f("code", o.code);
+    f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f.range("threadForm", o.threadForm, kThreadForms);
+    f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX); f("code", o.code);
     f("tile", o.tile); f("link", o.link); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
 }
@@ -621,6 +627,11 @@ QString Document::load(const QString& file) {
         Tool t;
         const QJsonObject o = v.toObject();
         fields(Reader{o}, t);
+        if (!o.contains("insert")) { // an older file: find the standard insert behind the name
+            Tool known = t;
+            if (t.threading()) { if (std::abs(t.tipAngle - 60) < 1 && applyInsertCode(known, t.inside() ? "16IR AG60" : "16ER AG60")) { known.noseRadius = t.noseRadius; t = known; } }
+            else if (applyInsertCode(known, t.name) && std::abs(known.tipAngle - t.tipAngle) < 0.1 && std::abs(known.noseRadius - t.noseRadius) < 1e-3) t = known;
+        }
         if (t.tile < 1 || t.tile > 999 || std::ranges::find(used, t.tile) != used.end()) t.tile = std::ranges::find(used, t.number) == used.end() ? t.number : s->freeTile(used);
         used.push_back(t.tile);
         s->tools.push_back(t);

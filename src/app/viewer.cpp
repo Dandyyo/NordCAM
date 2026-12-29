@@ -63,6 +63,8 @@ private:
                 a->AddEdges(x, y, z);
             }
             Graphic3d_MaterialAspect m(Graphic3d_NameOfMaterial_Steel);
+            m.SetSpecularColor(Quantity_Color(0.03, 0.03, 0.03, Quantity_TOC_RGB)); // no glare on faces that look straight at the viewer
+            m.SetAmbientColor(Quantity_Color(0.1, 0.1, 0.1, Quantity_TOC_RGB));
             m.SetColor(meshColor);
             m.SetTransparency(transparency);
             Handle(Graphic3d_AspectFillArea3d) fill = new Graphic3d_AspectFillArea3d(Aspect_IS_SOLID, meshColor, meshColor, Aspect_TOL_SOLID, 1, m, m);
@@ -425,12 +427,12 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
     view_->Redraw();
 }
 
-void Viewer::showStock(const Region& stock, bool cut, bool translucent) {
+void Viewer::showStock(const Region& stock, const std::vector<ThreadCut>& threads, bool cut, bool translucent) {
     if (!stock_.IsNull()) context_->Remove(stock_, false);
     stock_.Nullify();
     Handle(Primitives) o = new Primitives;
     // Open towards the viewer in the lathe plane, so the inside can be seen.
-    o->mesh = cad::revolvedMesh(stock, cut ? 90 : 0, cut ? 270 : 360);
+    o->mesh = cad::revolvedMesh(stock, cut ? 90 : 0, cut ? 270 : 360, threads);
     o->meshColor = rgb(176, 184, 190);
     o->transparency = translucent ? 0.6f : 0.0f;
     if (!o->mesh.IsNull()) { context_->Display(o, 0, -1, false); stock_ = o; }
@@ -449,26 +451,26 @@ void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length) {
     if (!tool_.IsNull()) context_->Remove(tool_, false);
     tool_.Nullify();
     if (!tool) return;
-    Polyline shape = tool->shape();
-    for (Point& p : shape) {
-        if (tool->kind == ToolKind::Drill) p.z = std::min(p.z, tool->edgeLength + 40);
-        p = p + tip - tool->tipOffset();
-        if (sub) p.z = -(p.z + length);
+    // Plates, 5 mm thick, each drawn as a fan on both sides.
+    struct Corner { gp_Pnt p; gp_Dir n; };
+    std::vector<Corner> nodes;
+    std::vector<std::array<int, 3>> tris;
+    const double half = tool->kind == ToolKind::Drill ? 0.05 : 2.5;
+    for (Polyline shape : tool->outline()) {
+        for (Point& p : shape) {
+            p = p + tip - tool->tipOffset();
+            if (sub) p.z = -(p.z + length);
+        }
+        const int n = static_cast<int>(shape.size()), base = static_cast<int>(nodes.size());
+        if (n < 3) continue;
+        for (int side = 0; side < 2; ++side) for (const Point p : shape) nodes.push_back({gp_Pnt(p.x, side ? -2 * half : 0.0, p.z), gp_Dir(0, side ? -1 : 1, 0)});
+        for (int i = 1; i < n - 1; ++i) { tris.push_back({base + 1, base + i + 1, base + i + 2}); tris.push_back({base + n + 1, base + n + i + 1, base + n + i + 2}); }
+        for (int i = 0; i < n; ++i) { const int j = (i + 1) % n; tris.push_back({base + i + 1, base + j + 1, base + n + i + 1}); tris.push_back({base + j + 1, base + n + j + 1, base + n + i + 1}); }
     }
-    // A plate, 5 mm thick, drawn as a fan on both sides.
-    const int n = static_cast<int>(shape.size());
-    if (n >= 3) {
-        const double half = tool->kind == ToolKind::Drill ? 0.05 : 2.5;
-        Handle(Poly_Triangulation) m = new Poly_Triangulation(n * 2, (n - 2) * 2 + n * 2, false, true);
-        for (int i = 0; i < n; ++i)
-            for (int side = 0; side < 2; ++side) {
-                const Point p = shape[static_cast<std::size_t>(i)];
-                m->SetNode(i + 1 + side * n, gp_Pnt(p.x, side ? -2 * half : 0.0, p.z));
-                m->SetNormal(i + 1 + side * n, gp_Dir(0, side ? -1 : 1, 0));
-            }
-        int t = 0;
-        for (int i = 1; i < n - 1; ++i) { m->SetTriangle(++t, Poly_Triangle(1, i + 1, i + 2)); m->SetTriangle(++t, Poly_Triangle(n + 1, n + i + 1, n + i + 2)); }
-        for (int i = 0; i < n; ++i) { const int j = (i + 1) % n; m->SetTriangle(++t, Poly_Triangle(i + 1, j + 1, n + i + 1)); m->SetTriangle(++t, Poly_Triangle(j + 1, n + j + 1, n + i + 1)); }
+    if (!tris.empty()) {
+        Handle(Poly_Triangulation) m = new Poly_Triangulation(static_cast<int>(nodes.size()), static_cast<int>(tris.size()), false, true);
+        for (std::size_t i = 0; i < nodes.size(); ++i) { m->SetNode(static_cast<int>(i) + 1, nodes[i].p); m->SetNormal(static_cast<int>(i) + 1, nodes[i].n); }
+        for (std::size_t i = 0; i < tris.size(); ++i) m->SetTriangle(static_cast<int>(i) + 1, Poly_Triangle(tris[i][0], tris[i][1], tris[i][2]));
         Handle(Primitives) o = new Primitives;
         o->mesh = m;
         o->meshColor = rgb(235, 185, 40);

@@ -17,6 +17,7 @@ struct Point {
 };
 inline double length(Point p) { return std::hypot(p.z, p.x); }
 inline double distance(Point a, Point b) { return length(a - b); }
+inline Point lerp(Point a, Point b, double t) { return a + (b - a) * t; }
 inline double radians(double deg) { return deg * std::numbers::pi / 180.0; }
 
 // Straight line, or circular arc when `center` is set. "ccw" is seen with
