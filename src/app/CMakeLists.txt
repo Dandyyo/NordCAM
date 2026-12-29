@@ -1,0 +1,37 @@
+find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent LinguistTools Test)
+set(CMAKE_AUTOMOC ON)
+
+add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer.hpp mainwindow.cpp mainwindow.hpp
+  dialogs.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp core_texts.cpp)
+target_include_directories(nordcam_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nordcam_app PUBLIC nordcam_cad Qt6::Widgets Qt6::Concurrent TKV3d TKOpenGl TKService)
+if(UNIX AND NOT APPLE)
+  find_package(X11 REQUIRED)
+  target_link_libraries(nordcam_app PUBLIC X11::X11)
+endif()
+
+qt_add_executable(nordcam WIN32 main.cpp)
+target_link_libraries(nordcam PRIVATE nordcam_app)
+target_compile_definitions(nordcam PRIVATE NORDCAM_VERSION="${PROJECT_VERSION}")
+
+# Norwegian; English is the language in the source.
+qt_add_translations(TARGETS nordcam SOURCE_TARGETS nordcam_app
+  TS_FILES ${CMAKE_SOURCE_DIR}/i18n/nordcam_nb.ts RESOURCE_PREFIX /i18n)
+
+# Post processors sit next to the program, as plain files that can be edited.
+add_custom_command(TARGET nordcam POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/posts $<TARGET_FILE_DIR:nordcam>/posts)
+
+if(NOT NORDCAM_NO_TESTS)
+  add_executable(nordcam_app_tests ${CMAKE_SOURCE_DIR}/tests/test_app.cpp)
+  target_link_libraries(nordcam_app_tests PRIVATE nordcam_app Qt6::Test)
+  target_compile_definitions(nordcam_app_tests PRIVATE NORDCAM_QM="$<TARGET_FILE_DIR:nordcam>/nordcam_nb.qm" NORDCAM_PRIVATE="${CMAKE_SOURCE_DIR}/testdata/privat")
+  add_dependencies(nordcam_app_tests nordcam)
+  find_program(XVFB_RUN xvfb-run)
+  if(XVFB_RUN) # keeps the test off the desktop
+    add_test(NAME App COMMAND ${XVFB_RUN} -a -s "-screen 0 1440x900x24" $<TARGET_FILE:nordcam_app_tests>)
+  else()
+    add_test(NAME App COMMAND nordcam_app_tests)
+  endif()
+  set_tests_properties(App PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<BOOL:${UNIX}>,xcb,windows>" TIMEOUT 120)
+endif()
