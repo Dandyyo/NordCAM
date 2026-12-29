@@ -106,6 +106,11 @@ return function(post, job)
   post.api = M
   local ops = job.operations
   job.title = clean(job.name)
+  local lines = {}
+  for line in (tostring(job.part_comment or "") .. "\n"):gmatch("(.-)\n") do
+    if line:match("%S") then lines[#lines + 1] = "( " .. clean(line) .. " )" end
+  end
+  job.part_comment = table.concat(lines, "\n")
   local real = {}
   for _, op in ipairs(ops) do
     op.job = job
@@ -135,7 +140,11 @@ return function(post, job)
   end
 
   emit("program_start", job)
+  local function raw(text)
+    if text and text ~= "" then state.out[#state.out + 1] = (text:gsub("\r", ""):gsub("\n$", "")) state.last = {} end
+  end
   for _, op in ipairs(ops) do
+    raw(op.text_before)
     if op.process == "code" then
       emit("code", op)
       state.last = {}
@@ -160,6 +169,8 @@ return function(post, job)
       end
       if op.last_of_tool then emit("tool_end", op) end
     end
+    raw(op.text_after)
+    if op.stop and op.stop > 0 then raw(op.stop == 2 and (post.program_stop or "M0") or (post.optional_stop or "M1")) end
   end
   emit("program_end", job)
   local eol = post.line_ending or "\n"

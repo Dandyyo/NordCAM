@@ -10,6 +10,7 @@ namespace nc {
 struct Point {
     double z{};
     double x{};
+    friend bool operator==(const Point&, const Point&) = default;
     friend Point operator+(Point a, Point b) { return {a.z + b.z, a.x + b.x}; }
     friend Point operator-(Point a, Point b) { return {a.z - b.z, a.x - b.x}; }
     friend Point operator*(Point a, double k) { return {a.z * k, a.x * k}; }
@@ -25,6 +26,7 @@ struct Segment {
     Point b;
     std::optional<Point> center;
     bool ccw{};
+    friend bool operator==(const Segment&, const Segment&) = default;
     [[nodiscard]] double radius() const { return center ? distance(a, *center) : 0.0; }
     [[nodiscard]] Segment reversed() const { return {b, a, center, !ccw}; }
 };

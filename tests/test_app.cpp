@@ -3,7 +3,10 @@
 #include "editor.hpp"
 #include "mainwindow.hpp"
 #include "core/turning.hpp"
+#include <QCheckBox>
+#include <QComboBox>
 #include <QMessageBox>
+#include <QTableWidget>
 #include <clocale>
 #include <QProcess>
 #include <QRegularExpression>
@@ -37,7 +40,7 @@ class AppTest : public QObject {
     }
     QStringList boxes;
     static Segment line(double z0, double d0, double z1, double d1) { return {{z0, d0 / 2}, {z1, d1 / 2}, {}, false}; }
-    void draw(const std::vector<Segment>& s) { doc.edit("draw", [&](State& n) { for (const auto& g : s) n.geometry.push_back({g, n.activePlane, n.activeGroup}); }); }
+    void draw(const Profile& p) { doc.edit("draw", [&](State& n) { n.pen().shape(p); }); }
 
 private slots:
     void initTestCase() {
@@ -63,19 +66,19 @@ private slots:
         w->resize(1440, 900);
         QTest::qWait(300);
     }
-    void init() { doc.reset(); boxes.clear(); }
+    void init() { doc.reset(); if (w) for (Palette* p : w->findChildren<Palette*>()) p->close(); boxes.clear(); }
     void cleanup() { QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; "))); }
 
     void workgroupsAsPartAndStock() {
         // Part in workgroup 1: a stepped shaft, open towards the centre line.
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
-        w->selectGroup(0);
+        w->selectGroup(1);
         QVERIFY(w->usePart());
         QCOMPARE(doc.state().setup.partLength, 60.0);
         // Stock in workgroup 2: a forged blank, larger all round.
         w->newGroup("Smidd emne");
         draw({line(3, 48, -27, 48), line(-27, 48, -27, 78), line(-27, 78, -90, 78)});
-        w->selectGroup(1);
+        w->selectGroup(2);
         QVERIFY(w->useStock());
         const auto b = bounds(doc.state().job().work.stock);
         QCOMPARE(b->zMax, 3.0);
@@ -84,7 +87,7 @@ private slots:
         // Moving the stock geometry moves the stock.
         MoveValues v;
         v.offset[0] = 1;
-        w->selectGroup(1);
+        w->selectGroup(2);
         w->moveSelection(v);
         QCOMPARE(bounds(doc.state().job().work.stock)->zMax, 4.0);
         doc.undo();
@@ -95,6 +98,8 @@ private slots:
             Operation od; od.finishStock = 0.2; od.limits.zEnd = -60; od.comment = "GROV";
             Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -60; fin.comment = "SLETT";
             s.operations = {face, od, fin};
+            int n = 0;
+            for (Operation& o : s.operations) { o.tile = ++n; o.coolants = {{"high", "10 bar"}}; }
         });
         w->waitForPaths();
         QCOMPARE(w->results().size(), 3u);
@@ -132,7 +137,8 @@ private slots:
         const State before = doc.state();
         QCOMPARE(doc.load(project), QString());
         const State& s = doc.state();
-        QCOMPARE(s.geometry.size(), before.geometry.size());
+        QCOMPARE(s.sketch.items.size(), before.sketch.items.size());
+        QCOMPARE(s.operations[0], before.operations[0]);
         QCOMPARE(s.groups[1].name, before.groups[1].name);
         QCOMPARE(s.stockFrom, before.stockFrom);
         QCOMPARE(s.operations.size(), 3u);
@@ -169,22 +175,25 @@ private slots:
 
         // Geometry: inside the plane it stays put in it, out of the plane it gets its own.
         draw({line(0, 20, -10, 20), Segment{{-10, 10}, {-15, 15}, Point{-10, 15}, false}});
-        w->selectGroup(0);
+        w->selectGroup(1);
         v = {};
         v.offset = {-5, 5, 0};
         w->moveSelection(v);
         QCOMPARE(doc.state().planes.size(), 1u);
-        QVERIFY(distance(doc.state().geometry[0].seg.a, {-5, 15}) < 1e-9);
+        const auto shape = [&] { return doc.state().sketch.shapes(1).front(); };
+        // A shape may be listed from either end; find the end that was drawn first.
+        const auto last = [&](Point start) { const auto s = shape(); return distance(s.front().a, start) < 1e-6 ? s.back().b : s.front().a; };
+        QVERIFY(std::min(distance(shape().front().a, {-5, 15}), distance(shape().back().b, {-5, 15})) < 1e-9);
         const State& s0 = doc.state();
-        const gp_Pnt p0 = s0.planes[0].at(s0.geometry[1].seg.b);
+        const gp_Pnt p0 = s0.planes[0].at(last({-5, 15}));
         v = {};
         v.offset[2] = 12;
         v.angle[1] = 30;
-        w->selectGroup(0);
+        w->selectGroup(1);
         w->moveSelection(v);
         QCOMPARE(doc.state().planes.size(), 2u);
         const State& s = doc.state();
-        const gp_Pnt p1 = s.planes[static_cast<std::size_t>(s.geometry[1].plane)].at(s.geometry[1].seg.b);
+        const gp_Pnt p1 = s.planes[1].at(last({-5, 15}));
         // Turned 30 degrees around X, then 12 along Y; H, V, D is right-handed.
         gp_Trsf t;
         t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), radians(30));
@@ -196,18 +205,18 @@ private slots:
         doc.edit("shaft", [](State& s) { s.addBody("Aksel", *cad::revolve({{line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70), line(-60, 70, -60, 0), line(-60, 0, 0, 0)}})); });
         w->selectBody(doc.state().bodies[0].uid);
         w->takeGeometry(Take::Spun);
-        QVERIFY(!doc.state().geometry.empty());
-        const auto o = groupOutline(doc.state(), 0);
+        QVERIFY(!doc.state().sketch.items.empty());
+        const auto o = groupOutline(doc.state(), 1);
         QVERIFY(o.has_value());
         QVERIFY(std::abs(area(o->region) - (20 * 30 + 35 * 30)) < 0.01);
-        w->selectGroup(0);
+        w->selectGroup(1);
         QVERIFY(w->usePart());
         w->newGroup({});
-        doc.edit("across", [](State& s) { s.planes.push_back({"XY", gp_Pnt(0, 0, -10), gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)}); s.activePlane = 1; });
+        doc.edit("across", [](State& s) { Cs c; c.name = "XY"; c.origin = gp_Pnt(0, 0, -10); c.h = gp_Dir(1, 0, 0); c.v = gp_Dir(0, 1, 0); s.planes.push_back(c); s.activePlane = 1; });
         w->selectBody(doc.state().bodies[0].uid);
         w->takeGeometry(Take::Section);
         double r = 0;
-        for (const auto& g : doc.state().geometry) if (g.group == 1) r = g.seg.radius();
+        for (const auto& e : doc.state().sketch.items) if (e.group == 2 && e.kind == Kind::Circle) r = e.radius;
         QVERIFY(std::abs(r - 20) < 1e-6);
         shot("geometri");
     }
@@ -224,6 +233,8 @@ private slots:
             Operation od; od.finishStock = 0.2; od.depthOfCut = 2.4; od.limits.zEnd = -40; od.limits.xMin = 62.5; od.comment = "GROV";
             Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -39; fin.comment = "SLETT";
             s.operations = {face, od, fin};
+            int n = 0;
+            for (Operation& o : s.operations) { o.tile = ++n; o.coolants = {{"high", "10 bar"}}; }
         });
         w->waitForPaths();
         for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); QVERIFY(r.problems.empty()); }
@@ -256,37 +267,259 @@ private slots:
 #endif
     }
 
-    void everyDialogOpens() {
-        // Opens each process dialog and closes it again; shows the text fits and nothing crashes.
-        int seen = 0;
-        QTimer closer;
-        connect(&closer, &QTimer::timeout, this, [&] {
-            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!d || qobject_cast<QMessageBox*>(d)) return;
-            closer.stop();
-            if (seen == 0 || seen == 3) shot(seen ? "prosess_gjenge" : "prosess_grov");
-            ++seen;
-            d->accept();
+    // From an empty part to a program, the way it is done by hand.
+    void drawConnectDoItRedo() {
+        GeometryUi* g = w->geometry();
+        g->palette()->open();
+        // Three endless lines, connected into a stepped shaft.
+        g->press("line");
+        shot("geometripalett");
+        g->press("l_axis");
+        g->form()->set("way", 0);
+        g->form()->set("at", 40);
+        QVERIFY(g->form()->apply(true));
+        g->form()->set("at", 70);
+        QVERIFY(g->form()->apply(true));
+        g->form()->set("way", 1);
+        g->form()->set("at", 0);
+        QVERIFY(g->form()->apply(true));
+        g->form()->set("at", -30);
+        QVERIFY(g->form()->apply(true));
+        g->form()->set("at", -60);
+        QVERIFY(g->form()->apply(false));
+        QVERIFY(!g->form()->isVisible());
+        QCOMPARE(doc.state().sketch.items.size(), 5u);
+        const auto join = [&](int a, int b) { w->viewer()->select({a, b}); g->press("connect"); };
+        join(3, 1); join(1, 4); join(4, 2); join(2, 5);
+        QCOMPARE(doc.state().sketch.connected(1).features.size(), 5u);
+        // The two outer lines get an end from the axis, and a corner gets a fillet.
+        doc.edit("ends", [](State& s) { const int a = s.pen().line(Point{0, 0}, 0.0); QCOMPARE(s.sketch.connect({a, 3}).result, Connection::Done); QCOMPARE(s.sketch.connect({a, 5}).result, Connection::Done); });
+        int corner = 0;
+        for (const Element& e : doc.state().sketch.items) if (e.kind == Kind::Point && distance(e.p, {-30, 20}) < 1e-6) corner = e.id;
+        w->viewer()->select({corner});
+        g->press("corner");
+        g->press("f_fillet");
+        g->form()->set("size", 2);
+        QVERIFY2(g->form()->apply(false), qPrintable(g->form()->problem()));
+        shot("tegnet");
+
+        // Two processes with their tools dropped on the process list, and Do It.
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 75; s.setup.partLength = 60; });
+        w->camPalette()->open();
+        w->placeTool(1, 1);
+        QVERIFY(!doc.state().processes[0].hasProcess);
+        w->placeProcess(Process::Rough, 1);
+        QVERIFY(w->processPalette()->isVisible());
+        w->placeProcess(Process::Contour, 2);
+        w->viewer()->select({1});
+        g->selectShape(1);
+        shot("prosess");
+        w->processPalette()->close();
+        // The closed outline has its bottom on the axis; the cut goes along the rest of it.
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.size(), 2u);
+        QCOMPARE(w->operationList()->selection().size(), 2u);
+        QVERIFY(doc.state().operations[0].link == doc.state().operations[1].link);
+        w->waitForPaths();
+        for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); QVERIFY(!r.path.moves.empty()); }
+        shot("do_it");
+
+        // Back to the processes, another depth of cut, and Redo in the same places.
+        w->clearProcesses();
+        QVERIFY(doc.state().processes.empty());
+        w->openOperation(1);
+        QCOMPARE(doc.state().processes.size(), 2u);
+        QVERIFY(!w->viewer()->selection().geometry.empty());
+        const auto before = w->results()[0].path.moves.size();
+        w->processPalette()->close();
+        doc.edit("depth", [](State& s) { s.processes[0].op.depthOfCut = 5; });
+        w->operationList()->select({1, 2});
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations.size(), 2u);
+        w->waitForPaths();
+        QVERIFY(w->results()[0].path.moves.size() < before);
+
+        // Tiles: moving pushes the others down, and the trash removes.
+        emit w->operationList()->dropped("operation", {2}, 1, Qt::NoModifier);
+        QCOMPARE(doc.state().operations[0].process, Process::Contour);
+        emit w->toolList()->dropped("tool", {1}, 40, Qt::NoModifier);
+        QCOMPARE(std::ranges::count(doc.state().tools, 40, &Tool::tile), 1);
+        w->camPalette()->close();
+    }
+
+    void coolantFromTheMachineDefinition() {
+        const auto programText = [&] { const QString f = dir.filePath("kjoling.EIA"); if (!w->post(f)) return QString(); QFile r(f); return r.open(QIODevice::ReadOnly) ? QString::fromUtf8(r.readAll()).remove('\r') : QString(); };
+        QFile::remove(machineFile(doc.state().setup.post));
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        w->selectGroup(1);
+        QVERIFY(w->usePart());
+        w->viewer()->clearSelection();
+        w->placeProcess(Process::Rough, 1);
+        // A new process starts with what the machine definition says.
+        QCOMPARE(doc.state().processes[0].op.coolants, (std::vector<CoolantUse>{{"high", "10 bar"}}));
+        auto* pressure = w->processPalette()->findChild<QComboBox*>("pressure_high");
+        auto* flood = w->processPalette()->findChild<QCheckBox*>("coolant_flood");
+        QVERIFY(pressure && flood);
+        QCOMPARE(pressure->count(), 8); // seven steps, and none
+        pressure->setCurrentIndex(7);
+        flood->setChecked(true);
+        shot("kjolevann");
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        QString text = programText();
+        QVERIFY2(text.contains(QRegularExpression("Z[-\\d.]+M131M106\nX[-\\d.]+\nM8\n")), qPrintable(text));
+        QVERIFY(text.contains("\nM9\n"));
+
+        // The next operation with the same tool only writes what changes.
+        doc.edit("two", [](State& s) { Operation o = s.operations[0]; o.tile = 2; o.finishStock = 0; o.limits.zEnd = -10; s.operations.push_back(o); });
+        QCOMPARE(programText().count("M131"), 1);
+        doc.edit("low", [](State& s) { s.operations[1].coolants = {{"low", ""}}; });
+        text = programText();
+        QVERIFY2(text.contains("\nM9\nM51\n"), qPrintable(text));
+
+        // Codes are changed in the machine definition, not in the program.
+        w->openMachine();
+        auto* table = w->machinePalette()->findChild<QTableWidget*>("coolants");
+        QVERIFY(table);
+        QCOMPARE(table->rowCount(), 3);
+        shot("mdd");
+        table->item(1, 1)->setText("M7");
+        table->item(0, 2)->setText("10 bar=M100; 70 bar=M206");
+        w->machinePalette()->close();
+        QVERIFY(programText().contains("M131M206"));
+        QVERIFY(programText().contains("\nM7\n"));
+        QCOMPARE(loadMachine(doc.state().setup.post), w->machine());
+        // A choice the machine does not have stops the program instead of vanishing.
+        doc.edit("odd", [](State& s) { s.operations[0].coolants = {{"high", "30 bar"}}; });
+        QVERIFY(!w->post(dir.filePath("nei.EIA")));
+        QTRY_COMPARE(boxes.size(), 1);
+        QVERIFY(!QFile::exists(dir.filePath("nei.EIA")));
+        boxes.clear();
+        QFile::remove(machineFile(doc.state().setup.post));
+    }
+
+    void linesAndStopsAroundAnOperation() {
+        doc.edit("part", [](State& s) {
+            s.pen().shape({line(0, 40, -60, 40)});
+            s.setup.comment = "Rev A\nOppspenning 1";
+            Operation o; o.process = Process::Drill; o.tile = 1; o.css = false; o.depth = 20; o.limits.zStart = 0;
+            for (int i = 0; i < static_cast<int>(s.tools.size()); ++i) if (s.tools[static_cast<std::size_t>(i)].kind == ToolKind::Drill) o.toolId = i;
+            o.textBefore = "(FOER)"; o.textAfter = "(ETTER)"; o.stop = 2;
+            s.operations = {o};
         });
+        const QString f = dir.filePath("stopp.EIA");
+        QVERIFY(w->post(f));
+        QFile r(f);
+        QVERIFY(r.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(r.readAll()).remove('\r');
+        QVERIFY2(text.contains("( REV A )\n( OPPSPENNING 1 )"), qPrintable(text));
+        QVERIFY(text.indexOf("(FOER)") < text.indexOf("M6"));
+        QVERIFY2(text.contains("(ETTER)\nM0\n"), qPrintable(text));
+        QVERIFY(!text.contains("M131")); // no coolant was chosen
+    }
+
+    void expertDrawsAShape() {
+        ExpertPalette* e = w->geometry()->expert();
+        w->geometry()->press("expert");
+        QVERIFY(e->isVisible());
+        ExpertRow start, up, back, fillet;
+        start.epH = 0; start.epV = 0;
+        up.epH = 0; up.epV = 20;
+        fillet.type = RowType::Fillet; fillet.angle = 3;
+        back.epH = -40; back.epV = 20;
+        e->setRow(0, start);
+        e->setRow(1, up);
+        e->setRow(2, fillet);
+        e->setRow(3, back);
+        shot("expert");
+        QVERIFY(e->finish());
+        e->close();
+        const auto s = doc.state().sketch.shapes(1);
+        QCOMPARE(s.size(), 1u);
+        QCOMPARE(std::ranges::count_if(s[0], [](const Segment& g) { return g.center.has_value(); }), 1);
+        QVERIFY(distance(s[0].back().b, {-40, 20}) < 1e-6 || distance(s[0].front().a, {-40, 20}) < 1e-6);
+    }
+
+    void olderFilesOpen() {
+        QFile f(dir.filePath("v1.ncam"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"format":"nordcam","version":1,"setup":{"name":"GAMMEL","number":7,"stockDiameter":80,"length":60,"post":"mazak-integrex-i450hs.lua"},
+            "planes":[{"name":"ZX","origin":[0,0,0],"h":[0,0,1],"v":[1,0,0]}],"groups":[{"name":"1","visible":true}],"activeGroup":0,"activePlane":0,
+            "geometry":[{"a":[0,20],"b":[-30,20],"plane":0,"group":0},{"a":[-30,20],"b":[-30,35],"plane":0,"group":0}],
+            "tools":[{"number":1,"name":"CNMG 120412"}],"operations":[{"process":0,"tool":0,"comment":"GROV"},{"process":0,"tool":0,"coolant":false}]})");
+        f.close();
+        QCOMPARE(doc.load(f.fileName()), QString());
+        const State& s = doc.state();
+        QCOMPARE(s.setup.name, "GAMMEL");
+        QCOMPARE(s.sketch.shapes(s.activeGroup).size(), 1u);
+        QCOMPARE(s.sketch.shapes(s.activeGroup)[0].size(), 2u);
+        QCOMPARE(s.operations.size(), 2u);
+        QCOMPARE(s.operations[1].tile, 2);
+        QCOMPARE(s.operations[0].coolants, (std::vector<CoolantUse>{{"high", "10 bar"}}));
+        QVERIFY(s.operations[1].coolants.empty());
+        QVERIFY(s.tools[0].tile > 0);
+    }
+
+    // Every form gives back exactly what it was given, and every palette can be shown.
+    void formsAndPalettes() {
         const auto tools = defaultTools();
         for (int i = 0; i < 7; ++i) {
             Operation o;
             o.process = static_cast<Process>(i);
-            const Operation before = o;
-            closer.start(30);
-            QVERIFY(editOperation(w.get(), o, tools, [](Side) { return std::optional<Box>{}; }));
-            QCOMPARE(o.depthOfCut, before.depthOfCut);
-            QCOMPARE(o.maxRpm, before.maxRpm);
+            o.css = i != 3 && i != 4;
+            o.coolants = {{"high", "30 bar"}, {"low", ""}};
+            const auto f = operationEditor(o, tools, integrexMachine(), 0, [](Side) { return std::optional<Box>{}; });
+            Operation back = f.read();
+            if (i == 6) back.coolants = o.coolants; // code has none
+            QCOMPARE(back, o);
+            delete f.widget;
         }
-        Tool t = tools[0];
-        closer.start(30);
-        QVERIFY(editTool(w.get(), t));
-        QCOMPARE(t.name, tools[0].name);
-        QCOMPARE(t.tipAngle, tools[0].tipAngle);
-        Setup s;
-        closer.start(30);
-        QVERIFY(editSetup(w.get(), s, {"mazak-integrex-i450hs.lua"}));
-        QCOMPARE(seen, 9);
+        for (const Tool& t : tools) { const auto f = toolEditor(t); QCOMPARE(f.read(), t); QCOMPARE(f.problem(), QString()); delete f.widget; }
+        { const auto f = setupEditor(Setup{}, {"mazak-integrex-i450hs.lua"}, {}); QCOMPARE(f.read(), Setup{}); delete f.widget; }
+        { const auto f = machineEditor(integrexMachine()); QCOMPARE(f.read(), integrexMachine()); delete f.widget; }
+        const auto all = w->findChildren<Palette*>();
+        for (Palette* p : all) p->close();
+        w->openSetup();
+        shot("dokument");
+        w->setupPalette()->close();
+        w->openTool(1);
+        shot("verktoy");
+        w->toolPalette()->close();
+        w->openTool(30); // an empty place makes a new tool
+        QCOMPARE(doc.state().tools.size(), tools.size() + 1);
+        w->toolPalette()->close();
+        w->groups()->open();
+        w->systems()->open();
+        w->systems()->tools()->open();
+        w->geometry()->dimensions()->open();
+        w->solids()->palette()->open();
+        shot("lister");
+        for (Palette* p : all) p->close();
+        w->postPalette()->open();
+        shot("post");
+        for (const char* n : {"point", "line", "circle", "shape", "curve"}) { w->geometry()->press(n); QTest::qWait(20); }
+        w->geometry()->back();
+        for (Palette* p : all) p->close();
+    }
+
+    void workgroupCommands() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70)});
+        w->groups()->run("duplicate");
+        QCOMPARE(doc.state().groups.size(), 2u);
+        QCOMPARE(doc.state().sketch.shapes(2).size(), 1u);
+        w->groups()->run("current");
+        w->groups()->run("mirror");
+        w->geometry()->form()->set("way", 1);
+        QVERIFY(w->geometry()->form()->apply(false));
+        QVERIFY(bounds({toPolyline(doc.state().sketch.shapes(2)[0], 0.01)})->zMax > 29.9); // only the visible one was mirrored
+        QVERIFY(bounds({toPolyline(doc.state().sketch.shapes(1)[0], 0.01)})->zMax < 1e-6);
+        w->groups()->run("all");
+        w->groups()->run("merge");
+        QCOMPARE(doc.state().groups.size(), 1u);
+        w->systems()->run("new");
+        w->systems()->run("cs_xy");
+        QVERIFY(!doc.state().lathe());
+        w->systems()->tools()->close();
     }
 };
 QTEST_MAIN(AppTest)

@@ -12,7 +12,13 @@
 #include <Prs3d_PointAspect.hxx>
 #include <Prs3d_ShadingAspect.hxx>
 #include <QKeyEvent>
+#include <AIS_TextLabel.hxx>
+#include <QDragEnterEvent>
+#include <QFileInfo>
+#include <QMimeData>
 #include <QMouseEvent>
+#include <TColStd_HArray1OfByte.hxx>
+#include <TCollection_ExtendedString.hxx>
 #include <QTimer>
 #include <SelectMgr_EntityOwner.hxx>
 #include <StdSelect_BRepOwner.hxx>
@@ -68,13 +74,22 @@ private:
     }
     void ComputeSelection(const Handle(SelectMgr_Selection)&, const Standard_Integer) override {}
 };
-Quantity_Color rgb(int r, int g, int b) { return {r / 255.0, g / 255.0, b / 255.0, Quantity_TOC_sRGB}; }
+// Small filled square: connectors, terminators and machining markers.
+Handle(Prs3d_PointAspect) square(const Quantity_Color& c, int size) {
+    const int bytes = (size + 7) / 8;
+    Handle(TColStd_HArray1OfByte) bits = new TColStd_HArray1OfByte(1, bytes * size);
+    bits->Init(255);
+    return new Prs3d_PointAspect(c, size, size, bits);
+}
+[[maybe_unused]] Quantity_Color rgb(int r, int g, int b) { return {r / 255.0, g / 255.0, b / 255.0, Quantity_TOC_sRGB}; }
 } // namespace
 
 Viewer::Viewer(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_PaintOnScreen);
     setAttribute(Qt::WA_NoSystemBackground);
+    setAttribute(Qt::WA_DontCreateNativeAncestors); // the rest of the window stays ordinary Qt
     setAttribute(Qt::WA_NativeWindow);
+    setAcceptDrops(true);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(320, 240);
@@ -100,7 +115,7 @@ void Viewer::init() {
 #endif
     view_->SetWindow(window);
     if (!window->IsMapped()) window->Map();
-    view_->SetBgGradientColors(rgb(214, 222, 230), rgb(150, 166, 182), Aspect_GFM_VER);
+    view_->SetBgGradientColors(rgb(20, 48, 88), rgb(44, 92, 140), Aspect_GFM_VER);
     view_->ChangeRenderingParams().NbMsaaSamples = 4;
     view_->ChangeRenderingParams().RenderResolutionScale = 1.0f;
     context_ = new AIS_InteractiveContext(viewer_);
@@ -108,17 +123,20 @@ void Viewer::init() {
     context_->SetPixelTolerance(6);
     context_->HighlightStyle(Prs3d_TypeOfHighlight_LocalDynamic)->SetColor(rgb(0, 190, 220));
     context_->HighlightStyle(Prs3d_TypeOfHighlight_Dynamic)->SetColor(rgb(0, 190, 220));
-    context_->HighlightStyle(Prs3d_TypeOfHighlight_LocalSelected)->SetColor(rgb(255, 150, 0));
-    context_->HighlightStyle(Prs3d_TypeOfHighlight_Selected)->SetColor(rgb(255, 150, 0));
+    context_->HighlightStyle(Prs3d_TypeOfHighlight_LocalSelected)->SetColor(rgb(255, 90, 215));
+    context_->HighlightStyle(Prs3d_TypeOfHighlight_Selected)->SetColor(rgb(255, 90, 215));
     Handle(AIS_ViewCube) cube = new AIS_ViewCube();
     cube->SetSize(46);
     cube->SetFixedAnimationLoop(false);
     cube->SetDrawAxes(true);
     cube->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_TriedronPers, Aspect_TOTP_RIGHT_UPPER, Graphic3d_Vec2i(80, 80)));
     context_->Display(cube, false);
+    band_ = new AIS_RubberBand(rgb(255, 255, 255), Aspect_TOL_DASH, 1.0);
     setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
 }
 
+QPoint Viewer::pixel(const gp_Pnt& p) const { int x = 0, y = 0; view_->Convert(p.X(), p.Y(), p.Z(), x, y); return {x, y}; }
+QPoint Viewer::onScreen(const gp_Pnt& p) const { const QPoint q = pixel(p); const double r = devicePixelRatioF(); return {qRound(q.x() / r), qRound(q.y() / r)}; }
 QPoint Viewer::pixel(QPointF p) const { const double r = devicePixelRatioF(); return {qRound(p.x() * r), qRound(p.y() * r)}; }
 
 void Viewer::clear(std::vector<Handle(AIS_InteractiveObject)>& list) {
@@ -131,66 +149,215 @@ void Viewer::activate(const Handle(AIS_InteractiveObject)& o) {
     context_->Activate(o, geoIndex_.contains(o.get()) ? 0 : AIS_Shape::SelectionMode(type));
 }
 
+Viewer::Object Viewer::label(const QString& text, const gp_Pnt& at, const Quantity_Color& c, double height) {
+    Handle(AIS_TextLabel) l = new AIS_TextLabel();
+    l->SetText(TCollection_ExtendedString(text.toUtf8().constData(), true));
+    l->SetPosition(at);
+    l->SetColor(c);
+    l->SetHeight(height);
+    l->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    context_->Display(l, 0, -1, false);
+    return l;
+}
+
 void Viewer::show(const State& s) {
-    clear(bodies_);
+    const auto keepGeometry = picked_;
     clear(geometry_);
-    bodyIndex_.clear();
+    clear(dimensions_);
     geoIndex_.clear();
     snaps_.clear();
-    plane_ = s.planes[static_cast<std::size_t>(s.activePlane)];
+    plane_ = s.plane();
     if (!axes_.IsNull()) context_->Remove(axes_, false);
     Handle(AIS_Trihedron) axes = new AIS_Trihedron(new Geom_Axis2Placement(gp_Ax2(plane_.origin, plane_.normal(), plane_.h)));
     axes->SetSize(20);
-    axes->SetLabel(Prs3d_DatumParts_XAxis, "H");
-    axes->SetLabel(Prs3d_DatumParts_YAxis, "V");
+    axes->SetLabel(Prs3d_DatumParts_XAxis, s.lathe() ? "Z" : "H");
+    axes->SetLabel(Prs3d_DatumParts_YAxis, s.lathe() ? "X" : "V");
     axes->SetLabel(Prs3d_DatumParts_ZAxis, "D");
+    for (const auto part : {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) axes->SetTextColor(part, rgb(235, 235, 235));
     context_->Display(axes, 0, -1, false);
     axes_ = axes;
+    // Unchanged models stay as they are, with whatever is selected on them.
     static const std::array palette{rgb(150, 165, 180), rgb(190, 160, 120), rgb(130, 170, 140), rgb(165, 145, 180)};
-    int i = 0;
+    std::erase_if(bodies_, [&](const auto& item) {
+        const Body* b = s.body(item.first);
+        if (b && b->visible && bodiesVisible_ && b->shape.IsEqual(item.second.shape)) return false;
+        bodyIndex_.erase(item.second.object.get());
+        context_->Remove(item.second.object, false);
+        return true;
+    });
     for (const Body& b : s.bodies) {
-        const int index = i++;
-        if (!b.visible || !bodiesVisible_) continue;
+        if (!b.visible || !bodiesVisible_ || bodies_.contains(b.uid)) continue;
         Handle(AIS_Shape) a = new AIS_Shape(b.shape);
-        a->SetColor(palette[static_cast<std::size_t>(index) % palette.size()]);
+        a->SetColor(palette[static_cast<std::size_t>(b.uid) % palette.size()]);
         a->Attributes()->SetFaceBoundaryDraw(true);
-        a->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(rgb(40, 50, 60), Aspect_TOL_SOLID, 1.0));
-        bodyIndex_[a.get()] = index;
-        context_->Display(a, AIS_Shaded, 0, false);
-        activate(a);
-        bodies_.push_back(a);
+        a->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(rgb(20, 28, 36), Aspect_TOL_SOLID, 1.0));
+        bodyIndex_[a.get()] = b.uid;
+        bodies_[b.uid] = {b.shape, a};
+        if (stock_.IsNull()) { context_->Display(a, AIS_Shaded, 0, false); activate(a); }
     }
-    i = 0;
-    for (const GeoItem& g : s.geometry) {
-        const int index = i++;
-        if (!s.groups[static_cast<std::size_t>(g.group)].visible) continue;
-        const bool active = g.group == s.activeGroup;
-        Handle(AIS_Shape) a = new AIS_Shape(cad::toShape(g.seg, s.planes[static_cast<std::size_t>(g.plane)]));
-        const Quantity_Color c = active ? rgb(20, 60, 200) : rgb(110, 110, 120);
-        a->SetColor(c);
-        a->SetWidth(active ? 2.5 : 1.5);
-        a->Attributes()->SetPointAspect(new Prs3d_PointAspect(Aspect_TOM_PLUS, c, 3.0));
+    double reach = 300;
+    for (const Element& e : s.sketch.items) reach = std::max({reach, std::abs(e.p.z) * 8, std::abs(e.p.x) * 8, e.radius * 8});
+    const Quantity_Color blue = rgb(95, 180, 255), yellow = rgb(255, 224, 60), gray = rgb(125, 140, 155), red = rgb(255, 95, 85);
+    for (const Element& e : s.sketch.items) {
+        const Workgroup* g = s.group(e.group);
+        if (!g || !g->visible) continue;
+        const bool current = e.group == s.activeGroup;
+        cad::Plane plane = s.planeOf(e);
+        plane.origin.Translate(gp_Vec(plane.normal()) * e.depth);
+        TopoDS_Shape shape;
+        Quantity_Color colour = gray;
+        const bool trimmed = s.sketch.trimmed(e.id) || (e.kind == Kind::Circle && s.sketch.pointsOn(e.id).size() == 2);
+        if (e.kind == Kind::Point) { shape = cad::toShape({e.p, e.p, {}, false}, plane); if (current) colour = e.state() == PointState::Connector ? blue : yellow; }
+        else {
+            Profile p = s.sketch.segments(e.id);
+            if (p.empty()) {
+                // One end may be fixed; the other end has no limit.
+                p.push_back({e.p - e.dir() * reach, e.p + e.dir() * reach, {}, false});
+            }
+            if (p.size() == 1) shape = cad::toShape(p[0], plane);
+            else {
+                TopoDS_Compound c;
+                BRep_Builder b;
+                b.MakeCompound(c);
+                for (const Segment& q : p) if (q.center || distance(q.a, q.b) > 1e-7) b.Add(c, cad::toShape(q, plane));
+                shape = c;
+            }
+            if (current) colour = e.air ? red : trimmed ? blue : yellow;
+        }
+        Handle(AIS_Shape) a = new AIS_Shape(shape);
+        a->SetColor(colour);
+        a->SetWidth(current && e.feature() && trimmed ? 2.5 : 1.5);
+        if (e.kind == Kind::Point) a->Attributes()->SetPointAspect(e.state() == PointState::Plain ? Handle(Prs3d_PointAspect)(new Prs3d_PointAspect(Aspect_TOM_BALL, colour, 2.0)) : square(colour, current ? 8 : 6));
+        if (e.rapid) for (const auto& w : {a->Attributes()->WireAspect(), a->Attributes()->UnFreeBoundaryAspect(), a->Attributes()->FreeBoundaryAspect(), a->Attributes()->SeenLineAspect()}) w->SetTypeOfLine(Aspect_TOL_DASH);
+        if (e.kind == Kind::Line && !trimmed) a->SetInfiniteState(true); // not part of "show all"
         a->SetZLayer(Graphic3d_ZLayerId_Top);
-        geoIndex_[a.get()] = index;
-        context_->Display(a, AIS_WireFrame, 0, false);
-        activate(a);
+        geoIndex_[a.get()] = e.id;
+        context_->Display(a, AIS_WireFrame, -1, false);
+        if (current) activate(a); else context_->Deactivate(a);
         geometry_.push_back(a);
-        if (g.plane == s.activePlane) { snaps_.push_back(g.seg.a); snaps_.push_back(g.seg.b); if (g.seg.center) snaps_.push_back(*g.seg.center); }
+        if (labels_ && current) {
+            const Profile p = s.sketch.segments(e.id);
+            const Point at = p.empty() ? e.p : p.size() == 1 && !p[0].center ? (p[0].a + p[0].b) * 0.5 : p[0].a;
+            geometry_.push_back(label(QString::fromStdString(e.label()), plane.at(at), rgb(255, 255, 255), 13));
+        }
+        if (e.plane == s.activePlane && (e.kind == Kind::Point || e.kind == Kind::Circle)) snaps_.push_back(e.p);
     }
+    picked_.clear();
+    std::vector<int> still;
+    for (const int id : keepGeometry) if (const Element* e = s.sketch.find(id); e && e->group == s.activeGroup) still.push_back(id);
+    if (!still.empty()) select(still, true);
+    dims_ = s.dimensions;
+    activePlane_ = s.activePlane;
+    if (std::ranges::none_of(dims_, [this](const Dimension& d) { return d.id == dimension_; })) dimension_ = 0;
+    drawDimensions(s);
     if (first_ && !(bodies_.empty() && geometry_.empty())) { first_ = false; fitAll(); }
     view_->Redraw();
     emit selectionChanged();
 }
+void Viewer::drawDimensions(const State& s) {
+    for (const Dimension& d : dims_) {
+        const Workgroup* g = s.group(d.group);
+        const auto m = measure(s, d);
+        if (!g || !g->visible || !m) continue;
+        const cad::Plane& p = s.planes[static_cast<std::size_t>(d.plane)];
+        const Quantity_Color c = d.id == dimension_ ? rgb(255, 90, 215) : rgb(225, 232, 240);
+        Handle(Primitives) o = new Primitives;
+        Primitives::Lines l{{}, c, Aspect_TOL_SOLID, 1.0};
+        for (const Segment& q : m->lines) { l.points.push_back(p.at(q.a)); l.points.push_back(p.at(q.b)); }
+        o->lines = {std::move(l)};
+        o->SetZLayer(Graphic3d_ZLayerId_Top);
+        context_->Display(o, 0, -1, false);
+        dimensions_.push_back(o);
+        dimensions_.push_back(label(m->text, p.at(d.at), c, 16));
+    }
+}
+void Viewer::setPreview(const std::vector<Segment>& lines) {
+    if (preview_.empty() && lines.empty()) return;
+    clear(preview_);
+    Handle(Primitives) o = new Primitives;
+    Primitives::Lines l{{}, rgb(255, 255, 255), Aspect_TOL_DASH, 1.5};
+    for (const Segment& s : lines) {
+        Polyline p{s.a};
+        appendPoints(s, 0.02, p);
+        for (std::size_t i = 1; i < p.size(); ++i) { l.points.push_back(plane_.at(p[i - 1])); l.points.push_back(plane_.at(p[i])); }
+    }
+    o->lines = {std::move(l)};
+    o->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    o->SetInfiniteState(true);
+    context_->Display(o, 0, -1, false);
+    preview_.push_back(o);
+    view_->Redraw();
+}
+void Viewer::setCandidates(const std::vector<Element>& answers, const std::vector<bool>& chosen) {
+    clear(candidates_);
+    answers_ = answers;
+    for (std::size_t i = 0; i < answers.size(); ++i) {
+        const Element& e = answers[i];
+        const Quantity_Color c = i < chosen.size() && chosen[i] ? rgb(255, 90, 215) : rgb(140, 255, 160);
+        Handle(Primitives) o = new Primitives;
+        Primitives::Lines l{{}, c, i < chosen.size() && chosen[i] ? Aspect_TOL_SOLID : Aspect_TOL_DASH, 2.0};
+        Point at = e.p;
+        if (e.kind == Kind::Circle) {
+            const Polyline ring = circle(e.radius, 0.02);
+            for (std::size_t k = 0; k < ring.size(); ++k) { l.points.push_back(plane_.at(e.p + ring[k])); l.points.push_back(plane_.at(e.p + ring[(k + 1) % ring.size()])); }
+            at = e.p + Point{e.radius * 0.707, e.radius * 0.707};
+        } else if (e.kind == Kind::Line) {
+            const double far = std::max(200.0, length(e.p) * 4);
+            l.points = {plane_.at(e.p - e.dir() * far), plane_.at(e.p + e.dir() * far)};
+        } else {
+            const double d = view_->Convert(7);
+            l.points = {plane_.at(e.p + Point{-d, -d}), plane_.at(e.p + Point{d, d}), plane_.at(e.p + Point{-d, d}), plane_.at(e.p + Point{d, -d})};
+        }
+        o->lines = {std::move(l)};
+        o->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        o->SetInfiniteState(true);
+        context_->Display(o, 0, -1, false);
+        candidates_.push_back(o);
+        candidates_.push_back(label(QString::number(i + 1), plane_.at(at), c, 16));
+    }
+    view_->Redraw();
+}
+gp_Pnt Viewer::markerAt(Point p) const { return {p.x, 0, markerSub_ ? -(p.z + markerLength_) : p.z}; }
+void Viewer::setMarkers(const Profile& shape, Point a, Point b, bool sub, double length) {
+    markerShape_ = shape;
+    marker_ = {a, b};
+    markerSub_ = sub;
+    markerLength_ = length;
+    drawMarkers();
+}
+void Viewer::drawMarkers() {
+    clear(markers_);
+    if (!markerShape_.empty()) {
+        Handle(Primitives) o = new Primitives;
+        Primitives::Lines l{{}, rgb(120, 255, 140), Aspect_TOL_SOLID, 4.0};
+        const Polyline p = toPolyline(between(markerShape_, marker_[0], marker_[1]), 0.02);
+        for (std::size_t i = 1; i < p.size(); ++i) { l.points.push_back(markerAt(p[i - 1])); l.points.push_back(markerAt(p[i])); }
+        o->lines = {std::move(l)};
+        o->SetZLayer(Graphic3d_ZLayerId_Top);
+        context_->Display(o, 0, -1, false);
+        markers_.push_back(o);
+        for (const int i : {0, 1}) {
+            const Quantity_Color c = i ? rgb(255, 80, 70) : rgb(60, 230, 90);
+            Handle(AIS_Shape) m = new AIS_Shape(cad::toShape({{0, 0}, {0, 0}, {}, false}, cad::Plane{"", markerAt(marker_[static_cast<std::size_t>(i)])}));
+            m->Attributes()->SetPointAspect(square(c, 14));
+            m->SetZLayer(Graphic3d_ZLayerId_Topmost);
+            context_->Display(m, AIS_WireFrame, -1, false);
+            context_->Deactivate(m);
+            markers_.push_back(m);
+        }
+    }
+    view_->Redraw();
+}
 
-void Viewer::showPaths(const std::vector<OperationResult>& results, const State& s, int selected) {
+void Viewer::showPaths(const std::vector<OperationResult>& results, const State& s, const std::set<int>& only) {
     clear(paths_);
     for (std::size_t i = 0; i < results.size() && i < s.operations.size(); ++i) {
         const auto& moves = results[i].path.moves;
-        if (moves.empty() || (selected >= 0 && static_cast<int>(i) != selected)) continue;
+        if (moves.empty() || (!only.empty() && !only.contains(static_cast<int>(i)))) continue;
         const bool sub = s.operations[i].side == Side::Sub;
         const auto world = [&](Point p) { return gp_Pnt(p.x, 0, sub ? -(p.z + s.setup.partLength) : p.z); };
         Handle(Primitives) o = new Primitives;
-        Primitives::Lines rapid{{}, rgb(210, 40, 40), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(0, 90, 220), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(0, 140, 90), Aspect_TOL_SOLID, 2.0};
+        Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0};
         Point at = moves.front().to;
         for (const Move& m : moves) {
             Polyline line{at};
@@ -216,7 +383,7 @@ void Viewer::showStock(const Region& stock, bool cut, bool translucent) {
     o->meshColor = rgb(176, 184, 190);
     o->transparency = translucent ? 0.6f : 0.0f;
     if (!o->mesh.IsNull()) { context_->Display(o, 0, -1, false); stock_ = o; }
-    for (const auto& b : bodies_) if (context_->IsDisplayed(b)) context_->Erase(b, false); // they would hide the stock
+    for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) context_->Erase(b.object, false); // they would hide the stock
     view_->Redraw();
 }
 void Viewer::hideStock() {
@@ -224,7 +391,7 @@ void Viewer::hideStock() {
     if (!tool_.IsNull()) context_->Remove(tool_, false);
     stock_.Nullify();
     tool_.Nullify();
-    for (const auto& b : bodies_) if (!context_->IsDisplayed(b)) { context_->Display(b, AIS_Shaded, 0, false); activate(b); }
+    for (const auto& [uid, b] : bodies_) if (!context_->IsDisplayed(b.object)) { context_->Display(b.object, AIS_Shaded, 0, false); activate(b.object); }
     view_->Redraw();
 }
 void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length) {
@@ -263,12 +430,12 @@ void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length) {
 
 void Viewer::setPickMode(PickMode m) {
     mode_ = m;
+    picked_.clear();
     context_->ClearSelected(false);
-    for (const auto& b : bodies_) activate(b);
+    for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) activate(b.object);
     view_->Redraw();
     emit selectionChanged();
 }
-void Viewer::setBodiesVisible(bool on) { bodiesVisible_ = on; }
 void Viewer::setView(const gp_Dir& eye, const gp_Dir& up) {
     view_->SetProj(eye.X(), eye.Y(), eye.Z());
     view_->SetUp(up.X(), up.Y(), up.Z());
@@ -280,16 +447,17 @@ void Viewer::fitAll() {
     view_->ZFitAll();
     view_->Redraw();
 }
+void Viewer::zoom(double f) { view_->SetZoom(f); view_->Redraw(); }
 void Viewer::setDrawing(bool on) { drawing_ = on; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); }
 
-std::optional<Point> Viewer::inPlane(QPoint px, bool snap) const {
+std::optional<Point> Viewer::inPlane(QPoint px, bool snap, const cad::Plane& plane) const {
     double x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 0;
     view_->ConvertWithProj(px.x(), px.y(), x, y, z, dx, dy, dz);
-    const gp_XYZ d(dx, dy, dz), n = plane_.normal().XYZ();
+    const gp_XYZ d(dx, dy, dz), n = plane.normal().XYZ();
     const double slope = d.Dot(n);
     if (std::abs(slope) < 0.02) return {};
-    const gp_XYZ at = gp_XYZ(x, y, z) + d * ((plane_.origin.XYZ() - gp_XYZ(x, y, z)).Dot(n) / slope);
-    Point p = plane_.local(gp_Pnt(at));
+    const gp_XYZ at = gp_XYZ(x, y, z) + d * ((plane.origin.XYZ() - gp_XYZ(x, y, z)).Dot(n) / slope);
+    Point p = plane.local(gp_Pnt(at));
     if (!snap) return p;
     const double reach = view_->Convert(10);
     const Point* best = nullptr;
@@ -302,19 +470,53 @@ std::optional<Point> Viewer::inPlane(QPoint px, bool snap) const {
 
 Viewer::Selection Viewer::selection() const {
     Selection out;
+    out.geometry = picked_;
+    out.dimension = dimension_;
     for (context_->InitSelected(); context_->MoreSelected(); context_->NextSelected()) {
         const auto o = context_->SelectedInteractive();
         if (o.IsNull()) continue;
-        if (const auto g = geoIndex_.find(o.get()); g != geoIndex_.end()) out.geometry.push_back(g->second);
-        else if (const auto b = bodyIndex_.find(o.get()); b != bodyIndex_.end()) {
+        if (const auto b = bodyIndex_.find(o.get()); b != bodyIndex_.end()) {
             if (std::ranges::find(out.bodies, b->second) == out.bodies.end()) out.bodies.push_back(b->second);
             if (context_->HasSelectedShape()) out.shapes.push_back(context_->SelectedShape());
         }
     }
     return out;
 }
-void Viewer::clearSelection() { context_->ClearSelected(true); emit selectionChanged(); }
-bool Viewer::saveImage(const QString& file) { view_->Redraw(); return view_->Dump(file.toUtf8().constData()); }
+void Viewer::clearSelection() {
+    picked_.clear();
+    dimension_ = 0;
+    context_->ClearSelected(true);
+    emit selectionChanged();
+}
+void Viewer::select(const std::vector<int>& ids, bool add) {
+    if (!add) { picked_.clear(); context_->ClearSelected(false); }
+    for (const auto& o : geometry_) {
+        const auto g = geoIndex_.find(o.get());
+        if (g != geoIndex_.end() && std::ranges::find(ids, g->second) != ids.end() && !context_->IsSelected(o)) context_->AddOrRemoveSelected(o, false);
+    }
+    for (const int id : ids) if (std::ranges::find(picked_, id) == picked_.end()) picked_.push_back(id);
+    view_->Redraw();
+    if (!add) emit selectionChanged();
+}
+void Viewer::selectBodies(const std::vector<Uid>& uids) {
+    picked_.clear();
+    context_->ClearSelected(false);
+    for (const Uid u : uids) if (const auto b = bodies_.find(u); b != bodies_.end()) {
+        // The whole model, whatever a click selects at the moment.
+        context_->Activate(b->second.object, 0);
+        context_->AddOrRemoveSelected(b->second.object, false);
+        if (mode_ != PickMode::Bodies) context_->Deactivate(b->second.object, 0);
+    }
+    view_->Redraw();
+    emit selectionChanged();
+}
+bool Viewer::saveImage(const QString& file, bool onWhite) {
+    if (onWhite) { view_->SetBgGradientColors(rgb(255, 255, 255), rgb(255, 255, 255), Aspect_GFM_NONE); view_->SetBackgroundColor(rgb(255, 255, 255)); }
+    view_->Redraw();
+    const bool ok = view_->Dump(file.toUtf8().constData());
+    if (onWhite) { view_->SetBgGradientColors(rgb(20, 48, 88), rgb(44, 92, 140), Aspect_GFM_VER); view_->Redraw(); }
+    return ok;
+}
 
 void Viewer::paintEvent(QPaintEvent*) { view_->InvalidateImmediate(); view_->Redraw(); }
 void Viewer::resizeEvent(QResizeEvent*) {
@@ -326,35 +528,92 @@ void Viewer::resizeEvent(QResizeEvent*) {
 void Viewer::mousePressEvent(QMouseEvent* e) {
     last_ = pressed_ = pixel(e->position());
     setFocus();
+    drag_ = Drag::None;
+    doubled_ = false;
     if (e->button() == Qt::MiddleButton && !(e->modifiers() & Qt::ShiftModifier)) view_->StartRotation(last_.x(), last_.y());
+    if (e->button() != Qt::LeftButton || drawing_ || !answers_.empty()) return;
+    const auto close = [this](const gp_Pnt& p, int reach) { return (pixel(p) - pressed_).manhattanLength() < reach; };
+    // The end marker is drawn on top of the start marker.
+    if (!markerShape_.empty() && close(markerAt(marker_[1]), 16)) drag_ = Drag::End;
+    else if (!markerShape_.empty() && close(markerAt(marker_[0]), 16)) drag_ = Drag::Start;
+    else for (const Dimension& d : dims_) if (d.plane == activePlane_ && close(plane_.at(d.at), 22)) { drag_ = Drag::Dimension; dimension_ = d.id; moved_.reset(); }
 }
 void Viewer::mouseMoveEvent(QMouseEvent* e) {
     const QPoint p = pixel(e->position());
     const bool pan = (e->buttons() & Qt::RightButton) || ((e->buttons() & Qt::MiddleButton) && (e->modifiers() & Qt::ShiftModifier));
+    const auto here = inPlane(p, drawing_, plane_);
     if (pan) view_->Pan(p.x() - last_.x(), last_.y() - p.y());
     else if (e->buttons() & Qt::MiddleButton) view_->Rotation(p.x(), p.y());
-    else if (!(e->buttons() & Qt::LeftButton)) context_->MoveTo(p.x(), p.y(), view_, true);
+    else if (drag_ == Drag::Start || drag_ == Drag::End) {
+        if (const auto q = inPlane(p, false, cad::Plane{})) {
+            const Point at = markerSub_ ? Point{-(q->z + markerLength_), q->x} : *q;
+            marker_[drag_ == Drag::End] = nearest(markerShape_, at).p;
+            drawMarkers();
+        }
+    } else if (drag_ == Drag::Dimension) {
+        if (here && (p - pressed_).manhattanLength() > 6) { moved_ = here; setPreview({{*here + Point{-1, 0}, *here + Point{1, 0}, {}, false}, {*here + Point{0, -1}, *here + Point{0, 1}, {}, false}}); }
+    } else if (e->buttons() & Qt::LeftButton) {
+        if (!drawing_ && answers_.empty() && (p - pressed_).manhattanLength() >= 6) {
+            int w = 0, h = 0;
+            view_->Window()->Size(w, h);
+            band_->SetRectangle(pressed_.x(), h - pressed_.y(), p.x(), h - p.y());
+            if (context_->IsDisplayed(band_)) context_->Redisplay(band_, false); else context_->Display(band_, 0, -1, false);
+            view_->Redraw();
+        }
+    } else context_->MoveTo(p.x(), p.y(), view_, true);
     last_ = p;
-    if (const auto q = inPlane(p, drawing_)) emit cursorMoved(*q, plane_.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) && plane_.v.IsEqual(gp_Dir(1, 0, 0), 1e-9));
+    if (here) emit cursorMoved(*here);
 }
 void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     const QPoint p = pixel(e->position());
     const bool click = (p - pressed_).manhattanLength() < 6;
-    if (e->button() == Qt::LeftButton && drawing_) {
-        if (const auto q = inPlane(p, true)) emit pointClicked(*q);
+    if (context_->IsDisplayed(band_)) context_->Remove(band_, false);
+    if (doubled_) { doubled_ = false; return; } // the second release of a double click
+    if (e->button() == Qt::RightButton && click) { if (drawing_) emit drawingFinished(); else emit menuRequested(e->globalPosition().toPoint()); return; }
+    if (e->button() != Qt::LeftButton) return;
+    if (drawing_) { if (const auto q = inPlane(p, true, plane_)) emit pointClicked(*q); return; }
+    if (!answers_.empty()) {
+        const auto q = click ? inPlane(p, false, plane_) : std::nullopt;
+        if (!q) return;
+        const auto off = [&](const Element& a) { return a.kind == Kind::Line ? std::abs((q->z - a.p.z) * a.dir().x - (q->x - a.p.x) * a.dir().z) : std::abs(distance(*q, a.p) - (a.kind == Kind::Circle ? a.radius : 0)); };
+        const auto best = std::ranges::min_element(answers_, {}, off);
+        if (off(*best) < view_->Convert(30)) emit candidatePicked(static_cast<int>(best - answers_.begin()));
         return;
     }
-    if (e->button() == Qt::RightButton && click && drawing_) { emit drawingFinished(); return; }
-    if (e->button() != Qt::LeftButton) return;
-    const auto scheme = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier) ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace;
+    const Drag was = std::exchange(drag_, Drag::None);
+    if (was == Drag::Start || was == Drag::End) { emit markersMoved(marker_[0], marker_[1]); return; }
+    if (was == Drag::Dimension) {
+        setPreview({});
+        if (moved_) emit dimensionMoved(dimension_, *moved_); else emit selectionChanged();
+        return;
+    }
+    dimension_ = 0;
+    const bool add = multi_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
+    const auto scheme = add ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace;
     if (click) {
         context_->MoveTo(p.x(), p.y(), view_, false);
-        context_->SelectDetected(scheme);
+        // A click on nothing must not lose a long selection made without Ctrl.
+        if (context_->HasDetected() || !multi_) context_->SelectDetected(scheme);
     } else {
         context_->SelectRectangle(Graphic3d_Vec2i(std::min(p.x(), pressed_.x()), std::min(p.y(), pressed_.y())), Graphic3d_Vec2i(std::max(p.x(), pressed_.x()), std::max(p.y(), pressed_.y())), view_, scheme);
     }
+    std::vector<int> now;
+    for (context_->InitSelected(); context_->MoreSelected(); context_->NextSelected()) if (const auto g = geoIndex_.find(context_->SelectedInteractive().get()); g != geoIndex_.end()) now.push_back(g->second);
+    std::erase_if(picked_, [&](int id) { return std::ranges::find(now, id) == now.end(); });
+    for (const int id : now) if (std::ranges::find(picked_, id) == picked_.end()) picked_.push_back(id);
     context_->UpdateCurrentViewer();
     emit selectionChanged();
+}
+void Viewer::mouseDoubleClickEvent(QMouseEvent* e) {
+    const QPoint p = pixel(e->position());
+    doubled_ = true;
+    if (e->button() != Qt::LeftButton) return;
+    if (drawing_) { emit drawingFinished(); return; }
+    context_->MoveTo(p.x(), p.y(), view_, false);
+    if (!context_->HasDetected()) return;
+    const auto o = context_->DetectedInteractive();
+    if (const auto g = geoIndex_.find(o.get()); g != geoIndex_.end()) emit featureDoubleClicked(g->second);
+    else if (const auto b = bodyIndex_.find(o.get()); b != bodyIndex_.end()) emit bodyDoubleClicked(b->second);
 }
 void Viewer::wheelEvent(QWheelEvent* e) {
     const QPoint p = pixel(e->position());
@@ -364,6 +623,12 @@ void Viewer::wheelEvent(QWheelEvent* e) {
 }
 void Viewer::keyPressEvent(QKeyEvent* e) {
     if (e->key() == Qt::Key_Escape && drawing_) emit drawingFinished();
-    else if (e->key() == Qt::Key_Escape) clearSelection();
+    else if (e->key() == Qt::Key_Escape && !selection().empty()) clearSelection();
     else QWidget::keyPressEvent(e);
+}
+void Viewer::dragEnterEvent(QDragEnterEvent* e) { if (e->mimeData()->hasUrls()) e->acceptProposedAction(); }
+void Viewer::dropEvent(QDropEvent* e) {
+    QStringList files;
+    for (const QUrl& u : e->mimeData()->urls()) if (u.isLocalFile()) files << u.toLocalFile();
+    if (!files.isEmpty()) emit filesDropped(files);
 }

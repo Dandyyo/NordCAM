@@ -1,6 +1,7 @@
 #include "dialogs.hpp"
 #include "editor.hpp"
 #include "icons.hpp"
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -8,14 +9,21 @@
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QHeaderView>
+#include <QTableWidget>
+#include <QTabWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <array>
 #include <gp_Ax1.hxx>
 
@@ -106,57 +114,189 @@ QString toolKindName(ToolKind k) {
     return {};
 }
 
-bool editSetup(QWidget* parent, Setup& s, const QStringList& posts) {
-    QDialog d(parent);
-    d.setWindowTitle(Text::tr("Document control"));
-    auto* form = new QFormLayout(&d);
+// Cautious starting values for coated carbide; the insert maker's table wins.
+const std::vector<Material>& materials() {
+    static std::vector<Material> m;
+    m = {{Text::tr("Unalloyed steel"), 220, 260, 120, 90, 0.3}, {Text::tr("Alloyed steel"), 180, 220, 100, 75, 0.3}, {Text::tr("Tool steel"), 130, 160, 70, 55, 0.25},
+         {Text::tr("Stainless steel"), 130, 160, 80, 55, 0.25}, {Text::tr("Cast iron"), 180, 220, 100, 85, 0.3}, {Text::tr("Aluminium"), 500, 700, 200, 200, 0.3},
+         {Text::tr("Brass and bronze"), 250, 320, 150, 120, 0.25}, {Text::tr("Titanium"), 50, 65, 35, 30, 0.2}, {Text::tr("Heat-resistant alloy"), 35, 45, 25, 20, 0.2}, {Text::tr("Plastic"), 300, 400, 150, 120, 0.25}};
+    return m;
+}
+void suggest(Operation& op, int material) {
+    const Material& m = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))];
+    op.cuttingSpeed = op.process == Process::Contour ? m.finish : op.process == Process::Thread ? m.thread : op.process == Process::Drill ? m.drill : op.process == Process::Rough ? m.rough : m.rough * 0.6;
+    op.feed = op.process == Process::Contour ? 0.12 : op.process == Process::Rough ? m.feed : op.process == Process::Drill ? 0.12 : 0.1;
+}
+
+namespace {
+// The stock and the finished part as the numbers describe them.
+class StockPicture : public QWidget {
+public:
+    std::function<Setup()> value;
+    StockPicture() { setMinimumSize(300, 130); }
+    void paintEvent(QPaintEvent*) override {
+        const Setup s = value();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const double total = s.faceAllowance + s.partLength + s.backAllowance, k = std::min((width() - 20) / std::max(1.0, total), (height() - 20) / std::max(1.0, s.stockDiameter));
+        const double right = (width() + total * k) / 2, mid = height() / 2.0, z0 = right - s.faceAllowance * k;
+        p.setPen(QPen(QColor("#4a5a68"), 1.5));
+        p.setBrush(QColor("#c4cdd5"));
+        p.drawRect(QRectF(right - total * k, mid - s.stockDiameter * k / 2, total * k, s.stockDiameter * k));
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor("#8fb4d6"));
+        p.drawRect(QRectF(z0 - s.partLength * k, mid - s.stockDiameter * k / 2 + 1, s.partLength * k, s.stockDiameter * k - 2));
+        if (s.stockBore > 0) { p.setBrush(QColor("#eef2f5")); p.drawRect(QRectF(right - total * k, mid - s.stockBore * k / 2, total * k, s.stockBore * k)); }
+        p.setPen(QPen(QColor("#4a5a68"), 1, Qt::DashDotLine));
+        p.drawLine(QPointF(4, mid), QPointF(width() - 4, mid));
+        p.setPen(QPen(QColor("#c0392b"), 2));
+        p.drawLine(QPointF(z0, 6), QPointF(z0, height() - 6));
+        p.drawText(QPointF(z0 + 3, 14), "Z0");
+    }
+};
+} // namespace
+
+Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files) {
+    auto* w = new QWidget;
+    auto* all = new QVBoxLayout(w);
+    all->setContentsMargins(0, 0, 0, 0);
+    auto* top = new QTabWidget;
+    auto* general = new QWidget;
+    auto* gl = new QHBoxLayout(general);
+    auto* gf = new QFormLayout;
     auto* name = new QLineEdit(s.name);
     auto* prog = integer(s.programNumber, 1, 99999999);
-    auto* dia = number(s.stockDiameter, 0.1), *bore = number(s.stockBore, 0), *face = number(s.faceAllowance, 0), *back = number(s.backAllowance, 0), *len = number(s.partLength, 0.1);
     auto* post = new QComboBox;
     post->addItems(posts);
     post->setCurrentText(s.post);
-    form->addRow(Text::tr("Part name"), name);
-    form->addRow(Text::tr("Program number"), prog);
-    form->addRow(Text::tr("Machine / post processor"), post);
-    form->addRow(Text::tr("Stock diameter"), dia);
-    form->addRow(Text::tr("Stock hole diameter"), bore);
-    form->addRow(Text::tr("Part length"), len);
-    form->addRow(Text::tr("Allowance on the front face"), face);
-    form->addRow(Text::tr("Stock behind the part"), back);
-    auto* note = new QLabel(Text::tr("Z0 is the finished front face, and the part lies in negative Z. X values are diameters."));
+    auto* material = new QComboBox;
+    for (const Material& m : materials()) material->addItem(m.name);
+    material->setCurrentIndex(s.material);
+    gf->addRow(Text::tr("Part name"), name);
+    gf->addRow(Text::tr("Program number"), prog);
+    gf->addRow(Text::tr("Machine"), post);
+    gf->addRow(Text::tr("Material"), material);
+    auto* unit = new QLabel(Text::tr("Millimetres"));
+    gf->addRow(Text::tr("Unit"), unit);
+    gl->addLayout(gf, 1);
+    auto* fb = new QVBoxLayout;
+    const auto file = [&](const QString& t, const std::function<void()>& f) { auto* b = new QPushButton(t); QObject::connect(b, &QPushButton::clicked, w, [f] { if (f) f(); }); fb->addWidget(b); };
+    file(Text::tr("New…"), files.create); file(Text::tr("Open…"), files.open); file(Text::tr("Close"), files.close); file(Text::tr("Save"), files.save); file(Text::tr("Save as…"), files.saveAs); file(Text::tr("Save copy"), files.saveCopy);
+    fb->addSpacing(8);
+    file(Text::tr("Machine (MDD)…"), files.machine);
+    fb->addStretch(1);
+    gl->addLayout(fb);
+    top->addTab(general, Text::tr("General"));
+    auto* comment = new QPlainTextEdit(s.comment);
+    comment->setPlaceholderText(Text::tr("Shown when the part is opened, and written at the start of the program."));
+    top->addTab(comment, Text::tr("Comments"));
+    auto* prefs = new QWidget;
+    auto* pf = new QFormLayout(prefs);
+    auto* tolerance = number(s.tolerance, 0.001, 1);
+    pf->addRow(Text::tr("Tolerance for curves from models"), tolerance);
+    top->addTab(prefs, Text::tr("Machining preferences"));
+    all->addWidget(top);
+
+    auto* bottom = new QTabWidget;
+    auto* space = new QWidget;
+    auto* grid = new QGridLayout(space);
+    auto* picture = new StockPicture;
+    grid->addWidget(picture, 0, 0, 1, 2);
+    auto* dia = number(s.stockDiameter, 0.1), *bore = number(s.stockBore, 0), *face = number(s.faceAllowance, 0), *back = number(s.backAllowance, 0), *len = number(s.partLength, 0.1);
+    auto* sf = new QFormLayout;
+    sf->addRow(Text::tr("Stock diameter"), dia);
+    sf->addRow(Text::tr("Stock hole diameter"), bore);
+    sf->addRow(Text::tr("Stock in front of Z0 (Z+)"), face);
+    sf->addRow(Text::tr("Part length"), len);
+    sf->addRow(Text::tr("Stock behind the part"), back);
+    grid->addLayout(sf, 1, 0);
+    auto* cf = new QFormLayout;
+    auto* diameters = new QComboBox;
+    diameters->addItems({Text::tr("Diameter"), Text::tr("Radius")});
+    diameters->setCurrentIndex(s.diameters ? 0 : 1);
+    auto* clearance = number(s.clearance, 0.1, 100);
+    cf->addRow(Text::tr("Show X as"), diameters);
+    cf->addRow(Text::tr("Clearance for new processes"), clearance);
+    auto* note = new QLabel(Text::tr("Z0 is the finished front face, and the part lies in negative Z. Rapid moves start outside the stock that is left at that moment."));
     note->setWordWrap(true);
-    form->addRow(note);
-    form->addRow(buttons(&d));
-    if (d.exec() != QDialog::Accepted) return false;
-    s = {name->text().trimmed().isEmpty() ? s.name : name->text().trimmed(), prog->value(), dia->value(), std::min(bore->value(), dia->value() - 0.1),
-         face->value(), back->value(), len->value(), post->currentText()};
-    return true;
+    cf->addRow(note);
+    grid->addLayout(cf, 1, 1);
+    bottom->addTab(space, Text::tr("Workspace"));
+    all->addWidget(bottom);
+    const auto read = [=] {
+        Setup n = s;
+        if (!name->text().trimmed().isEmpty()) n.name = name->text().trimmed();
+        n.programNumber = prog->value(); n.stockDiameter = dia->value(); n.stockBore = std::min(bore->value(), dia->value() - 0.1); n.faceAllowance = face->value();
+        n.backAllowance = back->value(); n.partLength = len->value(); n.post = post->currentText(); n.comment = comment->toPlainText(); n.material = material->currentIndex();
+        n.diameters = diameters->currentIndex() == 0; n.clearance = clearance->value(); n.tolerance = tolerance->value();
+        return n;
+    };
+    picture->value = read;
+    for (auto* b : {dia, bore, face, back, len}) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, [picture] { picture->update(); });
+    return {w, read};
 }
 
-bool editTool(QWidget* parent, Tool& t) {
-    QDialog d(parent);
-    d.setWindowTitle(Text::tr("Tool"));
-    auto* form = new QFormLayout(&d);
-    auto* num = integer(t.number, 1, 999), *suffix = integer(t.suffix, 1, 99);
-    auto* name = new QLineEdit(QString::fromStdString(t.name));
-    auto* kind = new QComboBox;
-    for (int i = 0; i < 7; ++i) kind->addItem(toolKindName(static_cast<ToolKind>(i)));
-    kind->setCurrentIndex(static_cast<int>(t.kind));
+Sheet<Tool> toolEditor(const Tool& t) {
+    auto* w = new QWidget;
+    auto* all = new QHBoxLayout(w);
+    all->setContentsMargins(0, 0, 0, 0);
+    auto* left = new QVBoxLayout;
+    all->addLayout(left);
+    // Tool type and insert shape as buttons, the way a tool drawer is laid out.
+    auto* kinds = new QButtonGroup(w);
+    auto* matrix = new QGridLayout;
+    matrix->setSpacing(2);
+    for (int i = 0; i < 7; ++i) {
+        Tool sample;
+        sample.kind = static_cast<ToolKind>(i);
+        if (sample.kind == ToolKind::Inside) { sample.tipAngle = 55; sample.leadAngle = 93; }
+        if (sample.kind == ToolKind::Thread || sample.kind == ToolKind::ThreadInside) { sample.tipAngle = 60; sample.leadAngle = 60; }
+        auto* b = new QToolButton;
+        b->setIcon(toolIcon(sample));
+        b->setIconSize({34, 34});
+        b->setCheckable(true);
+        b->setToolTip(toolKindName(sample.kind));
+        b->setText(toolKindName(sample.kind));
+        kinds->addButton(b, i);
+        matrix->addWidget(b, i / 4, i % 4);
+    }
+    kinds->button(static_cast<int>(t.kind))->setChecked(true);
+    auto* kindBox = new QGroupBox(Text::tr("Tool type"));
+    kindBox->setLayout(matrix);
+    left->addWidget(kindBox);
     const QString deg = QStringLiteral("°");
     auto* nose = number(t.noseRadius, 0, 50), *tip = number(t.tipAngle, 1, 170, deg), *lead = number(t.leadAngle, 1, 170, deg), *edge = number(t.edgeLength, 0.1, 1000);
     auto* width = number(t.width, 0.1, 100), *dia = number(t.diameter, 0.1, 500), *point = number(t.pointAngle, 11, 179, deg), *b = number(t.bAxis, -30, 210, deg);
+    auto* inserts = new QGroupBox(Text::tr("Insert"));
+    auto* ig = new QGridLayout(inserts);
+    ig->setSpacing(2);
+    int col = 0;
+    for (const auto& [letter, angle] : {std::pair{"C", 80.0}, {"D", 55.0}, {"V", 35.0}, {"T", 60.0}, {"W", 80.0}, {"S", 90.0}, {"K", 55.0}, {"E", 75.0}}) {
+        auto* k = new QToolButton;
+        k->setText(QString(letter) + "\n" + num(angle) + deg);
+        k->setMinimumWidth(38);
+        QObject::connect(k, &QToolButton::clicked, w, [tip, angle] { tip->setValue(angle); });
+        ig->addWidget(k, col / 4, col % 4);
+        ++col;
+    }
+    left->addWidget(inserts);
+    auto* preview = new QLabel;
+    preview->setAlignment(Qt::AlignCenter);
+    preview->setMinimumSize(130, 130);
+    preview->setStyleSheet("background:#e9eef3;border:1px solid #9fb0bf");
+    left->addWidget(preview, 1);
+    auto* form = new QFormLayout;
+    all->addLayout(form);
+    auto* num_ = integer(t.number, 1, 999), *suffix = integer(t.suffix, 1, 99);
+    auto* name = new QLineEdit(QString::fromStdString(t.name)), *holder = new QLineEdit(QString::fromStdString(t.holder)), *material = new QLineEdit(QString::fromStdString(t.material)), *comment = new QLineEdit(QString::fromStdString(t.comment));
     auto* rot = new QComboBox;
     rot->addItems({Text::tr("Forward (M203 / M303)"), Text::tr("Reverse (M204 / M304)")});
     rot->setCurrentIndex(static_cast<int>(t.rotation));
-    auto* preview = new QLabel;
-    preview->setAlignment(Qt::AlignCenter);
     auto* problem = new QLabel;
     problem->setStyleSheet("color:#b3261e");
-    form->addRow(preview);
-    form->addRow(Text::tr("Tool number and ID suffix"), rowWidget({num, suffix}));
+    problem->setWordWrap(true);
+    form->addRow(Text::tr("Tool number and ID suffix"), rowWidget({num_, suffix}));
     form->addRow(Text::tr("Name"), name);
-    form->addRow(Text::tr("Type"), kind);
     form->addRow(Text::tr("Nose radius"), nose);
     form->addRow(Text::tr("Insert angle"), tip);
     form->addRow(Text::tr("Lead angle"), lead);
@@ -164,21 +304,29 @@ bool editTool(QWidget* parent, Tool& t) {
     form->addRow(Text::tr("Width"), width);
     form->addRow(Text::tr("Diameter"), dia);
     form->addRow(Text::tr("Point angle"), point);
-    form->addRow(Text::tr("B axis, main spindle"), b);
+    auto* angles = new QWidget;
+    auto* al = new QHBoxLayout(angles);
+    al->setContentsMargins(0, 0, 0, 0);
+    al->addWidget(b, 1);
+    for (const int a : {0, 45, 90}) { auto* k = new QToolButton; k->setText(QString::number(a) + deg); QObject::connect(k, &QToolButton::clicked, w, [b, a] { b->setValue(a); }); al->addWidget(k); }
+    form->addRow(Text::tr("B axis, main spindle"), angles);
     form->addRow(Text::tr("Spindle direction"), rot);
+    form->addRow(Text::tr("Holder"), holder);
+    form->addRow(Text::tr("Tool material"), material);
+    form->addRow(Text::tr("Comment"), comment);
     form->addRow(problem);
-    auto* box = buttons(&d);
-    form->addRow(box);
-    const auto read = [&] {
-        Tool n;
-        n.number = num->value(); n.suffix = suffix->value(); n.name = name->text().toStdString(); n.kind = static_cast<ToolKind>(kind->currentIndex());
+    const auto read = [=] {
+        Tool n = t;
+        n.number = num_->value(); n.suffix = suffix->value(); n.name = name->text().toStdString(); n.kind = static_cast<ToolKind>(kinds->checkedId());
         n.noseRadius = nose->value(); n.tipAngle = tip->value(); n.leadAngle = lead->value(); n.edgeLength = edge->value(); n.width = width->value();
         n.diameter = dia->value(); n.pointAngle = point->value(); n.bAxis = b->value(); n.rotation = static_cast<Rotation>(rot->currentIndex());
+        n.holder = holder->text().toStdString(); n.material = material->text().toStdString(); n.comment = comment->text().toStdString();
         return n;
     };
-    const auto update = [&] {
+    const auto update = [=] {
         const Tool n = read();
         const bool drill = n.kind == ToolKind::Drill;
+        inserts->setEnabled(!drill && !n.groove());
         form->setRowVisible(nose, !drill);
         form->setRowVisible(tip, !drill && !n.groove());
         form->setRowVisible(lead, !drill && !n.groove());
@@ -187,24 +335,24 @@ bool editTool(QWidget* parent, Tool& t) {
         form->setRowVisible(point, drill);
         const std::string p = n.problem();
         problem->setText(p.empty() ? QString() : coreText(p));
-        box->button(QDialogButtonBox::Ok)->setEnabled(p.empty());
-        if (p.empty()) preview->setPixmap(toolIcon(n).pixmap(96, 96));
+        if (p.empty()) preview->setPixmap(toolIcon(n).pixmap(120, 120));
     };
-    for (auto* s : {nose, tip, lead, edge, width, dia, point}) QObject::connect(s, &QDoubleSpinBox::valueChanged, &d, update);
-    QObject::connect(kind, &QComboBox::currentIndexChanged, &d, update);
+    for (auto* s : {nose, tip, lead, edge, width, dia, point}) QObject::connect(s, &QDoubleSpinBox::valueChanged, w, update);
+    QObject::connect(kinds, &QButtonGroup::idClicked, w, update);
     update();
-    if (d.exec() != QDialog::Accepted) return false;
-    t = read();
-    return true;
+    return {w, read, [read] { const std::string p = read().problem(); return p.empty() ? QString() : coreText(p); }};
 }
 
-bool editOperation(QWidget* parent, Operation& op, const std::vector<Tool>& tools, const PickLimits& pick) {
-    QDialog d(parent);
-    d.setWindowTitle(Text::tr("Process: %1").arg(processName(op.process)));
-    auto* outer = new QVBoxLayout(&d);
+Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick) {
+    auto* w = new QWidget;
+    auto* outer = new QVBoxLayout(w);
+    outer->setContentsMargins(0, 0, 0, 0);
     auto* columns = new QHBoxLayout;
     outer->addLayout(columns);
-    const auto group = [&](const QString& title) { auto* g = new QGroupBox(title); auto* f = new QFormLayout(g); columns->addWidget(g); return f; };
+    auto *left = new QVBoxLayout, *right = new QVBoxLayout; // the process itself, and everything else beside it
+    columns->addLayout(left);
+    columns->addLayout(right);
+    const auto group = [&](const QString& title) { auto* g = new QGroupBox(title); auto* f = new QFormLayout(g); (left->count() ? right : left)->addWidget(g); return f; };
 
     auto* comment = new QLineEdit(QString::fromStdString(op.comment));
     auto* side = new QComboBox;
@@ -219,11 +367,7 @@ bool editOperation(QWidget* parent, Operation& op, const std::vector<Tool>& tool
         code->setMinimumSize(420, 240);
         code->setPlaceholderText("G65 P7002 W-1523.5889 B30");
         f->addRow(code);
-        outer->addWidget(buttons(&d, Text::tr("Do it")));
-        if (d.exec() != QDialog::Accepted) return false;
-        op.comment = comment->text().toStdString();
-        op.code = code->toPlainText().toStdString();
-        return true;
+        return {w, [=] { Operation n = op; n.comment = comment->text().toStdString(); n.code = code->toPlainText().toStdString(); return n; }};
     }
 
     const bool shaped = op.process == Process::Rough || op.process == Process::Contour || op.process == Process::Groove;
@@ -262,7 +406,7 @@ bool editOperation(QWidget* parent, Operation& op, const std::vector<Tool>& tool
         t->addRow(Text::tr("Finishing allowance (radius)"), allow);
         t->addRow(Text::tr("Finishing passes"), spring);
         t->addRow(cycle);
-        QObject::connect(pitch, &QDoubleSpinBox::valueChanged, &d, [&](double p) { tdepth->setValue(p * (tools[static_cast<std::size_t>(std::max(0, tool->currentIndex()))].inside() ? 0.5413 : 0.6134)); });
+        QObject::connect(pitch, &QDoubleSpinBox::valueChanged, w, [=](double p) { tdepth->setValue(p * (tools[static_cast<std::size_t>(std::max(0, tool->currentIndex()))].inside() ? 0.5413 : 0.6134)); });
     }
 
     auto* g2 = group(Text::tr("Machining markers"));
@@ -272,10 +416,10 @@ bool editOperation(QWidget* parent, Operation& op, const std::vector<Tool>& tool
     if (shaped) { g2->addRow(Text::tr("Smallest diameter"), x0.widget()); g2->addRow(Text::tr("Largest diameter"), x1.widget()); }
     auto* fromModel = new QPushButton(Text::tr("Use the selection in the model"));
     g2->addRow(fromModel);
-    auto* hint = new QLabel(Text::tr("Unticked limits are found automatically. On the second spindle, Z0 is the finished back face."));
+    auto* hint = new QLabel(Text::tr("Unticked limits follow the markers on the selected shape. On the second spindle, Z0 is the finished back face."));
     hint->setWordWrap(true);
     g2->addRow(hint);
-    QObject::connect(fromModel, &QPushButton::clicked, &d, [&] {
+    QObject::connect(fromModel, &QPushButton::clicked, w, [=] {
         const auto b = pick(static_cast<Side>(side->currentIndex()));
         if (!b) { hint->setText(Text::tr("Select faces, edges or geometry in the model first.")); return; }
         z0.set(b->zMax);
@@ -286,36 +430,156 @@ bool editOperation(QWidget* parent, Operation& op, const std::vector<Tool>& tool
     auto* g3 = group(Text::tr("Speed and feed"));
     auto* css = check(Text::tr("Constant surface speed (G96)"), op.css);
     auto* speed = number(op.cuttingSpeed, 1, 3000, " m/min", 0), *rpm = number(op.rpm, 1, 20000, Text::tr(" rpm"), 0), *maxRpm = number(op.maxRpm, 1, 20000, Text::tr(" rpm"), 0), *feed = number(op.feed, 0.001, 50, Text::tr(" mm/rev"));
-    auto* coolant = check(Text::tr("Coolant"), op.coolant);
     if (op.process == Process::Thread || op.process == Process::Drill) css->setChecked(false);
     if (op.process != Process::Thread && op.process != Process::Drill) g3->addRow(css);
     g3->addRow(Text::tr("Cutting speed"), speed);
     g3->addRow(Text::tr("Largest spindle speed"), maxRpm);
     g3->addRow(Text::tr("Spindle speed"), rpm);
     if (op.process != Process::Thread) g3->addRow(Text::tr("Feed"), feed);
-    g3->addRow(coolant);
-    const auto speeds = [&] {
+    struct Row { std::string id; QCheckBox* on; QComboBox* level; };
+    std::vector<Row> coolants;
+    auto* g4 = group(Text::tr("Coolant"));
+    for (const CoolantType& t : machine.coolants) {
+        const auto use = std::ranges::find(op.coolants, t.id, &CoolantUse::id);
+        const bool on = use != op.coolants.end();
+        Row r{t.id, check(coreText(t.name) + "  " + QString::fromStdString(t.code), on), nullptr};
+        if (t.levels.empty()) g4->addRow(r.on);
+        else {
+            r.level = new QComboBox;
+            r.level->addItem(Text::tr("No pressure code"), QString());
+            for (const CoolantLevel& l : t.levels) r.level->addItem(QString::fromStdString(l.name + "  " + l.code), QString::fromStdString(l.name));
+            r.level->setCurrentIndex(std::max(0, r.level->findData(QString::fromStdString(on ? use->level : t.standardLevel))));
+            r.level->setEnabled(on);
+            QObject::connect(r.on, &QCheckBox::toggled, r.level, &QWidget::setEnabled);
+            g4->addRow(r.on, r.level);
+        }
+        r.on->setObjectName("coolant_" + QString::fromStdString(t.id));
+        if (r.level) r.level->setObjectName("pressure_" + QString::fromStdString(t.id));
+        coolants.push_back(r);
+    }
+    auto* fromMaterial = new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name));
+    g3->addRow(fromMaterial);
+    QObject::connect(fromMaterial, &QPushButton::clicked, w, [=] {
+        Operation n = op;
+        suggest(n, material);
+        speed->setValue(n.cuttingSpeed);
+        feed->setValue(n.feed);
+        const Tool& t = tools[static_cast<std::size_t>(std::max(0, tool->currentIndex()))];
+        const double d = op.process == Process::Thread ? major->value() : t.kind == ToolKind::Drill ? t.diameter : 0;
+        if (d > 0) rpm->setValue(std::min(4000.0, n.cuttingSpeed * 1000 / (std::numbers::pi * d)));
+    });
+    const auto speeds = [=] {
         g3->setRowVisible(speed, css->isChecked());
         g3->setRowVisible(maxRpm, css->isChecked());
         g3->setRowVisible(rpm, !css->isChecked());
     };
-    QObject::connect(css, &QCheckBox::toggled, &d, speeds);
+    QObject::connect(css, &QCheckBox::toggled, w, speeds);
     speeds();
-    outer->addWidget(buttons(&d, Text::tr("Do it")));
-    if (d.exec() != QDialog::Accepted) return false;
+    const auto read = [=] {
+        Operation n = op;
+        n.comment = comment->text().toStdString();
+        n.toolId = tool->currentIndex();
+        n.side = static_cast<Side>(side->currentIndex());
+        n.approach = static_cast<Approach>(approach->currentIndex());
+        n.limits = {z0.value(), z1.value(), x0.value(), x1.value()};
+        n.depthOfCut = depth->value(); n.finishStock = stock->value(); n.xStock = xs->value() / 2; n.zStock = zs->value();
+        n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
+        n.finishPass = finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
+        n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
+        n.coolants.clear();
+        for (const Row& r : coolants) if (r.on->isChecked()) n.coolants.push_back({r.id, r.level ? r.level->currentData().toString().toStdString() : std::string()});
+        n.threadDiameter = major->value(); n.pitch = pitch->value(); n.threadDepth = tdepth->value(); n.firstCut = first->value();
+        n.threadAllowance = allow->value(); n.springPasses = spring->value(); n.threadCycle = cycle->isChecked();
+        return n;
+    };
+    left->addStretch(1);
+    right->addStretch(1);
+    return {w, read};
+}
 
-    op.comment = comment->text().toStdString();
-    op.toolId = tool->currentIndex();
-    op.side = static_cast<Side>(side->currentIndex());
-    op.approach = static_cast<Approach>(approach->currentIndex());
-    op.limits = {z0.value(), z1.value(), x0.value(), x1.value()};
-    op.depthOfCut = depth->value(); op.finishStock = stock->value(); op.xStock = xs->value() / 2; op.zStock = zs->value();
-    op.clearance = clr->value(); op.pullOff = pull->value(); op.peck = peck->value(); op.depth = hole->value(); op.cutOffX = cut->value() / 2;
-    op.finishPass = finish->isChecked(); op.undercuts = under->isChecked(); op.css = css->isChecked(); op.cuttingSpeed = speed->value();
-    op.rpm = rpm->value(); op.maxRpm = maxRpm->value(); op.feed = feed->value(); op.coolant = coolant->isChecked();
-    op.threadDiameter = major->value(); op.pitch = pitch->value(); op.threadDepth = tdepth->value(); op.firstCut = first->value();
-    op.threadAllowance = allow->value(); op.springPasses = spring->value(); op.threadCycle = cycle->isChecked();
-    return true;
+QString coolantText(const Machine& m, const Operation& op) {
+    QStringList out;
+    for (const CoolantUse& u : op.coolants) {
+        const auto t = std::ranges::find(m.coolants, u.id, &CoolantType::id);
+        out << (t == m.coolants.end() ? QString::fromStdString(u.id) + " ?" : coreText(t->name)) + (u.level.empty() ? QString() : " " + QString::fromStdString(u.level));
+    }
+    return out.join(" + ");
+}
+
+// The pressure steps are typed as text: 10 bar=M100; 20 bar=M101
+Sheet<Machine> machineEditor(const Machine& m) {
+    auto* w = new QWidget;
+    auto* all = new QVBoxLayout(w);
+    all->setContentsMargins(0, 0, 0, 0);
+    auto* form = new QFormLayout;
+    all->addLayout(form);
+    auto* name = new QLineEdit(QString::fromStdString(m.name));
+    auto* off = new QLineEdit(QString::fromStdString(m.coolantOff));
+    form->addRow(Text::tr("Machine"), name);
+    form->addRow(Text::tr("All coolant off"), off);
+    auto* table = new QTableWidget(0, 4);
+    table->setObjectName("coolants");
+    table->setHorizontalHeaderLabels({Text::tr("Coolant"), Text::tr("Code"), Text::tr("Pressure steps"), Text::tr("New processes")});
+    table->verticalHeader()->hide();
+    table->setMinimumSize(720, 180);
+    for (const auto& [c, width] : {std::pair{0, 220}, {1, 70}, {3, 120}}) table->setColumnWidth(c, width);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    // All pressure steps are shown, on as many lines as they need.
+    table->setWordWrap(true);
+    table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    const auto add = [table](const CoolantType& t) {
+        const int r = table->rowCount();
+        table->insertRow(r);
+        const auto put = [&](int c, const QString& s) { auto* i = new QTableWidgetItem(s); i->setToolTip(s); table->setItem(r, c, i); return i; };
+        auto* first = put(0, coreText(t.name));
+        first->setData(Qt::UserRole, QString::fromStdString(t.id));
+        first->setData(Qt::UserRole + 1, QString::fromStdString(t.name));
+        put(1, QString::fromStdString(t.code));
+        QStringList levels;
+        for (const CoolantLevel& l : t.levels) levels << QString::fromStdString(l.name + "=" + l.code);
+        put(2, levels.join("; "));
+        put(3, !t.standard ? QString("-") : t.standardLevel.empty() ? Text::tr("on") : QString::fromStdString(t.standardLevel));
+    };
+    for (const CoolantType& t : m.coolants) add(t);
+    all->addWidget(table);
+    auto* note = new QLabel(Text::tr("Pressure steps are written as 10 bar=M100; 20 bar=M101. The last column says what a new process starts with: - for nothing, on, or a pressure step. The program has the coolants in the order of the table."));
+    note->setWordWrap(true);
+    all->addWidget(note);
+    auto* row = new QHBoxLayout;
+    all->addLayout(row);
+    const auto button = [&](const QString& t, auto f) { auto* b = new QPushButton(t); QObject::connect(b, &QPushButton::clicked, w, f); row->addWidget(b); };
+    button(Text::tr("Add"), [table, add] {
+        int n = 1;
+        const auto used = [&] { for (int r = 0; r < table->rowCount(); ++r) if (table->item(r, 0)->data(Qt::UserRole).toString() == "c" + QString::number(n)) return true; return false; };
+        while (used()) ++n;
+        add({"c" + std::to_string(n), Text::tr("New coolant").toStdString(), "M", {}, false, {}});
+    });
+    button(Text::tr("Remove"), [table] { if (table->currentRow() >= 0) table->removeRow(table->currentRow()); });
+    button(Text::tr("Move up"), [table] {
+        const int r = table->currentRow();
+        if (r < 1) return;
+        for (int c = 0; c < 4; ++c) { auto *a = table->takeItem(r, c), *b = table->takeItem(r - 1, c); table->setItem(r - 1, c, a); table->setItem(r, c, b); }
+        table->setCurrentCell(r - 1, 0);
+    });
+    row->addStretch(1);
+    const auto read = [=] {
+        Machine n{name->text().trimmed().toStdString(), off->text().trimmed().toUpper().toStdString(), {}};
+        for (int r = 0; r < table->rowCount(); ++r) {
+            const auto text = [&](int c) { return table->item(r, c)->text().trimmed(); };
+            CoolantType t;
+            t.id = table->item(r, 0)->data(Qt::UserRole).toString().toStdString();
+            t.name = table->item(r, 0)->data(Qt::UserRole + 1).toString().toStdString();
+            if (text(0) != coreText(t.name)) t.name = text(0).toStdString(); // an untouched name keeps its translation
+            t.code = text(1).remove(' ').toUpper().toStdString();
+            for (const QString& s : text(2).split(';', Qt::SkipEmptyParts)) if (s.contains('=')) t.levels.push_back({s.section('=', 0, 0).trimmed().toStdString(), s.section('=', 1).remove(' ').toUpper().toStdString()});
+            const QString standard = text(3);
+            t.standard = !standard.isEmpty() && standard != "-";
+            for (const CoolantLevel& l : t.levels) if (t.standard && QString::fromStdString(l.name).compare(standard, Qt::CaseInsensitive) == 0) t.standardLevel = l.name;
+            n.coolants.push_back(std::move(t));
+        }
+        return n;
+    };
+    return {w, read};
 }
 
 std::optional<MoveValues> askMove(QWidget* parent, const QString& planeName) {
@@ -406,10 +670,20 @@ bool editSettings(QWidget* parent) {
         });
         return b;
     };
+    auto* level = new QComboBox;
+    level->addItems({Text::tr("Level 1 (simple)"), Text::tr("Level 2 (everything)")});
+    level->setCurrentIndex(s.value("level", 2).toInt() - 1);
+    auto* comments = check(Text::tr("Write comments for each operation"), s.value("comments", true).toBool());
+    auto* send = new QLineEdit(s.value("sendFolder").toString());
     form->addRow(Text::tr("Language"), lang);
+    form->addRow(Text::tr("Interface"), level);
+    form->addRow(Text::tr("Posted programs"), comments);
     form->addRow(Text::tr("Open posted programs in"), editor);
     auto* chipRow = rowWidget({browse(chip), chip});
     auto* customRow = rowWidget({browse(custom), custom});
+    auto* folder = new QPushButton(Text::tr("Browse…"));
+    QObject::connect(folder, &QPushButton::clicked, &d, [&d, send] { const QString f = QFileDialog::getExistingDirectory(&d, Text::tr("Folder of the machine"), send->text()); if (!f.isEmpty()) send->setText(f); });
+    form->addRow(Text::tr("Folder of the machine"), rowWidget({folder, send}));
     form->addRow("ChipHappens", chipRow);
     form->addRow(Text::tr("Other program"), customRow);
     auto* note = new QLabel(Text::tr("{file} is replaced by the file name. Without it, the file name is added last."));
@@ -425,6 +699,9 @@ bool editSettings(QWidget* parent) {
     form->addRow(buttons(&d));
     if (d.exec() != QDialog::Accepted) return false;
     s.setValue("language", lang->currentData());
+    s.setValue("level", level->currentIndex() + 1);
+    s.setValue("comments", comments->isChecked());
+    s.setValue("sendFolder", send->text());
     s.setValue("editor", editor->currentData());
     s.setValue("chiphappens", chip->text());
     s.setValue("customEditor", custom->text());

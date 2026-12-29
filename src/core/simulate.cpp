@@ -85,6 +85,7 @@ std::vector<OperationResult> calculate(const Job& job) {
         Workpiece w = op.side == Side::Sub ? subBase : job.work;
         w.stock = stock;
         if (op.side == Side::Sub) w.stock = Workpiece{{}, {}, stock}.flipped(job.partLength).stock;
+        if (!op.shape.empty()) { w.part = op.shape; w.arcs = op.shapeArcs; }
         const Tool* tool = findTool(job, op);
         r.before = w;
         r.stockAfter = w.stock;

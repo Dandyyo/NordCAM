@@ -70,7 +70,7 @@ ExpertResult solveExpert(const std::vector<ExpertRow>& rows) {
             continue;
         }
         const bool full = r.epH && r.epV;
-        if (r.type == RowType::Line && v.empty() && full && !r.lpH && !r.lpV && !r.length && !r.angle) {
+        if (r.type == RowType::Line && v.empty() && !first && full && !r.lpH && !r.lpV && !r.length && !r.angle) {
             first = Point{*r.epH, *r.epV};
             out.status[k] = RowStatus::Done;
             out.prompt[k] = "This row is the start point of the shape.";

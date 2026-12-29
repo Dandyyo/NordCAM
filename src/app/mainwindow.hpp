@@ -1,20 +1,30 @@
-// Main window: command bar, workspace, palettes and tiles.
+// Main window: command bar, tile columns, floating palettes and the way of
+// working with processes and operations (Do It and Redo).
 #pragma once
+#include "core/post.hpp"
 #include "dialogs.hpp"
+#include "geometry_ui.hpp"
+#include "panels.hpp"
 #include "viewer.hpp"
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QTimer>
 
-class QLabel;
+class QCheckBox;
+class QComboBox;
 class QLineEdit;
-class QListWidget;
+class QPlainTextEdit;
+class QPushButton;
 class QSlider;
-class QTreeWidget;
-class QTreeWidgetItem;
+class QToolBar;
 
-enum class Draw { None, Point, Line, Arc, Circle, Rectangle };
-enum class Take { Section, Spun, Picked };
+// A palette with a form that is saved by itself when it is left.
+template <class T> struct Open {
+    Palette* palette{nullptr};
+    Sheet<T> sheet;
+    T shown{};                  // the value the form was filled with
+    int tile{0};
+};
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -23,83 +33,147 @@ public:
     ~MainWindow() override;
 
     // Everything below works without a dialog, so tests can drive it.
-    void openPath(const QString& file);   // project, model
+    void openPath(const QString& file);   // part or model
     bool importModel(const QString& file);
     bool exportModel(const QString& file);
-    bool usePart();
+    bool usePart();                       // the selected model, or the current workgroup
     bool useStock();
-    void takeGeometry(Take how);
+    void takeGeometry(Take how) { geometry_->take(how); }
     void newGroup(const QString& name);
-    void moveSelection(const MoveValues& v);
+    void moveSelection(const MoveValues& v) { solids_->move(v); }
     bool stockToModel();
     void waitForPaths();
     void setPlayback(int position);
     [[nodiscard]] int playbackLength() const;
-    bool post(const QString& file);
+    bool post(const QString& file, bool selectedOnly = false);
     [[nodiscard]] const std::vector<nc::OperationResult>& results() const { return results_; }
     [[nodiscard]] Viewer* viewer() const { return viewer_; }
-    // Selects models or a workgroup in the parts tree.
-    void selectBody(Uid uid);
-    void selectGroup(int index);
+    void selectBody(Uid uid) { viewer_->selectBodies({uid}); }
+    void selectGroup(int number);         // makes it current and selects all its geometry
+
+    void placeTool(int toolTile, int processTile);              // drop a tool on the process list
+    void placeProcess(nc::Process p, int processTile);          // drop a machining function on it
+    bool doIt(bool redo = false);
+    void clearProcesses();
+    void openOperation(int tile);         // the operation and its companions, back as processes
+    void openTool(int tile);
+    void openProcess(int tile);
+    void openSetup();
+    void openMachine();                   // the machine definition (MDD)
+    void commitForms();
+    void setLevel(int level);
+    [[nodiscard]] GeometryUi* geometry() const { return geometry_; }
+    [[nodiscard]] GroupPanel* groups() const { return groups_; }
+    [[nodiscard]] CsPanel* systems() const { return systems_; }
+    [[nodiscard]] SolidsUi* solids() const { return solids_; }
+    [[nodiscard]] TileList* toolList() const { return tools_; }
+    [[nodiscard]] TileList* processList() const { return processes_; }
+    [[nodiscard]] TileList* operationList() const { return operations_; }
+    [[nodiscard]] Palette* toolPalette() const { return tool_.palette; }
+    [[nodiscard]] Palette* processPalette() const { return process_.palette; }
+    [[nodiscard]] Palette* setupPalette() const { return setup_.palette; }
+    [[nodiscard]] Palette* machinePalette() const { return machineForm_.palette; }
+    [[nodiscard]] const nc::Machine& machine() const { return machine_; }
+    [[nodiscard]] Palette* postPalette() const { return post_; }
+    [[nodiscard]] Palette* camPalette() const { return cam_; }
+    [[nodiscard]] Palette* simPalette() const { return sim_; }
 
 signals:
     void languageChanged();
 
 protected:
     void closeEvent(QCloseEvent*) override;
+    void moveEvent(QMoveEvent*) override;
+    void showEvent(QShowEvent*) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void buildMenus();
-    void buildDocks();
+    void buildColumns();
+    void buildPalettes();
+    void buildCam();
+    void buildSim();
+    void buildPost();
     void refresh();
-    void refreshTree();
     void refreshTiles();
-    void recalculate();
+    void refreshForms();
+    void recalculate(bool force = false);
     void showResults();
     void showPlayback();
+    void updateMarkers();
+    void updateButtons();
+    void workspaceMenu(QPoint at);
+    void toolMenu(int tile, QPoint at);
+    void processMenu(int tile, QPoint at);
+    void operationMenu(int tile, QPoint at);
+    void ask(const QString& title, const std::vector<Field>& fields, const std::function<QString(const Input&)>& f);
+    void moveTiles(char list, const std::set<int>& from, int to);
+    void properties();
+    void operationData(int tile);
+    void deleteSelected();
+    void deleteTiles(const QString& kind, const QList<int>& tiles);
     bool confirmDiscard();
     void error(const QString& text);
     void error(const std::string& text) { error(coreText(text)); }
+    void newPart();
+    void openFile();
     bool save(bool as);
-    void startDraw(Draw d);
-    void drawPoint(nc::Point p);
-    void typedPoint();
-    void addSegments(const QString& what, const std::vector<nc::Segment>& s);
-    void corner(int kind);
-    void solidFromGeometry(bool revolve);
-    void combine(nc::cad::Boolean op);
-    void edges(bool fillet);
-    void changeBody(const QString& what, const std::function<nc::cad::Result<TopoDS_Shape>(const TopoDS_Shape&)>& f);
-    void deleteSelected();
-    void newPlane(int how);
-    void addOperation(nc::Process p);
-    void editOperationAt(int row);
-    void moveOperation(int by);
+    void saveCopy();
+    void print();
+    void operationToGeometry(int tile);
+    void applyState(const QString& what, State next, const std::string& e);
+    std::optional<nc::PostResult> program(bool selectedOnly);
+    std::pair<Source, int> source() const;
     std::optional<nc::Box> limitsFromSelection(nc::Side side) const;
-    [[nodiscard]] std::vector<Uid> selectedBodies() const;
-    [[nodiscard]] std::vector<int> selectedGeometry() const; // or the whole active workgroup
-    [[nodiscard]] bool lathePlane() const;
+    [[nodiscard]] std::pair<std::size_t, std::size_t> locate(int position) const;
+    [[nodiscard]] int toolAt(int tile) const;       // index in the document, or -1
+    [[nodiscard]] int processAt(int tile) const;
+    [[nodiscard]] int operationAt(int tile) const;
+    [[nodiscard]] int suitableTool(nc::Process p) const;
+    [[nodiscard]] std::vector<int> cutFeatures() const; // the one connected shape that is selected
     [[nodiscard]] QString postDir() const;
-    [[nodiscard]] std::pair<std::size_t, std::size_t> locate(int position) const; // operation, move
-    [[nodiscard]] QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {});
-    void withStateError(const QString& what, State next, const std::string& error);
+    [[nodiscard]] QString defaultsFile() const;
+    QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {});
 
     Document& doc_;
     Viewer* viewer_;
-    QTreeWidget* tree_{};
-    QListWidget *tools_{}, *ops_{};
-    QSlider* slider_{};
-    QLabel *cursor_{}, *info_{}, *hint_{};
-    QLineEdit* typed_{};
-    QAction *undo_{}, *redo_{}, *play_{}, *section_{}, *paths_{};
+    GeometryUi* geometry_;
+    SolidsUi* solids_;
+    GroupPanel* groups_;
+    CsPanel* systems_;
+    BodyBag* bag_;
+    TileList *tools_, *processes_, *operations_;
+    Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_;
+    Manager *groupManager_, *toolManager_, *processManager_, *operationManager_;
+    Open<nc::Tool> tool_;
+    Open<nc::Operation> process_;
+    Open<Setup> setup_;
+    Open<nc::Machine> machineForm_;
+    nc::Machine machine_;               // the MDD of the chosen post processor
+    QString machinePost_;
+    std::function<void()> saveData_;    // the operation data form
+    QToolBar* bar_;
+    std::vector<QAction*> levelTwo_;
+    QAction *undo_, *redo_, *paths_;
+    QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
+    QLabel *cursor_, *info_, *hint_, *simText_;
+    QComboBox *postChoice_, *postWhich_, *speed_;
+    QLineEdit* postFile_;
+    QCheckBox* postSend_;
+    QPlainTextEdit* postText_;
+    QToolButton *cut_, *glass_, *playButton_;
+    QSlider* slider_;
     QTimer timer_;
-    Draw draw_{Draw::None};
-    std::vector<nc::Point> clicked_;
+    bool balloons_{false}, committing_{false}, calculated_{false}, loading_{false};
+
+    nc::Point markerA_, markerB_;       // on markerShape_, in the frame of its spindle
+    nc::Profile markerShape_;
+    nc::Side markerSide_{nc::Side::Main};
+    std::vector<int> markerFeatures_;
+
     QFutureWatcher<std::vector<nc::OperationResult>> watcher_;
     std::vector<nc::OperationResult> results_;
-    nc::Job job_;                       // what results_ belongs to
-    bool again_{false};
-    nc::Region shownStock_;
-    bool shownSub_{false};
-    bool filling_{false};
+    nc::Job job_;                       // the job the results belong to
+    nc::Region shownStock_;             // from the simulation, in the frame it was made
+    bool again_{false}, shownSub_{false};
 };

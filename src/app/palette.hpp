@@ -1,0 +1,116 @@
+// Floating palettes, tile lists and the trashcan: the pieces the interface is made of.
+#pragma once
+#include <QIcon>
+#include <QLabel>
+#include <QScrollArea>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QWidget>
+#include <functional>
+#include <set>
+#include <vector>
+
+// A small window that stays above the main window and never blocks it.
+class Palette : public QWidget {
+    Q_OBJECT
+public:
+    Palette(const QString& title, QWidget* owner, bool resizable = false);
+    void setTitle(const QString& t) { title_->setText(t); setWindowTitle(t); }
+    [[nodiscard]] QVBoxLayout* body() const { return body_; }
+    void addHeader(QWidget* w);                 // extra buttons in the title bar
+    void place(QPoint offset);                  // where it opens, from the top left of the main window
+    void open();
+    std::function<bool()> onClose;              // false keeps it open
+signals:
+    void closed();
+    void escaped();
+    void visibilityChanged(bool on);
+protected:
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
+    void keyPressEvent(QKeyEvent*) override;
+    void closeEvent(QCloseEvent*) override;
+    void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
+private:
+    QWidget *header_, *content_, *owner_;
+    QHBoxLayout* top_;
+    QLabel* title_;
+    QVBoxLayout* body_;
+    QPoint grab_, offset_{40, 120};
+    bool moving_{false}, placed_{false};
+};
+
+// A button with a picture; the text becomes the tooltip and the balloon.
+QToolButton* iconButton(const QIcon& icon, const QString& name, const QString& balloon, int size = 28);
+void setBalloon(QWidget* w, const QString& text);
+
+struct Tile {
+    int number{1};
+    QIcon icon;
+    QString title, detail, tip;
+    bool error{false}, locked{false}, markers{false}, extra{false};
+};
+
+// A column of numbered places; some may be empty.
+class TileList : public QScrollArea {
+    Q_OBJECT
+public:
+    TileList(const QString& kind, int limit, QWidget* parent = nullptr);
+    void setTiles(std::vector<Tile> tiles);
+    [[nodiscard]] const std::set<int>& selection() const { return selected_; } // tile numbers
+    void select(const std::set<int>& tiles);
+    void setLarge(bool on);
+    [[nodiscard]] bool large() const { return large_; }
+    void reveal(int number);
+    [[nodiscard]] QPoint centre(int number) const; // in canvas coordinates, for tests
+    [[nodiscard]] QWidget* canvas() const { return widget(); }
+signals:
+    void opened(int number, Qt::KeyboardModifiers m);        // double click, also on an empty place
+    void clicked(int number, Qt::KeyboardModifiers m);
+    void dropped(const QString& kind, const QList<int>& what, int at, Qt::KeyboardModifiers m);
+    void menuRequested(int number, QPoint global);
+    void selectionChanged();
+private:
+    friend class TileCanvas;
+    void layoutTiles();
+    [[nodiscard]] const Tile* find(int number) const;
+    QString kind_;
+    int limit_;
+    bool large_{true};
+    std::vector<Tile> tiles_;
+    std::set<int> selected_;
+    int anchor_{0};
+};
+
+class Trash : public QLabel {
+    Q_OBJECT
+public:
+    explicit Trash(QWidget* parent = nullptr);
+signals:
+    void dropped(const QString& kind, const QList<int>& what);
+protected:
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dropEvent(QDropEvent*) override;
+};
+
+// Machining functions can be dragged onto the process list.
+class DragButton : public QToolButton {
+    Q_OBJECT
+public:
+    DragButton(QString kind, int value) : kind_(std::move(kind)), value_(value) {}
+signals:
+    void doubleClicked(Qt::KeyboardModifiers m);
+protected:
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
+private:
+    QString kind_;
+    int value_;
+    QPoint from_;
+};
+
+// New place for every tile when `moved` is dropped at `to`: tiles in the way are pushed down.
+std::vector<std::pair<int, int>> rearrange(std::vector<int> tiles, std::vector<int> moved, int to);

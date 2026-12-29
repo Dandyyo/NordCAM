@@ -300,6 +300,47 @@ void Sketch::reverse(int id) {
     if (pointsOn(id).size() == 2) e->major = !e->major;
 }
 
+void Sketch::apply(const std::vector<int>& ids, const std::function<Point(Point)>& map) {
+    detach(ids);
+    const Point o = map({0, 0});
+    const bool mirrored = cross(map({1, 0}) - o, map({0, 1}) - o) < 0;
+    const double scale = length(map({1, 0}) - o);
+    for (const int id : ids) {
+        Element* e = find(id);
+        if (!e) continue;
+        if (e->kind == Kind::Line) e->angle = angleOf(map(e->p + e->dir()) - map(e->p));
+        e->p = map(e->p);
+        e->radius *= scale;
+        if (mirrored) e->ccw = !e->ccw;
+        for (Point& p : e->curve) p = map(p);
+    }
+}
+void Sketch::detach(const std::vector<int>& ids) {
+    const auto in = [&](int id) { return std::ranges::find(ids, id) != ids.end(); };
+    for (Element& e : items) {
+        if (e.kind != Kind::Point) continue;
+        for (int& l : e.links) if (l && in(l) != in(e.id)) l = 0;
+        if (!e.links[0]) std::swap(e.links[0], e.links[1]);
+    }
+}
+std::vector<int> Sketch::withPoints(const std::vector<int>& ids) const {
+    std::vector<int> out = ids;
+    for (const int id : ids) for (const int p : pointsOn(id)) if (std::ranges::find(out, p) == out.end()) out.push_back(p);
+    return out;
+}
+std::vector<int> Sketch::copy(const std::vector<int>& ids) {
+    std::map<int, int> to;
+    for (const int id : ids) if (const Element* e = find(id)) { Element c = *e; c.id = nextId; to[id] = nextId++; items.push_back(std::move(c)); }
+    std::vector<int> out;
+    for (const auto& [from, id] : to) {
+        out.push_back(id);
+        Element* e = find(id);
+        for (int& l : e->links) { const auto i = to.find(l); l = i == to.end() ? 0 : i->second; }
+        if (!e->links[0]) std::swap(e->links[0], e->links[1]);
+    }
+    return out;
+}
+
 void Sketch::replaceCorner(int connector, int a, int b, Point onA, Point onB, int middle) {
     const Element old = *find(connector);
     std::erase_if(items, [&](const Element& e) { return e.id == connector; });
@@ -351,6 +392,66 @@ std::expected<std::vector<int>, std::string> Sketch::chamfer(int connector, doub
     const int l = line(pa, pb);
     replaceCorner(connector, a, b, pa, pb, l);
     return std::vector{l};
+}
+
+OnProfile nearest(const Profile& p, Point q) {
+    OnProfile best;
+    double d = 1e300;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        for (const double t : {std::clamp(where(p[i], p[i].center && distance(q, *p[i].center) > 1e-9 ? *p[i].center + unit(q - *p[i].center) * p[i].radius() : q), 0.0, 1.0), 0.0, 1.0}) {
+            const Point c = at(p[i], t);
+            if (const double e = distance(c, q); e < d - 1e-12) { d = e; best = {i, t, c}; }
+        }
+    }
+    return best;
+}
+Profile between(const Profile& p, Point a, Point b) {
+    if (p.empty()) return {};
+    OnProfile f = nearest(p, a), t = nearest(p, b);
+    const auto after = [](const OnProfile& x, const OnProfile& y) { return x.segment > y.segment || (x.segment == y.segment && x.t > y.t); };
+    if (after(f, t)) std::swap(f, t);
+    Profile out;
+    for (std::size_t i = f.segment; i <= t.segment; ++i) {
+        const Point s = i == f.segment ? f.p : p[i].a, e = i == t.segment ? t.p : p[i].b;
+        if (distance(s, e) > 1e-7) out.push_back({s, e, p[i].center, p[i].ccw});
+    }
+    return out;
+}
+Profile frontFirst(Profile p, bool inside) {
+    if (p.empty()) return p;
+    const Point a = p.front().a, b = p.back().b;
+    const bool turn = std::abs(a.z - b.z) > 1e-6 ? a.z < b.z : inside ? a.x < b.x : a.x > b.x;
+    if (turn) { std::ranges::reverse(p); for (Segment& s : p) s = s.reversed(); }
+    return p;
+}
+Profile cuttingLine(Profile p, bool inside) {
+    if (isClosed(p, 1e-3)) {
+        const auto centre = [](const Segment& s) { return !s.center && std::abs(s.a.x) < 1e-6 && std::abs(s.b.x) < 1e-6; };
+        if (const auto i = std::ranges::find_if(p, centre); i != p.end()) { std::ranges::rotate(p, i); std::erase_if(p, centre); }
+    }
+    return frontFirst(std::move(p), inside);
+}
+std::expected<CutShape, std::string> cutShape(Profile p, bool inside, const Region& stock) {
+    if (p.empty()) return std::unexpected("Select the shape to machine.");
+    CutShape out;
+    for (const Segment& s : p) if (s.center) out.arcs.push_back(s);
+    if (!isClosed(p, 1e-3)) {
+        p = frontFirst(std::move(p), inside);
+        Box b = *bounds({toPolyline(p, 0.01)});
+        if (const auto s = bounds(stock)) b = {std::min(b.zMin, s->zMin), std::max(b.zMax, s->zMax), 0, std::max(b.xMax, s->xMax)};
+        const Point a = p.front().a, e = p.back().b;
+        // Behind its end the shape carries on along the spindle.
+        const double back = b.zMin - 10, side = inside ? b.xMax + 10 : 0.0;
+        Point at = e;
+        for (const Point q : {Point{back, e.x}, Point{back, side}, Point{a.z, side}, a}) { if (distance(at, q) > 1e-7) p.push_back({at, q, {}, false}); at = q; }
+    }
+    Polyline l = toPolyline(p, 0.001);
+    for (Point& q : l) { if (q.x < -1e-3) return std::unexpected("The outline must stay on one side of the centre line."); q.x = std::max(0.0, q.x); }
+    l.pop_back();
+    if (l.size() < 3) return std::unexpected("The outline has no area.");
+    out.region = normalized({l});
+    if (area(out.region) < 1e-3) return std::unexpected("The outline has no area.");
+    return out;
 }
 
 // ---- Constructions ----------------------------------------------------------

@@ -44,6 +44,8 @@ Job shaftJob() {
     Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -70;
     Operation gr; gr.process = Process::Groove; gr.toolId = 2; gr.feed = 0.1; gr.limits.zStart = -44.0; gr.limits.zEnd = -53.0;
     j.operations = {face, od, gr, fin};
+    j.machine = integrexMachine();
+    for (Operation& o : j.operations) o.coolants = {{"high", "10 bar"}};
     return j;
 }
 void expectClean(const std::vector<OperationResult>& r) {
@@ -191,6 +193,8 @@ void compareWithMachineCode(const std::string& file, int number, int suffix, int
     Operation dummy; dummy.toolId = 1; dummy.side = side;
     for (int i = 0; i < skipOperations; ++i) { Operation c = dummy; c.toolId = 0; }
     j.operations = {op, dummy};
+    j.machine = integrexMachine();
+    for (Operation& o : j.operations) o.coolants = {{"high", "10 bar"}};
     j.tools[1].rotation = stops ? (rot == Rotation::Cw ? Rotation::Ccw : Rotation::Cw) : rot;
     std::vector<OperationResult> r(2);
     r[0].path.moves = movesFrom(expected, side == Side::Sub ? -1 : 1);
@@ -211,6 +215,28 @@ void compareWithMachineCode(const std::string& file, int number, int suffix, int
 TEST(Post, MatchesMachineCodeMainFacing) { compareWithMachineCode("main_face.nc", 2, 2, 67, 0, Rotation::Cw, 210, 1200, Side::Main, 0, false); }
 TEST(Post, MatchesMachineCodeMainB45) { compareWithMachineCode("main_rough.nc", 1, 1, 17, 45, Rotation::Ccw, 230, 1200, Side::Main, 0, true); }
 TEST(Post, MatchesMachineCodeSubSpindle) { compareWithMachineCode("sub_face.nc", 17, 2, 13, 0, Rotation::Ccw, 195, 1000, Side::Sub, 0, false); }
+
+TEST(Post, Coolant) {
+    Job j = shaftJob(); // facing and roughing share a tool
+    j.operations[0].coolants = {{"flood", ""}, {"high", "70 bar"}};
+    j.operations[1].coolants = {{"low", ""}};
+    j.operations[2].coolants.clear();
+    const auto r = calculate(j);
+    const std::string post = read("posts/mazak-integrex-i450hs.lua");
+    auto out = runPost(post, "mazak", j, r);
+    ASSERT_TRUE(out) << out.error();
+    const std::string t = stripCr(out->text);
+    // In the order of the machine definition, the first one on the approach line.
+    EXPECT_TRUE(std::regex_search(t, std::regex("Z[-0-9.]+M131M106\nX[-0-9.]+\nM8\nM250\n")));
+    EXPECT_NE(t.find("\nM9\nM51\nG0G95"), std::string::npos) << t;
+    // Every tool ends with the coolant off, and a tool without coolant has none.
+    const auto groove = t.find("TURN GROOVE"), next = t.find("TURN CONTOUR");
+    EXPECT_EQ(t.substr(groove, next - groove).find("M131"), std::string::npos);
+    j.operations[0].coolants = {{"high", "80 bar"}};
+    out = runPost(post, "mazak", j, r);
+    ASSERT_FALSE(out);
+    EXPECT_NE(out.error().find("80 bar"), std::string::npos);
+}
 
 TEST(Post, FunctionsAndErrors) {
     const Job j = shaftJob();

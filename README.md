@@ -6,24 +6,43 @@ CAM for dreiing på Mazak Integrex i-450H S. Skrevet i C++23 for Linux og Window
 
 ## Arbeidsflyt
 
-1. **Importer modell** (STEP, STL, IGES, BREP), eller tegn geometri i en arbeidsgruppe.
-2. **Rett inn mot spindel** legger rotasjonsaksen på Z og fremre endeflate på Z0.
-3. **Bruk som ferdig del**: en modell eller en arbeidsgruppe.
-4. **Emne**: sylinder fra dokumentkontroll, en arbeidsgruppe eller en modell.
-5. Velg et verktøy til høyre, trykk på en prosess (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode), og trykk **Utfør**.
-6. Spill av simuleringen nederst. **Lag modell** gjør det simulerte emnet til en ny modell.
-7. **Post** skriver NC-programmet og åpner det i editoren du har valgt under Innstillinger.
+Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til venstre, operasjoner til høyre. **Ballonger** (Ctrl+B) forklarer det musen peker på.
+
+1. **Dokument**: maskin, materiale, emne og klaringer. Her ligger også Ny, Åpne og Lagre.
+2. **Geometri** eller **Solider**: tegn formen, eller importer en modell (STEP, STL, IGES, BREP) og rett den inn mot spindelen.
+3. Dobbeltklikk på en tom plass i verktøylisten for å lage et verktøy.
+4. **Bearbeiding**: dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode) og et verktøy til samme plass i prosesslisten.
+5. Velg formen, og sett start- og sluttmarkør om bare en del av den skal kjøres.
+6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
+7. **Simulering** viser kjøringen, og kan gjøre det simulerte emnet til en modell.
+8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.
+
+Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
 
 ### Geometri
 
-- Punkt, linje, bue, sirkel og rektangel tegnes med klikk eller ved å skrive posisjonen.
-- **Snitt av modell** henter snittet i det aktive planet, **Dreid omriss** henter formen rundt H-aksen, og **Fra valgte** henter enkeltkanter, flater og punkter.
-- Et nytt koordinatsystem kan lages med tall, fra en flate eller fra tre punkter. Dobbeltklikk gjør det aktivt.
-- **Flytt og roter** virker på modeller og geometri i alle akser, med eller uten kopier.
+- Tastene 1 til 9 følger knappene i geometripaletten. Enter lager elementet, Shift+Enter lager det og fortsetter, Esc går tilbake.
+- Linjer og sirkler er hele til de kobles. **Koble / koble fra** trimmer dem der de møtes.
+- **Geometry Expert** beskriver en form rad for rad.
+- **Geometri fra solider** henter kanter, flater, punkter, hull, snitt, dreid omriss og omriss inn i gjeldende koordinatsystem.
+- Koordinatsystemer lages fra en flate, fra tre punkter eller med tall.
+- **Flytt og drei** virker på modeller og geometri i alle akser, med eller uten kopier.
 
 ### Mus
 
-Venstre velger, Ctrl + venstre legger til, midtknappen roterer, høyre flytter bildet, og hjulet zoomer. Høyreklikk avslutter tegning.
+Venstre velger, Ctrl eller Shift + venstre legger til, midtknappen roterer, høyre (eller Shift + midtknappen) flytter bildet, og hjulet zoomer. Høyreklikk åpner menyen eller avslutter tegning.
+
+## Maskindefinisjon (MDD)
+
+**Dokument → Maskin (MDD)…** har kjølingen maskinen kan bruke. Hver prosess velger fritt blant disse, også flere samtidig:
+
+| Kjøling | Kode | Trykk |
+|---|---|---|
+| Høytrykkspumpe | M131 | M100 = 10 bar, så 10 bar mer per kode til M106 = 70 bar |
+| Utvendig spyling | M8 | |
+| Lavtrykk, innvendig spyling | M51 | |
+
+M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan endres i tabellen. Endringene gjelder alle deler som bruker samme postprosessor.
 
 ## Postprosessor
 
@@ -39,11 +58,12 @@ Linux trenger CMake, Ninja, Open CASCADE 7.9, Qt 6.7 eller nyere, Clipper2, Lua 
 
 Windows bruker vcpkg og `--preset windows`. **Det er ikke prøvd ennå.**
 
-`--preset sanitize` bygger med minnekontroll (ASan og UBSan). Egne modeller og NC-programmer til test ligger i `testdata/privat/`, som git ignorerer; testene som trenger dem hoppes over når de mangler.
+`--preset sanitize` bygger kjernen med minnekontroll (ASan og UBSan); legg til `-DNORDCAM_GUI=ON` for å ta med vinduet. Egne modeller og NC-programmer til test ligger i `testdata/privat/`, som git ignorerer; testene som trenger dem hoppes over når de mangler.
 
 ## Begrensninger
 
 - Verktøyholdere kontrolleres ikke for kollisjon. Skjæret og bearbeidingen kontrolleres mot emne og ferdig del.
 - Gjenger vises ikke som fjernet materiale i simuleringen.
-- Fresing er ikke laget ennå.
+- Fresing er ikke laget ennå. Det er heller ikke tommer, flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
+- Klaringsflater for Air og Rapid på geometri lagres og vises, men påvirker ikke verktøybanene.
 - Deler som ikke er runde, dreies til formen de dekker når de roterer (hull og fresinger regnes som fylte der noe av snittet har materiale).

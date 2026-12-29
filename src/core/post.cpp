@@ -1,4 +1,5 @@
 #include "core/post.hpp"
+#include <algorithm>
 #include <clocale>
 #include <locale.h>
 #include <cstdlib>
@@ -64,15 +65,37 @@ const char* name(MoveKind k) {
     return "";
 }
 
+std::vector<std::string> coolantCodes(const Machine& m, const Operation& op) {
+    std::vector<std::string> out;
+    for (const CoolantType& t : m.coolants) for (const CoolantUse& u : op.coolants) {
+        if (u.id != t.id) continue;
+        std::string code = t.code;
+        for (const CoolantLevel& l : t.levels) if (l.name == u.level) code += l.code;
+        if (!code.empty()) out.push_back(code);
+    }
+    return out;
+}
+// Coolant that was chosen but is not in the machine definition must not disappear in silence.
+std::string missingCoolant(const Machine& m, const Operation& op) {
+    for (const CoolantUse& u : op.coolants) {
+        const auto t = std::ranges::find(m.coolants, u.id, &CoolantType::id);
+        if (t == m.coolants.end()) return u.id;
+        if (!u.level.empty() && std::ranges::find(t->levels, u.level, &CoolantLevel::name) == t->levels.end()) return t->name + ", " + u.level;
+    }
+    return {};
+}
+
 // Protected: every Lua API call that can raise an error happens in here.
 int buildJob(lua_State* L) {
     const auto& [job, results] = *static_cast<const std::pair<const Job*, const std::vector<OperationResult>*>*>(lua_touserdata(L, 1));
     lua_newtable(L);
     set(L, "name", job->name);
+    set(L, "part_comment", job->comment);
     set(L, "number", job->programNumber);
     set(L, "length", job->partLength);
     lua_newtable(L);
     int index = 0;
+    std::vector<std::string> running;
     for (std::size_t i = 0; i < job->operations.size() && i < results->size(); ++i) {
         const Operation& op = job->operations[i];
         const OperationResult& r = (*results)[i];
@@ -83,10 +106,27 @@ int buildJob(lua_State* L) {
         set(L, "process", std::string(name(op.process)));
         set(L, "approach", std::string(op.approach == Approach::Outside ? "outside" : op.approach == Approach::Inside ? "inside" : "face"));
         set(L, "sub", sub);
-        set(L, "comment", op.comment);
+        set(L, "comment", job->comments ? op.comment : std::string());
+        set(L, "text_before", op.textBefore);
+        set(L, "text_after", op.textAfter);
+        set(L, "stop", op.stop);
         set(L, "code", op.code);
         set(L, "css", op.css);
-        set(L, "coolant", op.coolant);
+        // The first coolant can share the line of the approach; the others get lines of their own.
+        const auto codes = coolantCodes(job->machine, op);
+        std::string more, change;
+        for (std::size_t k = 1; k < codes.size(); ++k) more += (more.empty() ? "" : "\n") + codes[k];
+        if (op.process != Process::Code) {
+            if (codes != running) {
+                if (!running.empty()) change = job->machine.coolantOff;
+                for (const std::string& c : codes) change += (change.empty() ? "" : "\n") + c;
+            }
+            running = codes;
+        }
+        set(L, "coolant", codes.empty() ? std::string() : codes.front());
+        set(L, "coolant_more", more);
+        set(L, "coolant_change", change); // for an operation that goes on with the same tool
+        set(L, "coolant_off", job->machine.coolantOff);
         set(L, "speed", static_cast<int>(std::lround(op.cuttingSpeed)));
         set(L, "max_rpm", static_cast<int>(std::lround(op.css ? op.maxRpm : op.rpm)));
         set(L, "feed", op.feed);
@@ -192,6 +232,8 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
     const PointLocale decimalPoint;
     for (std::size_t i = 0; i < results.size(); ++i)
         if (!results[i].error.empty()) return std::unexpected("Operation " + std::to_string(i + 1) + ": " + results[i].error);
+    for (const Operation& op : job.operations)
+        if (const std::string c = missingCoolant(job.machine, op); !c.empty()) return std::unexpected("The coolant is not in the machine definition (MDD): " + c);
     Limits_ limits;
 #if LUA_VERSION_NUM >= 505
     State state(lua_newstate(allocate, &limits, 0));
