@@ -85,6 +85,7 @@ private:
     using Object = Handle(AIS_InteractiveObject);
     void init();
     void clear(std::vector<Object>& list);
+    void detect(QPoint p);
     void activate(const Object& o);
     void drawMarkers();
     void drawDimensions(const State& s);

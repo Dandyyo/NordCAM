@@ -167,7 +167,10 @@ GeometryUi::GeometryUi(Document& doc, Viewer* viewer, QWidget* owner) : QObject(
         form_->offerPoints(pts);
     });
     connect(viewer_, &Viewer::pointClicked, this, &GeometryUi::click);
-    connect(viewer_, &Viewer::drawingFinished, this, &GeometryUi::finishDraw);
+    connect(viewer_, &Viewer::drawingFinished, this, [this] {
+        finishDraw();
+        startDraw(Draw::None); // clicks select again
+    });
     connect(viewer_, &Viewer::cursorMoved, this, [this](Point p) { if (draw_ != Draw::None && !clicked_.empty()) viewer_->setPreview(drawn(p)); });
     connect(viewer_, &Viewer::candidatePicked, this, [this](int i) {
         if (!several_) std::fill(chosen_.begin(), chosen_.end(), false);
@@ -315,6 +318,7 @@ void GeometryUi::sub(const QString& name, const QString& title, const std::vecto
     auto* r = iconButton(uiIcon("return"), tr("Back (Esc)"), tr("Goes back to the geometry palette."));
     connect(r, &QToolButton::clicked, this, &GeometryUi::back);
     connect(p, &Palette::escaped, this, &GeometryUi::back);
+    connect(p, &Palette::closed, this, [this] { startDraw(Draw::None); viewer_->setMulti(false); });
     row->addSpacing(8);
     row->addWidget(r);
     p->body()->addLayout(row);
@@ -351,7 +355,10 @@ void GeometryUi::smart(int button) {
     case 5: return open("curve");
     case 6: return p.points.empty() ? report(tr("Select one or more connected points first.")) : open("corner");
     case 7: return fromSolids();
-    case 8: connectSelected(); return;
+    case 8:
+        if (draw_ != Draw::None) startDraw(Draw::None);
+        connectSelected();
+        return;
     default: back(); expert_->begin(); return;
     }
 }

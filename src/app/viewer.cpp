@@ -232,7 +232,8 @@ void Viewer::show(const State& s) {
         if (e.kind == Kind::Line && !trimmed) a->SetInfiniteState(true); // not part of "show all"
         a->SetZLayer(Graphic3d_ZLayerId_Top);
         geoIndex_[a.get()] = e.id;
-        context_->Display(a, AIS_WireFrame, -1, false);
+        // Mode 0, not -1: Open CASCADE never makes an object selectable that was displayed with -1.
+        context_->Display(a, AIS_WireFrame, 0, false);
         if (current) activate(a); else context_->Deactivate(a);
         geometry_.push_back(a);
         if (labels_ && current) {
@@ -525,6 +526,14 @@ void Viewer::resizeEvent(QResizeEvent*) {
     for (const int ms : {0, 60, 250}) QTimer::singleShot(ms, this, [this] { view_->MustBeResized(); view_->Redraw(); });
 }
 
+// Finds what is under the mouse. Geometry is drawn on top of the models, so it is also picked before them.
+void Viewer::detect(QPoint p) {
+    context_->MoveTo(p.x(), p.y(), view_, false);
+    if (mode_ == PickMode::Edges || mode_ == PickMode::Points) return;
+    int first = -1, i = 0;
+    for (context_->InitDetected(); context_->MoreDetected() && first < 0; context_->NextDetected(), ++i) if (geoIndex_.contains(context_->DetectedCurrentObject().get())) first = i;
+    for (; first > 0; --first) context_->HilightNextDetected(view_, false);
+}
 void Viewer::mousePressEvent(QMouseEvent* e) {
     last_ = pressed_ = pixel(e->position());
     setFocus();
@@ -560,7 +569,10 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
             if (context_->IsDisplayed(band_)) context_->Redisplay(band_, false); else context_->Display(band_, 0, -1, false);
             view_->Redraw();
         }
-    } else context_->MoveTo(p.x(), p.y(), view_, true);
+    } else {
+        detect(p);
+        view_->RedrawImmediate();
+    }
     last_ = p;
     if (here) emit cursorMoved(*here);
 }
@@ -591,7 +603,7 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     const bool add = multi_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
     const auto scheme = add ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace;
     if (click) {
-        context_->MoveTo(p.x(), p.y(), view_, false);
+        detect(p);
         // A click on nothing must not lose a long selection made without Ctrl.
         if (context_->HasDetected() || !multi_) context_->SelectDetected(scheme);
     } else {
@@ -609,7 +621,7 @@ void Viewer::mouseDoubleClickEvent(QMouseEvent* e) {
     doubled_ = true;
     if (e->button() != Qt::LeftButton) return;
     if (drawing_) { emit drawingFinished(); return; }
-    context_->MoveTo(p.x(), p.y(), view_, false);
+    detect(p);
     if (!context_->HasDetected()) return;
     const auto o = context_->DetectedInteractive();
     if (const auto g = geoIndex_.find(o.get()); g != geoIndex_.end()) emit featureDoubleClicked(g->second);
