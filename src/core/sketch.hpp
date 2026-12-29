@@ -1,0 +1,128 @@
+// Connected geometry. Lines are endless and circles are whole until points
+// trim them, so a finished shape is always linked and ready for machining.
+#pragma once
+#include "core/region.hpp"
+#include <array>
+#include <expected>
+#include <string>
+
+namespace nc {
+
+enum class Kind { Point, Line, Circle, Curve };
+enum class PointState { Plain, Terminator, Connector };
+
+struct Element {
+    int id{0};                  // the label number, in order of creation
+    Kind kind{Kind::Point};
+    int group{0};
+    int plane{0};
+    double depth{0};            // along D of the coordinate system
+    Point p;                    // the point, a point on the line, or the centre
+    double angle{0};            // lines, radians
+    double radius{0};
+    bool ccw{true};             // direction of an arc
+    bool major{false};          // use the longer side of a trimmed circle
+    bool air{false};            // "air" instead of "wall"
+    bool rapid{false};
+    Polyline curve;
+    std::array<int, 2> links{}; // points: the features they join
+    [[nodiscard]] Point dir() const { return {std::cos(angle), std::sin(angle)}; }
+    [[nodiscard]] bool feature() const { return kind != Kind::Point; }
+    [[nodiscard]] bool linkedTo(int feature) const { return links[0] == feature || links[1] == feature; }
+    [[nodiscard]] PointState state() const { return links[0] && links[1] ? PointState::Connector : links[0] || links[1] ? PointState::Terminator : PointState::Plain; }
+    [[nodiscard]] std::string label() const;
+};
+
+struct Connection {
+    enum { Done, Disconnected, Choose, Failed } result{Failed};
+    std::vector<Point> choices; // possible connection points
+    std::string error;
+};
+
+enum class ChamferBy { Side, Depth, Length };
+struct OrderedShape {
+    std::vector<int> features;
+    std::vector<Profile> parts; // one per feature
+    bool closed{false};
+    [[nodiscard]] Profile profile() const;
+};
+
+struct Sketch {
+    std::vector<Element> items;
+    int nextId{1};
+
+    // New elements are created in this group and plane.
+    int group{0}, plane{0};
+    double depth{0};
+
+    [[nodiscard]] const Element* find(int id) const;
+    [[nodiscard]] Element* find(int id);
+    int add(Element e);
+    int point(Point p);
+    int line(Point p, double angle);
+    int line(Point a, Point b);
+    int circle(Point centre, double radius);
+    int curve(Polyline points);
+    // A finished shape: features joined by connectors, open ends terminated.
+    std::vector<int> shape(const Profile& p, bool closed);
+    std::vector<int> shape(const Profile& p) { return shape(p, isClosed(p, 1e-3)); }
+
+    [[nodiscard]] std::vector<int> pointsOn(int feature) const; // connectors and terminators, at most two
+    [[nodiscard]] bool trimmed(int feature) const;
+    // The visible part; empty for an untrimmed line. Arcs stay below 180 degrees.
+    [[nodiscard]] Profile segments(int feature) const;
+    [[nodiscard]] OrderedShape connected(int feature) const;
+    [[nodiscard]] std::vector<Profile> shapes(int group) const;  // everything in a workgroup that can be machined
+    [[nodiscard]] bool liesOn(int feature, Point p, double tolerance = 1e-4) const;
+
+    // The Connect/Disconnect button.
+    Connection connect(const std::vector<int>& selection, const std::vector<Point>& chosen = {});
+    void erase(const std::vector<int>& ids);
+    void reverse(int arc);
+    std::expected<std::vector<int>, std::string> fillet(int connector, double radius);
+    std::expected<std::vector<int>, std::string> chamfer(int connector, double size, ChamferBy by);
+
+private:
+    void replaceCorner(int connector, int a, int b, Point onA, Point onB, int middle);
+};
+
+// ---- Constructions; several answers mean that the user has to choose ------
+std::vector<Point> intersections(const Element& a, const Element& b);
+struct LineAnswer { Point p; double angle; Point from, to; };
+std::vector<LineAnswer> tangentLines(Point c1, double r1, Point c2, double r2); // a radius of 0 is a point
+struct CircleAnswer { Point centre; double radius; };
+std::vector<CircleAnswer> tangentCircles(const Element& a, const Element& b, double radius);
+std::vector<CircleAnswer> tangentCircles(const Element& a, const Element& b, const Element& c);
+
+// ---- Shapes -----------------------------------------------------------------
+Profile roundedPolygon(const Polyline& corners, double fillet);
+Profile rectangleShape(Point centre, double h, double v, double fillet);
+Profile polygonShape(Point centre, int sides, double distance, bool toFlat, double fillet);
+Polyline ellipseShape(Point centre, double rh, double rv);
+// Two shapes, one on each side; an open or closed profile.
+std::expected<std::vector<Profile>, std::string> offsetShape(const Profile& p, double distance, bool square);
+
+struct Gear {
+    double pressureAngle{20}, pitchDiameter{50};
+    int teeth{25};
+    double addendum{2}, dedendum{2.5}, topFillet{0}, rootFillet{0.5};
+    double toothWidth{0};       // 0 = half of the circular pitch
+    bool internal{false};
+};
+std::expected<Polyline, std::string> gearTooth(const Gear& g, double tolerance);
+enum class CamMotion { UniformVelocity, Harmonic, Cycloid, ModifiedSine };
+Polyline camShape(CamMotion m, double r0, double r1, double startDegrees, double endDegrees, bool cw, double tolerance);
+
+enum class Combine { Union, Subtract, Intersect };
+std::expected<std::vector<Profile>, std::string> combineShapes(const std::vector<Profile>& closed, Combine how);
+// Pieces of `p` inside or outside a closed shape.
+std::vector<Profile> trimShape(const Profile& p, const Profile& closed, bool keepInside);
+std::vector<Profile> sliceShapes(const std::vector<Profile>& shapes);
+
+// ---- Curves -----------------------------------------------------------------
+enum class Blending { ChordLength, Uniform, Foley, Centripetal };
+Polyline lineFit(const Polyline& p, double tolerance, bool closed);
+Polyline curveFit(const Polyline& p, double tolerance, bool closed, Blending b);
+Polyline controlCurve(const Polyline& control);
+
+} // namespace nc
