@@ -1,0 +1,219 @@
+#ifdef __SANITIZE_ADDRESS__
+#include <sanitizer/lsan_interface.h>
+#endif
+#include "cad/shapes.hpp"
+#include "core/turning.hpp"
+#include "core/simulate.hpp"
+#include <TopExp_Explorer.hxx>
+#include <gtest/gtest.h>
+#include <iostream>
+
+using namespace nc;
+namespace fs = std::filesystem;
+
+namespace {
+std::vector<Profile> outline() {
+    return {{{{0, 0}, {0, 18}, {}, false}, {{0, 18}, {-20, 18}, {}, false}, {{-20, 18}, {-24, 22}, Point{-20, 22}, false},
+             {{-24, 22}, {-24, 30}, {}, false}, {{-24, 30}, {-50, 30}, {}, false}, {{-50, 30}, {-50, 0}, {}, false}, {{-50, 0}, {0, 0}, {}, false}}};
+}
+fs::path temp(const char* n) { return fs::temp_directory_path() / n; }
+} // namespace
+
+// Open CASCADE 7.9 leaks once inside its STL reader (Poly_MergeNodesTool); look away only there.
+static cad::Result<TopoDS_Shape> importAny(const std::filesystem::path& f) {
+#ifdef __SANITIZE_ADDRESS__
+    if (f.extension() == ".stl") { const __lsan::ScopedDisabler known; return cad::importFile(f); }
+#endif
+    return cad::importFile(f);
+}
+
+TEST(Cad, RevolveAndExtractProfile) {
+    const auto s = cad::revolve(outline());
+    ASSERT_TRUE(s) << s.error();
+    const auto p = cad::turningProfile(*s);
+    ASSERT_TRUE(p) << p.error();
+    EXPECT_NEAR(p->maxDiameter, 60, 1e-6);
+    EXPECT_NEAR(p->length, 50, 1e-3);
+    ASSERT_EQ(p->loops.size(), 1u);
+    int arcs = 0;
+    for (const Segment& g : p->loops[0]) if (g.center) { ++arcs; EXPECT_NEAR(g.radius(), 4, 1e-6); }
+    EXPECT_EQ(arcs, 1);
+    EXPECT_NEAR(revolvedVolume(makeWorkpiece(p->loops, {}).part), cad::volume(*s), cad::volume(*s) * 1e-4);
+}
+TEST(Cad, StepAndStlRoundTrip) {
+    const auto s = cad::revolve(outline());
+    ASSERT_TRUE(s);
+    for (const char* name : {"nordcam_æøå.step", "nordcam.stl", "nordcam.brep"}) {
+        const fs::path f = temp(name);
+        const auto w = cad::exportFile(*s, f);
+        ASSERT_TRUE(w) << w.error();
+        const auto r = importAny(f);
+        ASSERT_TRUE(r) << name << ": " << r.error();
+        EXPECT_NEAR(cad::volume(*r), cad::volume(*s), cad::volume(*s) * 0.01) << name;
+        fs::remove(f);
+    }
+}
+TEST(Cad, BooleanFilletAndText) {
+    const auto a = cad::cylinder(60, 50, -50);
+    const auto b = cad::cylinder(20, 60, -55);
+    ASSERT_TRUE(a && b);
+    const auto c = cad::combine(*a, *b, cad::Boolean::Cut);
+    ASSERT_TRUE(c) << c.error();
+    EXPECT_NEAR(cad::volume(*c), std::numbers::pi * 50 * (900 - 100), 1);
+    std::vector<TopoDS_Shape> edges;
+    for (TopExp_Explorer e(*a, TopAbs_EDGE); e.More(); e.Next()) { edges.push_back(e.Current()); break; }
+    EXPECT_TRUE(cad::fillet(*a, edges, 2));
+    EXPECT_FALSE(cad::fillet(*a, edges, 500));
+    const auto t = cad::fromText(cad::toText(*c));
+    ASSERT_TRUE(t);
+    EXPECT_NEAR(cad::volume(*t), cad::volume(*c), 1e-3);
+}
+TEST(Cad, BadInputIsAnErrorNotACrash) {
+    EXPECT_FALSE(cad::importFile("/does/not/exist.step"));
+    EXPECT_FALSE(cad::importFile("file.xyz"));
+    EXPECT_FALSE(cad::fromText("rubbish"));
+    EXPECT_FALSE(cad::revolve({}));
+}
+TEST(Cad, AlignToSpindle) {
+    const auto s = cad::revolve(outline());
+    ASSERT_TRUE(s);
+    auto r = cad::rotate(*s, 'Y', 90);
+    ASSERT_TRUE(r);
+    r = cad::move(*r, {100, 20, 3});
+    ASSERT_TRUE(r);
+    const auto a = cad::alignToSpindle(*r);
+    ASSERT_TRUE(a) << a.error();
+    const auto e = cad::extents(*a);
+    EXPECT_NEAR(e.hi.Z(), 0, 1e-3);
+    EXPECT_NEAR(e.hi.X(), 30, 1e-3);
+    EXPECT_NEAR(e.lo.X(), -30, 1e-3);
+}
+namespace {
+double totalLength(const std::vector<Segment>& v) {
+    double sum = 0;
+    for (const Segment& s : v) { const Polyline p = toPolyline({s}, 1e-4); for (std::size_t i = 1; i < p.size(); ++i) sum += distance(p[i - 1], p[i]); }
+    return sum;
+}
+} // namespace
+TEST(Extract, SectionInAnyPlane) {
+    const auto tube = cad::combine(*cad::cylinder(60, 50, -50), *cad::cylinder(20, 60, -55), cad::Boolean::Cut);
+    ASSERT_TRUE(tube);
+    // Across the axis: two circles.
+    cad::Plane across{"XY", gp_Pnt(0, 0, -20), gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)};
+    auto r = cad::section(*tube, across);
+    ASSERT_TRUE(r) << r.error();
+    EXPECT_NEAR(totalLength(r->segments), std::numbers::pi * 80, 0.01);
+    for (const Segment& s : r->segments) EXPECT_TRUE(s.center);
+    EXPECT_EQ(chain(r->segments).size(), 2u);
+    // Along the axis: two rectangles on both sides of the centre line.
+    r = cad::section(*tube, {});
+    ASSERT_TRUE(r);
+    EXPECT_NEAR(totalLength(r->segments), 2 * (2 * 50 + 2 * 20), 1e-3);
+    // Tilted 30 degrees: closed loops, and longer than the round section.
+    cad::Plane tilted{"T", gp_Pnt(0, 0, -25), gp_Dir(std::cos(radians(30)), 0, std::sin(radians(30))), gp_Dir(0, 1, 0)};
+    r = cad::section(*tube, tilted);
+    ASSERT_TRUE(r) << r.error();
+    for (const Profile& p : chain(r->segments, 1e-3)) EXPECT_TRUE(isClosed(p, 1e-3));
+    EXPECT_FALSE(cad::section(*tube, {"far", gp_Pnt(0, 0, 500), gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)}));
+}
+TEST(Extract, SpunOutlineAroundAnyAxis) {
+    const auto block = cad::box(20, 20, 30, {-10, -10, -30});
+    ASSERT_TRUE(block);
+    auto r = cad::spun(*block, {}, 72); // a square bar swings to its corners
+    ASSERT_TRUE(r) << r.error();
+    double top = 0;
+    for (const Segment& s : r->segments) top = std::max(top, s.a.x);
+    EXPECT_NEAR(top, 10 * std::sqrt(2), 1e-3);
+    cad::Plane alongX{"X axis", gp_Pnt(0, 0, -15), gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)};
+    r = cad::spun(*block, alongX, 72);
+    ASSERT_TRUE(r) << r.error();
+    top = 0;
+    for (const Segment& s : r->segments) top = std::max(top, s.a.x);
+    EXPECT_NEAR(top, std::hypot(10, 15), 0.03);
+}
+TEST(Extract, SingleEdgesFacesAndPoints) {
+    const auto block = cad::box(20, 10, 30, {0, 0, 0});
+    ASSERT_TRUE(block);
+    TopExp_Explorer v(*block, TopAbs_VERTEX);
+    auto r = cad::project({v.Current()}, {});
+    ASSERT_TRUE(r);
+    EXPECT_EQ(r->points.size(), 1u);
+    r = cad::project({*block}, {}); // the whole box seen along Y: four lines, four points
+    ASSERT_TRUE(r);
+    EXPECT_EQ(r->segments.size(), 4u);
+    EXPECT_EQ(r->points.size(), 4u);
+    EXPECT_FALSE(cad::project({}, {}));
+}
+TEST(Extract, BecomesASolidAgain) {
+    const auto s = cad::revolve(outline());
+    ASSERT_TRUE(s);
+    cad::Plane across{"XY", gp_Pnt(5, 3, -30), gp_Dir(0, 1, 0), gp_Dir(-1, 0, 0)};
+    const auto r = cad::section(*s, across);
+    ASSERT_TRUE(r);
+    const auto bar = cad::extrude(chain(r->segments), 10, across);
+    ASSERT_TRUE(bar) << bar.error();
+    EXPECT_NEAR(cad::volume(*bar), std::numbers::pi * 900 * 10, 1);
+    EXPECT_NEAR(cad::extents(*bar).hi.X(), 30, 1e-3);
+}
+TEST(Geometry, CornerEdits) {
+    Segment a{{0, 0}, {10, 0}, {}, false}, b{{10, 0}, {10, 10}, {}, false}, arc;
+    ASSERT_TRUE(filletCorner(a, b, 2, arc));
+    EXPECT_NEAR(a.b.z, 8, 1e-9);
+    EXPECT_NEAR(b.a.x, 2, 1e-9);
+    EXPECT_NEAR(distance(*arc.center, {8, 2}), 0, 1e-9);
+    EXPECT_FALSE(filletCorner(a, b, 50, arc));
+    Segment c{{0, 0}, {5, 0}, {}, false}, d{{9, 3}, {9, 10}, {}, false};
+    ASSERT_TRUE(joinCorner(c, d));
+    EXPECT_NEAR(c.b.z, 9, 1e-9);
+    EXPECT_NEAR(d.a.x, 0, 1e-9);
+}
+TEST(Cad, PrivatePart) {
+    const fs::path f = fs::path(SOURCE_DIR) / "testdata/privat/Test.STEP";
+    if (!fs::exists(f)) GTEST_SKIP() << "private test data is not present";
+    const auto s = cad::importFile(f);
+    ASSERT_TRUE(s) << s.error();
+    const auto e = cad::extents(*s);
+    std::cout << "model " << e.lo.X() << ' ' << e.lo.Y() << ' ' << e.lo.Z() << " .. " << e.hi.X() << ' ' << e.hi.Y() << ' ' << e.hi.Z() << " volume " << cad::volume(*s) << '\n';
+    const auto a = cad::alignToSpindle(*s);
+    ASSERT_TRUE(a) << a.error();
+    // Turn the blank for the real part: clean paths and no gouge.
+    const auto env = cad::turningEnvelope(*a, 24);
+    ASSERT_TRUE(env) << env.error();
+    EXPECT_NEAR(env->length, 51, 0.01);
+    EXPECT_NEAR(env->maxDiameter, 165, 0.01);
+    Job j;
+    j.partLength = env->length;
+    j.work.part = env->part;
+    j.work.arcs = env->arcs;
+    j.work.stock = cylinderStock(51, 172, 0, 4, 30);
+    Tool cnmg; cnmg.noseRadius = 1.2; cnmg.edgeLength = 16;
+    Tool fine; fine.noseRadius = 0.4;
+    j.tools = {cnmg, fine};
+    Operation face; face.approach = Approach::Face; face.limits.zEnd = 0;
+    Operation od; od.finishStock = 0.2; od.depthOfCut = 2.4; od.limits.zEnd = -40; od.limits.xMin = 62.5;
+    Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -39;
+    j.operations = {face, od, fin};
+    const auto r = calculate(j);
+    for (const auto& o : r) { EXPECT_EQ(o.error, ""); for (const auto& p : o.problems) ADD_FAILURE() << p; }
+    // The machine code finishes the R3 fillet with G2 R2.6 and the 0.4 nose.
+    bool fillet = false;
+    for (const Move& m : r[2].path.moves) if (m.kind == MoveKind::Arc && std::abs(distance(m.to, *m.center) - 2.6) < 0.003) fillet = true;
+    EXPECT_TRUE(fillet);
+
+    // Roughing with the values the original program used gives the same shoulder, fillet and
+    // pull-off as the posted program: X125.4 Z-36.5, then G2 X129. Z-38.3 R1.8.
+    Tool nose1; nose1.noseRadius = 1.0; nose1.edgeLength = 16;
+    Operation rough; rough.finishStock = 0.2; rough.depthOfCut = 2; rough.clearance = 2.2; rough.limits.zEnd = -40.0387; rough.limits.xMin = 62.5;
+    j.work.stock = cylinderStock(51, 171, 0, 0, 30);
+    j.tools = {nose1};
+    j.operations = {rough};
+    const auto same = calculate(j);
+    ASSERT_EQ(same[0].error, "");
+    EXPECT_TRUE(same[0].problems.empty());
+    const auto& mv = same[0].path.moves;
+    bool found = false;
+    for (std::size_t i = 1; i < mv.size(); ++i)
+        found |= mv[i].kind == MoveKind::Arc && !mv[i].ccw && std::abs(distance(mv[i].to, *mv[i].center) - 1.8) < 0.003
+              && distance(mv[i - 1].to, {-36.5, 62.7}) < 0.003 && distance(mv[i].to, {-38.3, 64.5}) < 0.003;
+    EXPECT_TRUE(found);
+}

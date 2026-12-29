@@ -1,0 +1,22 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {"name": "release", "generator": "Ninja", "binaryDir": "build/release",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}},
+    {"name": "sanitize", "generator": "Ninja", "binaryDir": "build/sanitize",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug", "NORDCAM_SANITIZE": "ON", "NORDCAM_GUI": "OFF"}},
+    {"name": "windows", "generator": "Ninja", "binaryDir": "build/windows",
+     "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+     "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}}
+  ],
+  "buildPresets": [
+    {"name": "release", "configurePreset": "release"},
+    {"name": "sanitize", "configurePreset": "sanitize"},
+    {"name": "windows", "configurePreset": "windows"}
+  ],
+  "testPresets": [
+    {"name": "release", "configurePreset": "release", "output": {"outputOnFailure": true}},
+    {"name": "sanitize", "configurePreset": "sanitize", "output": {"outputOnFailure": true}}
+  ]
+}
