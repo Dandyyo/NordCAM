@@ -200,7 +200,7 @@ TEST(Cad, PrivatePart) {
     for (const Move& m : r[2].path.moves) if (m.kind == MoveKind::Arc && std::abs(distance(m.to, *m.center) - 2.6) < 0.003) fillet = true;
     EXPECT_TRUE(fillet);
 
-    // Roughing with the values GibbsCAM used gives the same shoulder, fillet and
+    // Roughing with the values the original program used gives the same shoulder, fillet and
     // pull-off as the posted program: X125.4 Z-36.5, then G2 X129. Z-38.3 R1.8.
     Tool nose1; nose1.noseRadius = 1.0; nose1.edgeLength = 16;
     Operation rough; rough.finishStock = 0.2; rough.depthOfCut = 2; rough.clearance = 2.2; rough.limits.zEnd = -40.0387; rough.limits.xMin = 62.5;

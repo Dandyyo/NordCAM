@@ -1,0 +1,100 @@
+{
+    "chucks": [
+        {
+            "bore": 52,
+            "diameter": 210,
+            "height": 91,
+            "id": "8",
+            "main": false,
+            "name": "8\"",
+            "second": false
+        },
+        {
+            "bore": 75,
+            "diameter": 254,
+            "height": 100,
+            "id": "10",
+            "main": false,
+            "name": "10\"",
+            "second": true
+        },
+        {
+            "bore": 91,
+            "diameter": 304,
+            "height": 110,
+            "id": "12",
+            "main": true,
+            "name": "12\"",
+            "second": true
+        },
+        {
+            "bore": 100,
+            "diameter": 381,
+            "height": 147,
+            "id": "15",
+            "main": true,
+            "name": "15\"",
+            "second": false
+        }
+    ],
+    "coolantOff": "M9",
+    "coolants": [
+        {
+            "code": "M131",
+            "id": "high",
+            "levels": [
+                {
+                    "code": "M100",
+                    "name": "10 bar"
+                },
+                {
+                    "code": "M101",
+                    "name": "20 bar"
+                },
+                {
+                    "code": "M102",
+                    "name": "30 bar"
+                },
+                {
+                    "code": "M103",
+                    "name": "40 bar"
+                },
+                {
+                    "code": "M104",
+                    "name": "50 bar"
+                },
+                {
+                    "code": "M105",
+                    "name": "60 bar"
+                },
+                {
+                    "code": "M106",
+                    "name": "70 bar"
+                }
+            ],
+            "name": "High-pressure pump",
+            "standard": true,
+            "standardLevel": "10 bar"
+        },
+        {
+            "code": "M8",
+            "id": "flood",
+            "levels": [],
+            "name": "Flood, outside",
+            "standard": false,
+            "standardLevel": ""
+        },
+        {
+            "code": "M51",
+            "id": "low",
+            "levels": [],
+            "name": "Low pressure, through the tool",
+            "standard": false,
+            "standardLevel": ""
+        }
+    ],
+    "format": "nordcam-mdd",
+    "name": "Mazak Integrex i-450H S",
+    "spindleDistance": 1500,
+    "spindles": 2
+}

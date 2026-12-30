@@ -99,6 +99,10 @@ private slots:
         QVERIFY(nb.load(NORDCAM_QM));
         qApp->installTranslator(&nb);
         applyTheme(*qApp, qEnvironmentVariable("NORDCAM_THEME", "dark"));
+        // The tests change the MDD, so they have a folder of their own.
+        machineDir() = dir.filePath("mdd");
+        QVERIFY(QDir().mkpath(machineDir()));
+        QVERIFY(QFile::copy(NORDCAM_MDD "/" + Setup{}.machine, machineFile(Setup{}.machine)));
         w = std::make_unique<MainWindow>(doc);
         w->show();
         QVERIFY(QTest::qWaitForWindowExposed(w.get()));
@@ -1331,9 +1335,84 @@ private slots:
         w->setPlayback(w->playbackLength() - 1);
         shot("holder_fri");
     }
+    // An MDD is a file that can be carried to another computer, and each part says which one it uses.
+    void machineDefinitionIsAFile() {
+        const QString standard = Setup{}.machine;
+        { const QString mine = machineDir(); machineDir() = NORDCAM_MDD; const auto m = loadMachine(standard); machineDir() = mine; QCOMPARE(m, std::optional(integrexMachine())); }
+        Machine other = integrexMachine();
+        other.name = "Lathe";
+        other.spindles = 1;
+        QCOMPARE(saveMachine("lathe.mdd", other), QString());
+        QCOMPARE(machineFiles(), (QStringList{"lathe.mdd", standard}));
+        w->openSetup();
+        auto* choice = w->setupPalette()->findChild<QComboBox*>("mddFile");
+        QVERIFY(choice);
+        QCOMPARE(choice->currentText(), standard);
+        shot("dokument_mdd");
+        choice->setCurrentText("lathe.mdd");
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().setup.machine, QString("lathe.mdd"));
+        QCOMPARE(w->machine(), other);
+        QCOMPARE(*doc.state().machine, other);
+        const QString part = dir.filePath("lathe.ncam");
+        QCOMPARE(doc.save(part), QString());
+        doc.undo();
+        QCOMPARE(w->machine().spindles, 2);
+
+        // On a computer without the file the part keeps its choice, and says so.
+        QVERIFY(QFile::rename(machineFile("lathe.mdd"), dir.filePath("away.mdd")));
+        QCOMPARE(doc.load(part), QString());
+        QTRY_COMPARE(boxes.size(), 1);
+        QVERIFY2(boxes[0].contains("lathe.mdd"), qPrintable(boxes[0]));
+        boxes.clear();
+        QCOMPARE(w->machine(), integrexMachine());
+        w->openSetup();
+        QCOMPARE(w->setupPalette()->findChild<QComboBox*>("mddFile")->currentText(), QString("lathe.mdd"));
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().setup.machine, QString("lathe.mdd"));
+
+        // Parts from before the choice use the MDD with the name of the post processor, or the standard one.
+        QVERIFY(QFile::copy(dir.filePath("away.mdd"), machineFile("old.mdd")));
+        for (const auto& [post, mdd] : {std::pair{"old.lua", QString("old.mdd")}, {"mazak-integrex-i450hs.lua", standard}, {"copy.lua", standard}}) {
+            QFile f(part);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            QJsonObject setup = root["setup"].toObject();
+            setup.remove("mdd");
+            setup["post"] = post;
+            root["setup"] = setup;
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(root).toJson());
+            f.close();
+            QCOMPARE(doc.load(part), QString());
+            QCOMPARE(doc.state().setup.machine, mdd);
+        }
+        QVERIFY(QFile::remove(machineFile("old.mdd")));
+    }
+    // Changes made before the MDD became a file are taken along, but never over newer ones.
+    void oldMachineDefinitionsAreMoved() {
+        const QString mine = machineDir(), old = dir.filePath("old");
+        QVERIFY(QDir().mkpath(old));
+        Machine changed = integrexMachine();
+        changed.spindleDistance = 1400;
+        machineDir() = old;
+        QCOMPARE(saveMachine("a.mdd", changed), QString());
+        QCOMPARE(saveMachine("b.mdd", changed), QString());
+        machineDir() = dir.filePath("new");
+        Machine newer = changed;
+        newer.name = "Newer";
+        QCOMPARE(saveMachine("a.mdd", integrexMachine()), QString());
+        QCOMPARE(saveMachine("b.mdd", newer), QString());
+        adoptOldMachines(old);
+        const auto a = loadMachine("a.mdd"), b = loadMachine("b.mdd");
+        machineDir() = mine;
+        QCOMPARE(a, std::optional(changed));
+        QCOMPARE(b, std::optional(newer));
+        QCOMPARE(QDir(old).entryList(QDir::Files), (QStringList{"a.mdd.moved", "b.mdd"}));
+    }
     void coolantFromTheMachineDefinition() {
         const auto programText = [&] { const QString f = dir.filePath("kjoling.EIA"); if (!w->post(f)) return QString(); QFile r(f); return r.open(QIODevice::ReadOnly) ? QString::fromUtf8(r.readAll()).remove('\r') : QString(); };
-        QFile::remove(machineFile(doc.state().setup.post));
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
         w->selectGroup(1);
         QVERIFY(w->usePart());
@@ -1372,19 +1451,16 @@ private slots:
         w->machinePalette()->close();
         QVERIFY(programText().contains("M131M206"));
         QVERIFY(programText().contains("\nM7\n"));
-        QCOMPARE(loadMachine(doc.state().setup.post), w->machine());
+        QCOMPARE(loadMachine(doc.state().setup.machine), std::optional(w->machine()));
         // A choice the machine does not have stops the program instead of vanishing.
         doc.edit("odd", [](State& s) { s.operations[0].coolants = {{"high", "30 bar"}}; });
         QVERIFY(!w->post(dir.filePath("nei.EIA")));
         QTRY_COMPARE(boxes.size(), 1);
         QVERIFY(!QFile::exists(dir.filePath("nei.EIA")));
         boxes.clear();
-        QFile::remove(machineFile(doc.state().setup.post));
     }
 
     void chucksHomeAndTransfer() {
-        const QString mdd = machineFile(doc.state().setup.post);
-        QFile::remove(mdd);
         doc.edit("part", [](State& s) {
             s.setup.partLength = 100; s.setup.stockDiameter = 120; s.setup.faceAllowance = 0; s.setup.backAllowance = 35;
             s.tools = testTools();
@@ -1502,18 +1578,16 @@ private slots:
         w->machinePalette()->findChild<QTableWidget*>("chucks")->item(3, 5)->setCheckState(Qt::Checked);
         w->machinePalette()->findChild<QComboBox*>("spindles")->setCurrentIndex(0);
         w->machinePalette()->close();
-        QCOMPARE(loadMachine(doc.state().setup.post), w->machine());
+        QCOMPARE(loadMachine(doc.state().setup.machine), std::optional(w->machine()));
         QCOMPARE(w->machine().spindles, 1);
         w->waitForPaths();
         QCOMPARE(w->results()[1].error, std::string("The machine has only one spindle (MDD)."));
         w->openSetup();
         QVERIFY(!w->setupPalette()->findChild<QWidget*>("chuckPage1"));
         w->setupPalette()->close();
-        QFile::remove(mdd);
         w->openMachine(); // back to two for the other tests
         w->machinePalette()->findChild<QComboBox*>("spindles")->setCurrentIndex(1);
         w->machinePalette()->close();
-        QFile::remove(mdd);
     }
 
     void linesAndStopsAroundAnOperation() {
@@ -1643,7 +1717,6 @@ private slots:
 
     // The second spindle is there all the time, and has its own stock, drawing, models and operations.
     void secondSpindleOnItsOwn() {
-        QFile::remove(machineFile(doc.state().setup.post));
         doc.edit("start", [](State& s) {
             s.setup.stockDiameter = 120; s.setup.partLength = 100;
             for (const int i : {0, 1}) { Chucking& c = s.setup.chucking[static_cast<std::size_t>(i)]; const ChuckType* t = s.machine->standardChuck(i); c.on = true; c.chuck = t->id; c.fitJaws(t->diameter); }

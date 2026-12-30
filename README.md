@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-CAM for turning on the Mazak Integrex i-450H S, with a workflow modelled on GibbsCAM. Draw a shape or import a model, drop tools and processes together, watch the cut and post the NC program.
+CAM for turning on the Mazak Integrex i-450H S. Draw a shape or import a model, drop tools and processes together, watch the cut and post the NC program.
 
 Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface is in Norwegian and English, in dark or light colours.
 
@@ -43,6 +43,10 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 
 **Balloons** (Ctrl+B) explain whatever the mouse points at.
 
+## Download
+
+[Releases](https://github.com/Dandyyo/NordCam/releases) have a zip for Linux and one for Windows. Unpack the whole folder and start `nordcam` or `nordcam.exe`; nothing is installed. The folder `posts` has the post processors and `mdd` the machine definitions, as plain files that can be edited and copied to another computer.
+
 ## Documentation
 
 The documents are in Norwegian, apart from the revision history.
@@ -53,7 +57,6 @@ The documents are in Norwegian, apart from the revision history.
 | [User guide](docs/brukerveiledning.md) | Markers, grooving, process groups, two spindles, geometry and the machine definition |
 | [Post processors](docs/postprosessor.md) | Every function, value and code |
 | [Interface](docs/grensesnitt.md) | Colours, icons and the logo |
-| [GibbsCAM workflow](docs/gibbscam-arbeidsmate.md) | How the workflow maps to the code |
 
 ## Building
 
@@ -67,7 +70,7 @@ build/release/src/app/nordcam
 
 On Linux without these packages, `tools/oppsett.sh` sets up a build environment; then run `source ~/.nordcam-miljo/aktiver` in each new shell.
 
-On Windows, use vcpkg and `--preset windows`. GitHub builds every pull request on Windows and tests the core there, but with conda packages, so the vcpkg preset is untested. The window itself has not been tried on Windows yet.
+On Windows, use vcpkg and `--preset windows`. GitHub builds every pull request on Windows and tests the core there, but with conda packages, so the vcpkg preset is untested. The window itself has not been tried on an ordinary Windows computer yet.
 
 `--preset sanitize` builds the core with ASan and UBSan. Add `-DNORDCAM_GUI=ON` to include the window.
 

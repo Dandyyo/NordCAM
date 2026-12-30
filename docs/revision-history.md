@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [17](#rev-17) | 2026-12-30 | Machine definition as a file, first zip files | No | PR 10 |
 | [16](#rev-16) | 2026-12-30 | Logo and program icon | No | PR 7 |
 | [15](#rev-15) | 2026-12-30 | Face grooves in parts with a hole, inserting operations | Yes | PR 6 |
 | [14](#rev-14) | 2026-12-30 | Contour finishes grooves with a grooving insert | Yes | PR 5 |
@@ -22,6 +23,14 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `6973f25` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `44be9b9` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `476bee6` |
+
+## Rev. 17
+2026-12-30 · [PR 10](https://github.com/Dandyyo/NordCam/pull/10)
+
+- **Added:** The machine definition (MDD) is a file in the folder `mdd` next to the program. Copy it to another computer to have the same machine there.
+- **Added:** The document chooses the MDD apart from the post processor, so several machines can be kept. Each part remembers its own.
+- **Added:** Zip files for Linux and Windows that run without installing.
+- **Changed:** Changes made to the MDD before this revision are moved to the new file the first time the program starts.
 
 ## Rev. 16
 2026-12-30 · [PR 7](https://github.com/Dandyyo/NordCam/pull/7)

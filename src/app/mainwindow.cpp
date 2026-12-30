@@ -806,6 +806,16 @@ void MainWindow::print() {
     paint.drawImage(QRect(QPoint((page.width() - size.width()) / 2, 2 * line), size), image);
 }
 
+namespace {
+template <class T> void fill(Open<T>& o, Sheet<T> sheet, const T& value, int tile) {
+    if (o.sheet.widget) { o.palette->body()->removeWidget(o.sheet.widget); o.sheet.widget->setParent(nullptr); o.sheet.widget->deleteLater(); }
+    o.sheet = std::move(sheet);
+    o.shown = value;
+    o.tile = tile;
+    o.palette->body()->addWidget(o.sheet.widget);
+}
+} // namespace
+
 // ---- Keeping everything up to date ----------------------------------------------
 void MainWindow::refresh() {
     undo_->setEnabled(doc_.canUndo());
@@ -814,7 +824,13 @@ void MainWindow::refresh() {
     redo_->setText(tr("Redo") + (doc_.canRedo() ? ": " + doc_.redoText() : QString()));
     setWindowModified(doc_.modified());
     setWindowTitle((doc_.path.isEmpty() ? tr("New part") : QFileInfo(doc_.path).fileName()) + "[*] – NordCAM");
-    if (machinePost_ != doc_.state().setup.post) { machinePost_ = doc_.state().setup.post; machine_ = loadMachine(machinePost_); }
+    if (const QString& name = doc_.state().setup.machine; machineName_ != name) {
+        machineName_ = name;
+        const auto m = loadMachine(name);
+        machine_ = m.value_or(integrexMachine());
+        if (!m) QMetaObject::invokeMethod(this, [this, name] { error(tr("Could not read the machine definition %1. The standard Integrex i-450H S is used instead. Copy the file to this folder, or choose another in the document:\n%2").arg(name, QDir::toNativeSeparators(machineDir()))); }, Qt::QueuedConnection);
+        if (machineForm_.palette->isVisible()) fill(machineForm_, machineEditor(machine_), machine_, 0);
+    }
     doc_.setMachine(machine_);
     refreshTiles();
     refreshForms();
@@ -879,15 +895,6 @@ int MainWindow::processAt(int tile) const { const auto& t = doc_.state().process
 int MainWindow::operationAt(int tile) const { const auto& t = doc_.state().operations; const auto i = std::ranges::find(t, tile, &Operation::tile); return i == t.end() ? -1 : static_cast<int>(i - t.begin()); }
 
 // ---- Forms: document control, tool, process, operation data -------------------------
-namespace {
-template <class T> void fill(Open<T>& o, Sheet<T> sheet, const T& value, int tile) {
-    if (o.sheet.widget) { o.palette->body()->removeWidget(o.sheet.widget); o.sheet.widget->setParent(nullptr); o.sheet.widget->deleteLater(); }
-    o.sheet = std::move(sheet);
-    o.shown = value;
-    o.tile = tile;
-    o.palette->body()->addWidget(o.sheet.widget);
-}
-} // namespace
 void MainWindow::openSetup() {
     commitForms();
     const auto later = [this](auto f) { return [this, f] { QMetaObject::invokeMethod(this, f, Qt::QueuedConnection); }; };
@@ -991,10 +998,11 @@ void MainWindow::openProcess(int tile) {
 void MainWindow::commitForms() {
     if (committing_) return;
     committing_ = true;
-    bool changed = false;           // the machine definition
+    bool changed = false;           // another machine definition, or changes in it
     if (setup_.palette->isVisible()) {
         Setup n = setup_.sheet.read();
         if (!(n == setup_.shown)) {
+            changed = n.machine != setup_.shown.machine;
             setup_.shown = n;
             doc_.edit(tr("Document control"), [&](State& s) { s.setup = n; });
         }
@@ -1017,7 +1025,7 @@ void MainWindow::commitForms() {
             machineForm_.shown = machine_ = n;
             doc_.setMachine(n);
             changed = true;
-            if (const QString e = saveMachine(machinePost_, n); !e.isEmpty()) QMetaObject::invokeMethod(this, [this, e] { error(e); }, Qt::QueuedConnection);
+            if (const QString e = saveMachine(machineName_, n); !e.isEmpty()) QMetaObject::invokeMethod(this, [this, e] { error(e); }, Qt::QueuedConnection);
         }
     }
     if (data_->isVisible() && saveData_) saveData_();

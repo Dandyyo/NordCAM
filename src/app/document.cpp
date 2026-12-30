@@ -630,12 +630,15 @@ Operation operation(const QJsonObject& o) {
 }
 } // namespace
 
-QString machineFile(const QString& post) { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mdd/" + QFileInfo(post).completeBaseName() + ".mdd"; }
-Machine loadMachine(const QString& post) {
-    QFile f(machineFile(post));
-    if (!f.open(QIODevice::ReadOnly)) return integrexMachine();
+QString& machineDir() { static QString dir = QCoreApplication::applicationDirPath() + "/mdd"; return dir; }
+QStringList machineFiles() { return QDir(machineDir()).entryList({"*.mdd"}, QDir::Files); }
+QString machineFile(const QString& name) { return machineDir() + "/" + QFileInfo(name).fileName(); }
+namespace {
+std::optional<Machine> readMachine(const QString& file) {
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly)) return {};
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
-    if (o["format"].toString() != "nordcam-mdd") return integrexMachine();
+    if (o["format"].toString() != "nordcam-mdd") return {};
     const auto text = [](const QJsonValue& v) { return v.toString().toStdString(); };
     Machine m = integrexMachine(); // an older file says nothing about spindles and chucks
     m.name = text(o["name"]);
@@ -655,7 +658,17 @@ Machine loadMachine(const QString& post) {
     }
     return m;
 }
-QString saveMachine(const QString& post, const Machine& m) {
+} // namespace
+std::optional<Machine> loadMachine(const QString& name) { return readMachine(machineFile(name)); }
+void adoptOldMachines(const QString& from) {
+    for (const QString& name : QDir(from).entryList({"*.mdd"}, QDir::Files)) {
+        const QString old = from + "/" + name;
+        const auto mine = readMachine(old), there = loadMachine(name);
+        if (!mine || (there && !(*there == integrexMachine()))) continue; // never over one that has been changed
+        if (saveMachine(name, *mine).isEmpty()) QFile::rename(old, old + ".moved");
+    }
+}
+QString saveMachine(const QString& name, const Machine& m) {
     const auto q = [](const std::string& s) { return QString::fromStdString(s); };
     QJsonArray coolants;
     for (const CoolantType& t : m.coolants) {
@@ -665,20 +678,20 @@ QString saveMachine(const QString& post, const Machine& m) {
     }
     QJsonArray chucks;
     for (ChuckType c : m.chucks) { Writer w; fields(w, c); chucks.append(w.o); }
-    const QString file = machineFile(post);
+    const QString file = machineFile(name);
     QDir().mkpath(QFileInfo(file).path());
     QSaveFile f(file);
-    if (!f.open(QIODevice::WriteOnly)) return f.errorString();
+    if (!f.open(QIODevice::WriteOnly)) return QDir::toNativeSeparators(file) + "\n" + f.errorString();
     f.write(QJsonDocument(QJsonObject{{"format", "nordcam-mdd"}, {"name", q(m.name)}, {"coolantOff", q(m.coolantOff)}, {"coolants", coolants},
         {"spindles", m.spindles}, {"spindleDistance", m.spindleDistance}, {"chucks", chucks}}).toJson());
-    return f.commit() ? QString() : f.errorString();
+    return f.commit() ? QString() : QDir::toNativeSeparators(file) + "\n" + f.errorString();
 }
 
 QString Document::save(const QString& file) {
     State s = state();
     QJsonObject root{{"format", "nordcam"}, {"version", 2}};
     root["setup"] = QJsonObject{{"name", s.setup.name}, {"number", s.setup.programNumber}, {"stockDiameter", s.setup.stockDiameter},
-        {"stockBore", s.setup.stockBore}, {"face", s.setup.faceAllowance}, {"back", s.setup.backAllowance}, {"length", s.setup.partLength}, {"post", s.setup.post},
+        {"stockBore", s.setup.stockBore}, {"face", s.setup.faceAllowance}, {"back", s.setup.backAllowance}, {"length", s.setup.partLength}, {"post", s.setup.post}, {"mdd", s.setup.machine},
         {"comment", s.setup.comment}, {"material", s.setup.material}, {"diameters", s.setup.diameters}, {"clearance", s.setup.clearance}, {"tolerance", s.setup.tolerance}};
     QJsonArray chucking;
     for (Chucking& c : s.setup.chucking) {
@@ -777,7 +790,11 @@ QString Document::load(const QString& file) {
     const QJsonObject u = root["setup"].toObject();
     s->setup = {u["name"].toString(), u["number"].toInt(1), u["stockDiameter"].toDouble(100), u["stockBore"].toDouble(), u["face"].toDouble(),
                 u["back"].toDouble(), u["length"].toDouble(100), u["ownLength"].toBool(), u["post"].toString(), u["comment"].toString(), u["material"].toInt(), u["diameters"].toBool(true),
-                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}, {}};
+                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}, {}, u["mdd"].toString()};
+    if (s->setup.machine.isEmpty()) { // older files used the MDD with the name of the post processor
+        const QString same = QFileInfo(s->setup.post).completeBaseName() + ".mdd";
+        s->setup.machine = machineFiles().contains(same) ? same : Setup{}.machine;
+    }
     { const QJsonObject home = root["home"].toObject(); fields(Reader{home}, s->setup.home); }
     const QJsonArray chucking = root["chucking"].toArray();
     for (std::size_t i = 0; i < s->setup.chucking.size(); ++i) {

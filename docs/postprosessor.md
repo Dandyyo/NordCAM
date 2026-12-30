@@ -19,7 +19,7 @@ Postprosessoren gjør operasjonene om til et NC-program. Dette dokumentet forkla
 
 ## Hvor postene ligger
 
-Postene er vanlige tekstfiler i mappen `posts/` ved siden av programmet. Posten velges under **Dokument → Maskin**. Mazak-posten er `posts/mazak-integrex-i450hs.lua`. Filen er skrevet i Lua, men de fleste endringer gjøres i maler som ser ut som koden selv. Ta en kopi før du endrer, og velg kopien i dokumentet for å prøve den.
+Postene er vanlige tekstfiler i mappen `posts/` ved siden av programmet. Posten velges under **Dokument → Postprosessor**. Mazak-posten er `posts/mazak-integrex-i450hs.lua`. Filen er skrevet i Lua, men de fleste endringer gjøres i maler som ser ut som koden selv. Ta en kopi før du endrer, og velg kopien i dokumentet for å prøve den.
 
 Skriptet har ikke tilgang til filer eller systemet, og det stoppes hvis det kjører for lenge.
 

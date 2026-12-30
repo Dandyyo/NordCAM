@@ -183,13 +183,18 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     auto* prog = integer(s.programNumber, 1, 99999999);
     auto* post = new QComboBox;
     post->addItems(posts);
-    post->setCurrentText(s.post);
+    auto* mdd = new QComboBox;
+    mdd->setObjectName("mddFile");
+    mdd->addItems(machineFiles());
+    // One that is not here is still shown, so that opening the document does not change the part.
+    for (const auto& [box, name] : {std::pair{post, s.post}, {mdd, s.machine}}) { if (box->findText(name) < 0) box->addItem(name); box->setCurrentText(name); }
     auto* material = new QComboBox;
     for (const Material& m : materials()) material->addItem(m.name);
     material->setCurrentIndex(s.material);
     gf->addRow(Text::tr("Part name"), name);
     gf->addRow(Text::tr("Program number"), prog);
-    gf->addRow(Text::tr("Machine"), post);
+    gf->addRow(Text::tr("Machine (MDD)"), mdd);
+    gf->addRow(Text::tr("Post processor"), post);
     gf->addRow(Text::tr("Material"), material);
     auto* unit = new QLabel(Text::tr("Millimetres"));
     gf->addRow(Text::tr("Unit"), unit);
@@ -198,7 +203,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     const auto file = [&](const QString& t, const std::function<void()>& f) { auto* b = new QPushButton(t); QObject::connect(b, &QPushButton::clicked, w, [f] { if (f) f(); }); fb->addWidget(b); };
     file(Text::tr("New…"), files.create); file(Text::tr("Open…"), files.open); file(Text::tr("Close"), files.close); file(Text::tr("Save"), files.save); file(Text::tr("Save as…"), files.saveAs); file(Text::tr("Save copy"), files.saveCopy);
     fb->addSpacing(8);
-    file(Text::tr("Machine (MDD)…"), files.machine);
+    file(Text::tr("Edit MDD…"), files.machine);
     fb->addStretch(1);
     gl->addLayout(fb);
     top->addTab(general, Text::tr("General"));
@@ -329,7 +334,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
         const SecondStock one = sizeOf(pages[0], s.ownLength);
         n.stockDiameter = one.diameter; n.stockBore = one.bore; n.faceAllowance = one.face; n.backAllowance = one.back; n.partLength = one.length; n.ownLength = one.ownLength;
         if (pages[1].dia) n.second = sizeOf(pages[1], s.second.ownLength);
-        n.programNumber = prog->value(); n.post = post->currentText(); n.comment = comment->toPlainText(); n.material = material->currentIndex();
+        n.programNumber = prog->value(); n.post = post->currentText(); n.machine = mdd->currentText(); n.comment = comment->toPlainText(); n.material = material->currentIndex();
         n.diameters = diameters->currentIndex() == 0; n.clearance = clearance->value(); n.tolerance = tolerance->value();
         n.chucking = chucking.read();
         n.home = {homeXOn->isChecked(), homeZOn->isChecked(), homeX->value(), homeZ->value()};
