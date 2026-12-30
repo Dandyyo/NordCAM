@@ -26,6 +26,7 @@ signals:
     void escaped();
     void visibilityChanged(bool on);
 protected:
+    void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
@@ -39,7 +40,8 @@ private:
     QLabel* title_;
     QVBoxLayout* body_;
     QPoint grab_, offset_{40, 120};
-    bool moving_{false}, placed_{false};
+    bool moving_{false}, placed_{false}, rounded_{false};
+    QString key_; // where its place is kept in the settings
 };
 
 // A button with a picture; the text becomes the tooltip and the balloon.
@@ -63,6 +65,7 @@ public:
     void select(const std::set<int>& tiles);
     void setLarge(bool on);
     [[nodiscard]] bool large() const { return large_; }
+    void setHint(const QString& text) { hint_ = text; } // shown while the list is empty
     void reveal(int number);
     [[nodiscard]] bool droppedBetween() const { return between_; } // the last drop was on the line above the tile
     [[nodiscard]] QPoint centre(int number) const; // in canvas coordinates, for tests
@@ -77,7 +80,7 @@ private:
     friend class TileCanvas;
     void layoutTiles();
     [[nodiscard]] const Tile* find(int number) const;
-    QString kind_;
+    QString kind_, hint_;
     int limit_;
     bool large_{true};
     std::vector<Tile> tiles_;

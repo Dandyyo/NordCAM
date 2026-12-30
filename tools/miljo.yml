@@ -1,0 +1,11 @@
+# Everything NordCAM is built with, from conda-forge. Clipper2 is not there; tools/oppsett.sh builds it.
+# Open CASCADE 8 has removed headers the program uses, so it stays on 7.9.
+name: nordcam
+channels: [conda-forge]
+dependencies:
+  - occt=7.9
+  - qt6-main
+  - lua
+  - gtest
+  - cmake
+  - ninja

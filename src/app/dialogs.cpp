@@ -1,6 +1,7 @@
 #include "dialogs.hpp"
 #include "editor.hpp"
 #include "icons.hpp"
+#include "theme.hpp"
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -148,16 +149,16 @@ public:
         p.setRenderHint(QPainter::Antialiasing);
         const double total = s.face + s.length + s.back, k = std::min((width() - 20) / std::max(1.0, total), (height() - 20) / std::max(1.0, s.diameter));
         const double right = (width() + total * k) / 2, mid = height() / 2.0, z0 = right - s.face * k;
-        p.setPen(QPen(QColor("#4a5a68"), 1.5));
+        p.setPen(QPen(theme().dim, 1.5));
         p.setBrush(QColor("#c4cdd5"));
         p.drawRect(QRectF(right - total * k, mid - s.diameter * k / 2, total * k, s.diameter * k));
         p.setPen(Qt::NoPen);
         p.setBrush(QColor("#8fb4d6"));
         p.drawRect(QRectF(z0 - s.length * k, mid - s.diameter * k / 2 + 1, s.length * k, s.diameter * k - 2));
-        if (s.bore > 0) { p.setBrush(QColor("#eef2f5")); p.drawRect(QRectF(right - total * k, mid - s.bore * k / 2, total * k, s.bore * k)); }
-        p.setPen(QPen(QColor("#4a5a68"), 1, Qt::DashDotLine));
+        if (s.bore > 0) { p.setBrush(theme().panel); p.drawRect(QRectF(right - total * k, mid - s.bore * k / 2, total * k, s.bore * k)); }
+        p.setPen(QPen(theme().dim, 1, Qt::DashDotLine));
         p.drawLine(QPointF(4, mid), QPointF(width() - 4, mid));
-        p.setPen(QPen(QColor("#c0392b"), 2));
+        p.setPen(QPen(theme().error, 2));
         p.drawLine(QPointF(z0, 6), QPointF(z0, height() - 6));
         p.drawText(QPointF(z0 + 3, 14), "Z0");
     }

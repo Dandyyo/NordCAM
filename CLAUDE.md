@@ -16,6 +16,9 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Arbeidsmåten
 - `src/cad/` – modeller, STEP/STL og 3D-nett (Open CASCADE).
 - `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`, bakkedialogen `chuck_ui.cpp`.
 - `posts/` – postprosessorene.
+- `resources/` – temaet, ikonene og skriftene som bygges inn i programmet.
+- `tools/` – skript for oppsett og vindustester.
+- `docs/grensesnitt.md` – farger, ikoner og utseende. Les den før vinduet endres.
 - `docs/postprosessor.md` – alle funksjoner, verdier og koder i posten. Oppdater den i samme endring som posten; en test sier fra når noe mangler.
 - `docs/cam-forskningsrapport.md` – forskningen bak valgene.
 - `docs/gibbscam-arbeidsmate.md` – hvordan GibbsCAM legger operasjoner på geometri og modeller, og hvor det finnes i koden.
@@ -29,6 +32,7 @@ Slå opp her før arbeidsmåten endres:
 - Punkter er `Point{z, x}` der x er **radius**. Z0 er den ferdige fronten, og delen ligger i negativ Z.
 - `State` endres bare gjennom `Document::edit(navn, funksjon)`, som gir ett angresteg.
 - Verktøybaner regnes i bakgrunnen. Tester venter med `waitForPaths()`.
+- Farger til vinduet kommer fra `theme()` og `resources/theme.qss`, ikke fra faste farger eller `setStyleSheet` i koden.
 - Gjengeskjær programmeres til spissen midt på tannen. G276 går tilbake til X-en der den startet, så starten må være klar av emnet.
 
 ## Kommandoer
@@ -37,8 +41,11 @@ cmake --preset release && cmake --build --preset release
 ctest --test-dir build/release -j8
 build/release/src/app/nordcam
 ```
-Vindustestene trenger skjerm. Uten skjerm kjøres de slik, og `NORDCAM_SHOTS` lagrer skjermbilder i en mappe som finnes fra før:
+Vindustestene kjøres på skjulte skjermer, flere samtidig, og skjermbildene havner i `build/bilder/<tema>`:
 ```
-cd build/release && QT_QPA_PLATFORM=xcb NORDCAM_SHOTS=/tmp/bilder xvfb-run -a -s "-screen 0 1440x900x24" src/app/nordcam_app_tests
+tools/vindustest.sh                      # alle, mørkt tema
+tools/vindustest.sh -t light toolDialog  # én test, lyst tema
 ```
+Mangler pakkene (for eksempel i en skyøkt), lager `tools/oppsett.sh` byggemiljøet. Kjør så `source ~/.nordcam-miljo/aktiver` i hvert nytt skall.
+GitHub bygger og tester hver pull request på Linux og Windows (`.github/workflows/bygg.yml`).
 Nye tekster i vinduet hentes med `lupdate src/app -ts i18n/nordcam_nb.ts` og oversettes i filen (`/usr/lib/qt6/bin/lupdate` på Arch).
