@@ -190,7 +190,7 @@ TEST(Cad, PrivatePart) {
     j.work.arcs = env->arcs;
     j.work.stock = cylinderStock(51, 172, 0, 4, 30);
     Tool cnmg; cnmg.noseRadius = 1.2; cnmg.edgeLength = 16;
-    Tool fine; fine.noseRadius = 0.4;
+    Tool fine; fine.number = 2; fine.noseRadius = 0.4;
     j.tools = {cnmg, fine};
     Operation face; face.approach = Approach::Face; face.limits.zEnd = 0;
     Operation od; od.finishStock = 0.2; od.depthOfCut = 2.4; od.limits.zEnd = -40; od.limits.xMin = 62.5;
