@@ -65,7 +65,7 @@ struct Operation {
     // Groove; depthOfCut is the height of a layer
     GrooveRough grooveRough{GrooveRough::Side};
     GrooveFinish grooveFinish{GrooveFinish::BothWalls};
-    double grooveStock{0};      // left for the finish pass of the same operation
+    double grooveStock{0};      // left for the finish pass, of this operation or another one
     double stepover{0};         // between plunges; 0 = from the insert
     bool grooveReverse{false};  // starts at the chuck, or at the centre on a face
     bool zigzag{true};          // layers: cut both ways

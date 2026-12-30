@@ -544,36 +544,31 @@ private:
         const double top = reach->xMax + op_.clearance;
         rapid({safe_.z, std::max(safe_.x, top)});
         const std::size_t none = path_.moves.size();
-        if (roughing) {
+        const bool nose = r_ > kSlim; // a smaller nose makes the insert slimmer, and a little shorter
+        const auto slimmer = [&](double stock) {
             Tool slim = tool_;
             slim.width -= 2.0 * kSlim;
-            const bool nose = r_ > kSlim; // a smaller nose makes it slimmer, and a little shorter
             if (nose) slim.noseRadius -= kSlim;
-            const double stock = extra() + (finishing ? op_.grooveStock : 0.0);
             Region hard = forbidden_.empty() ? Region{} : blocked(slim, stock);
             if (!nose) for (auto& path : hard) for (Point& p : path) p.z -= kSlim;
-            const Region cut = intersect(subtract(touch, hard), rectangle({rough.uEnd - kSlim, rough.uStart + kSlim, rough.vMin, rough.vMax}));
-            roughGroove(cut, nose && !hard.empty() ? kSlim : 0.0, top);
+            return hard;
+        };
+        bool sized = op_.grooveStock <= 0; // the roughing has been in grooves of the same width as the insert
+        if (roughing) {
+            const auto cutWith = [&](double stock) {
+                const Region hard = slimmer(stock);
+                const Region cut = intersect(subtract(touch, hard), rectangle({rough.uEnd - kSlim, rough.uStart + kSlim, rough.vMin, rough.vMax}));
+                roughGroove(cut, nose && !hard.empty() ? kSlim : 0.0, top);
+            };
+            cutWith(extra() + op_.grooveStock);
+            // A groove with no room for the insert and what is left for the finish pass is cut without leaving anything.
+            if (op_.grooveStock > 0 && path_.moves.size() <= none) { cutWith(extra()); sized = true; }
         }
         if (finishing && !forbidden_.empty()) {
             const Region skin = intersect(subtract(touch, forbidden_), rectangle({fine.uEnd, std::max(fine.uEnd, fine.uStart), fine.vMin - 1.0, fine.vMax}));
-            if (const auto b = bounds(skin); b && area(skin) > 1e-3) {
-                Window w = fine;
-                w.uEnd = std::max(w.uEnd, b->zMin);
-                w.uStart = std::min(w.uStart, b->zMax);
-                w.vMax = std::min(w.vMax, b->xMax);
-                Polyline line = clip(chain(forbidden_), w);
-                // A marker on the bottom itself: a wall may start there, so the edge stops at it.
-                if (op_.endByMarker && line.size() > 1) {
-                    const double bottom = bounds({line})->xMin + 1e-3;
-                    const auto& start = op_.approach == Approach::Face ? op_.limits.xMax : op_.limits.zStart;
-                    const auto& end = op_.approach == Approach::Face ? op_.limits.xMin : op_.limits.zEnd;
-                    if (start && line.front().x < bottom && line.front().z > *start - span() - 1e-3) w.uStart -= r_;
-                    if (end && line.back().x < bottom && line.back().z < *end + 1e-3) w.uEnd += r_;
-                    if (w.uStart < w.uEnd) line.clear(); else line = clip(line, w);
-                }
-                for (const Polyline& valley : valleys(line, skin)) finishGroove(valley, top);
-            }
+            // Alone it follows the shape between the limits, also where an earlier operation has taken everything.
+            const auto b = roughing ? bounds(skin) : reach;
+            if (b && (!roughing || area(skin) > 1e-3)) finish(fine, *b, skin, roughing && sized ? Region{} : slimmer(extra()), nose ? kSlim : 0.0, top);
         }
         if (path_.moves.size() <= none) return std::unexpected("There is no material to groove here. Is the insert wider than the groove?");
         rapid({at_.z, top});
@@ -752,6 +747,58 @@ private:
     }
 
     // ---- Finishing
+    [[nodiscard]] Polyline finishLine(const Region& hard, Window w) const {
+        Polyline line = clip(chain(hard), w);
+        // A marker on the bottom itself: a wall may start there, so the edge stops at it.
+        if (op_.endByMarker && line.size() > 1) {
+            const double bottom = bounds({line})->xMin + 1e-3;
+            const auto& start = op_.approach == Approach::Face ? op_.limits.xMax : op_.limits.zStart;
+            const auto& end = op_.approach == Approach::Face ? op_.limits.xMin : op_.limits.zEnd;
+            if (start && line.front().x < bottom && line.front().z > *start - span() - 1e-3) w.uStart -= r_;
+            if (end && line.back().x < bottom && line.back().z < *end + 1e-3) w.uEnd += r_;
+            if (w.uStart < w.uEnd) line.clear(); else line = clip(line, w);
+        }
+        return line;
+    }
+    // `slim` finds the grooves of the same width as the insert, and `lift` is how much too low that one is.
+    void finish(Window w, const Box& around, const Region& skin, const Region& slim, double lift, double top) {
+        w.uEnd = std::max(w.uEnd, around.zMin);
+        w.uStart = std::min(w.uStart, around.zMax);
+        w.vMax = std::min(w.vMax, around.xMax);
+        std::vector<Polyline> all;
+        if (w.uStart >= w.uEnd) all = valleys(finishLine(forbidden_, w), skin);
+        // A surface without a groove has to have something on it.
+        std::erase_if(all, [&](const Polyline& p) { const Box b = *bounds({p}); return b.xMax - b.xMin < 0.02 && area(intersect(skin, rectangle({b.zMin, b.zMax, b.xMin, kFar}))) < 1e-3; });
+        if (!slim.empty()) {
+            w.uStart += kSlim; w.uEnd -= kSlim;
+            for (Polyline p : valleys(finishLine(slim, w), skin)) {
+                if (!closeUp(p, lift)) continue;
+                const Box b = *bounds({p});
+                const auto same = [&](const Polyline& q) { const Box o = *bounds({q}); return o.zMin < b.zMax + 0.01 && o.zMax > b.zMin - 0.01; };
+                if (b.xMax - b.xMin < 0.02 || std::ranges::any_of(all, [&](const Polyline& q) { return same(q) && bounds({q})->xMin < b.xMin + 0.01; })) continue;
+                std::erase_if(all, same); // it only reaches the corners at the top
+                all.push_back(std::move(p));
+            }
+            std::ranges::sort(all, [&](const Polyline& p, const Polyline& q) { return op_.grooveReverse ? p.front().z < q.front().z : p.front().z > q.front().z; });
+        }
+        for (const Polyline& p : all) finishGroove(p, top);
+    }
+    // Both walls of a groove as wide as the insert are cut from the same position.
+    static bool closeUp(Polyline& p, double lift) {
+        const double low = bounds({p})->xMin;
+        double left = kFar, right = -kFar;
+        for (const Point q : p) if (q.x < low + 1e-5) { left = std::min(left, q.z); right = std::max(right, q.z); }
+        if (right - left > 4 * kSlim) return false;
+        const double half = (right - left) / 2, middle = left + half;
+        Polyline out;
+        for (Point q : p) {
+            q.z = q.z > middle ? std::max(middle, q.z - half) : std::min(middle, q.z + half);
+            q.x += lift;
+            if (out.empty() || distance(out.back(), q) > 1e-6) out.push_back(q);
+        }
+        p = std::move(out);
+        return p.size() > 1;
+    }
     // One line for every groove, without the surface between them when there is nothing to cut on it.
     [[nodiscard]] std::vector<Polyline> valleys(const Polyline& line, const Region& skin) const {
         std::vector<Polyline> out;
@@ -825,7 +872,9 @@ private:
             near.push_back({meet - (corner ? left * overlap : 0.0), low});
             far.push_back({meet + (corner ? 0.0 : left * overlap), low});
         }
-        if (corner) { cut(far); cut(near); } else { cut(near); cut(far); }
+        const bool same = flat < 1e-6 && near.size() == 2 && far.size() == 2 && std::abs(near[0].z - far[0].z) < 1e-6; // one plunge does both
+        if (same) cut(near);
+        else if (corner) { cut(far); cut(near); } else { cut(near); cut(far); }
     }
 };
 
