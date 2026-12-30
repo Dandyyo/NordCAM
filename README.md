@@ -1,4 +1,9 @@
-# NordCAM
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/logo/nordcam-text-dark.svg">
+    <img src="resources/logo/nordcam-text-light.svg" alt="NordCAM" height="96">
+  </picture>
+</h1>
 
 CAM for dreiing på Mazak Integrex i-450H S, med arbeidsflyt etter mønster av GibbsCAM. Skrevet i C++23 for Linux og Windows. Grensesnittet finnes på norsk og engelsk.
 
