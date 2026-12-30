@@ -17,6 +17,12 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Arbeidsmåten
 - `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`.
 - `posts/` – postprosessorene. Forklaringen står øverst i Mazak-posten.
 - `docs/cam-forskningsrapport.md` – forskningen bak valgene.
+- `docs/gibbscam-arbeidsmate.md` – hvordan GibbsCAM legger operasjoner på geometri og modeller, og hvor det finnes i koden.
+
+## GibbsCAM-kilder
+Slå opp her før arbeidsmåten endres:
+- Getting Started: https://www.scribd.com/document/951947820/04-Getting-Started
+- Geometry Creation: https://www.scribd.com/document/951947818/05-Geometry-Creation
 
 ## Grunnregler i koden
 - Punkter er `Point{z, x}` der x er **radius**. Z0 er den ferdige fronten, og delen ligger i negativ Z.

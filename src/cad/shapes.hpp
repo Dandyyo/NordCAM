@@ -72,6 +72,11 @@ Result<TurnProfile> turningProfile(const TopoDS_Shape& s, double degrees = 0.0);
 struct TurnEnvelope { Region part; std::vector<Segment> arcs; double length{}; double maxDiameter{}; };
 Result<TurnEnvelope> turningEnvelope(const TopoDS_Shape& s, int sections);
 
+// Where a picked face, edge or point lies in the turned half section, as points (z, radius).
+struct Touched { std::vector<Point> points; bool flat{false}; }; // flat: a face square to the spindle
+Touched touched(const TopoDS_Shape& picked);
+int corners(const TopoDS_Shape& s); // how detailed a model is; the envelope takes a section for each
+
 // Display mesh of a region revolved around Z, with flat caps when open.
 // With thread cuts, `r` is the stock without the grooves and the grooves are laid in as real helixes.
 Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDegrees, double sweepDegrees, const std::vector<ThreadCut>& cuts = {});

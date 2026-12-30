@@ -382,11 +382,13 @@ void Viewer::drawMarkers() {
     clear(markers_);
     if (!markerShape_.empty()) {
         Handle(Primitives) o = new Primitives;
-        Primitives::Lines l{{}, rgb(120, 255, 140), Aspect_TOL_SOLID, 4.0};
+        Primitives::Lines l{{}, rgb(120, 255, 140), Aspect_TOL_SOLID, 4.0}, rest{{}, rgb(150, 205, 255), Aspect_TOL_SOLID, 1.5};
+        const Polyline whole = toPolyline(markerShape_, 0.02);
+        for (std::size_t i = 1; i < whole.size(); ++i) { rest.points.push_back(markerAt(whole[i - 1])); rest.points.push_back(markerAt(whole[i])); }
         const Polyline p = toPolyline(between(markerShape_, marker_[0], marker_[1]), 0.02);
         for (std::size_t i = 1; i < p.size(); ++i) { l.points.push_back(markerAt(p[i - 1])); l.points.push_back(markerAt(p[i])); }
-        o->lines = {std::move(l)};
-        o->SetZLayer(Graphic3d_ZLayerId_Top);
+        o->lines = {std::move(rest), std::move(l)};
+        o->SetZLayer(Graphic3d_ZLayerId_Topmost); // also seen in the hole of a model
         context_->Display(o, 0, -1, false);
         markers_.push_back(o);
         for (const int i : {0, 1}) {
@@ -677,6 +679,12 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
             colourDimensions();
             view_->Redraw();
             emit selectionChanged();
+        }
+        place_.reset();
+        if (!markerShape_.empty()) {
+            std::optional<Point> at = inPlane(p, false, cad::Plane{});
+            if (const auto s = context_->MainSelector(); context_->HasDetected() && bodyIndex_.contains(context_->DetectedInteractive().get()) && s->NbPicked() > 0) { const gp_Pnt q = s->PickedPoint(1); at = Point{q.Z(), std::hypot(q.X(), q.Y())}; }
+            if (at) place_ = nearest(markerShape_, markerSub_ ? Point{-(at->z + markerLength_), at->x} : *at).p;
         }
         emit menuRequested(e->globalPosition().toPoint());
         return;

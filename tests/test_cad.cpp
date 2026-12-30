@@ -247,3 +247,26 @@ TEST(Cad, ThreadMeshIsARealHelix) {
         EXPECT_FALSE(cad::revolvedMesh(th.solid, 90, 270, th.cuts).IsNull());
     }
 }
+
+TEST(Cad, TurnLinesFollowTheModel) {
+    const auto body = cad::revolve(outline());
+    const auto bore = cad::cylinder(20, 40, -30); // a blind hole from the front, 30 deep
+    ASSERT_TRUE(body && bore);
+    const auto part = cad::combine(*body, *bore, cad::Boolean::Cut);
+    ASSERT_TRUE(part) << part.error();
+    const auto e = cad::turningEnvelope(*part, 24);
+    ASSERT_TRUE(e) << e.error();
+    const TurnLines l = turnLines(e->part, e->arcs);
+    ASSERT_EQ(l.outside.size(), 5u); // face, cylinder, fillet, shoulder, cylinder
+    EXPECT_LT(distance(l.outside.front().a, {0, 10}), 2e-3);
+    EXPECT_LT(distance(l.outside.back().b, {-50, 30}), 2e-3);
+    ASSERT_TRUE(l.outside[2].center);
+    EXPECT_NEAR(l.outside[2].radius(), 4, 1e-2);
+    ASSERT_EQ(l.inside.size(), 2u); // the hole and its bottom
+    EXPECT_LT(distance(l.inside.front().a, {0, 10}), 2e-3);
+    EXPECT_LT(distance(l.inside.back().b, {-30, 0}), 2e-3);
+    EXPECT_TRUE(turnLines(makeWorkpiece(outline(), {}).part, {}).inside.empty());
+    // From the back there is no hole.
+    const Workpiece back = Workpiece{e->part, e->arcs, {}}.flipped(50);
+    EXPECT_TRUE(turnLines(back.part, back.arcs).inside.empty());
+}

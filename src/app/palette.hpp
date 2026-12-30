@@ -64,6 +64,7 @@ public:
     void setLarge(bool on);
     [[nodiscard]] bool large() const { return large_; }
     void reveal(int number);
+    [[nodiscard]] bool droppedBetween() const { return between_; } // the last drop was on the line above the tile
     [[nodiscard]] QPoint centre(int number) const; // in canvas coordinates, for tests
     [[nodiscard]] QWidget* canvas() const { return widget(); }
 signals:
@@ -82,6 +83,7 @@ private:
     std::vector<Tile> tiles_;
     std::set<int> selected_;
     int anchor_{0};
+    bool between_{false};
 };
 
 class Trash : public QLabel {

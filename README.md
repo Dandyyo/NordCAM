@@ -11,8 +11,10 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 1. **Dokument**: maskin, materiale, emne og klaringer. Her ligger også Ny, Åpne og Lagre.
 2. **Geometri** eller **Solider**: tegn formen, eller importer en modell (STEP, STL, IGES, BREP) og rett den inn mot spindelen.
 3. Dobbeltklikk på en tom plass i verktøylisten for å lage et verktøy. Skriv skjærkoden (`CNMG 120408`, `16ER AG60`, `16ER 1.5 ISO`), eller velg skjærform og holder med knappene.
-4. **Bearbeiding**: dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode) og et verktøy til samme plass i prosesslisten.
-5. Velg formen, og sett start- og sluttmarkør om bare en del av den skal kjøres.
+4. Dobbeltklikk på en tom plass i prosesslisten, velg type bearbeiding og så verktøyet. Dialogen til prosessen åpnes.
+   Du kan også åpne **Bearbeiding** og dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode) og et verktøy til samme plass. Slipp på streken mellom to fliser for å sette inn en ny.
+5. Velg det som skal dreies: en form, flere former, en hel modell eller flater på modellen. Se [Dreie direkte på en modell](#dreie-direkte-på-en-modell).
+   Den grønne streken er det som kjøres. Dra markørene, eller høyreklikk der de skal stå, om bare en del av formen skal kjøres.
 6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
 7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
    Holderen vises sammen med skjæret og blir rød der den treffer emnet. Operasjonen blir også merket rød, og posten spør før den skriver programmet.
@@ -21,6 +23,17 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 **Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
 
 Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
+
+### Dreie direkte på en modell
+
+Modellen må være rettet inn mot spindelen med fronten i Z0. Du trenger ikke å tegne geometri.
+
+- **Hele modellen**: klikk på den. Utvendige verktøy følger utsiden, og innvendige følger hullet.
+- **Bare noen flater**: velg **Velg flater** under Visning og klikk på flatene, med Ctrl for flere. Markørene settes rundt dem.
+- Operasjonen husker modellen. Endres den, regnes formen på nytt, men start og slutt i Z blir stående til du kjører Redo. Dobbeltklikk på operasjonen henter modell og markører tilbake.
+- Modellen blir også den ferdige delen. En ferdig del som alt er valgt, brukes fortsatt når ingenting er markert.
+
+En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjøres ikke skulderen; flytt markøren opp for å ta den med. En form som starter bak fronten, lar materialet foran være i fred; står det fortsatt noe der når verktøyet kommer, blir operasjonen merket rød.
 
 ### Geometri
 

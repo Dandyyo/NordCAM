@@ -49,6 +49,8 @@ public:
     void setCandidates(const std::vector<nc::Element>& answers, const std::vector<bool>& chosen);
     // Machining markers on a shape, in the frame of the given spindle. An empty profile removes them.
     void setMarkers(const nc::Profile& shape, nc::Point start, nc::Point end, bool sub, double partLength);
+    // The place on the shape with the markers that was right-clicked, on geometry or on the surface of a model.
+    [[nodiscard]] std::optional<nc::Point> markerPlace() const { return place_; }
 
     struct Selection {
         std::vector<TopoDS_Shape> shapes;  // from solids
@@ -130,6 +132,7 @@ private:
     std::optional<nc::Point> moved_;
     nc::Profile markerShape_;
     std::array<nc::Point, 2> marker_{};
+    std::optional<nc::Point> place_;
     bool markerSub_{false};
     double markerLength_{0};
     enum class Drag { None, Start, End, Dimension } drag_{Drag::None};

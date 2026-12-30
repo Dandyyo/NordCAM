@@ -59,11 +59,13 @@ struct Operation {
     Region shape;
     std::vector<Segment> shapeArcs;
     std::vector<int> features;  // the geometry it came from
+    int model{0};               // or the model it came from
     Point markerA, markerB;     // machining markers on that geometry
     bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
     // List and output
     int tile{0};
     int link{0};                // operations made by the same Do It
+    int step{0};                // the process of that Do It; the same one can cut several shapes
     bool lockData{false};       // Redo keeps speed, feed, coolant and comment
     int stop{0};                // 0 none, 1 optional stop, 2 program stop, after the operation
     std::string textBefore, textAfter;
