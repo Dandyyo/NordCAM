@@ -30,11 +30,14 @@ qt_add_translations(TARGETS nordcam SOURCE_TARGETS nordcam_app
 # Post processors sit next to the program, as plain files that can be edited.
 add_custom_command(TARGET nordcam POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/posts $<TARGET_FILE_DIR:nordcam>/posts)
+# So are the machine definitions. The program writes changes to them, so one that is there is never replaced.
+add_custom_command(TARGET nordcam POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_SOURCE_DIR}/mdd -DTO=$<TARGET_FILE_DIR:nordcam>/mdd -P ${CMAKE_SOURCE_DIR}/tools/kopier-mdd.cmake)
 
 if(NOT NORDCAM_NO_TESTS)
   add_executable(nordcam_app_tests ${CMAKE_SOURCE_DIR}/tests/test_app.cpp)
   target_link_libraries(nordcam_app_tests PRIVATE nordcam_app Qt6::Test)
-  target_compile_definitions(nordcam_app_tests PRIVATE NORDCAM_QM="$<TARGET_FILE_DIR:nordcam>/nordcam_nb.qm" NORDCAM_PRIVATE="${CMAKE_SOURCE_DIR}/testdata/privat")
+  target_compile_definitions(nordcam_app_tests PRIVATE NORDCAM_QM="$<TARGET_FILE_DIR:nordcam>/nordcam_nb.qm" NORDCAM_MDD="${CMAKE_SOURCE_DIR}/mdd" NORDCAM_PRIVATE="${CMAKE_SOURCE_DIR}/testdata/privat")
   add_dependencies(nordcam_app_tests nordcam)
   find_program(XVFB_RUN xvfb-run)
   if(XVFB_RUN) # keeps the test off the desktop

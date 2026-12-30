@@ -1,0 +1,18 @@
+NordCAM @version@ for Windows 10 og 11 (64-bit)
+
+Pakk ut hele mappen der du har skriverettighet, for eksempel under Dokumenter
+(ikke Programfiler), og start nordcam.exe. Programmet er ikke signert, så
+Windows kan spørre om lov første gang.
+Vinduet er ikke prøvd på en vanlig Windows-PC ennå.
+
+Tørrkjør alltid et nytt program på maskinen. NC-koden er ikke prøvd på maskinen ennå.
+
+MAPPENE
+  posts   postprosessorene (.lua), vanlige tekstfiler som kan endres
+  mdd     maskindefinisjonene (.mdd). Kopier filen til samme mappe på en
+          annen PC for å få samme maskin der.
+  docs    brukerveiledning, postprosessoren forklart og revisjonshistorikk
+
+Ny versjon: pakk den ut i en ny mappe, og kopier med deg filene du har endret
+i posts og mdd. Innstillingene og standardene dine ligger i brukermappen, og
+følger med av seg selv.

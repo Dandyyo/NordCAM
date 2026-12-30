@@ -11,7 +11,7 @@ export MAMBA_ROOT_PREFIX=$home/mamba
 mamba=$home/micromamba
 [[ -x $mamba ]] || { curl -fsSL https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64 -o "$mamba.new"; chmod +x "$mamba.new"; mv "$mamba.new" "$mamba"; }
 what=create; [[ -d $MAMBA_ROOT_PREFIX/envs/nordcam ]] && what=install
-"$mamba" $what -y -q -n nordcam -f "$root/tools/miljo.yml" gxx_linux-64 xorg-libx11 libgl-devel ccache
+"$mamba" $what -y -q -n nordcam -f "$root/tools/miljo.yml" gxx_linux-64 xorg-libx11 libgl-devel ccache patchelf
 cat > "$home/aktiver" <<EOF
 export MAMBA_ROOT_PREFIX=$MAMBA_ROOT_PREFIX
 eval "\$($mamba shell hook -s bash)"

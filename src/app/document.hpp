@@ -68,6 +68,7 @@ struct Setup {                  // the "document control" values
     nc::Home home;              // for tool changes
     std::array<nc::Chucking, 2> chucking; // main and second spindle
     SecondStock second;
+    QString machine{"mazak-integrex-i450hs.mdd"}; // the machine definition, a file in the folder mdd
     friend bool operator==(const Setup&, const Setup&) = default;
 };
 // One tile in the process list: a process, a tool, or both.
@@ -206,8 +207,13 @@ std::optional<Measure> measure(const State& s, const Dimension& d);
 QString num(double v, int decimals = 3); // without trailing zeros
 std::vector<nc::Profile> closedToAxis(std::vector<nc::Profile> loops);
 
-// The machine definition that belongs to a post processor; the built-in one until it is changed.
-QString machineFile(const QString& post);
-nc::Machine loadMachine(const QString& post);
-QString saveMachine(const QString& post, const nc::Machine& m); // an error text or nothing
+// The machine definitions (MDD) are plain files in the folder mdd next to the program, like the
+// post processors, so they can be copied to another computer.
+QString& machineDir();
+QStringList machineFiles();                  // the names of the files there
+QString machineFile(const QString& name);    // with its path
+std::optional<nc::Machine> loadMachine(const QString& name); // nothing when it is missing or not an MDD
+QString saveMachine(const QString& name, const nc::Machine& m); // an error text or nothing
+// Up to version 0.1 changes to the MDD were kept with the settings of the user. Moves them, once, to the folder mdd.
+void adoptOldMachines(const QString& from);
 QString coreText(const std::string& s); // translated message from the core

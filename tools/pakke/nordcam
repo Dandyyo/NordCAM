@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts NordCAM. The C++ library in lib/compiler is used only when the one on this computer is older,
+# because the graphics driver may need the newer one.
+here=$(dirname "$(readlink -f "$0")")
+newest() { grep -ao 'GLIBCXX_3\.4\.[0-9]*' "$1" 2>/dev/null | cut -d. -f3 | sort -n | tail -1; }
+system=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | awk '/libstdc\+\+\.so\.6 .*x86-64/ {print $NF; exit}')
+own=$(newest "$here/lib/compiler/libstdc++.so.6")
+have=$(newest "${system:-/usr/lib/libstdc++.so.6}")
+if [ "${have:-0}" -lt "${own:-0}" ]; then
+  export LD_LIBRARY_PATH="$here/lib/compiler${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+exec "$here/nordcam-program" "$@"

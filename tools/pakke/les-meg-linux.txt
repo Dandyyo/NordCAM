@@ -1,0 +1,17 @@
+NordCAM @version@ for Linux (64-bit)
+
+Pakk ut hele mappen der du har skriverettighet, og start filen nordcam.
+I terminal: ./nordcam
+Laget for Ubuntu 24.04, Arch/CachyOS og nyere. Trenger X11 eller XWayland, og en skjermdriver med OpenGL.
+
+Tørrkjør alltid et nytt program på maskinen. NC-koden er ikke prøvd på maskinen ennå.
+
+MAPPENE
+  posts   postprosessorene (.lua), vanlige tekstfiler som kan endres
+  mdd     maskindefinisjonene (.mdd). Kopier filen til samme mappe på en
+          annen PC for å få samme maskin der.
+  docs    brukerveiledning, postprosessoren forklart og revisjonshistorikk
+
+Ny versjon: pakk den ut i en ny mappe, og kopier med deg filene du har endret
+i posts og mdd. Innstillingene og standardene dine ligger i brukermappen, og
+følger med av seg selv.

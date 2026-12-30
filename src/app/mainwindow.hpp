@@ -189,8 +189,8 @@ private:
     Open<nc::Operation> process_;
     Open<Setup> setup_;
     Open<nc::Machine> machineForm_;
-    nc::Machine machine_;               // the MDD of the chosen post processor
-    QString machinePost_;
+    nc::Machine machine_;               // the MDD chosen in the document
+    QString machineName_;
     std::function<void()> saveData_;    // the operation data form
     QToolBar* bar_;
     std::vector<QAction*> levelTwo_;

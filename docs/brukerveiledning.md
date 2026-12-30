@@ -92,7 +92,7 @@ Venstre velger, Ctrl eller Shift + venstre legger til, midtknappen roterer, høy
 
 ## Maskindefinisjon (MDD)
 
-**Dokument → Maskin (MDD)…** har spindlene, chuckene og kjølingen til maskinen.
+**Dokument → Rediger MDD…** har spindlene, chuckene og kjølingen til maskinen.
 
 **Spindler** er én eller to, med avstanden mellom spindelnesene når motspindelen står hjemme (1500 mm på i-450H S). Med én spindel er motspindelen og Utility borte fra valgene.
 
@@ -106,7 +106,16 @@ Venstre velger, Ctrl eller Shift + venstre legger til, midtknappen roterer, høy
 | Utvendig spyling | M8 | |
 | Lavtrykk, innvendig spyling | M51 | |
 
-M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan endres i tabellen. Endringene gjelder alle deler som bruker samme postprosessor.
+M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan endres i tabellen. Endringene gjelder alle deler som bruker samme MDD.
+
+### Flytte MDD til en annen PC
+
+MDD er en vanlig fil i mappen `mdd` ved siden av programmet, for eksempel `mdd/mazak-integrex-i450hs.mdd`. Endringer i dialogen lagres i filen.
+
+- Kopier filen til mappen `mdd` på den andre PC-en for å få samme maskin der. Er programmet åpent, start det på nytt.
+- Har du flere maskiner, ta en kopi av filen med et nytt navn og velg den under **Dokument → Maskin (MDD)**. Delen husker hvilken MDD den bruker.
+- Mangler filen når en del åpnes, sier programmet fra og bruker standarden for Integrex i-450H S.
+- Ta med filene dine fra `mdd` og `posts` når du pakker ut en ny versjon.
 
 ## Postprosessor
 

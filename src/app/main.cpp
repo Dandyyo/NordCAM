@@ -4,6 +4,7 @@
 #include <QIcon>
 #include <QLibraryInfo>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTranslator>
 #include <clocale>
 #include <functional>
@@ -25,6 +26,7 @@ int main(int argc, char** argv) {
     for (const int s : {16, 24, 32, 48, 64, 128, 256}) logo.addPixmap(QIcon(s <= 24 ? ":/logo/nordcam-small.svg" : ":/logo/nordcam.svg").pixmap(QSize(s, s), 1.0));
     QApplication::setWindowIcon(logo);
 
+    adoptOldMachines(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mdd");
     Document document;
     QTranslator own, qt;
     std::unique_ptr<MainWindow> window;
