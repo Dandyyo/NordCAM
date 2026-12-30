@@ -102,6 +102,7 @@ QString processName(Process p) {
     case Process::Drill: return Text::tr("Holes");
     case Process::CutOff: return Text::tr("Cut off");
     case Process::Code: return Text::tr("Add G-code");
+    case Process::Transfer: return Text::tr("Utility");
     }
     return {};
 }
@@ -161,7 +162,7 @@ public:
 };
 } // namespace
 
-Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files) {
+Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const Machine& machine, const StockOf& stock) {
     auto* w = new QWidget;
     auto* all = new QVBoxLayout(w);
     all->setContentsMargins(0, 0, 0, 0);
@@ -227,6 +228,32 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     cf->addRow(note);
     grid->addLayout(cf, 1, 1);
     bottom->addTab(space, Text::tr("Workspace"));
+    auto* chucks = new QWidget;
+    auto* cl = new QVBoxLayout(chucks);
+    const auto chucking = chuckEditor(s.chucking, machine, stock);
+    cl->addWidget(chucking.widget);
+    bottom->addTab(chucks, Text::tr("Chuck and jaws"));
+    auto* homeTab = new QWidget;
+    auto* hf = new QFormLayout(homeTab);
+    const auto axis = [&](const char* id, bool on, double v) {
+        auto* c = new QCheckBox;
+        c->setObjectName(QByteArray(id) + "On");
+        auto* b = number(v);
+        b->setObjectName(id);
+        c->setChecked(on);
+        b->setEnabled(on);
+        QObject::connect(c, &QCheckBox::toggled, b, &QWidget::setEnabled);
+        return std::pair{c, b};
+    };
+    const auto [homeXOn, homeX] = axis("homeX", s.home.xOn, s.home.x);
+    const auto [homeZOn, homeZ] = axis("homeZ", s.home.zOn, s.home.z);
+    hf->addRow(Text::tr("Own home position in X"), rowWidget({homeXOn, homeX}));
+    hf->addRow(Text::tr("Own home position in Z"), rowWidget({homeZOn, homeZ}));
+    auto* homeNote = new QLabel(Text::tr("Off: the tool goes to the normal home position of the machine. On: it goes to the value, which is written after G53 as it stands, in machine coordinates. It is used at the start of the program and after every tool, so the tool must be able to change there. X moves before Z."));
+    homeNote->setWordWrap(true);
+    hf->addRow(homeNote);
+    bottom->addTab(homeTab, Text::tr("Home position"));
+    bottom->setObjectName("setupTabs");
     all->addWidget(bottom);
     const auto read = [=] {
         Setup n = s;
@@ -234,6 +261,8 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
         n.programNumber = prog->value(); n.stockDiameter = dia->value(); n.stockBore = std::min(bore->value(), dia->value() - 0.1); n.faceAllowance = face->value();
         n.backAllowance = back->value(); n.partLength = len->value(); n.post = post->currentText(); n.comment = comment->toPlainText(); n.material = material->currentIndex();
         n.diameters = diameters->currentIndex() == 0; n.clearance = clearance->value(); n.tolerance = tolerance->value();
+        n.chucking = chucking.read();
+        n.home = {homeXOn->isChecked(), homeZOn->isChecked(), homeX->value(), homeZ->value()};
         return n;
     };
     picture->value = read;
@@ -241,7 +270,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     return {w, read};
 }
 
-Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick) {
+Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt) {
     auto* w = new QWidget;
     auto* outer = new QVBoxLayout(w);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -256,6 +285,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* side = new QComboBox;
     side->addItems({Text::tr("Main spindle"), Text::tr("Second spindle")});
     side->setCurrentIndex(static_cast<int>(op.side));
+    if (machine.spindles < 2 && op.side == Side::Main) side->removeItem(1);
 
     if (op.process == Process::Code) {
         auto* f = group(Text::tr("Add G-code"));
@@ -266,6 +296,60 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         code->setPlaceholderText("G65 P7002 W-1523.5889 B30");
         f->addRow(code);
         return {w, [=] { Operation n = op; n.comment = comment->text().toStdString(); n.code = code->toPlainText().toStdString(); return n; }};
+    }
+
+    if (op.process == Process::Transfer) {
+        auto* f = group(Text::tr("Transfer the part"));
+        auto* way = new QComboBox;
+        way->setObjectName("way");
+        way->addItems({Text::tr("From the main to the second spindle"), Text::tr("From the second to the main spindle")});
+        way->setCurrentIndex(static_cast<int>(op.side));
+        f->addRow(Text::tr("Direction"), way);
+        f->addRow(Text::tr("Comment"), comment);
+        const Limit at(op.transferW, 1);
+        at.on->setObjectName("transferWOn");
+        at.box->setObjectName("transferW");
+        auto* press = number(op.pressDistance, 0.1, 100), *feed = number(op.pressFeed, 1, 1000, Text::tr(" mm/min")), *thrust = number(op.thrust, 0, 100, " %", 0);
+        press->setObjectName("press");
+        auto* best = new QPushButton(Text::tr("Suggest from the chucks"));
+        best->setObjectName("suggest");
+        best->setEnabled(static_cast<bool>(transferAt));
+        auto* result = new QLabel(Text::tr("W is the machine position of the second spindle where the pressing starts. Measure it on the machine; the suggestion only knows the measures in the document and the MDD."));
+        result->setWordWrap(true);
+        result->setMinimumWidth(380);
+        f->addRow(Text::tr("Start of pressing, W"), at.widget());
+        f->addRow(best);
+        f->addRow(Text::tr("Pressing distance, at most"), press);
+        f->addRow(Text::tr("Pressing feed"), feed);
+        f->addRow(Text::tr("Thrust (0 = not written)"), thrust);
+        f->addRow(result);
+        auto* g = group(Text::tr("Angle of the spindles"));
+        auto* orient = check(Text::tr("Turn both spindles to an angle first"), op.orient);
+        orient->setObjectName("orient");
+        const QString deg = QStringLiteral("°");
+        auto* c1 = number(op.mainAngle, -360, 360, deg), *c2 = number(op.secondAngle, -360, 360, deg);
+        g->addRow(orient);
+        g->addRow(Text::tr("C of the main spindle"), c1);
+        g->addRow(Text::tr("C of the second spindle"), c2);
+        for (auto* b : {c1, c2}) { b->setEnabled(op.orient); QObject::connect(orient, &QCheckBox::toggled, b, &QWidget::setEnabled); }
+        auto* note = new QLabel(Text::tr("Both spindles stand still. The receiving chuck opens, the second spindle moves in and presses, the receiving chuck closes, the other one opens, and the second spindle goes home with its chuck as it is."));
+        note->setWordWrap(true);
+        g->addRow(note);
+        right->addStretch(1);
+        QObject::connect(best, &QPushButton::clicked, w, [=] {
+            const auto r = transferAt(static_cast<Side>(way->currentIndex()));
+            if (!r) { result->setText(coreText(r.error())); return; }
+            at.set(std::round(*r * 100) / 100);
+            press->setValue(kTransferClearance + 2);
+            result->setText(Text::tr("Worked out from typical measures, and %1 mm before the jaws meet the work. Check it on the machine before use.").arg(kTransferClearance));
+        });
+        return {w, [=] {
+            Operation n = op;
+            n.comment = comment->text().toStdString(); n.side = static_cast<Side>(way->currentIndex()); n.transferW = at.value();
+            n.pressDistance = press->value(); n.pressFeed = feed->value(); n.thrust = thrust->value();
+            n.orient = orient->isChecked(); n.mainAngle = c1->value(); n.secondAngle = c2->value();
+            return n;
+        }};
     }
 
     const bool shaped = op.process == Process::Rough || op.process == Process::Contour || op.process == Process::Groove;
@@ -542,6 +626,62 @@ Sheet<Machine> machineEditor(const Machine& m) {
     auto* name = new QLineEdit(QString::fromStdString(m.name));
     auto* off = new QLineEdit(QString::fromStdString(m.coolantOff));
     form->addRow(Text::tr("Machine"), name);
+    auto* spindles = new QComboBox;
+    spindles->setObjectName("spindles");
+    spindles->addItems({Text::tr("One spindle"), Text::tr("Two spindles")});
+    spindles->setCurrentIndex(m.spindles - 1);
+    auto* between = number(m.spindleDistance, 1, 20000);
+    between->setObjectName("spindleDistance");
+    between->setEnabled(m.spindles > 1);
+    QObject::connect(spindles, &QComboBox::currentIndexChanged, between, [between](int i) { between->setEnabled(i > 0); });
+    form->addRow(Text::tr("Spindles"), spindles);
+    form->addRow(Text::tr("Between the spindle noses, second spindle at home"), between);
+    auto* tabs = new QTabWidget;
+    all->addWidget(tabs);
+    auto* chuckTab = new QWidget;
+    auto* chuckAll = new QVBoxLayout(chuckTab);
+    auto* chucks = new QTableWidget(0, 6);
+    chucks->setObjectName("chucks");
+    chucks->setHorizontalHeaderLabels({Text::tr("Chuck"), Text::tr("Diameter"), Text::tr("Height"), Text::tr("Through hole"), Text::tr("Main spindle"), Text::tr("Second spindle")});
+    chucks->verticalHeader()->hide();
+    chucks->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    const auto addChuck = [chucks](const ChuckType& t) {
+        const int r = chucks->rowCount();
+        chucks->insertRow(r);
+        const auto put = [&](int c, const QString& s) { auto* i = new QTableWidgetItem(s); chucks->setItem(r, c, i); return i; };
+        put(0, QString::fromStdString(t.name))->setData(Qt::UserRole, QString::fromStdString(t.id));
+        put(1, num(t.diameter)); put(2, num(t.height)); put(3, num(t.bore));
+        for (const auto& [c, on] : {std::pair{4, t.main}, {5, t.second}}) {
+            auto* i = put(c, QString());
+            i->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            i->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+        }
+    };
+    for (const ChuckType& t : m.chucks) addChuck(t);
+    chuckAll->addWidget(chucks);
+    auto* chuckNote = new QLabel(Text::tr("Tick the spindles each chuck can be mounted on. Only those can be chosen in the document, and the first one is chosen for a new part. The measures are typical ones; correct them after your own chucks."));
+    chuckNote->setWordWrap(true);
+    chuckAll->addWidget(chuckNote);
+    auto* chuckRow = new QHBoxLayout;
+    chuckAll->addLayout(chuckRow);
+    auto* addButton = new QPushButton(Text::tr("Add")), *removeButton = new QPushButton(Text::tr("Remove"));
+    QObject::connect(addButton, &QPushButton::clicked, w, [chucks, addChuck] {
+        int n = 1;
+        const auto used = [&] { for (int r = 0; r < chucks->rowCount(); ++r) if (chucks->item(r, 0)->data(Qt::UserRole).toString() == "k" + QString::number(n)) return true; return false; };
+        while (used()) ++n;
+        addChuck({"k" + std::to_string(n), Text::tr("New chuck").toStdString(), 254, 100, 75, true, true});
+    });
+    QObject::connect(removeButton, &QPushButton::clicked, w, [chucks] { if (chucks->currentRow() >= 0) chucks->removeRow(chucks->currentRow()); });
+    chuckRow->addWidget(addButton);
+    chuckRow->addWidget(removeButton);
+    chuckRow->addStretch(1);
+    auto* coolantTab = new QWidget;
+    tabs->addTab(coolantTab, Text::tr("Coolant"));
+    tabs->addTab(chuckTab, Text::tr("Chucks"));
+    tabs->setObjectName("machineTabs");
+    all = new QVBoxLayout(coolantTab);
+    form = new QFormLayout;
+    all->addLayout(form);
     form->addRow(Text::tr("All coolant off"), off);
     auto* table = new QTableWidget(0, 4);
     table->setObjectName("coolants");
@@ -589,7 +729,14 @@ Sheet<Machine> machineEditor(const Machine& m) {
     });
     row->addStretch(1);
     const auto read = [=] {
-        Machine n{name->text().trimmed().toStdString(), off->text().trimmed().toUpper().toStdString(), {}};
+        Machine n{name->text().trimmed().toStdString(), off->text().trimmed().toUpper().toStdString(), {}, 2, 1500, {}};
+        n.spindles = spindles->currentIndex() + 1;
+        n.spindleDistance = between->value();
+        for (int r = 0; r < chucks->rowCount(); ++r) {
+            const auto value = [&](int c) { return std::clamp(chucks->item(r, c)->text().trimmed().replace(',', '.').toDouble(), 0.0, 5000.0); };
+            const auto ticked = [&](int c) { return chucks->item(r, c)->checkState() == Qt::Checked; };
+            n.chucks.push_back({chucks->item(r, 0)->data(Qt::UserRole).toString().toStdString(), chucks->item(r, 0)->text().trimmed().toStdString(), value(1), value(2), value(3), ticked(4), ticked(5)});
+        }
         for (int r = 0; r < table->rowCount(); ++r) {
             const auto text = [&](int c) { return table->item(r, c)->text().trimmed(); };
             CoolantType t;

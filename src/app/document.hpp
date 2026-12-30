@@ -42,6 +42,8 @@ struct Setup {                  // the "document control" values
     bool diameters{true};       // X shown as a diameter
     double clearance{2};        // given to new processes
     double tolerance{0.01};     // for curves taken out of models
+    nc::Home home;              // for tool changes
+    std::array<nc::Chucking, 2> chucking; // main and second spindle
     friend bool operator==(const Setup&, const Setup&) = default;
 };
 // One tile in the process list: a process, a tool, or both.

@@ -1,11 +1,15 @@
 #pragma once
+#include "core/chuck.hpp"
 #include "core/machine.hpp"
 #include "core/tool.hpp"
+#include <array>
 #include <cstdint>
 
 namespace nc {
 
-enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code };
+enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer };
+// Add G-code and the utilities work without a tool.
+inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
 enum class Approach { Outside, Inside, Face };
 enum class Side { Main, Sub };
 
@@ -56,6 +60,13 @@ struct Operation {
     // Code
     std::string code;
     Lead entry, exit;           // contour: the way onto the shape, and off it
+    // Transfer: the spindle of the operation gives the part to the other one
+    std::optional<double> transferW; // machine position of the second spindle where the pressing starts
+    double pressDistance{2.0};
+    double pressFeed{50.0};     // mm/min
+    double thrust{0};           // percent; 0 = not written
+    bool orient{false};         // turn both spindles to an angle first
+    double mainAngle{0}, secondAngle{0};
     // The shape this operation cuts, in the frame of its spindle; empty = the whole part.
     Region shape;
     std::vector<Segment> shapeArcs;
@@ -100,13 +111,22 @@ struct Workpiece {
     friend bool operator==(const Workpiece&, const Workpiece&) = default;
 };
 
+// Where the tool goes for a tool change. An axis that is off uses the normal home position of the post.
+struct Home {
+    bool xOn{false}, zOn{false};
+    double x{0}, z{0};          // machine coordinates, written as they are
+    friend bool operator==(const Home&, const Home&) = default;
+};
+
 struct Job {
     std::string name{"PART"};
     std::string comment;
     bool comments{true};        // write operation comments
     int programNumber{1};
     double partLength{100.0};
-    Machine machine;            // only needed by the post
+    Machine machine;
+    std::array<Chucking, 2> chucking; // main and second spindle
+    Home home;
     Workpiece work;
     std::vector<Tool> tools;
     std::vector<Operation> operations;

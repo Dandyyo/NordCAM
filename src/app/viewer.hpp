@@ -27,6 +27,8 @@ public:
     void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
     void showStock(const nc::Region& stock, const std::vector<nc::ThreadCut>& threads, bool section, bool translucent);
     void hideStock();
+    // Both chucks, each from its own spindle; the active one turns red when the tool is inside it.
+    void showChucks(const std::array<nc::Held, 2>& held, double partLength, bool section, int hit = -1);
     // The holder turns red where it is inside the stock.
     void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength, bool holderHit = false);
     void setPickMode(PickMode m);
@@ -127,6 +129,8 @@ private:
     std::vector<int> picked_;           // geometry in click order
     std::vector<nc::Element> answers_;
     Object stock_, tool_, holder_, axes_;
+    std::vector<Object> chucks_;
+    struct ShownChucks { std::array<nc::Held, 2> held; double length{0}; bool section{false}; int hit{-1}; friend bool operator==(const ShownChucks&, const ShownChucks&) = default; } shownChucks_;
     Handle(AIS_RubberBand) band_;
     nc::cad::Plane plane_;
     std::vector<nc::Point> snaps_;

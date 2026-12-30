@@ -1,6 +1,7 @@
 // Removes material in the lathe plane and reports collisions and gouges.
 #pragma once
 #include "core/operation.hpp"
+#include <expected>
 
 namespace nc {
 
@@ -50,9 +51,18 @@ struct OperationResult {
     std::vector<std::string> problems;
     std::string error;
     double cuttingTime{0};
+    // Both chucks as they are during the operation, each seen from its own spindle. The one without the part is in its home position.
+    std::array<Held, 2> held;
 };
 // Calculates every operation in order; each one sees the stock left by the previous.
 std::vector<OperationResult> calculate(const Job& job);
+// What is inside the chuck or the jaws on the way along the path.
+struct ChuckHit { bool insert{false}, holder{false}; };
+ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck);
+bool chuckHits(const Tool& tool, Point tip, const Region& chuck); // at one place
+// A place for the second spindle to start pressing from, by the measures of the chucks. `stock` is seen from the main spindle.
+std::expected<double, std::string> transferPosition(const Job& job, const Region& stock, Side giver);
+inline constexpr double kTransferClearance = 10.0; // from there to where the jaws meet the work
 const Tool* findTool(const Job& job, const Operation& op);
 
 } // namespace nc

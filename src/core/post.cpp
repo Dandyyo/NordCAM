@@ -52,6 +52,17 @@ const char* name(Process p) {
     case Process::Drill: return "drill";
     case Process::CutOff: return "cutoff";
     case Process::Code: return "code";
+    case Process::Transfer: return "transfer";
+    }
+    return "";
+}
+const char* name(JawKind k) {
+    switch (k) {
+    case JawKind::Soft: return "soft jaws";
+    case JawKind::Hard: return "hard jaws";
+    case JawKind::SoftHigh: return "high soft jaws";
+    case JawKind::Own: return "jaws";
+    case JawKind::Segment: return "segment jaws";
     }
     return "";
 }
@@ -93,6 +104,29 @@ int buildJob(lua_State* L) {
     set(L, "part_comment", job->comment);
     set(L, "number", job->programNumber);
     set(L, "length", job->partLength);
+    set(L, "machine", job->machine.name);
+    set(L, "spindles", job->machine.spindles);
+    set(L, "spindle_distance", job->machine.spindleDistance);
+    lua_newtable(L); // the prelude fills in the normal home position of the post
+    set(L, "x_on", job->home.xOn);
+    set(L, "z_on", job->home.zOn);
+    set(L, "x", job->home.x);
+    set(L, "z", job->home.z);
+    lua_setfield(L, -2, "home");
+    lua_newtable(L);
+    for (int i = 0; i < 2; ++i) {
+        const Chucking& c = job->chucking[static_cast<std::size_t>(i)];
+        const ChuckType* type = job->machine.chuck(c.chuck);
+        lua_newtable(L);
+        const bool on = c.on && type && i < job->machine.spindles;
+        set(L, "on", on);
+        set(L, "name", on ? type->name : std::string());
+        set(L, "jaws", std::string(on ? name(c.jaws) : ""));
+        set(L, "jaw_height", c.jawHeight);
+        set(L, "grip", c.grip);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "chucks");
     lua_newtable(L);
     int index = 0;
     std::vector<std::string> running;
@@ -116,7 +150,7 @@ int buildJob(lua_State* L) {
         const auto codes = coolantCodes(job->machine, op);
         std::string more, change;
         for (std::size_t k = 1; k < codes.size(); ++k) more += (more.empty() ? "" : "\n") + codes[k];
-        if (op.process != Process::Code) {
+        if (usesTool(op.process)) {
             if (codes != running) {
                 if (!running.empty()) change = job->machine.coolantOff;
                 for (const std::string& c : codes) change += (change.empty() ? "" : "\n") + c;
@@ -131,7 +165,7 @@ int buildJob(lua_State* L) {
         set(L, "max_rpm", static_cast<int>(std::lround(op.css ? op.maxRpm : op.rpm)));
         set(L, "feed", op.feed);
         set(L, "peck", op.peck);
-        if (const Tool* t = findTool(*job, op); t && op.process != Process::Code) {
+        if (const Tool* t = findTool(*job, op); t && usesTool(op.process)) {
             set(L, "tool", t->number);
             set(L, "suffix", t->suffix);
             set(L, "tool_name", t->name);
@@ -144,6 +178,17 @@ int buildJob(lua_State* L) {
                 rpm = std::abs(x) < 1e-6 ? op.maxRpm : std::min(op.maxRpm, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * std::abs(x)));
             }
             set(L, "rpm", static_cast<int>(rpm + 1e-9));
+        }
+        if (op.process == Process::Transfer) {
+            lua_newtable(L);
+            set(L, "w", op.transferW.value_or(0));
+            set(L, "press", op.pressDistance);
+            set(L, "feed", op.pressFeed);
+            set(L, "thrust", static_cast<int>(std::lround(op.thrust)));
+            set(L, "orient", op.orient);
+            set(L, "c1", op.mainAngle);
+            set(L, "c2", op.secondAngle);
+            lua_setfield(L, -2, "transfer");
         }
         if (op.process == Process::Thread) {
             const Tool* t = findTool(*job, op);
@@ -253,6 +298,8 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
     const PointLocale decimalPoint;
     for (std::size_t i = 0; i < results.size(); ++i)
         if (!results[i].error.empty()) return std::unexpected("Operation " + std::to_string(i + 1) + ": " + results[i].error);
+    if (job.machine.spindles < 2 && std::ranges::any_of(job.operations, [](const Operation& o) { return o.side == Side::Sub || o.process == Process::Transfer; }))
+        return std::unexpected("The machine has only one spindle (MDD).");
     for (const Operation& op : job.operations)
         if (const std::string c = missingCoolant(job.machine, op); !c.empty()) return std::unexpected("The coolant is not in the machine definition (MDD): " + c);
     Limits_ limits;
