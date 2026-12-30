@@ -6,7 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
-| [18](#rev-18) | 2026-12-30 | Rapid and shoulder fixes, inches, library, job report, clearer markers | Yes | PR 11 |
+| [18](#rev-18) | 2026-12-30 | Rapid and shoulder fixes, inches, library, job report, clearer markers | Yes | PR 12 |
 | [17](#rev-17) | 2026-12-30 | Machine definition as a file, first zip files | No | PR 10 |
 | [16](#rev-16) | 2026-12-30 | Logo and program icon | No | PR 7 |
 | [15](#rev-15) | 2026-12-30 | Face grooves in parts with a hole, inserting operations | Yes | PR 6 |
@@ -26,7 +26,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
 
 ## Rev. 18
-2026-12-30 · [PR 11](https://github.com/Dandyyo/NordCam/pull/11)
+2026-12-30 · [PR 12](https://github.com/Dandyyo/NordCam/pull/12)
 
 Dry-run these first: a tool measured to the crossing point, the last roughing cut at a shoulder, a reversed cut, programs in inches, a rapid move that turns into feed before the stock, and a cut-off with both chucks closed.
 
