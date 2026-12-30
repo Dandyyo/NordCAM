@@ -503,6 +503,8 @@ private slots:
             for (int i = 1; i <= 5; ++i) QTest::mouseMove(v, from + (to - from) * i / 5);
         };
         drag(label(2), at({-15, -20}));
+        // The window system may deliver an older move, from before the button was pressed. It is not a part of the drag.
+        QCursor::setPos(v->mapToGlobal(label(2) + QPoint(3, 3)));
         shot("maal_flyttes");
         QTest::mouseRelease(v, Qt::LeftButton, {}, at({-15, -20}));
         QVERIFY(std::abs(dims()[2].at.x + 20) < 1.5);
