@@ -117,14 +117,14 @@ protected:
             p.save();
             p.setClipRect(to.adjusted(-8, -8, 8, 8));
             // The work: finished to the left of the tip, on the side the tool cuts.
-            const double side = t.inside() ? -1.0 : 1.0, far = 1000;
+            const double side = t.inside() ? -1.0 : 1.0, wide = 1000;
             p.setPen(Qt::NoPen);
             p.setBrush(work);
-            if (t.kind == ToolKind::Drill) p.drawRect(QRectF(at({-far, far}), at({t.diameter * 0.35, -far})));
-            else if (t.facing()) { p.drawRect(QRectF(at({-far, far}), at({0, -far}))); p.drawRect(QRectF(at({-far, -t.noseRadius}), at({t.edgeLength * 0.55, -far}))); p.drawRect(QRectF(at({-far, far}), at({t.edgeLength * 0.55, t.width - t.noseRadius}))); }
-            else if (t.groove()) { p.drawRect(QRectF(at({-far, 0}), at({far, side * -far})).normalized()); p.drawRect(QRectF(at({-far, side * t.edgeLength * 0.55}), at({-t.noseRadius, side * -far})).normalized()); p.drawRect(QRectF(at({t.width - t.noseRadius, side * t.edgeLength * 0.55}), at({far, side * -far})).normalized()); }
-            else if (t.threading()) p.drawRect(QRectF(at({-far, side * (t.toothHeight > 0 ? t.toothHeight * 0.8 : 1.0) - side * t.noseRadius}), at({far, side * -far})).normalized());
-            else { p.drawRect(QRectF(at({-far, tip.x}), at({far, side * -far})).normalized()); p.drawRect(QRectF(at({-far, side * t.inscribed * 0.3}), at({tip.z, side * -far})).normalized()); }
+            if (t.kind == ToolKind::Drill) p.drawRect(QRectF(at({-wide, wide}), at({t.diameter * 0.35, -wide})));
+            else if (t.facing()) { p.drawRect(QRectF(at({-wide, wide}), at({0, -wide}))); p.drawRect(QRectF(at({-wide, -t.noseRadius}), at({t.edgeLength * 0.55, -wide}))); p.drawRect(QRectF(at({-wide, wide}), at({t.edgeLength * 0.55, t.width - t.noseRadius}))); }
+            else if (t.groove()) { p.drawRect(QRectF(at({-wide, 0}), at({wide, side * -wide})).normalized()); p.drawRect(QRectF(at({-wide, side * t.edgeLength * 0.55}), at({-t.noseRadius, side * -wide})).normalized()); p.drawRect(QRectF(at({t.width - t.noseRadius, side * t.edgeLength * 0.55}), at({wide, side * -wide})).normalized()); }
+            else if (t.threading()) p.drawRect(QRectF(at({-wide, side * (t.toothHeight > 0 ? t.toothHeight * 0.8 : 1.0) - side * t.noseRadius}), at({wide, side * -wide})).normalized());
+            else { p.drawRect(QRectF(at({-wide, tip.x}), at({wide, side * -wide})).normalized()); p.drawRect(QRectF(at({-wide, side * t.inscribed * 0.3}), at({tip.z, side * -wide})).normalized()); }
             if (const Region body = t.holderShape(); holder && !body.empty()) {
                 QPainterPath whole;
                 for (const Polyline& s : body) { QPolygonF poly; for (const Point q : s) poly << at(q); QPainterPath one; one.addPolygon(poly); one.closeSubpath(); whole = whole.united(one); }
@@ -136,9 +136,9 @@ protected:
                 const double zc = (s.zMin + s.zMax) / 2, xc = (s.xMin + s.xMax) / 2, w = std::max(s.zMax - s.zMin, s.xMax - s.xMin);
                 p.setBrush(steel);
                 p.setPen(QPen(edge, 1.5));
-                if (t.inside() || t.kind == ToolKind::Drill) p.drawRect(QRectF(at({zc, xc + w * 0.42}), at({far, xc - w * 0.42})).normalized());
-                else if (t.facing()) p.drawRect(QRectF(at({zc, s.xMax - 0.1 * t.width}), at({far, s.xMin + 0.1 * t.width})).normalized());
-                else p.drawRect(QRectF(at({t.groove() ? s.zMin + 0.1 * t.width : zc - w * 0.18, far}), at({t.groove() ? s.zMax - 0.1 * t.width : zc + w * 0.75, xc})).normalized());
+                if (t.inside() || t.kind == ToolKind::Drill) p.drawRect(QRectF(at({zc, xc + w * 0.42}), at({wide, xc - w * 0.42})).normalized());
+                else if (t.facing()) p.drawRect(QRectF(at({zc, s.xMax - 0.1 * t.width}), at({wide, s.xMin + 0.1 * t.width})).normalized());
+                else p.drawRect(QRectF(at({t.groove() ? s.zMin + 0.1 * t.width : zc - w * 0.18, wide}), at({t.groove() ? s.zMax - 0.1 * t.width : zc + w * 0.75, xc})).normalized());
             }
             p.setPen(QPen(edge, 1.5));
             p.setBrush(t.kind == ToolKind::Drill ? steel : insert);

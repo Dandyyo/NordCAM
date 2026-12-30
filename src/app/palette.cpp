@@ -239,8 +239,8 @@ public:
     void dragEnterEvent(QDragEnterEvent* e) override { if (e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }
     // A drop on the line between two tiles makes room there.
     [[nodiscard]] int gap(QPoint p) const {
-        const int n = at(p), y = p.y() - (n - 1) * step(), near = step() / 6;
-        return y < near && l_->find(n) ? n : y > step() - near && l_->find(n + 1) ? n + 1 : 0;
+        const int n = at(p), y = p.y() - (n - 1) * step(), edge = step() / 6;
+        return y < edge && l_->find(n) ? n : y > step() - edge && l_->find(n + 1) ? n + 1 : 0;
     }
     void dragMoveEvent(QDragMoveEvent* e) override { gap_ = gap(e->position().toPoint()); over_ = gap_ ? 0 : at(e->position().toPoint()); update(); e->acceptProposedAction(); l_->ensureVisible(10, e->position().toPoint().y(), 0, 30); }
     void dragLeaveEvent(QDragLeaveEvent*) override { over_ = gap_ = 0; update(); }
