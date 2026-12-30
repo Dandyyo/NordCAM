@@ -80,7 +80,9 @@ Noen skrivebord på Linux bruker Alt + klikk til å flytte vinduer. Høyreklikk 
 ### Minste hull og levetid
 
 - **Minste hull** i verktøyet er den minste diameteren en borestang kan jobbe i. NordCAM regner den ut fra stangen, uten klaring. Skriv inn Dmin fra katalogen for å bruke den i stedet. Er hullet mindre, blir operasjonen rød.
-- **Levetid for en egg** er minutter i kutt. Med den viser **Verktøyoversikt** og jobbrapporten hvor mange deler en egg rekker til. Tiden i kutt er uten ilgang.
+- **Levetid for en egg** er minutter i kutt. Med den viser **Verktøyliste** og jobbrapporten hvor mange deler en egg rekker til. Tiden i kutt er uten ilgang.
+
+Bruker to operasjoner forskjellige verktøy med samme nummer og suffiks, sier operasjonen fra. Samme verktøy i to B-vinkler er i orden.
 
 ### Sammenligne med den ferdige delen
 

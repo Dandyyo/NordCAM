@@ -255,7 +255,7 @@ std::vector<int> State::transformGeometry(const std::vector<int>& selected, cons
         if (flat) { sketch.apply(moved, [&](Point p) { return from.local(to.at(p)); }); continue; }
         const auto known = std::ranges::find_if(planes, [&](const cad::Plane& p) { return samePlane(p, to); });
         const int plane = static_cast<int>(known - planes.begin());
-        if (known == planes.end()) { Cs c; static_cast<cad::Plane&>(c) = to; c.name = from.name + "'"; planes.push_back(c); }
+        if (known == planes.end()) { Cs c; static_cast<cad::Plane&>(c) = to; c.name = from.name + "'"; c.second = planes[static_cast<std::size_t>(index)].second; planes.push_back(c); }
         sketch.detach(moved);
         for (const int id : moved) sketch.find(id)->plane = plane;
     }
@@ -467,7 +467,7 @@ std::optional<Measure> measure(const State& s, const Dimension& d) {
     case DimKind::Vertical: if (!two) return {}; span(p, q, {d.at.z, p.x}, {d.at.z, q.x}); m.text = len(std::abs(p.x - q.x)); return m;
     case DimKind::FromOriginH: if (!a || a->feature()) return {}; span({0, 0}, a->p, {0, d.at.x}, {a->p.z, d.at.x}); m.text = len(a->p.z); return m;
     case DimKind::FromOriginV: if (!a || a->feature()) return {}; span({0, 0}, a->p, {d.at.z, 0}, {d.at.z, a->p.x}); m.text = x + len(a->p.x * k); return m;
-    case DimKind::Point: if (!a || a->feature()) return {}; line(a->p, d.at); arrow(a->p, d.at); m.text = (cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "Z" : "H") + len(a->p.z) + "  " + (cs.v.IsEqual(gp_Dir(1, 0, 0), 1e-9) && cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "X" : "V") + x + len(a->p.x * k); return m;
+    case DimKind::Point: if (!a || a->feature()) return {}; line(a->p, d.at); arrow(a->p, d.at); m.text = (cs.lathe() ? "Z" : "H") + len(a->p.z) + "  " + (cs.lathe() ? "X" : "V") + x + len(a->p.x * k); return m;
     case DimKind::Radius: case DimKind::Diameter: {
         if (!a || a->kind != Kind::Circle) return {};
         const double l = std::max(1e-9, distance(d.at, a->p));
@@ -508,6 +508,7 @@ void Document::reset() {
     at_ = 0;
     saved_ = s;
     path.clear();
+    ++opened;
     emit changed();
 }
 void Document::push(const QString& what, std::shared_ptr<const State> next) {
@@ -910,7 +911,14 @@ QString Document::load(const QString& file) {
         s->operations.push_back(std::move(o));
     }
     s->sortOperations();
-    for (const auto v : root["processes"].toArray()) { const QJsonObject o = v.toObject(); s->processes.push_back({o["tile"].toInt(1), o["process"].toBool(), o["tool"].toBool(), operation(o["op"].toObject())}); }
+    const auto there = [&](const Operation& o) { return o.toolId >= 0 && o.toolId < static_cast<int>(s->tools.size()); };
+    for (Operation& o : s->operations) if (!there(o)) { if (usesTool(o.process)) return tr("The file is damaged: operation %1 uses a tool that is not in it.").arg(o.tile); o.toolId = 0; }
+    for (const auto v : root["processes"].toArray()) {
+        const QJsonObject o = v.toObject();
+        ProcessTile p{o["tile"].toInt(1), o["process"].toBool(), o["tool"].toBool(), operation(o["op"].toObject())};
+        if (!there(p.op)) { p.op.toolId = 0; p.hasTool = false; }
+        s->processes.push_back(std::move(p));
+    }
     s->setup.ownLength = root["ownLength"].toBool();
     const QJsonObject two = root["second"].toObject();
     if (!two.isEmpty()) {
@@ -949,6 +957,7 @@ QString Document::load(const QString& file) {
     at_ = 0;
     saved_ = s;
     path = file;
+    ++opened;
     emit changed();
     return {};
 }

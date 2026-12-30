@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [18](#rev-18) | 2026-12-30 | Rapid and shoulder fixes, inches, library, job report, clearer markers | Yes | PR 11 |
 | [17](#rev-17) | 2026-12-30 | Machine definition as a file, first zip files | No | PR 10 |
 | [16](#rev-16) | 2026-12-30 | Logo and program icon | No | PR 7 |
 | [15](#rev-15) | 2026-12-30 | Face grooves in parts with a hole, inserting operations | Yes | PR 6 |
@@ -23,6 +24,46 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 18
+2026-12-30 · [PR 11](https://github.com/Dandyyo/NordCam/pull/11)
+
+Dry-run these first: a tool measured to the crossing point, the last roughing cut at a shoulder, a reversed cut, programs in inches, a rapid move that turns into feed before the stock, and a cut-off with both chucks closed.
+
+**Toolpaths and post**
+
+- **Fixed:** A leaning cutting edge dug into the shoulder on the last roughing cut. This is checked outside, inside and on the face.
+- **Fixed:** Rapid moves stop before stock that is still there, and the rest is fed.
+- **Added:** A turning tool can be measured to its nose radius or to the crossing point, for tools held at an angle where the nose cannot be measured.
+- **Added:** A cut can be turned around, with the arrow at the start or with *Direction*.
+- **Added:** Millimetres or inches in the document. Fields, dimensions, tables and the NC program follow it (G21 or G20). Each tool has its own unit, and inch tools take inch insert codes.
+- **Added:** Cut-off with both chucks closed: the spindles turn together, and the second spindle takes the part home afterwards. The codes (M511, M512, M513) come from the manual of another Integrex. Check them against the M-code list of the machine.
+- **Added:** An operation turns red when the hole is smaller than the boring bar needs, or when two different tools have the same number and suffix.
+
+**Window**
+
+- **Added:** Library of tools and of operations with their tools, in files that can be shared between computers.
+- **Added:** Tool list with where each tool is used and how many parts one edge lasts, when its life is typed in.
+- **Added:** Job report with customer, setup, chucks, tools, operations and times, to print or save as PDF or web page. The total time is below the operations. Ten seconds for a tool change and 20 m/min for rapid moves are estimates.
+- **Added:** Numbers from the model: hold Alt in a field and click a point, an edge or a face.
+- **Added:** The simulation can colour the stock by what is left compared with the finished part.
+- **Added:** The view can show one spindle only, or both closer together.
+- **Added:** Names, pictures and properties for the models in the body bag.
+- **Added:** Categories for workgroups and coordinate systems, with drag and drop. Main and Sub have one each from the start. Coordinate systems can be chosen from a menu at the top, as workgroups can.
+- **Changed:** The eye of a workgroup keeps its setting when another workgroup becomes the current one.
+- **Changed:** The markers are larger: white is the start, black the end, the arrows show the direction, and the circles choose the side. The points can be dragged past the shape, also when it is closed.
+- **Changed:** Jaws are round where they hold the part, and the radius in the document is the one at their outer end.
+- **Changed:** Ctrl and the left mouse button move the view, as the right button does.
+- **Changed:** Every button and field has a name and an explanation, and the names can be shown under the icons. Chosen empty tiles have a colour.
+- **Fixed:** Balloons were not shown.
+- **Fixed:** The chucks disappeared when the simulation was closed.
+- **Fixed:** Markers, selection and NC text of the last part stayed when another part was opened.
+- **Fixed:** The simulation could mix changed operations with old toolpaths, and stop the program when an operation was deleted while it played.
+- **Fixed:** A file whose operations use a missing tool is refused with a message.
+- **Fixed:** Names with a full stop, such as "Shaft 12.5", were saved without the file ending.
+- **Fixed:** Digits typed in the Geometry Expert table started the geometry functions.
+- **Fixed:** Opening an operation and closing it again could round its numbers.
+- **Fixed:** Dimensions drawn at the second spindle show Z and X as seen from it.
 
 ## Rev. 17
 2026-12-30 · [PR 10](https://github.com/Dandyyo/NordCam/pull/10)

@@ -186,7 +186,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     mdd->setObjectName("mddFile");
     mdd->addItems(machineFiles());
     // One that is not here is still shown, so that opening the document does not change the part.
-    for (const auto& [box, name] : {std::pair{post, s.post}, {mdd, s.machine}}) { if (box->findText(name) < 0) box->addItem(name); box->setCurrentText(name); }
+    for (const auto& [box, now] : {std::pair{post, s.post}, {mdd, s.machine}}) { if (box->findText(now) < 0) box->addItem(now); box->setCurrentText(now); }
     auto* material = new QComboBox;
     for (const Material& m : materials()) material->addItem(m.name);
     material->setCurrentIndex(s.material);
@@ -555,7 +555,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         rows();
     }
 
-    auto* major = takes(number(op.threadDiameter, 0.1), Takes::Diameter), *pitch = number(op.pitch, 0.05, 100), *tdepth = number(op.threadDepth, 0.01, 50), *first = number(op.firstCut, 0.01, 20), *allow = number(op.threadAllowance, 0, 5);
+    auto* major = takes(number(op.threadDiameter, 0.1), Takes::Diameter), *pitch = number(op.pitch, 0.05, 100, " mm", 4), *tdepth = number(op.threadDepth, 0.01, 50), *first = number(op.firstCut, 0.01, 20), *allow = number(op.threadAllowance, 0, 5);
     auto* spring = integer(op.springPasses, 1, 20);
     auto* cycle = check(Text::tr("Use the thread cycle of the machine"), op.threadCycle);
     auto* form = new QComboBox, *standard = new QComboBox, *infeed = new QComboBox;
@@ -646,8 +646,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         QObject::connect(major, &QDoubleSpinBox::valueChanged, w, fill);
         QObject::connect(fromShape, &QCheckBox::toggled, major, &QWidget::setDisabled);
         major->setDisabled(op.threadFromShape);
-        for (auto* box : {tdepth, first, allow}) QObject::connect(box, &QDoubleSpinBox::valueChanged, w, count);
-        for (auto* box : {spring, starts}) QObject::connect(box, &QSpinBox::valueChanged, w, count);
+        for (auto* f : {tdepth, first, allow}) QObject::connect(f, &QDoubleSpinBox::valueChanged, w, count);
+        for (auto* f : {spring, starts}) QObject::connect(f, &QSpinBox::valueChanged, w, count);
         fill();
         count();
     }
@@ -716,15 +716,15 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* g4 = group(Text::tr("Coolant"));
     for (const CoolantType& t : machine.coolants) {
         const auto use = std::ranges::find(op.coolants, t.id, &CoolantUse::id);
-        const bool on = use != op.coolants.end();
-        Row r{t.id, check(coreText(t.name) + "  " + QString::fromStdString(t.code), on), nullptr};
+        const bool used = use != op.coolants.end();
+        Row r{t.id, check(coreText(t.name) + "  " + QString::fromStdString(t.code), used), nullptr};
         if (t.levels.empty()) g4->addRow(r.on);
         else {
             r.level = new QComboBox;
             r.level->addItem(Text::tr("No pressure code"), QString());
             for (const CoolantLevel& l : t.levels) r.level->addItem(QString::fromStdString(l.name + "  " + l.code), QString::fromStdString(l.name));
-            r.level->setCurrentIndex(std::max(0, r.level->findData(QString::fromStdString(on ? use->level : t.standardLevel))));
-            r.level->setEnabled(on);
+            r.level->setCurrentIndex(std::max(0, r.level->findData(QString::fromStdString(used ? use->level : t.standardLevel))));
+            r.level->setEnabled(used);
             QObject::connect(r.on, &QCheckBox::toggled, r.level, &QWidget::setEnabled);
             g4->addRow(r.on, r.level);
         }
@@ -782,7 +782,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     };
     left->addStretch(1);
     right->addStretch(1);
-    return {w, read};
+    // A form that is only opened gives back the same numbers, also those with more decimals than it shows.
+    return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
 }
 
 QString coolantText(const Machine& m, const Operation& op) {

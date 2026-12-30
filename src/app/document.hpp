@@ -178,6 +178,7 @@ public:
     void setMachine(const nc::Machine& m);
     void setClose(bool on); // neither is this
     QString path;
+    int opened{0}; // counts the parts that have been opened or started
 
 signals:
     void changed();

@@ -1188,7 +1188,7 @@ private slots:
                     QVERIFY(gone);
                     const QString text = QString("%1/%2: Z %3 %4 X %5 %6").arg(rough).arg(finish).arg(gone->zMin).arg(gone->zMax).arg(gone->xMin).arg(gone->xMax);
                     QVERIFY2(std::abs(gone->zMin - groove.zMin) < 0.01 && std::abs(gone->zMax - groove.zMax) < 0.01 && std::abs(gone->xMin - groove.xMin) < 0.01 && std::abs(gone->xMax - groove.xMax) < 0.01, qPrintable(text));
-                    w->setPlayback(w->playbackLength() * 0.6);
+                    w->setPlayback(static_cast<int>(w->playbackLength() * 0.6));
                     shot((std::string(name) + "_" + std::to_string(rough)).c_str());
                 }
         };
@@ -2089,6 +2089,45 @@ private slots:
         QTRY_VERIFY(w->report()->html().contains("deler per egg"));
         w->report()->close();
     }
+    // What belonged to one part must not turn up in the next, and a form that is only looked at changes nothing.
+    void anotherPartStartsClean() {
+        doc.edit("part", [](State& s) {
+            s.pen().shape({line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 80)}, false);
+            ProcessTile p; p.tile = 1; p.hasProcess = p.hasTool = true; p.op.process = Process::Rough;
+            p.op.depthOfCut = 1.23456789; p.op.pitch = 25.4 / 11.5;
+            s.processes = {p};
+        });
+        const int f = doc.state().sketch.items.front().feature() ? doc.state().sketch.items.front().id : doc.state().sketch.items.front().links[0];
+        w->viewer()->select(doc.state().sketch.connected(f).features);
+        QVERIFY(w->markers());
+        const Markers whole = *w->markers();
+        w->openProcess(1);
+        w->processPalette()->close();
+        QVERIFY(doc.undoText() == "part");
+        QCOMPARE(doc.state().processes[0].op.depthOfCut, 1.23456789);
+        const QString file = dir.filePath("Aksel 12.5.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QVERIFY(w->moveMarker(true, -12).isEmpty());
+        QVERIFY(distance(w->markers()->b, whole.b) > 5);
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(w->viewer()->selection().empty());
+        w->viewer()->select(doc.state().sketch.connected(f).features);
+        QVERIFY(w->markers());
+        QVERIFY(distance(w->markers()->b, whole.b) < 1e-6);
+        // An operation without its tool would else be cut with another one.
+        doc.edit("operation", [](State& s) { Operation o; o.process = Process::Rough; o.tile = 1; o.toolId = 0; s.operations = {o}; });
+        QCOMPARE(doc.save(file), QString());
+        QFile in(file);
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(in.readAll()).object();
+        in.close();
+        root["tools"] = QJsonArray();
+        QFile out(file);
+        QVERIFY(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        out.write(QJsonDocument(root).toJson());
+        out.close();
+        QVERIFY(!doc.load(file).isEmpty());
+    }
     // Stand in a number field, hold Alt, and click the model.
     void numbersFromTheModel() {
         doc.edit("shaft", [](State& s) { s.addBody("Aksel", *cad::revolve({{line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70), line(-60, 70, -60, 0), line(-60, 0, 0, 0)}})); });
@@ -2282,7 +2321,7 @@ private slots:
         });
         w->waitForPaths();
         QVERIFY2(w->totalText().contains(QRegularExpression("\\d")), qPrintable(w->totalText()));
-        const int before = w->viewer()->chuckParts();
+        const auto before = w->viewer()->chuckParts();
         QVERIFY(before > 0);
         w->setPlayback(w->playbackLength() / 2);
         w->simPalette()->close();

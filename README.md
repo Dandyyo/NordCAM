@@ -22,6 +22,9 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 - **Simulation**: material removal in 3D, with threads as real helices. The simulated stock can be turned into a model.
 - **Collision checks**: insert and holder against the stock, chuck and jaws. An operation that hits something turns red.
 - **Two spindles**: a stock, chuck and jaws for each, and part transfer between them.
+- **Millimetres or inches**: for the document, and for each tool.
+- **Library**: tools, and operations with their tools, in files that can be shared between computers.
+- **Job report**: setup, tools, operations and times, to print or save as PDF.
 - **Post processors as text files**: templates that look like the finished code, with Lua where more is needed.
 
 | Toolpaths on a model | Tool dialog |

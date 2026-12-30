@@ -849,12 +849,12 @@ void GeometryUi::build() {
                 Gear g{in["pressure"], in["pitch"], static_cast<int>(in["teeth"]), in["add"], in["ded"], in["tip"], in["root"], in["width"], in["inside"] != 0};
                 const auto t = gearTooth(g, 0.002);
                 if (!t) return coreText(t.error());
-                Polyline all;
+                Polyline teeth;
                 const int n = in["one"] != 0 ? 1 : g.teeth;
                 // Clockwise from the top, so each tooth starts where the last one ended.
-                for (int i = 0; i < n; ++i) { const double a = -2 * kPi * i / g.teeth; for (const Point p : *t) { const Point q = in.points[0] + Point{p.z * std::cos(a) - p.x * std::sin(a), p.z * std::sin(a) + p.x * std::cos(a)}; if (all.empty() || distance(all.back(), q) > 1e-6) all.push_back(q); } }
-                if (n > 1) all.back() = all.front();
-                return edit(tr("Gear"), [&](State& s) { s.pen().curve(all); return QString(); });
+                for (int i = 0; i < n; ++i) { const double a = -2 * kPi * i / g.teeth; for (const Point p : *t) { const Point q = in.points[0] + Point{p.z * std::cos(a) - p.x * std::sin(a), p.z * std::sin(a) + p.x * std::cos(a)}; if (teeth.empty() || distance(teeth.back(), q) > 1e-6) teeth.push_back(q); } }
+                if (n > 1) teeth.back() = teeth.front();
+                return edit(tr("Gear"), [&](State& s) { s.pen().curve(teeth); return QString(); });
             }});
         }},
         {"s_cam", tr("Cam"), tr("A rise or fall between two radii with a chosen motion."), [this] {
@@ -1095,6 +1095,7 @@ void ExpertPalette::edited(int r, int c) {
     const QString t = table_->item(r, c)->text().trimmed().replace(',', '.');
     bool ok = false;
     double v = t.toDouble(&ok);
+    ok = ok && std::isfinite(v);
     if (!t.isEmpty() && !ok) { fill(); prompt_->setText(tr("Type a number.")); return; }
     if (c != cAngle) v = typedLength(v);
     if (c == cEpV || c == cLpV) v /= doc_.state().vScale();
@@ -1160,6 +1161,8 @@ bool ExpertPalette::finish() {
     return true;
 }
 bool ExpertPalette::eventFilter(QObject* o, QEvent* e) {
+    // A number typed in the table is not the key of a button in the geometry palette.
+    if (o == table_ && e->type() == QEvent::ShortcutOverride) if (const auto* k = static_cast<QKeyEvent*>(e); !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && !k->text().isEmpty() && k->text().at(0).isPrint()) { e->accept(); return true; }
     if (o == table_ && e->type() == QEvent::KeyPress) {
         const auto* k = static_cast<QKeyEvent*>(e);
         if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) { keyPressEvent(static_cast<QKeyEvent*>(e)); return true; }

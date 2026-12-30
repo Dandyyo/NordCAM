@@ -1,6 +1,7 @@
 #include "core/simulate.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
+#include <tuple>
 
 namespace nc {
 
@@ -384,6 +385,11 @@ std::optional<double> holeFor(const Tool& tool, const Toolpath& path, const Regi
     }
     return x ? std::optional(2 * *x) : std::nullopt;
 }
+// The same place in the magazine, but not the same cutting edge. One tool held at two angles is no mistake.
+bool mixedUp(const Tool& a, const Tool& b) {
+    const auto edge = [](const Tool& t) { return std::tuple(t.kind, t.noseRadius, t.kind == ToolKind::Drill ? 0 : t.tipAngle, t.groove() ? t.width : 0, t.kind == ToolKind::Drill ? t.diameter : 0); };
+    return a.number == b.number && a.suffix == b.suffix && edge(a) != edge(b);
+}
 } // namespace
 std::vector<OperationResult> calculate(const Job& job) {
     std::vector<OperationResult> out;
@@ -412,6 +418,7 @@ std::vector<OperationResult> calculate(const Job& job) {
     };
     // Between a transfer that keeps both chucks closed and the cut-off: the operation number of the transfer.
     std::optional<std::size_t> together;
+    std::vector<const Tool*> called;
     // Without a transfer in the program, and without a stock of its own on the second spindle, the part is moved by hand.
     const bool transfers = std::ranges::find(job.operations, Process::Transfer, &Operation::process) != job.operations.end();
     for (const Operation& op : job.operations) {
@@ -428,6 +435,10 @@ std::vector<OperationResult> calculate(const Job& job) {
         if (!op.shape.empty()) { w.part = op.shape; w.arcs = op.shapeArcs; }
         const Tool* tool = findTool(job, op);
         r.before = w;
+        if (tool && usesTool(op.process)) {
+            if (std::ranges::any_of(called, [&](const Tool* t) { return mixedUp(*t, *tool); })) r.problems.emplace_back("Another tool in the program has the same number and suffix, and the machine cannot tell them apart.");
+            if (std::ranges::find(called, tool) == called.end()) called.push_back(tool);
+        }
         r.stockAfter = w.stock;
         r.threadsBefore = r.threadsAfter = here.threads;
         for (const std::size_t s : {side, other}) if (!held[s]) grab(s);

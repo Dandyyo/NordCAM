@@ -105,10 +105,10 @@ TEST(CutShape, OpenOutlinesWorkFromBareGeometry) {
     j.partLength = 80;
     j.work.stock = stock;
     Tool out, in;
-    in.kind = ToolKind::Inside;
+    in.kind = ToolKind::Inside; in.number = 2;
     Tool drill;
     drill.kind = ToolKind::Drill;
-    drill.diameter = 25;
+    drill.diameter = 25; drill.number = 3;
     j.tools = {out, in, drill};
     Operation od, d, id;
     od.shape = c->region; od.limits.zEnd = -30;

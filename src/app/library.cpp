@@ -348,9 +348,10 @@ void Library::menu(Kind k, QPoint at) {
         fill(k, n);
     });
     m.addAction(tr("Make a copy to share…"), this, [this, k, name] {
-        const QString f = QFileDialog::getSaveFileName(this, tr("Make a copy to share"), QSettings().value("folder", QDir::homePath()).toString() + "/" + name + ending(k), filter(k));
+        QString f = QFileDialog::getSaveFileName(this, tr("Make a copy to share"), QSettings().value("folder", QDir::homePath()).toString() + "/" + name + ending(k), filter(k));
         if (f.isEmpty() || QFileInfo(f) == QFileInfo(file(k, name))) return;
-        QFile::remove(f); // the dialog has asked already
+        if (!f.endsWith(ending(k), Qt::CaseInsensitive)) f += ending(k); // and then nothing is replaced
+        else QFile::remove(f); // the dialog has asked already
         if (!QFile::copy(file(k, name), f)) report(tr("The file could not be copied."));
     })->setEnabled(!name.isEmpty());
     m.addSeparator();

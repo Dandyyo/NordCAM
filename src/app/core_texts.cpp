@@ -192,6 +192,7 @@
     QT_TRANSLATE_NOOP("Core", "The chuck is not in the machine definition (MDD)."),
     QT_TRANSLATE_NOOP("Core", "The machine has only one spindle (MDD)."),
     QT_TRANSLATE_NOOP("Core", "The part is not in this spindle here."),
+    QT_TRANSLATE_NOOP("Core", "Another tool in the program has the same number and suffix, and the machine cannot tell them apart."),
     QT_TRANSLATE_NOOP("Core", "The workgroup has geometry at both spindles."),
     QT_TRANSLATE_NOOP("Core", "The shape is at the second spindle. Choose that spindle in the process."),
     QT_TRANSLATE_NOOP("Core", "There is already a part in the spindle that receives. Turn off its own stock in the document."),

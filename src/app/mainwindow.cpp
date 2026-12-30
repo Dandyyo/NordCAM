@@ -66,7 +66,6 @@ bool backwards(const std::vector<Tool>& tools, const Operation& o) {
     return o.process == Process::Groove || (o.process == Process::Contour && groove) ? o.grooveReverse : o.reverse;
 }
 bool cutsShape(Process p) { return p == Process::Rough || p == Process::Contour || p == Process::Groove; }
-// Minutes as a clock would say them.
 int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter)))); }
 // Settings that follow from the tool a process gets.
 void fitTool(Operation& o, const Tool& t) {
@@ -91,6 +90,16 @@ std::optional<Box> threadSpan(const Profile& shape, const Operation& o) {
         if (const double q = away * 1e4 - b.zMax; q < score) { score = q; best = b; }
     }
     return best ? best : bounds({toPolyline(shape, 0.01)});
+}
+// A part can be called "Shaft 12/5", but a file cannot.
+QString fileName(QString name) { return name.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-"); }
+// The name with the ending of the kind that is chosen, unless it has one of the endings already. "Shaft 12.5" has none.
+QString withEnding(const QString& file, const QString& filters, const QString& chosen) {
+    static const QRegularExpression ending(R"(\*(\.\w+))");
+    for (auto i = ending.globalMatch(filters); i.hasNext();) if (file.endsWith(i.next().captured(1), Qt::CaseInsensitive)) return file;
+    if (filters.contains("(*)")) return file;
+    const QString own = ending.match(chosen).captured(1);
+    return file + (own.isEmpty() ? ending.match(filters).captured(1) : own);
 }
 QString shortText(const QString& file) {
     QFile f(file);
@@ -190,12 +199,14 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(viewer_, &Viewer::filesDropped, this, [this](const QStringList& files) { for (const QString& f : files) if (!f.endsWith(".ncam", Qt::CaseInsensitive) || confirmDiscard()) openPath(f); });
     connect(&doc_, &Document::changed, this, &MainWindow::refresh);
     connect(&watcher_, &QFutureWatcherBase::finished, this, [this] {
+        waiting_ = false;
         if (again_) { again_ = false; recalculate(true); return; }
         results_ = watcher_.result();
         showResults();
     });
     timer_.setInterval(33);
     connect(&timer_, &QTimer::timeout, this, [this] {
+        if (waiting_) return; // the operations have changed, and their paths are on the way
         // The slider is a multiple of the time the machine takes.
         double left = timer_.interval() / 60000.0 * playSpeed();
         while (left > 0 && played_ < slider_->maximum()) {
@@ -246,7 +257,11 @@ void MainWindow::error(const QString& text) { if (!text.isEmpty()) QMessageBox::
 QString MainWindow::askFile(bool save, const QString& title, const QString& filter, const QString& name) {
     QSettings s;
     const QString dir = s.value("folder", QDir::homePath()).toString();
-    const QString f = save ? QFileDialog::getSaveFileName(this, title, dir + "/" + name, filter) : QFileDialog::getOpenFileName(this, title, dir, filter);
+    QString used, f = save ? QFileDialog::getSaveFileName(this, title, dir + "/" + fileName(name), filter, &used) : QFileDialog::getOpenFileName(this, title, dir, filter);
+    if (save && !f.isEmpty()) if (const QString full = withEnding(f, filter, used); full != f) {
+        if (QFile::exists(full) && QMessageBox::question(this, "NordCAM", tr("%1 exists already. Replace it?").arg(QDir::toNativeSeparators(full))) != QMessageBox::Yes) return {};
+        f = full;
+    }
     if (!f.isEmpty()) s.setValue("folder", QFileInfo(f).path());
     return f;
 }
@@ -517,7 +532,7 @@ void MainWindow::buildPost() {
         if (!on) return;
         commitForms();
         postChoice_->setCurrentText(doc_.state().setup.post);
-        if (postFile_->text().isEmpty()) postFile_->setText((doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + doc_.state().setup.name + ".EIA");
+        if (postFile_->text().isEmpty()) postFile_->setText((doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + fileName(doc_.state().setup.name + ".EIA"));
         postSend_->setEnabled(!QSettings().value("sendFolder").toString().isEmpty());
     });
 }
@@ -647,7 +662,7 @@ void MainWindow::buildMenus() {
     panel("cam", tr("Machining"), tr("The machining functions that are dragged to the process list."), cam_, false);
     panel("sim", tr("Simulation"), tr("Runs the operations on the stock."), sim_, false, [this] { sim_->open(); showPlayback(); });
     panel("post", tr("Post"), tr("Writes the program for the machine."), post_, false);
-    auto* report = panel("report", tr("Report"), tr("The job report for the one at the machine: job, stock, jaws, tools, operations and times. Print it or save it as a PDF."), report_, false, [this] { commitForms(); report_->open(); });
+    panel("report", tr("Report"), tr("The job report for the one at the machine: job, stock, jaws, tools, operations and times. Print it or save it as a PDF."), report_, false, [this] { commitForms(); report_->open(); });
     panel("library", tr("Library"), tr("Saved tools and operations. They are files, so they can be shared with other computers."), library_, false);
     bar_->addSeparator();
     panel("view", tr("View"), tr("Directions to look from, and what a click selects."), view_, false);
@@ -709,6 +724,7 @@ void MainWindow::buildMenus() {
     paths_ = check(tr("Show toolpaths"), true, [this] { showResults(); });
     for (const auto& [name, id, b] : {std::tuple{tr("Only one spindle"), "oneSpindle", oneSpindle_}, {tr("Spindles close together"), "closeSpindles", close_}}) {
         auto* a = check(name, b->isChecked(), [b](bool on) { b->setChecked(on); });
+        a->setWhatsThis(b->whatsThis());
         a->setObjectName(id);
         connect(b, &QToolButton::toggled, a, &QAction::setChecked);
     }
@@ -849,9 +865,8 @@ void MainWindow::closeEvent(QCloseEvent* e) { if (!confirmDiscard()) e->ignore()
 // ---- Files --------------------------------------------------------------------
 void MainWindow::newPart() {
     if (!confirmDiscard()) return;
-    QString f = askFile(true, tr("Name and place of the new part"), partFilter(), tr("New part") + ".ncam");
+    const QString f = askFile(true, tr("Name and place of the new part"), partFilter(), tr("New part") + ".ncam");
     if (f.isEmpty()) return;
-    if (QFileInfo(f).suffix().isEmpty()) f += ".ncam";
     doc_.begin(defaultsFile());
     doc_.edit(tr("New part"), [&](State& s) { s.setup.name = QFileInfo(f).completeBaseName(); });
     if (const QString e = doc_.save(f); !e.isEmpty()) return error(e);
@@ -879,7 +894,6 @@ bool MainWindow::save(bool as) {
     QString f = doc_.path;
     if (as || f.isEmpty()) f = askFile(true, tr("Save"), partFilter(), doc_.state().setup.name + ".ncam");
     if (f.isEmpty()) return false;
-    if (QFileInfo(f).suffix().isEmpty()) f += ".ncam";
     if (const QString e = doc_.save(f); !e.isEmpty()) { error(e); return false; }
     return true;
 }
@@ -897,8 +911,6 @@ void MainWindow::saveCopy() {
 void MainWindow::openPath(const QString& f) {
     if (!f.endsWith(".ncam", Qt::CaseInsensitive)) { importModel(f); return; }
     if (const QString e = doc_.load(f); !e.isEmpty()) return error(e);
-    postFile_->clear();
-    operations_->setInsertAt(0);
     viewer_->fitAll();
 }
 bool MainWindow::importModel(const QString& f) {
@@ -952,6 +964,14 @@ template <class T> void fill(Open<T>& o, Sheet<T> sheet, const T& value, int til
 
 // ---- Keeping everything up to date ----------------------------------------------
 void MainWindow::refresh() {
+    if (opened_ != doc_.opened) { // nothing of the part that was here before stays behind
+        opened_ = doc_.opened;
+        for (auto& m : marked_) m.reset();
+        operations_->setInsertAt(0);
+        postFile_->clear();
+        postText_->clear();
+        viewer_->clearSelection();
+    }
     undo_->setEnabled(doc_.canUndo());
     redo_->setEnabled(doc_.canRedo());
     undo_->setText(tr("Undo") + (doc_.canUndo() ? ": " + doc_.undoText() : QString()));
@@ -1005,7 +1025,7 @@ void MainWindow::refreshTiles() {
         i.extra = !o.textBefore.empty() || !o.textAfter.empty() || o.stop > 0;
         i.markers = !o.features.empty() || o.model;
         const std::size_t k = t.size();
-        if (k < results_.size() && !watcher_.isRunning()) {
+        if (k < results_.size() && !waiting_) {
             const auto& r = results_[k];
             QStringList tips;
             if (!r.error.empty()) tips << coreText(r.error);
@@ -1025,7 +1045,7 @@ void MainWindow::refreshTiles() {
 }
 std::optional<MainWindow::Times> MainWindow::times() const {
     const State& s = doc_.state();
-    if (s.operations.empty() || results_.size() != s.operations.size() || job_.operations.size() != results_.size() || watcher_.isRunning()) return {};
+    if (s.operations.empty() || results_.size() != s.operations.size() || job_.operations.size() != results_.size() || waiting_) return {};
     Times t;
     const Tool* last = nullptr;
     for (std::size_t i = 0; i < results_.size(); ++i) {
@@ -1173,9 +1193,12 @@ void MainWindow::commitForms() {
     }
     if (process_.palette->isVisible() && processAt(process_.tile) >= 0) {
         const Operation n = process_.sheet.read();
-        if (!(n == process_.shown)) {
+        const State& s = doc_.state();
+        // The tool that the form shows is the one it gets, also when it had none.
+        const bool given = !s.processes[static_cast<std::size_t>(processAt(process_.tile))].hasTool && usesTool(n.process) && n.toolId < static_cast<int>(s.tools.size()) && toolFits(n.process, s.tools[static_cast<std::size_t>(n.toolId)]);
+        if (given || !(n == process_.shown)) {
             process_.shown = n;
-            doc_.edit(tr("Process"), [&](State& s) { ProcessTile& p = s.processes[static_cast<std::size_t>(processAt(process_.tile))]; p.op = n; p.hasTool = usesTool(n.process); });
+            doc_.edit(tr("Process"), [&](State& to) { ProcessTile& p = to.processes[static_cast<std::size_t>(processAt(process_.tile))]; p.op = n; p.hasTool = usesTool(n.process); });
         }
     }
     if (machineForm_.palette->isVisible()) {
@@ -1689,7 +1712,7 @@ void MainWindow::groupMenu(const QString& name, int tile, QPoint at) {
         ask(tr("Rename the process group"), {{Field::Text, "name", tr("Name"), 0, {}, name}}, [=, this](const Input& in) {
             const QString to = in.text("name").trimmed();
             if (to == name) return QString();
-            if (to.isEmpty() || to.startsWith('.') || to.contains(QRegularExpression(R"([/\\:*?"<>|])")) || !QFile::rename(file, groupFolder() + "/" + to + ".ncamproc")) return tr("The group cannot have this name.");
+            if (to.isEmpty() || to.startsWith('.') || to.endsWith('.') || to.contains(QRegularExpression(R"([/\\:*?"<>|])")) || !QFile::rename(file, groupFolder() + "/" + to + ".ncamproc")) return tr("The group cannot have this name.");
             QMetaObject::invokeMethod(this, again, Qt::QueuedConnection);
             return QString();
         });
@@ -2283,9 +2306,9 @@ void MainWindow::recalculate(bool force) {
     Job next = doc_.state().job();
     next.machine = machine_;
     if (!force && calculated_ && next == job_) { again_ = false; return; }
-    if (watcher_.isRunning()) { again_ = true; return; } // one at a time; the newest state wins
+    if (waiting_) { again_ = true; return; } // one at a time; the newest state wins
     job_ = std::move(next);
-    calculated_ = true;
+    calculated_ = waiting_ = true;
     watcher_.setFuture(QtConcurrent::run([job = job_] {
         try { return calculate(job); }
         catch (const std::exception& e) { std::vector<OperationResult> r(job.operations.size()); for (auto& o : r) o.error = e.what(); return r; }
@@ -2293,11 +2316,11 @@ void MainWindow::recalculate(bool force) {
 }
 void MainWindow::waitForPaths() {
     commitForms();
-    while (watcher_.isRunning() || again_) { watcher_.waitForFinished(); QCoreApplication::processEvents(); }
+    while (waiting_) { watcher_.waitForFinished(); QCoreApplication::processEvents(); }
     QCoreApplication::processEvents();
 }
 void MainWindow::showResults() {
-    if (watcher_.isRunning()) return;
+    if (waiting_) return;
     refreshTiles();
     for (Manager* m : {operationManager_, toolManager_}) m->refresh();
     { const QSignalBlocker block(slider_); slider_->setRange(0, playbackLength()); }
@@ -2355,6 +2378,7 @@ void MainWindow::showSetting() {
     viewer_->showStockOutlines(stocks, doc_.state().turnLength(true));
 }
 void MainWindow::showPlayback() {
+    if (waiting_) return; // it is shown when the paths are there
     const State& s = doc_.state();
     const double home = s.turnLength(true); // where the second spindle is
     std::array<Region, 2> stocks{job_.work.stock, job_.second.stock};

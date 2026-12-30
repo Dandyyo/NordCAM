@@ -473,6 +473,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
         const auto nearest = [](QComboBox* box, double v) { int best = -1; for (int i = 0; i < box->count(); ++i) if (best < 0 || std::abs(box->itemData(i).toDouble() - v) < std::abs(box->itemData(best).toDouble() - v)) best = i; return best; };
         size->setCurrentIndex(nearest(size, t.inscribed));
         size->setEnabled(s);
+        for (int i = 0; i < thickness->count(); ++i) thickness->setItemText(i, QString(insertThicknesses()[static_cast<std::size_t>(i)].code) + "  " + len(thickness->itemData(i).toDouble(), t.inch) + (t.inch ? " in" : " mm"));
         thickness->setCurrentIndex(nearest(thickness, t.thickness));
         clearance->setCurrentIndex(std::max(0, clearance->findData(QString::fromStdString(t.insertType.substr(0, 1)))));
         const int r = nearest(radius, t.noseRadius);

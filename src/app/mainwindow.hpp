@@ -243,5 +243,7 @@ private:
     struct SimAt { int operation{-1}; double moves{0}; nc::Region stock; nc::Threads threads; } simAt_;
     nc::Threads shownThreads_;
     nc::Region shownStock_;             // from the simulation, in the frame it was made
+    bool waiting_{false};               // for the paths of job_: the results are still those of the one before
+    int opened_{0};
     bool again_{false}, shownSub_{false};
 };

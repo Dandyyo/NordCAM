@@ -779,6 +779,22 @@ TEST(Tools, LifeInParts) {
     EXPECT_GT(sum, 0);
     EXPECT_NEAR(sum, all, 1e-9);
 }
+TEST(Tools, SameNumberForTwoTools) {
+    Job j = shaftJob();
+    ASSERT_GE(j.operations.size(), 2u);
+    Tool other = j.tools[static_cast<std::size_t>(j.operations[0].toolId)];
+    j.operations.resize(2);
+    j.operations[1] = j.operations[0];
+    j.operations[1].toolId = static_cast<int>(j.tools.size());
+    const auto told = [](const OperationResult& r) { return std::ranges::any_of(r.problems, [](const std::string& p) { return p.starts_with("Another tool in the program has the same number"); }); };
+    other.bAxis += 45; // the same tool at another angle
+    j.tools.push_back(other);
+    EXPECT_FALSE(told(calculate(j)[1]));
+    j.tools.back().noseRadius += 0.4;
+    EXPECT_TRUE(told(calculate(j)[1]));
+    j.tools.back().suffix += 1;
+    EXPECT_FALSE(told(calculate(j)[1]));
+}
 TEST(Holder, SmallestHoleForABar) {
     Tool bar;
     bar.kind = ToolKind::Inside;
