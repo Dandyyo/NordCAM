@@ -127,7 +127,10 @@ struct Job {
     Machine machine;
     std::array<Chucking, 2> chucking; // main and second spindle
     Home home;
-    Workpiece work;
+    Workpiece work;             // on the main spindle
+    // What is on the second spindle from the start, seen from there. Without a stock it gets the part from the main spindle.
+    Workpiece second;
+    double secondLength{100.0};
     std::vector<Tool> tools;
     std::vector<Operation> operations;
     friend bool operator==(const Job&, const Job&) = default;

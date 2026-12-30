@@ -136,21 +136,22 @@ TEST(Chuck, TheOtherSpindleIsAtItsDistance) {
     const auto r = calculate(j);
     const Held &a = r[0].held[0], &b = r[0].held[1];
     ASSERT_TRUE(a.on && b.on);
-    EXPECT_NEAR(-(b.back() + j.partLength) - a.back(), 1500, 1e-6);
+    // Seen from the main spindle, a point at the second one is at secondOrigin - z.
+    EXPECT_NEAR(secondOrigin(j) - b.back() - a.back(), 1500, 1e-6);
     j.machine.spindleDistance = 400;
     EXPECT_TRUE(has(calculate(j)[0], "The workpiece does not fit between the spindles."));
 }
 TEST(Transfer, PositionFollowsTheChucks) {
     Job j = job();
     // Main: nose at -270. Second: the front end goes 20 mm in, so its nose is at -20 + 42 + 100 = 122.
-    const auto w = transferPosition(j, j.work.stock, Side::Main);
+    const auto w = transferPosition(j, j.work.stock, Side::Main, j.partLength);
     ASSERT_TRUE(w) << w.error();
     EXPECT_NEAR(*w, 122 + 270 - 1500 + kTransferClearance, 1e-6);
     j.chucking[1].on = false;
-    EXPECT_FALSE(transferPosition(j, j.work.stock, Side::Main));
+    EXPECT_FALSE(transferPosition(j, j.work.stock, Side::Main, j.partLength));
     j = job();
     j.chucking[0].front = -10; // nothing is left for the second spindle
-    EXPECT_FALSE(transferPosition(j, j.work.stock, Side::Main));
+    EXPECT_FALSE(transferPosition(j, j.work.stock, Side::Main, j.partLength));
 }
 TEST(Transfer, ProgramBothWays) {
     Job j = job();
@@ -167,13 +168,52 @@ TEST(Transfer, ProgramBothWays) {
     const auto r = calculate(j);
     for (const auto& x : r) { EXPECT_TRUE(x.error.empty()) << x.error; EXPECT_FALSE(has(x, "The part is not in this spindle here.")); }
     const std::string t = program(j);
-    EXPECT_NE(t.find("( MAIN SPINDLE TO 2ND SPINDLE )\nG90G94G97G40G80\nG0G53X0.Y0.\nG53Z0.\nM902\nM302\nM306\nM540\nG0G53W-1100.5\nM508\nG91G31W-2.F50.\nG90\n"
-                     "M202\nM509\nM541\nM307\nM206\nM302\nG0G53W0.\nM1\n"), std::string::npos) << t;
-    EXPECT_NE(t.find("( 2ND SPINDLE TO MAIN SPINDLE )\nG90G94G97G40G80\nG0G53X0.Y0.\nG53Z0.\nM902\nM302\nM200\nG0C30.\nM300\nG110C2\nG0C-15.\nG111\nM206\nM540\nG0G53W-1100.\n"
-                     "#3030=70\nM508\nG91G31W-12.F50.\nG90\nM302\nM509\nM541\nM207\nM306\nM202\nG0G53W0.\nM1\n"), std::string::npos) << t;
+    EXPECT_NE(t.find("( MAIN SPINDLE TO 2ND SPINDLE )\nG90G94G97G40G80\nG0G53X0.Y0.\nG53Z0.\nM901\nM302\nM306\nM540\nG0G53W-1100.5\nM508\nG91G31W-2.F50.\nG90\n"
+                     "M202\nM509\nM541\nM307\nM206\nM902\nM302\nG0G53W0.\nM1\n"), std::string::npos) << t;
+    EXPECT_NE(t.find("( 2ND SPINDLE TO MAIN SPINDLE )\nG90G94G97G40G80\nG0G53X0.Y0.\nG53Z0.\nM902\nM302\nM200\nG0C30.\nM300\nG0U-15.\nM206\nM540\nG0G53W-1100.\n"
+                     "#3030=70\nM508\nG91G31W-12.F50.\nG90\nM302\nM509\nM541\nM207\nM306\nM901\nM202\nG0G53W0.\nM1\n"), std::string::npos) << t;
     EXPECT_NE(t.find("( MAIN SPINDLE: 12 INCH CHUCK, SOFT JAWS )\n( 2ND SPINDLE: 10 INCH CHUCK, SOFT JAWS )\n"), std::string::npos) << t;
     // The spindle stops before the chuck opens.
     EXPECT_LT(t.find("M205"), t.find("M306"));
+}
+// The whole part goes over, with what is left of the stock, and is the stock there.
+TEST(Transfer, TheWholePartIsTheStockOnTheOtherSpindle) {
+    Job j = job();
+    Operation back = j.operations[0];
+    back.side = Side::Sub;
+    back.limits.zEnd = -20;
+    j.operations = {j.operations[0], transfer(Side::Main, -1100), back, transfer(Side::Sub, -1100)};
+    const auto r = calculate(j);
+    for (const auto& x : r) ASSERT_TRUE(x.error.empty()) << x.error;
+    EXPECT_FALSE(r[0].stocks[0].empty());
+    EXPECT_TRUE(r[0].stocks[1].empty());
+    EXPECT_TRUE(r[1].stocks[0].empty());
+    EXPECT_NEAR(area(r[1].stocks[1]), area(r[0].stocks[0]), 1e-6);
+    EXPECT_NEAR(bounds(r[1].stocks[1])->zMax, 30, 1e-6); // what was in the main chuck stands out in front
+    EXPECT_NEAR(area(r[2].before.stock), area(r[0].stocks[0]), 1e-6);
+    EXPECT_LT(area(r[2].stocks[1]), area(r[1].stocks[1]) - 1);
+    EXPECT_NEAR(area(r[3].stocks[0]), area(r[2].stocks[1]), 1e-6);
+    EXPECT_TRUE(r[3].stocks[1].empty());
+}
+// With a stock of its own the second spindle has nothing to do with the main one.
+TEST(Spindles, WorkOnTheirOwn) {
+    Job j = job();
+    j.second.stock = cylinderStock(60, 80, 0, 2, 20);
+    j.secondLength = 60;
+    j.second.part = cylinderStock(60, 70, 0, 0, 0);
+    Operation other = j.operations[0];
+    other.side = Side::Sub;
+    other.limits.zEnd = -30;
+    j.operations = {other, j.operations[0]};
+    const auto r = calculate(j);
+    for (const auto& x : r) { ASSERT_TRUE(x.error.empty()) << x.error; EXPECT_FALSE(has(x, "The part is not in this spindle here.")); }
+    EXPECT_NEAR(area(r[0].before.stock), 82 * 40, 1e-6);
+    EXPECT_NEAR(area(r[1].before.stock), 130 * 30, 1e-6);
+    EXPECT_NEAR(area(r[0].stocks[0]), 130 * 30, 1e-6);
+    EXPECT_NEAR(area(r[1].stocks[1]), area(r[0].stocks[1]), 1e-6);
+    // There is no room for a second part.
+    j.operations = {transfer(Side::Main, -1100)};
+    EXPECT_FALSE(calculate(j)[0].error.empty());
 }
 TEST(Transfer, MistakesAreCaught) {
     Job j = job();
@@ -216,7 +256,7 @@ TEST(Post, HomePositionIsChosenPerAxis) {
     EXPECT_EQ(count, 2u) << t; // at the start, and after the tool
     // The second spindle needs the whole way free, whatever the home position is.
     j.operations = {transfer(Side::Main, -900)};
-    EXPECT_NE(program(j).find("G40G80\nG0G53X0.Y0.\nG53Z0.\nM902"), std::string::npos);
+    EXPECT_NE(program(j).find("G40G80\nG0G53X0.Y0.\nG53Z0.\nM901"), std::string::npos);
 }
 // docs/postprosessor.md is the manual of the post. Whatever a post can use has to be in it.
 TEST(Post, EverythingIsInTheManual) {

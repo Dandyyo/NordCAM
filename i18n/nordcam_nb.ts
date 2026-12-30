@@ -4,17 +4,17 @@
 <context>
     <name>BodyBag</name>
     <message>
-        <location filename="../src/app/panels.cpp" line="456"/>
+        <location filename="../src/app/panels.cpp" line="474"/>
         <source>Body bag</source>
         <translation>Body bag</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="460"/>
+        <location filename="../src/app/panels.cpp" line="478"/>
         <source>&lt;b&gt;Body bag&lt;/b&gt;&lt;br&gt;Models that are put away from the workspace. Double-click to take one out again. A double-click on a model in the workspace puts it here.</source>
         <translation>&lt;b&gt;Body bag&lt;/b&gt;&lt;br&gt;Modeller som er lagt bort fra arbeidsområdet. Dobbeltklikk for å ta en fram igjen. Et dobbeltklikk på en modell i arbeidsområdet legger den hit.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="464"/>
+        <location filename="../src/app/panels.cpp" line="482"/>
         <source>Take out of the bag</source>
         <translation>Ta fram igjen</translation>
     </message>
@@ -1101,26 +1101,41 @@
     </message>
     <message>
         <location filename="../src/app/core_texts.cpp" line="183"/>
+        <source>The workgroup has geometry at both spindles.</source>
+        <translation>Arbeidsgruppen har geometri ved begge spindlene.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="184"/>
+        <source>The shape is at the second spindle. Choose that spindle in the process.</source>
+        <translation>Formen ligger ved motspindelen. Velg den spindelen i prosessen.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="185"/>
+        <source>There is already a part in the spindle that receives. Turn off its own stock in the document.</source>
+        <translation>Det står alt en del i spindelen som tar imot. Slå av det egne emnet der i dokumentet.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="186"/>
         <source>The pressing distance and feed must be positive.</source>
         <translation>Pressavstanden og pressmatingen må være positive.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="184"/>
+        <location filename="../src/app/core_texts.cpp" line="187"/>
         <source>The tool hits the chuck or the jaws.</source>
         <translation>Verktøyet treffer chucken eller bakkene.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="185"/>
+        <location filename="../src/app/core_texts.cpp" line="188"/>
         <source>The tool holder hits the chuck or the jaws.</source>
         <translation>Verktøyholderen treffer chucken eller bakkene.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="186"/>
+        <location filename="../src/app/core_texts.cpp" line="189"/>
         <source>The workpiece does not fit between the spindles.</source>
         <translation>Emnet får ikke plass mellom spindlene.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="187"/>
+        <location filename="../src/app/core_texts.cpp" line="190"/>
         <source>There is no room for both chucks on the workpiece.</source>
         <translation>Det er ikke plass til begge chuckene på emnet.</translation>
     </message>
@@ -1128,314 +1143,329 @@
 <context>
     <name>CsPanel</name>
     <message>
-        <location filename="../src/app/panels.cpp" line="345"/>
+        <location filename="../src/app/panels.cpp" line="354"/>
         <source>Coordinate systems</source>
         <translation>Koordinatsystemer</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="347"/>
+        <location filename="../src/app/panels.cpp" line="356"/>
         <source>No.</source>
         <translation>Nr.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="347"/>
-        <location filename="../src/app/panels.cpp" line="426"/>
+        <location filename="../src/app/panels.cpp" line="356"/>
+        <location filename="../src/app/panels.cpp" line="437"/>
         <source>Name</source>
         <translation>Navn</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="347"/>
+        <location filename="../src/app/panels.cpp" line="356"/>
         <source>Spindle</source>
         <translation>Spindel</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="347"/>
+        <location filename="../src/app/panels.cpp" line="356"/>
         <source>Offset</source>
         <translation>Nullpunkt</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="349"/>
-        <location filename="../src/app/panels.cpp" line="452"/>
+        <location filename="../src/app/panels.cpp" line="358"/>
+        <location filename="../src/app/panels.cpp" line="470"/>
         <source>Coordinate system</source>
         <translation>Koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="353"/>
+        <location filename="../src/app/panels.cpp" line="362"/>
         <source>Lathe plane ZX</source>
         <translation>Dreieplan ZX</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="353"/>
+        <location filename="../src/app/panels.cpp" line="362"/>
         <source>Sets the current coordinate system to the lathe plane.</source>
         <translation>Setter gjeldende koordinatsystem til dreieplanet.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="353"/>
+        <location filename="../src/app/panels.cpp" line="362"/>
         <source>End face XY</source>
         <translation>Endeflate XY</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="353"/>
+        <location filename="../src/app/panels.cpp" line="362"/>
         <source>Sets the current coordinate system to the front face.</source>
         <translation>Setter gjeldende koordinatsystem til endeflaten foran.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="353"/>
+        <location filename="../src/app/panels.cpp" line="362"/>
         <source>From the side ZY</source>
         <translation>Fra siden ZY</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="353"/>
+        <location filename="../src/app/panels.cpp" line="362"/>
         <source>Sets the current coordinate system to the plane seen from above.</source>
         <translation>Setter gjeldende koordinatsystem til planet sett ovenfra.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="354"/>
+        <location filename="../src/app/panels.cpp" line="363"/>
         <source>From a flat face</source>
         <translation>Fra en plan flate</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="354"/>
+        <location filename="../src/app/panels.cpp" line="363"/>
         <source>Puts the current coordinate system on the selected face.</source>
         <translation>Legger gjeldende koordinatsystem på den valgte flaten.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="354"/>
+        <location filename="../src/app/panels.cpp" line="363"/>
         <source>From three points</source>
         <translation>Fra tre punkter</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="354"/>
+        <location filename="../src/app/panels.cpp" line="363"/>
         <source>Origin, a point along the horizontal axis, and a point towards the vertical axis.</source>
         <translation>Origo, et punkt langs den vannrette aksen og et punkt mot den loddrette aksen.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="355"/>
+        <location filename="../src/app/panels.cpp" line="364"/>
         <source>Move the origin</source>
         <translation>Flytt origo</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="355"/>
+        <location filename="../src/app/panels.cpp" line="364"/>
         <source>Moves the origin to the selected point.</source>
         <translation>Flytter origo til det valgte punktet.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="355"/>
+        <location filename="../src/app/panels.cpp" line="364"/>
         <source>Turn the depth axis</source>
         <translation>Snu dybdeaksen</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="355"/>
+        <location filename="../src/app/panels.cpp" line="364"/>
         <source>Turns the depth axis the other way.</source>
         <translation>Snur dybdeaksen motsatt vei.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="355"/>
+        <location filename="../src/app/panels.cpp" line="364"/>
         <source>By numbers</source>
         <translation>Med tall</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="355"/>
+        <location filename="../src/app/panels.cpp" line="364"/>
         <source>Origin, angles and distance by numbers.</source>
         <translation>Origo, vinkler og avstand med tall.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="368"/>
+        <location filename="../src/app/panels.cpp" line="377"/>
         <source>Current coordinate system</source>
         <translation>Gjeldende koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="374"/>
+        <location filename="../src/app/panels.cpp" line="383"/>
         <source>Rename…</source>
         <translation>Gi nytt navn…</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="375"/>
-        <location filename="../src/app/panels.cpp" line="394"/>
-        <location filename="../src/app/panels.cpp" line="420"/>
+        <location filename="../src/app/panels.cpp" line="384"/>
+        <location filename="../src/app/panels.cpp" line="405"/>
+        <location filename="../src/app/panels.cpp" line="431"/>
         <source>New CS</source>
         <translation>Nytt koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="376"/>
+        <location filename="../src/app/panels.cpp" line="385"/>
         <source>Look straight at it</source>
         <translation>Se rett på det</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="377"/>
+        <location filename="../src/app/panels.cpp" line="386"/>
         <source>Delete</source>
         <translation>Slett</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="389"/>
+        <location filename="../src/app/panels.cpp" line="399"/>
+        <location filename="../src/app/panels.cpp" line="400"/>
         <source>Main</source>
         <translation>Hoved</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="395"/>
-        <location filename="../src/app/panels.cpp" line="426"/>
-        <location filename="../src/app/panels.cpp" line="430"/>
+        <location filename="../src/app/panels.cpp" line="399"/>
+        <location filename="../src/app/panels.cpp" line="400"/>
+        <source>Sub</source>
+        <translation>Sub</translation>
+    </message>
+    <message>
+        <location filename="../src/app/panels.cpp" line="406"/>
+        <location filename="../src/app/panels.cpp" line="437"/>
+        <location filename="../src/app/panels.cpp" line="441"/>
         <source>New category</source>
         <translation>Ny kategori</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="403"/>
-        <source>The lathe plane cannot be deleted.</source>
-        <translation>Dreieplanet kan ikke slettes.</translation>
+        <location filename="../src/app/panels.cpp" line="414"/>
+        <source>The standard coordinate systems cannot be deleted.</source>
+        <translation>De faste koordinatsystemene kan ikke slettes.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="404"/>
+        <location filename="../src/app/panels.cpp" line="447"/>
+        <source>The standard coordinate systems of the spindles stay as they are. Make a new CS first.</source>
+        <translation>De faste koordinatsystemene til spindlene endres ikke. Lag et nytt koordinatsystem først.</translation>
+    </message>
+    <message>
+        <source>The lathe plane cannot be deleted.</source>
+        <translation type="vanished">Dreieplanet kan ikke slettes.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/panels.cpp" line="415"/>
         <source>The coordinate system has geometry in it.</source>
         <translation>Koordinatsystemet inneholder geometri.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="407"/>
+        <location filename="../src/app/panels.cpp" line="418"/>
         <source>Delete CS</source>
         <translation>Slett koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="426"/>
-        <location filename="../src/app/panels.cpp" line="430"/>
+        <location filename="../src/app/panels.cpp" line="437"/>
+        <location filename="../src/app/panels.cpp" line="441"/>
         <source>Rename</source>
         <translation>Gi nytt navn</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="428"/>
+        <location filename="../src/app/panels.cpp" line="439"/>
         <source>Type a name.</source>
         <translation>Skriv et navn.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="432"/>
+        <location filename="../src/app/panels.cpp" line="443"/>
         <source>The current coordinate system is put in the category.</source>
         <translation>Gjeldende koordinatsystem legges i kategorien.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="436"/>
         <source>The first coordinate system is always the lathe plane. Make a new CS first.</source>
-        <translation>Det første koordinatsystemet er alltid dreieplanet. Lag et nytt koordinatsystem først.</translation>
+        <translation type="vanished">Det første koordinatsystemet er alltid dreieplanet. Lag et nytt koordinatsystem først.</translation>
     </message>
 </context>
 <context>
     <name>Dialogs</name>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="98"/>
+        <location filename="../src/app/dialogs.cpp" line="100"/>
         <source>Rough</source>
         <translation>Grov</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="99"/>
+        <location filename="../src/app/dialogs.cpp" line="101"/>
         <source>Contour</source>
         <translation>Kontur</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="100"/>
+        <location filename="../src/app/dialogs.cpp" line="102"/>
         <source>Groove</source>
         <translation>Spor</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="101"/>
-        <location filename="../src/app/dialogs.cpp" line="404"/>
+        <location filename="../src/app/dialogs.cpp" line="103"/>
+        <location filename="../src/app/dialogs.cpp" line="465"/>
         <source>Thread</source>
         <translation>Gjenge</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="102"/>
+        <location filename="../src/app/dialogs.cpp" line="104"/>
         <source>Holes</source>
         <translation>Hull</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="103"/>
+        <location filename="../src/app/dialogs.cpp" line="105"/>
         <source>Cut off</source>
         <translation>Avstikk</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="104"/>
-        <location filename="../src/app/dialogs.cpp" line="291"/>
+        <location filename="../src/app/dialogs.cpp" line="106"/>
+        <location filename="../src/app/dialogs.cpp" line="352"/>
         <source>Add G-code</source>
         <translation>Legg til G-kode</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="109"/>
+        <location filename="../src/app/dialogs.cpp" line="111"/>
         <source>Outside (OD)</source>
         <translation>Utvendig (OD)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="109"/>
+        <location filename="../src/app/dialogs.cpp" line="111"/>
         <source>Inside (ID)</source>
         <translation>Innvendig (ID)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="109"/>
+        <location filename="../src/app/dialogs.cpp" line="111"/>
         <source>Front face</source>
         <translation>Plan</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="112"/>
+        <location filename="../src/app/dialogs.cpp" line="114"/>
         <source>Outside turning</source>
         <translation>Utvendig dreiing</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="113"/>
+        <location filename="../src/app/dialogs.cpp" line="115"/>
         <source>Boring bar</source>
         <translation>Borestang</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="114"/>
+        <location filename="../src/app/dialogs.cpp" line="116"/>
         <source>Outside groove / cut off</source>
         <translation>Utvendig spor / avstikk</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="115"/>
+        <location filename="../src/app/dialogs.cpp" line="117"/>
         <source>Inside groove</source>
         <translation>Innvendig spor</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="116"/>
+        <location filename="../src/app/dialogs.cpp" line="118"/>
         <source>Outside thread</source>
         <translation>Utvendig gjenge</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="117"/>
+        <location filename="../src/app/dialogs.cpp" line="119"/>
         <source>Inside thread</source>
         <translation>Innvendig gjenge</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="118"/>
+        <location filename="../src/app/dialogs.cpp" line="120"/>
         <source>Drill</source>
         <translation>Bor</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="181"/>
+        <location filename="../src/app/dialogs.cpp" line="183"/>
         <source>Part name</source>
         <translation>Delnavn</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="182"/>
+        <location filename="../src/app/dialogs.cpp" line="184"/>
         <source>Program number</source>
         <translation>Programnummer</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="213"/>
+        <location filename="../src/app/dialogs.cpp" line="242"/>
         <source>Stock diameter</source>
         <translation>Emnediameter</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="214"/>
+        <location filename="../src/app/dialogs.cpp" line="243"/>
         <source>Stock hole diameter</source>
         <translation>Hulldiameter i emnet</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="216"/>
+        <location filename="../src/app/dialogs.cpp" line="245"/>
         <source>Part length</source>
         <translation>Dellengde</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="217"/>
+        <location filename="../src/app/dialogs.cpp" line="254"/>
         <source>Stock behind the part</source>
         <translation>Emne bak delen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="368"/>
+        <location filename="../src/app/dialogs.cpp" line="429"/>
         <source>Tool</source>
         <translation>Verktøy</translation>
     </message>
@@ -1455,7 +1485,7 @@
         <translation>Verktøynummer og ID-tillegg</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="793"/>
+        <location filename="../src/app/dialogs.cpp" line="854"/>
         <location filename="../src/app/tool_ui.cpp" line="360"/>
         <source>Name</source>
         <translation>Navn</translation>
@@ -1638,8 +1668,8 @@
         <translation>Med dette skjæret og denne holderen heller frontkanten under aksen. Verktøyet kan bare brukes til planing.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="221"/>
-        <location filename="../src/app/dialogs.cpp" line="645"/>
+        <location filename="../src/app/dialogs.cpp" line="279"/>
+        <location filename="../src/app/dialogs.cpp" line="706"/>
         <location filename="../src/app/tool_ui.cpp" line="333"/>
         <source>Diameter</source>
         <translation>Diameter</translation>
@@ -1665,562 +1695,589 @@
         <translation>Spindelretning</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="286"/>
-        <location filename="../src/app/dialogs.cpp" line="645"/>
+        <location filename="../src/app/dialogs.cpp" line="223"/>
+        <location filename="../src/app/dialogs.cpp" line="347"/>
+        <location filename="../src/app/dialogs.cpp" line="706"/>
         <source>Main spindle</source>
         <translation>Hovedspindel</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="286"/>
-        <location filename="../src/app/dialogs.cpp" line="645"/>
+        <location filename="../src/app/dialogs.cpp" line="223"/>
+        <location filename="../src/app/dialogs.cpp" line="347"/>
+        <location filename="../src/app/dialogs.cpp" line="706"/>
         <source>Second spindle</source>
         <translation>Motspindel</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="292"/>
-        <location filename="../src/app/dialogs.cpp" line="308"/>
-        <location filename="../src/app/dialogs.cpp" line="373"/>
+        <location filename="../src/app/dialogs.cpp" line="236"/>
+        <source>A stock of its own in this spindle</source>
+        <translation>Eget emne i denne spindelen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/dialogs.cpp" line="239"/>
+        <source>Off: the second spindle gets the part from the main spindle, with Utility or by hand.</source>
+        <translation>Av: motspindelen får delen fra hovedspindelen, med Utility eller for hånd.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/dialogs.cpp" line="247"/>
+        <source>Follows the finished part (%1 mm)</source>
+        <translation>Følger den ferdige delen (%1 mm)</translation>
+    </message>
+    <message>
+        <location filename="../src/app/dialogs.cpp" line="257"/>
+        <source>The stock is %1, so its measures are taken from there.</source>
+        <translation>Emnet er %1, så målene hentes derfra.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/dialogs.cpp" line="260"/>
+        <source>Use the numbers here instead</source>
+        <translation>Bruk tallene her i stedet</translation>
+    </message>
+    <message>
+        <location filename="../src/app/dialogs.cpp" line="353"/>
+        <location filename="../src/app/dialogs.cpp" line="369"/>
+        <location filename="../src/app/dialogs.cpp" line="434"/>
         <location filename="../src/app/tool_ui.cpp" line="383"/>
         <source>Comment</source>
         <translation>Kommentar</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="302"/>
+        <location filename="../src/app/dialogs.cpp" line="363"/>
         <source>Transfer the part</source>
         <translation>Overfør delen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="305"/>
+        <location filename="../src/app/dialogs.cpp" line="366"/>
         <source>From the main to the second spindle</source>
         <translation>Fra hovedspindel til motspindel</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="305"/>
+        <location filename="../src/app/dialogs.cpp" line="366"/>
         <source>From the second to the main spindle</source>
         <translation>Fra motspindel til hovedspindel</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="307"/>
+        <location filename="../src/app/dialogs.cpp" line="368"/>
         <source>Direction</source>
         <translation>Retning</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="312"/>
+        <location filename="../src/app/dialogs.cpp" line="373"/>
         <source> mm/min</source>
         <translation> mm/min</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="314"/>
+        <location filename="../src/app/dialogs.cpp" line="375"/>
         <source>Suggest from the chucks</source>
         <translation>Foreslå fra chuckene</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="317"/>
+        <location filename="../src/app/dialogs.cpp" line="378"/>
         <source>W is the machine position of the second spindle where the pressing starts. Measure it on the machine; the suggestion only knows the measures in the document and the MDD.</source>
         <translation>W er maskinposisjonen til motspindelen der pressingen starter. Mål den på maskinen; forslaget kjenner bare målene i dokumentet og MDD.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="320"/>
+        <location filename="../src/app/dialogs.cpp" line="381"/>
         <source>Start of pressing, W</source>
         <translation>Start på pressing, W</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="322"/>
+        <location filename="../src/app/dialogs.cpp" line="383"/>
         <source>Pressing distance, at most</source>
         <translation>Pressavstand, høyst</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="323"/>
+        <location filename="../src/app/dialogs.cpp" line="384"/>
         <source>Pressing feed</source>
         <translation>Pressmating</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="324"/>
+        <location filename="../src/app/dialogs.cpp" line="385"/>
         <source>Thrust (0 = not written)</source>
         <translation>Presskraft (0 = skrives ikke)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="326"/>
+        <location filename="../src/app/dialogs.cpp" line="387"/>
         <source>Angle of the spindles</source>
         <translation>Vinkel på spindlene</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="327"/>
+        <location filename="../src/app/dialogs.cpp" line="388"/>
         <source>Turn both spindles to an angle first</source>
         <translation>Drei begge spindlene til en vinkel først</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="332"/>
+        <location filename="../src/app/dialogs.cpp" line="393"/>
         <source>C of the main spindle</source>
         <translation>C på hovedspindelen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="333"/>
+        <location filename="../src/app/dialogs.cpp" line="394"/>
         <source>C of the second spindle</source>
         <translation>C på motspindelen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="335"/>
+        <location filename="../src/app/dialogs.cpp" line="396"/>
         <source>Both spindles stand still. The receiving chuck opens, the second spindle moves in and presses, the receiving chuck closes, the other one opens, and the second spindle goes home with its chuck as it is.</source>
         <translation>Begge spindlene står stille. Chucken som tar imot åpner, motspindelen kjører inn og presser, chucken som tar imot lukker, den andre åpner, og motspindelen kjører hjem med chucken slik den står.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="344"/>
+        <location filename="../src/app/dialogs.cpp" line="405"/>
         <source>Worked out from typical measures, and %1 mm before the jaws meet the work. Check it on the machine before use.</source>
         <translation>Regnet ut fra typiske mål, og %1 mm før bakkene møter emnet. Kontroller på maskinen før bruk.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="356"/>
+        <location filename="../src/app/dialogs.cpp" line="417"/>
         <source>Process</source>
         <translation>Prosess</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="369"/>
+        <location filename="../src/app/dialogs.cpp" line="430"/>
         <source>Spindle</source>
         <translation>Spindel</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="370"/>
+        <location filename="../src/app/dialogs.cpp" line="431"/>
         <source>Approach type</source>
         <translation>Innkjøring</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="376"/>
+        <location filename="../src/app/dialogs.cpp" line="437"/>
         <source>Finish pass along the shape</source>
         <translation>Sluttkutt langs formen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="376"/>
+        <location filename="../src/app/dialogs.cpp" line="437"/>
         <source>Rough undercuts</source>
         <translation>Grovdrei underskjæringer</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="377"/>
+        <location filename="../src/app/dialogs.cpp" line="438"/>
         <source>Depth of cut (radius)</source>
         <translation>Skjæredybde (radius)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="377"/>
+        <location filename="../src/app/dialogs.cpp" line="438"/>
         <source>Pull off</source>
         <translation>Tilbaketrekk</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="378"/>
+        <location filename="../src/app/dialogs.cpp" line="439"/>
         <source>Finish stock</source>
         <translation>Sletmonn</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="378"/>
+        <location filename="../src/app/dialogs.cpp" line="439"/>
         <source>X stock (diameter)</source>
         <translation>Ekstra monn X (diameter)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="378"/>
+        <location filename="../src/app/dialogs.cpp" line="439"/>
         <source>Z stock</source>
         <translation>Ekstra monn Z</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="379"/>
+        <location filename="../src/app/dialogs.cpp" line="440"/>
         <source>Nose centre on the shape, no offset</source>
         <translation>Nesesentrum på formen, uten offset</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="387"/>
+        <location filename="../src/app/dialogs.cpp" line="448"/>
         <source>Depth, full diameter</source>
         <translation>Dybde, full diameter</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="388"/>
+        <location filename="../src/app/dialogs.cpp" line="449"/>
         <source>Peck (0 = none)</source>
         <translation>Sponbryting (0 = ingen)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="389"/>
+        <location filename="../src/app/dialogs.cpp" line="450"/>
         <source>End diameter</source>
         <translation>Sluttdiameter</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="390"/>
+        <location filename="../src/app/dialogs.cpp" line="451"/>
         <location filename="../src/app/tool_ui.cpp" line="264"/>
         <source>Clearance</source>
         <translation>Klaring</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="396"/>
+        <location filename="../src/app/dialogs.cpp" line="457"/>
         <source>Use the thread cycle of the machine</source>
         <translation>Bruk gjengesyklusen i maskinen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="398"/>
+        <location filename="../src/app/dialogs.cpp" line="459"/>
         <location filename="../src/app/tool_ui.cpp" line="293"/>
         <source> per inch</source>
         <translation> per tomme</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="400"/>
+        <location filename="../src/app/dialogs.cpp" line="461"/>
         <source> × lead</source>
         <translation> × stigning</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="401"/>
+        <location filename="../src/app/dialogs.cpp" line="462"/>
         <source>Diameter from the selected shape</source>
         <translation>Diameter fra den valgte formen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="411"/>
+        <location filename="../src/app/dialogs.cpp" line="472"/>
         <source>Along the flank</source>
         <translation>Langs flanken</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="411"/>
+        <location filename="../src/app/dialogs.cpp" line="472"/>
         <source>Straight in</source>
         <translation>Rett inn</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="414"/>
+        <location filename="../src/app/dialogs.cpp" line="475"/>
         <location filename="../src/app/tool_ui.cpp" line="286"/>
         <source>Thread form</source>
         <translation>Gjengeform</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="415"/>
+        <location filename="../src/app/dialogs.cpp" line="476"/>
         <source>Standard thread</source>
         <translation>Standardgjenge</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="416"/>
+        <location filename="../src/app/dialogs.cpp" line="477"/>
         <source>Diameter (outside: major, inside: hole)</source>
         <translation>Diameter (utvendig: ytre, innvendig: hull)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="418"/>
+        <location filename="../src/app/dialogs.cpp" line="479"/>
         <location filename="../src/app/tool_ui.cpp" line="295"/>
         <source>Pitch</source>
         <translation>Stigning</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="419"/>
+        <location filename="../src/app/dialogs.cpp" line="480"/>
         <location filename="../src/app/tool_ui.cpp" line="296"/>
         <source>Threads per inch</source>
         <translation>Gjenger per tomme</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="420"/>
+        <location filename="../src/app/dialogs.cpp" line="481"/>
         <source>Number of starts</source>
         <translation>Antall innganger</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="422"/>
+        <location filename="../src/app/dialogs.cpp" line="483"/>
         <source>Calculate</source>
         <translation>Beregn</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="423"/>
+        <location filename="../src/app/dialogs.cpp" line="484"/>
         <source>The depth for this thread and the nose radius of the chosen insert</source>
         <translation>Dybden for denne gjengen og neseradiusen på det valgte skjæret</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="424"/>
+        <location filename="../src/app/dialogs.cpp" line="485"/>
         <source>Thread depth (radius)</source>
         <translation>Gjengedybde (radius)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="425"/>
+        <location filename="../src/app/dialogs.cpp" line="486"/>
         <source>First cut (radius)</source>
         <translation>Første kutt (radius)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="426"/>
+        <location filename="../src/app/dialogs.cpp" line="487"/>
         <source>Finishing allowance (radius)</source>
         <translation>Sletmonn (radius)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="427"/>
+        <location filename="../src/app/dialogs.cpp" line="488"/>
         <source>Finishing passes</source>
         <translation>Sletkutt</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="428"/>
+        <location filename="../src/app/dialogs.cpp" line="489"/>
         <source>Infeed</source>
         <translation>Innmating</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="429"/>
+        <location filename="../src/app/dialogs.cpp" line="490"/>
         <source>Run-out</source>
         <translation>Utløp</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="438"/>
+        <location filename="../src/app/dialogs.cpp" line="499"/>
         <source>%1 passes</source>
         <translation>%1 kutt</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="444"/>
+        <location filename="../src/app/dialogs.cpp" line="505"/>
         <source>Own measures</source>
         <translation>Egne mål</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="494"/>
+        <location filename="../src/app/dialogs.cpp" line="555"/>
         <source>Entry and exit</source>
         <translation>Inngang og utgang</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="497"/>
+        <location filename="../src/app/dialogs.cpp" line="558"/>
         <source>Angle</source>
         <translation>Vinkel</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="497"/>
+        <location filename="../src/app/dialogs.cpp" line="558"/>
         <source>Line</source>
         <translation>Linje</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="501"/>
+        <location filename="../src/app/dialogs.cpp" line="562"/>
         <source>Own exit</source>
         <translation>Egen utgang</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="501"/>
+        <location filename="../src/app/dialogs.cpp" line="562"/>
         <source>Own entry</source>
         <translation>Egen inngang</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="510"/>
+        <location filename="../src/app/dialogs.cpp" line="571"/>
         <source>The arc touches the shape and turns this angle away from it, and the line continues the arc. Radius 0 gives only a line at the angle. Unticked, the shortest free way is found.</source>
         <translation>Buen tangerer formen og svinger så mange grader bort fra den, og linjen fortsetter buen. Radius 0 gir bare en linje i vinkelen. Uten hake finner programmet korteste frie vei.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="515"/>
+        <location filename="../src/app/dialogs.cpp" line="576"/>
         <source>Machining markers</source>
         <translation>Bearbeidingsgrenser</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="517"/>
+        <location filename="../src/app/dialogs.cpp" line="578"/>
         <source>Start Z</source>
         <translation>Start Z</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="518"/>
+        <location filename="../src/app/dialogs.cpp" line="579"/>
         <source>Finished face Z</source>
         <translation>Ferdig endeflate Z</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="518"/>
+        <location filename="../src/app/dialogs.cpp" line="579"/>
         <source>End Z</source>
         <translation>Slutt Z</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="519"/>
+        <location filename="../src/app/dialogs.cpp" line="580"/>
         <source>Smallest diameter</source>
         <translation>Minste diameter</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="519"/>
+        <location filename="../src/app/dialogs.cpp" line="580"/>
         <source>Largest diameter</source>
         <translation>Største diameter</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="520"/>
+        <location filename="../src/app/dialogs.cpp" line="581"/>
         <source>Use the selection in the model</source>
         <translation>Bruk det som er valgt i modellen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="527"/>
+        <location filename="../src/app/dialogs.cpp" line="588"/>
         <source>Select faces, edges or geometry in the model first.</source>
         <translation>Velg flater, kanter eller geometri i modellen først.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="534"/>
+        <location filename="../src/app/dialogs.cpp" line="595"/>
         <source>Speed and feed</source>
         <translation>Turtall og mating</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="535"/>
+        <location filename="../src/app/dialogs.cpp" line="596"/>
         <source>Constant surface speed (G96)</source>
         <translation>Konstant skjærehastighet (G96)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="536"/>
-        <location filename="../src/app/dialogs.cpp" line="536"/>
+        <location filename="../src/app/dialogs.cpp" line="597"/>
+        <location filename="../src/app/dialogs.cpp" line="597"/>
         <source> rpm</source>
         <translation> o/min</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="536"/>
+        <location filename="../src/app/dialogs.cpp" line="597"/>
         <source> mm/rev</source>
         <translation> mm/omdr</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="545"/>
-        <location filename="../src/app/dialogs.cpp" line="679"/>
-        <location filename="../src/app/dialogs.cpp" line="688"/>
+        <location filename="../src/app/dialogs.cpp" line="606"/>
+        <location filename="../src/app/dialogs.cpp" line="740"/>
+        <location filename="../src/app/dialogs.cpp" line="749"/>
         <source>Coolant</source>
         <translation>Kjølevæske</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="539"/>
+        <location filename="../src/app/dialogs.cpp" line="600"/>
         <source>Cutting speed</source>
         <translation>Skjærehastighet</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="126"/>
+        <location filename="../src/app/dialogs.cpp" line="128"/>
         <source>Unalloyed steel</source>
         <translation>Ulegert stål</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="126"/>
+        <location filename="../src/app/dialogs.cpp" line="128"/>
         <source>Alloyed steel</source>
         <translation>Legert stål</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="126"/>
+        <location filename="../src/app/dialogs.cpp" line="128"/>
         <source>Tool steel</source>
         <translation>Verktøystål</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="127"/>
+        <location filename="../src/app/dialogs.cpp" line="129"/>
         <source>Stainless steel</source>
         <translation>Rustfritt stål</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="127"/>
+        <location filename="../src/app/dialogs.cpp" line="129"/>
         <source>Cast iron</source>
         <translation>Støpejern</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="127"/>
+        <location filename="../src/app/dialogs.cpp" line="129"/>
         <source>Aluminium</source>
         <translation>Aluminium</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="128"/>
+        <location filename="../src/app/dialogs.cpp" line="130"/>
         <source>Brass and bronze</source>
         <translation>Messing og bronse</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="128"/>
+        <location filename="../src/app/dialogs.cpp" line="130"/>
         <source>Titanium</source>
         <translation>Titan</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="128"/>
+        <location filename="../src/app/dialogs.cpp" line="130"/>
         <source>Heat-resistant alloy</source>
         <translation>Varmefast legering</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="128"/>
+        <location filename="../src/app/dialogs.cpp" line="130"/>
         <source>Plastic</source>
         <translation>Plast</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="183"/>
-        <location filename="../src/app/dialogs.cpp" line="628"/>
+        <location filename="../src/app/dialogs.cpp" line="185"/>
+        <location filename="../src/app/dialogs.cpp" line="689"/>
         <source>Machine</source>
         <translation>Maskin</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="184"/>
+        <location filename="../src/app/dialogs.cpp" line="186"/>
         <source>Material</source>
         <translation>Materiale</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="185"/>
+        <location filename="../src/app/dialogs.cpp" line="187"/>
         <source>Millimetres</source>
         <translation>Millimeter</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="186"/>
+        <location filename="../src/app/dialogs.cpp" line="188"/>
         <source>Unit</source>
         <translation>Enhet</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="190"/>
+        <location filename="../src/app/dialogs.cpp" line="192"/>
         <source>New…</source>
         <translation>Ny…</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="190"/>
+        <location filename="../src/app/dialogs.cpp" line="192"/>
         <source>Open…</source>
         <translation>Åpne…</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="190"/>
+        <location filename="../src/app/dialogs.cpp" line="192"/>
         <source>Close</source>
         <translation>Lukk</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="190"/>
+        <location filename="../src/app/dialogs.cpp" line="192"/>
         <source>Save</source>
         <translation>Lagre</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="190"/>
+        <location filename="../src/app/dialogs.cpp" line="192"/>
         <source>Save as…</source>
         <translation>Lagre som…</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="190"/>
+        <location filename="../src/app/dialogs.cpp" line="192"/>
         <source>Save copy</source>
         <translation>Lagre kopi</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="192"/>
+        <location filename="../src/app/dialogs.cpp" line="194"/>
         <source>Machine (MDD)…</source>
         <translation>Maskin (MDD)…</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="195"/>
+        <location filename="../src/app/dialogs.cpp" line="197"/>
         <source>General</source>
         <translation>Generelt</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="197"/>
+        <location filename="../src/app/dialogs.cpp" line="199"/>
         <source>Shown when the part is opened, and written at the start of the program.</source>
         <translation>Vises når delen åpnes, og skrives først i programmet.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="198"/>
+        <location filename="../src/app/dialogs.cpp" line="200"/>
         <source>Comments</source>
         <translation>Kommentarer</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="202"/>
+        <location filename="../src/app/dialogs.cpp" line="204"/>
         <source>Tolerance for curves from models</source>
         <translation>Toleranse for kurver fra modeller</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="203"/>
+        <location filename="../src/app/dialogs.cpp" line="205"/>
         <source>Machining preferences</source>
         <translation>Innstillinger for bearbeiding</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="215"/>
+        <location filename="../src/app/dialogs.cpp" line="244"/>
         <source>Stock in front of Z0 (Z+)</source>
         <translation>Emne foran Z0 (Z+)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="221"/>
-        <location filename="../src/app/dialogs.cpp" line="497"/>
+        <location filename="../src/app/dialogs.cpp" line="279"/>
+        <location filename="../src/app/dialogs.cpp" line="558"/>
         <source>Radius</source>
         <translation>Radius</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="224"/>
+        <location filename="../src/app/dialogs.cpp" line="282"/>
         <source>Show X as</source>
         <translation>Vis X som</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="225"/>
+        <location filename="../src/app/dialogs.cpp" line="283"/>
         <source>Clearance for new processes</source>
         <translation>Klaring for nye prosesser</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="226"/>
+        <location filename="../src/app/dialogs.cpp" line="284"/>
         <source>Z0 is the finished front face, and the part lies in negative Z. Rapid moves start outside the stock that is left at that moment.</source>
         <translation>Z0 er den ferdige endeflaten foran, og delen ligger i negativ Z. Ilganger starter utenfor det som er igjen av emnet akkurat da.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="230"/>
+        <location filename="../src/app/dialogs.cpp" line="288"/>
         <source>Workspace</source>
         <translation>Arbeidsområde</translation>
     </message>
@@ -2235,336 +2292,336 @@
         <translation>Skjærmateriale</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="522"/>
+        <location filename="../src/app/dialogs.cpp" line="583"/>
         <source>Unticked limits follow the markers on the selected shape. On the second spindle, Z0 is the finished back face.</source>
         <translation>Grenser uten hake følger markørene på den valgte formen. På motspindelen er Z0 den ferdige bakflaten.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="540"/>
+        <location filename="../src/app/dialogs.cpp" line="601"/>
         <source>Largest spindle speed</source>
         <translation>Høyeste turtall</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="541"/>
+        <location filename="../src/app/dialogs.cpp" line="602"/>
         <source>Spindle speed</source>
         <translation>Turtall</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="542"/>
+        <location filename="../src/app/dialogs.cpp" line="603"/>
         <source>Feed</source>
         <translation>Mating</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="553"/>
+        <location filename="../src/app/dialogs.cpp" line="614"/>
         <source>No pressure code</source>
         <translation>Ingen trykkode</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="564"/>
+        <location filename="../src/app/dialogs.cpp" line="625"/>
         <source>Suggest for %1</source>
         <translation>Foreslå for %1</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="685"/>
+        <location filename="../src/app/dialogs.cpp" line="746"/>
         <source>All coolant off</source>
         <translation>All kjøling av</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="688"/>
+        <location filename="../src/app/dialogs.cpp" line="749"/>
         <source>Code</source>
         <translation>Kode</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="688"/>
+        <location filename="../src/app/dialogs.cpp" line="749"/>
         <source>Pressure steps</source>
         <translation>Trykktrinn</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="688"/>
+        <location filename="../src/app/dialogs.cpp" line="749"/>
         <source>New processes</source>
         <translation>Nye prosesser</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="707"/>
+        <location filename="../src/app/dialogs.cpp" line="768"/>
         <source>on</source>
         <translation>på</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="711"/>
+        <location filename="../src/app/dialogs.cpp" line="772"/>
         <source>Pressure steps are written as 10 bar=M100; 20 bar=M101. The last column says what a new process starts with: - for nothing, on, or a pressure step. The program has the coolants in the order of the table.</source>
         <translation>Trykktrinn skrives som 10 bar=M100; 20 bar=M101. Siste kolonne sier hva en ny prosess starter med: - for ingenting, på, eller et trykktrinn. Programmet får kjølingen i samme rekkefølge som tabellen.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="667"/>
-        <location filename="../src/app/dialogs.cpp" line="717"/>
+        <location filename="../src/app/dialogs.cpp" line="728"/>
+        <location filename="../src/app/dialogs.cpp" line="778"/>
         <source>Add</source>
         <translation>Legg til</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="721"/>
+        <location filename="../src/app/dialogs.cpp" line="782"/>
         <source>New coolant</source>
         <translation>Ny kjøling</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="667"/>
-        <location filename="../src/app/dialogs.cpp" line="723"/>
+        <location filename="../src/app/dialogs.cpp" line="728"/>
+        <location filename="../src/app/dialogs.cpp" line="784"/>
         <source>Remove</source>
         <translation>Fjern</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="105"/>
+        <location filename="../src/app/dialogs.cpp" line="107"/>
         <source>Utility</source>
         <translation>Utility</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="235"/>
+        <location filename="../src/app/dialogs.cpp" line="293"/>
         <source>Chuck and jaws</source>
         <translation>Chuck og bakker</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="250"/>
+        <location filename="../src/app/dialogs.cpp" line="308"/>
         <source>Own home position in X</source>
         <translation>Egen hjemposisjon i X</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="251"/>
+        <location filename="../src/app/dialogs.cpp" line="309"/>
         <source>Own home position in Z</source>
         <translation>Egen hjemposisjon i Z</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="252"/>
+        <location filename="../src/app/dialogs.cpp" line="310"/>
         <source>Off: the tool goes to the normal home position of the machine. On: it goes to the value, which is written after G53 as it stands, in machine coordinates. It is used at the start of the program and after every tool, so the tool must be able to change there. X moves before Z.</source>
         <translation>Av: verktøyet går til den vanlige hjemposisjonen til maskinen. På: det går til verdien, som skrives etter G53 slik den står, i maskinkoordinater. Den brukes i starten av programmet og etter hvert verktøy, så det må være plass til å bytte verktøy der. X går før Z.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="255"/>
+        <location filename="../src/app/dialogs.cpp" line="313"/>
         <source>Home position</source>
         <translation>Hjemposisjon</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="631"/>
+        <location filename="../src/app/dialogs.cpp" line="692"/>
         <source>One spindle</source>
         <translation>Én spindel</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="631"/>
+        <location filename="../src/app/dialogs.cpp" line="692"/>
         <source>Two spindles</source>
         <translation>To spindler</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="637"/>
+        <location filename="../src/app/dialogs.cpp" line="698"/>
         <source>Spindles</source>
         <translation>Spindler</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="638"/>
+        <location filename="../src/app/dialogs.cpp" line="699"/>
         <source>Between the spindle noses, second spindle at home</source>
         <translation>Mellom spindelnesene, motspindel hjemme</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="645"/>
+        <location filename="../src/app/dialogs.cpp" line="706"/>
         <source>Chuck</source>
         <translation>Chuck</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="645"/>
+        <location filename="../src/app/dialogs.cpp" line="706"/>
         <source>Height</source>
         <translation>Høyde</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="645"/>
+        <location filename="../src/app/dialogs.cpp" line="706"/>
         <source>Through hole</source>
         <translation>Gjennomløp</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="662"/>
+        <location filename="../src/app/dialogs.cpp" line="723"/>
         <source>Tick the spindles each chuck can be mounted on. Only those can be chosen in the document, and the first one is chosen for a new part. The measures are typical ones; correct them after your own chucks.</source>
         <translation>Kryss av for spindlene hver chuck kan stå på. Bare de kan velges i dokumentet, og den første velges for en ny del. Målene er typiske mål; rett dem etter dine egne chucker.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="672"/>
+        <location filename="../src/app/dialogs.cpp" line="733"/>
         <source>New chuck</source>
         <translation>Ny chuck</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="680"/>
+        <location filename="../src/app/dialogs.cpp" line="741"/>
         <source>Chucks</source>
         <translation>Chucker</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="724"/>
+        <location filename="../src/app/dialogs.cpp" line="785"/>
         <source>Move up</source>
         <translation>Flytt opp</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="760"/>
+        <location filename="../src/app/dialogs.cpp" line="821"/>
         <source>Move and rotate</source>
         <translation>Flytt og roter</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="762"/>
+        <location filename="../src/app/dialogs.cpp" line="823"/>
         <source>The axes H, V and D belong to the coordinate system %1. D is straight out of the plane.</source>
         <translation>Aksene H, V og D hører til koordinatsystemet %1. D går rett ut av planet.</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="767"/>
+        <location filename="../src/app/dialogs.cpp" line="828"/>
         <source>Move along H</source>
         <translation>Flytt langs H</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="768"/>
+        <location filename="../src/app/dialogs.cpp" line="829"/>
         <source>Move along V</source>
         <translation>Flytt langs V</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="769"/>
-        <location filename="../src/app/dialogs.cpp" line="801"/>
+        <location filename="../src/app/dialogs.cpp" line="830"/>
+        <location filename="../src/app/dialogs.cpp" line="862"/>
         <source>Move along D</source>
         <translation>Flytt langs D</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="770"/>
-        <location filename="../src/app/dialogs.cpp" line="798"/>
+        <location filename="../src/app/dialogs.cpp" line="831"/>
+        <location filename="../src/app/dialogs.cpp" line="859"/>
         <source>Turn around H</source>
         <translation>Roter om H</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="771"/>
-        <location filename="../src/app/dialogs.cpp" line="799"/>
+        <location filename="../src/app/dialogs.cpp" line="832"/>
+        <location filename="../src/app/dialogs.cpp" line="860"/>
         <source>Turn around V</source>
         <translation>Roter om V</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="772"/>
-        <location filename="../src/app/dialogs.cpp" line="800"/>
+        <location filename="../src/app/dialogs.cpp" line="833"/>
+        <location filename="../src/app/dialogs.cpp" line="861"/>
         <source>Turn around D</source>
         <translation>Roter om D</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="774"/>
+        <location filename="../src/app/dialogs.cpp" line="835"/>
         <source>Copies (0 = move the original)</source>
         <translation>Kopier (0 = flytt originalen)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="785"/>
+        <location filename="../src/app/dialogs.cpp" line="846"/>
         <source>Coordinate system</source>
         <translation>Koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="789"/>
+        <location filename="../src/app/dialogs.cpp" line="850"/>
         <source>Keep the directions</source>
         <translation>Behold retningene</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="789"/>
+        <location filename="../src/app/dialogs.cpp" line="850"/>
         <source>ZX, lathe plane</source>
         <translation>ZX, dreieplan</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="789"/>
+        <location filename="../src/app/dialogs.cpp" line="850"/>
         <source>XY, end face</source>
         <translation>XY, endeflate</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="789"/>
+        <location filename="../src/app/dialogs.cpp" line="850"/>
         <source>ZY, from the side</source>
         <translation>ZY, fra siden</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="794"/>
+        <location filename="../src/app/dialogs.cpp" line="855"/>
         <source>Directions</source>
         <translation>Retninger</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="795"/>
+        <location filename="../src/app/dialogs.cpp" line="856"/>
         <source>Origin X (radius)</source>
         <translation>Nullpunkt X (radius)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="796"/>
+        <location filename="../src/app/dialogs.cpp" line="857"/>
         <source>Origin Y</source>
         <translation>Nullpunkt Y</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="797"/>
+        <location filename="../src/app/dialogs.cpp" line="858"/>
         <source>Origin Z</source>
         <translation>Nullpunkt Z</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="823"/>
+        <location filename="../src/app/dialogs.cpp" line="884"/>
         <source>Settings</source>
         <translation>Innstillinger</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="830"/>
+        <location filename="../src/app/dialogs.cpp" line="891"/>
         <source>Built-in editor</source>
         <translation>Innebygd editor</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="832"/>
+        <location filename="../src/app/dialogs.cpp" line="893"/>
         <source>Default program for the file type</source>
         <translation>Standardprogrammet for filtypen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="833"/>
-        <location filename="../src/app/dialogs.cpp" line="861"/>
+        <location filename="../src/app/dialogs.cpp" line="894"/>
+        <location filename="../src/app/dialogs.cpp" line="922"/>
         <source>Other program</source>
         <translation>Annet program</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="839"/>
-        <location filename="../src/app/dialogs.cpp" line="857"/>
+        <location filename="../src/app/dialogs.cpp" line="900"/>
+        <location filename="../src/app/dialogs.cpp" line="918"/>
         <source>Browse…</source>
         <translation>Bla gjennom…</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="841"/>
+        <location filename="../src/app/dialogs.cpp" line="902"/>
         <source>Choose a program</source>
         <translation>Velg et program</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="847"/>
+        <location filename="../src/app/dialogs.cpp" line="908"/>
         <source>Level 1 (simple)</source>
         <translation>Nivå 1 (enkel)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="847"/>
+        <location filename="../src/app/dialogs.cpp" line="908"/>
         <source>Level 2 (everything)</source>
         <translation>Nivå 2 (alt)</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="849"/>
+        <location filename="../src/app/dialogs.cpp" line="910"/>
         <source>Write comments for each operation</source>
         <translation>Skriv kommentar for hver operasjon</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="851"/>
+        <location filename="../src/app/dialogs.cpp" line="912"/>
         <source>Language</source>
         <translation>Språk</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="852"/>
+        <location filename="../src/app/dialogs.cpp" line="913"/>
         <source>Interface</source>
         <translation>Grensesnitt</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="853"/>
+        <location filename="../src/app/dialogs.cpp" line="914"/>
         <source>Posted programs</source>
         <translation>Postede programmer</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="854"/>
+        <location filename="../src/app/dialogs.cpp" line="915"/>
         <source>Open posted programs in</source>
         <translation>Åpne postede programmer i</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="858"/>
-        <location filename="../src/app/dialogs.cpp" line="859"/>
+        <location filename="../src/app/dialogs.cpp" line="919"/>
+        <location filename="../src/app/dialogs.cpp" line="920"/>
         <source>Folder of the machine</source>
         <translation>Mappen til maskinen</translation>
     </message>
     <message>
-        <location filename="../src/app/dialogs.cpp" line="862"/>
+        <location filename="../src/app/dialogs.cpp" line="923"/>
         <source>{file} is replaced by the file name. Without it, the file name is added last.</source>
         <translation>{file} byttes ut med filnavnet. Uten den legges filnavnet til sist.</translation>
     </message>
@@ -2572,17 +2629,17 @@
 <context>
     <name>Document</name>
     <message>
-        <location filename="../src/app/document.cpp" line="621"/>
+        <location filename="../src/app/document.cpp" line="753"/>
         <source>This is not a NordCAM file.</source>
         <translation>Dette er ikke en NordCAM-fil.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="623"/>
+        <location filename="../src/app/document.cpp" line="755"/>
         <source>The file was made with a newer version of NordCAM.</source>
         <translation>Filen er laget med en nyere versjon av NordCAM.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="648"/>
+        <location filename="../src/app/document.cpp" line="780"/>
         <source>The file has an invalid coordinate system.</source>
         <translation>Filen har et ugyldig koordinatsystem.</translation>
     </message>
@@ -4351,13 +4408,13 @@
     </message>
     <message>
         <location filename="../src/app/panels.cpp" line="149"/>
-        <location filename="../src/app/panels.cpp" line="324"/>
+        <location filename="../src/app/panels.cpp" line="333"/>
         <source>Show all</source>
         <translation>Vis alle</translation>
     </message>
     <message>
         <location filename="../src/app/panels.cpp" line="150"/>
-        <location filename="../src/app/panels.cpp" line="325"/>
+        <location filename="../src/app/panels.cpp" line="334"/>
         <source>Show only the current one</source>
         <translation>Vis bare den gjeldende</translation>
     </message>
@@ -4412,178 +4469,178 @@
         <translation>Kategori</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="198"/>
+        <location filename="../src/app/panels.cpp" line="205"/>
         <source>Workgroup info</source>
         <translation>Info om arbeidsgruppe</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="205"/>
+        <location filename="../src/app/panels.cpp" line="212"/>
         <source>There must be at least one workgroup.</source>
         <translation>Det må være minst én arbeidsgruppe.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="206"/>
+        <location filename="../src/app/panels.cpp" line="213"/>
         <source>Delete workgroup</source>
         <translation>Slett arbeidsgruppe</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="210"/>
+        <location filename="../src/app/panels.cpp" line="217"/>
         <source>Duplicate workgroups</source>
         <translation>Dupliser arbeidsgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="224"/>
+        <location filename="../src/app/panels.cpp" line="231"/>
         <source>Move along H</source>
         <translation>Flytt langs H</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="224"/>
+        <location filename="../src/app/panels.cpp" line="231"/>
         <source>Move along V</source>
         <translation>Flytt langs V</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="224"/>
+        <location filename="../src/app/panels.cpp" line="231"/>
         <source>Move along D</source>
         <translation>Flytt langs D</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="225"/>
+        <location filename="../src/app/panels.cpp" line="232"/>
         <source>Turn around D</source>
         <translation>Drei rundt D</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="225"/>
+        <location filename="../src/app/panels.cpp" line="232"/>
         <source>Number of copies</source>
         <translation>Antall kopier</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="226"/>
-        <location filename="../src/app/panels.cpp" line="230"/>
+        <location filename="../src/app/panels.cpp" line="233"/>
+        <location filename="../src/app/panels.cpp" line="237"/>
         <source>Duplicate and move</source>
         <translation>Dupliser og flytt</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="226"/>
-        <location filename="../src/app/panels.cpp" line="230"/>
+        <location filename="../src/app/panels.cpp" line="233"/>
+        <location filename="../src/app/panels.cpp" line="237"/>
         <source>Move</source>
         <translation>Flytt</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="228"/>
+        <location filename="../src/app/panels.cpp" line="235"/>
         <source>The numbers are not valid.</source>
         <translation>Tallene er ikke gyldige.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="240"/>
-        <location filename="../src/app/panels.cpp" line="248"/>
-        <location filename="../src/app/panels.cpp" line="257"/>
-        <location filename="../src/app/panels.cpp" line="268"/>
-        <location filename="../src/app/panels.cpp" line="287"/>
+        <location filename="../src/app/panels.cpp" line="247"/>
+        <location filename="../src/app/panels.cpp" line="255"/>
+        <location filename="../src/app/panels.cpp" line="264"/>
+        <location filename="../src/app/panels.cpp" line="275"/>
+        <location filename="../src/app/panels.cpp" line="294"/>
         <source>Applies to all visible workgroups.</source>
         <translation>Gjelder alle synlige arbeidsgrupper.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="244"/>
-        <location filename="../src/app/panels.cpp" line="246"/>
+        <location filename="../src/app/panels.cpp" line="251"/>
+        <location filename="../src/app/panels.cpp" line="253"/>
         <source>Set the depth</source>
         <translation>Sett dybden</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="244"/>
+        <location filename="../src/app/panels.cpp" line="251"/>
         <source>Depth</source>
         <translation>Dybde</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="252"/>
-        <location filename="../src/app/panels.cpp" line="255"/>
+        <location filename="../src/app/panels.cpp" line="259"/>
+        <location filename="../src/app/panels.cpp" line="262"/>
         <source>Mirror</source>
         <translation>Speil</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="252"/>
+        <location filename="../src/app/panels.cpp" line="259"/>
         <source>Mirror line</source>
         <translation>Speillinje</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="252"/>
+        <location filename="../src/app/panels.cpp" line="259"/>
         <source>Horizontal</source>
         <translation>Vannrett</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="252"/>
+        <location filename="../src/app/panels.cpp" line="259"/>
         <source>Vertical</source>
         <translation>Loddrett</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="252"/>
+        <location filename="../src/app/panels.cpp" line="259"/>
         <source>Position of the line</source>
         <translation>Plassering av linjen</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="262"/>
-        <location filename="../src/app/panels.cpp" line="266"/>
+        <location filename="../src/app/panels.cpp" line="269"/>
+        <location filename="../src/app/panels.cpp" line="273"/>
         <source>Turn</source>
         <translation>Drei</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="262"/>
-        <location filename="../src/app/panels.cpp" line="266"/>
+        <location filename="../src/app/panels.cpp" line="269"/>
+        <location filename="../src/app/panels.cpp" line="273"/>
         <source>Scale</source>
         <translation>Skaler</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="262"/>
+        <location filename="../src/app/panels.cpp" line="269"/>
         <source>Angle</source>
         <translation>Vinkel</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="262"/>
+        <location filename="../src/app/panels.cpp" line="269"/>
         <source>Factor</source>
         <translation>Faktor</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="265"/>
+        <location filename="../src/app/panels.cpp" line="272"/>
         <source>The factor must be positive.</source>
         <translation>Faktoren må være større enn null.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="272"/>
-        <location filename="../src/app/panels.cpp" line="274"/>
+        <location filename="../src/app/panels.cpp" line="279"/>
+        <location filename="../src/app/panels.cpp" line="281"/>
         <source>Curves to lines</source>
         <translation>Kurver til linjer</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="272"/>
+        <location filename="../src/app/panels.cpp" line="279"/>
         <source>Tolerance</source>
         <translation>Toleranse</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="291"/>
+        <location filename="../src/app/panels.cpp" line="298"/>
         <source>Sort workgroups</source>
         <translation>Sorter arbeidsgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="304"/>
+        <location filename="../src/app/panels.cpp" line="313"/>
         <source>Reverse arcs</source>
         <translation>Snu buer</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="308"/>
+        <location filename="../src/app/panels.cpp" line="317"/>
         <source>The geometry does not lie flat in the current coordinate system.</source>
         <translation>Geometrien ligger ikke flatt i gjeldende koordinatsystem.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="309"/>
+        <location filename="../src/app/panels.cpp" line="318"/>
         <source>Change CS</source>
         <translation>Bytt koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="328"/>
+        <location filename="../src/app/panels.cpp" line="337"/>
         <source>Delete hidden workgroups</source>
         <translation>Slett skjulte arbeidsgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="332"/>
+        <location filename="../src/app/panels.cpp" line="341"/>
         <source>Merge workgroups</source>
         <translation>Slå sammen arbeidsgrupper</translation>
     </message>
@@ -4606,35 +4663,35 @@
         <translation>Modeller (*.step *.stp *.stl *.igs *.iges *.brep)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="515"/>
+        <location filename="../src/app/mainwindow.cpp" line="518"/>
         <source>Commands</source>
         <translation>Kommandoer</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="552"/>
+        <location filename="../src/app/mainwindow.cpp" line="555"/>
         <source>&amp;File</source>
         <translation>&amp;Fil</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="554"/>
-        <location filename="../src/app/mainwindow.cpp" line="1030"/>
-        <location filename="../src/app/mainwindow.cpp" line="1082"/>
+        <location filename="../src/app/mainwindow.cpp" line="557"/>
+        <location filename="../src/app/mainwindow.cpp" line="1073"/>
+        <location filename="../src/app/mainwindow.cpp" line="1125"/>
         <source>Open…</source>
         <translation>Åpne…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="665"/>
+        <location filename="../src/app/mainwindow.cpp" line="668"/>
         <source>Name and place of the new part</source>
         <translation>Navn og plassering av den nye delen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="676"/>
+        <location filename="../src/app/mainwindow.cpp" line="679"/>
         <source>Open</source>
         <translation>Åpne</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="557"/>
-        <location filename="../src/app/mainwindow.cpp" line="693"/>
+        <location filename="../src/app/mainwindow.cpp" line="560"/>
+        <location filename="../src/app/mainwindow.cpp" line="696"/>
         <source>Save</source>
         <translation>Lagre</translation>
     </message>
@@ -4650,8 +4707,8 @@
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="139"/>
-        <location filename="../src/app/mainwindow.cpp" line="1808"/>
-        <location filename="../src/app/mainwindow.cpp" line="1808"/>
+        <location filename="../src/app/mainwindow.cpp" line="1870"/>
+        <location filename="../src/app/mainwindow.cpp" line="1870"/>
         <source>Put in the bag</source>
         <translation>Legg i body bag</translation>
     </message>
@@ -4661,7 +4718,7 @@
         <translation>Flytt mål</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="218"/>
+        <location filename="../src/app/mainwindow.cpp" line="221"/>
         <source>&lt;b&gt;Tools&lt;/b&gt;&lt;br&gt;Double-click an empty place to make a tool, or a tool to change it. Drag tools to another place, or to the process list.</source>
         <translation>&lt;b&gt;Verktøy&lt;/b&gt;&lt;br&gt;Dobbeltklikk på en tom plass for å lage et verktøy, eller på et verktøy for å endre det. Dra verktøy til en annen plass eller til prosesslisten.</translation>
     </message>
@@ -4670,1296 +4727,1318 @@
         <translation type="vanished">&lt;b&gt;Prosesser&lt;/b&gt;&lt;br&gt;Et verktøy og en bearbeidingsfunksjon på samme plass blir en prosess. Do It gjør alle om til operasjoner.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="220"/>
+        <location filename="../src/app/mainwindow.cpp" line="223"/>
         <source>&lt;b&gt;Operations&lt;/b&gt;&lt;br&gt;Finished toolpaths in the order they are run. Double-click one to get its processes and geometry back.</source>
         <translation>&lt;b&gt;Operasjoner&lt;/b&gt;&lt;br&gt;Ferdige verktøybaner i den rekkefølgen de kjøres. Dobbeltklikk på en for å få tilbake prosessene og geometrien.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="234"/>
+        <location filename="../src/app/mainwindow.cpp" line="237"/>
         <source>Makes operations from all processes, on the selected shape.</source>
         <translation>Lager operasjoner av alle prosessene, på den valgte formen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="234"/>
+        <location filename="../src/app/mainwindow.cpp" line="237"/>
         <source>Replaces the selected operations with new ones from the processes.</source>
         <translation>Erstatter de valgte operasjonene med nye fra prosessene.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="235"/>
-        <location filename="../src/app/mainwindow.cpp" line="259"/>
-        <location filename="../src/app/mainwindow.cpp" line="440"/>
-        <location filename="../src/app/mainwindow.cpp" line="611"/>
-        <location filename="../src/app/mainwindow.cpp" line="1688"/>
-        <location filename="../src/app/mainwindow.cpp" line="1780"/>
+        <location filename="../src/app/mainwindow.cpp" line="238"/>
+        <location filename="../src/app/mainwindow.cpp" line="262"/>
+        <location filename="../src/app/mainwindow.cpp" line="443"/>
+        <location filename="../src/app/mainwindow.cpp" line="614"/>
+        <location filename="../src/app/mainwindow.cpp" line="1750"/>
+        <location filename="../src/app/mainwindow.cpp" line="1841"/>
         <source>Do It</source>
         <translation>Do It</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="236"/>
-        <location filename="../src/app/mainwindow.cpp" line="260"/>
+        <location filename="../src/app/mainwindow.cpp" line="239"/>
+        <location filename="../src/app/mainwindow.cpp" line="263"/>
         <source>Redo</source>
         <comment>operations</comment>
         <translation>Redo</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="237"/>
+        <location filename="../src/app/mainwindow.cpp" line="240"/>
         <source>Clear</source>
         <translation>Tøm</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="237"/>
+        <location filename="../src/app/mainwindow.cpp" line="240"/>
         <source>Empties the process list. The operations stay.</source>
         <translation>Tømmer prosesslisten. Operasjonene blir stående.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="241"/>
-        <location filename="../src/app/mainwindow.cpp" line="1090"/>
+        <location filename="../src/app/mainwindow.cpp" line="244"/>
+        <location filename="../src/app/mainwindow.cpp" line="1133"/>
         <source>Processes</source>
         <translation>Prosesser</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="255"/>
+        <location filename="../src/app/mainwindow.cpp" line="258"/>
         <source>Machine the selection</source>
         <translation>Bearbeid utvalget</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="298"/>
+        <location filename="../src/app/mainwindow.cpp" line="301"/>
         <source>Removes the stock outside the shape in many cuts.</source>
         <translation>Fjerner emnet utenfor formen i mange kutt.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="298"/>
+        <location filename="../src/app/mainwindow.cpp" line="301"/>
         <source>Follows the shape in one cut.</source>
         <translation>Følger formen i ett kutt.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="298"/>
+        <location filename="../src/app/mainwindow.cpp" line="301"/>
         <source>Plunges the shape with a grooving tool.</source>
         <translation>Stikker ut formen med et sporverktøy.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="298"/>
+        <location filename="../src/app/mainwindow.cpp" line="301"/>
         <source>Cuts a thread along a cylinder.</source>
         <translation>Gjenger langs en sylinder.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="299"/>
+        <location filename="../src/app/mainwindow.cpp" line="302"/>
         <source>Drills along the centre line.</source>
         <translation>Borer langs senterlinjen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="299"/>
+        <location filename="../src/app/mainwindow.cpp" line="302"/>
         <source>Parts the workpiece off.</source>
         <translation>Stikker av arbeidsstykket.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="299"/>
+        <location filename="../src/app/mainwindow.cpp" line="302"/>
         <source>Your own lines of code between the operations.</source>
         <translation>Dine egne kodelinjer mellom operasjonene.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="300"/>
+        <location filename="../src/app/mainwindow.cpp" line="303"/>
         <source>Moves the part from one spindle to the other.</source>
         <translation>Flytter delen fra den ene spindelen til den andre.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="310"/>
+        <location filename="../src/app/mainwindow.cpp" line="313"/>
         <source>Drag it to a place in the process list, or double-click it for the next place. With Alt it is given to all selected processes.</source>
         <translation>Dra den til en plass i prosesslisten, eller dobbeltklikk for neste plass. Med Alt gis den til alle valgte prosesser.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="332"/>
+        <location filename="../src/app/mainwindow.cpp" line="335"/>
         <source>Shows the stock before the first operation.</source>
         <translation>Viser emnet før den første operasjonen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="333"/>
+        <location filename="../src/app/mainwindow.cpp" line="336"/>
         <source>Play</source>
         <translation>Kjør</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="333"/>
+        <location filename="../src/app/mainwindow.cpp" line="336"/>
         <source>Runs the operations. Press again to stop.</source>
         <translation>Kjører operasjonene. Trykk igjen for å stoppe.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="341"/>
+        <location filename="../src/app/mainwindow.cpp" line="344"/>
         <source>One move</source>
         <translation>Én bevegelse</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="341"/>
+        <location filename="../src/app/mainwindow.cpp" line="344"/>
         <source>Runs one single move.</source>
         <translation>Kjører én enkelt bevegelse.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="342"/>
+        <location filename="../src/app/mainwindow.cpp" line="345"/>
         <source>Next operation</source>
         <translation>Neste operasjon</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="342"/>
+        <location filename="../src/app/mainwindow.cpp" line="345"/>
         <source>Runs to the end of this operation.</source>
         <translation>Kjører til slutten av denne operasjonen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="347"/>
+        <location filename="../src/app/mainwindow.cpp" line="350"/>
         <source>Shows the finished workpiece.</source>
         <translation>Viser det ferdige arbeidsstykket.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="349"/>
+        <location filename="../src/app/mainwindow.cpp" line="352"/>
         <source>Shows the workpiece with a quarter removed.</source>
         <translation>Viser arbeidsstykket med en fjerdedel fjernet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="352"/>
+        <location filename="../src/app/mainwindow.cpp" line="355"/>
         <source>See through</source>
         <translation>Gjennomsiktig</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="352"/>
+        <location filename="../src/app/mainwindow.cpp" line="355"/>
         <source>Makes the workpiece transparent.</source>
         <translation>Gjør arbeidsstykket gjennomsiktig.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="354"/>
+        <location filename="../src/app/mainwindow.cpp" line="357"/>
         <source>Turns the simulated workpiece into a model, which can be stock for the next setup.</source>
         <translation>Gjør det simulerte arbeidsstykket til en modell, som kan være emne for neste oppspenning.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="356"/>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
+        <location filename="../src/app/mainwindow.cpp" line="359"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
         <source>Speed</source>
         <translation>Fart</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="361"/>
+        <location filename="../src/app/mainwindow.cpp" line="364"/>
         <source>&lt;b&gt;Speed&lt;/b&gt;&lt;br&gt;1× is the time the machine takes. Drag to the right for faster.</source>
         <translation>&lt;b&gt;Fart&lt;/b&gt;&lt;br&gt;1× er tiden maskinen bruker. Dra mot høyre for å gå raskere.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="391"/>
+        <location filename="../src/app/mainwindow.cpp" line="394"/>
         <source>Browse…</source>
         <translation>Bla gjennom…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="394"/>
+        <location filename="../src/app/mainwindow.cpp" line="397"/>
         <source>All operations</source>
         <translation>Alle operasjoner</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="394"/>
+        <location filename="../src/app/mainwindow.cpp" line="397"/>
         <source>Selected operations</source>
         <translation>Valgte operasjoner</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="395"/>
+        <location filename="../src/app/mainwindow.cpp" line="398"/>
         <source>Also copy to the folder of the machine</source>
         <translation>Kopier også til mappen til maskinen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="396"/>
-        <location filename="../src/app/mainwindow.cpp" line="417"/>
+        <location filename="../src/app/mainwindow.cpp" line="399"/>
+        <location filename="../src/app/mainwindow.cpp" line="420"/>
         <source>Post processor</source>
         <translation>Postprosessor</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="397"/>
+        <location filename="../src/app/mainwindow.cpp" line="400"/>
         <source>Program file</source>
         <translation>Programfil</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="398"/>
+        <location filename="../src/app/mainwindow.cpp" line="401"/>
         <source>Output</source>
         <translation>Utdata</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="405"/>
+        <location filename="../src/app/mainwindow.cpp" line="408"/>
         <source>The program is shown here.</source>
         <translation>Programmet vises her.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="409"/>
+        <location filename="../src/app/mainwindow.cpp" line="412"/>
         <source>Make the program</source>
         <translation>Lag programmet</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="410"/>
+        <location filename="../src/app/mainwindow.cpp" line="413"/>
         <source>Choose the program file first.</source>
         <translation>Velg programfilen først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="413"/>
+        <location filename="../src/app/mainwindow.cpp" line="416"/>
         <source>Open in editor</source>
         <translation>Åpne i editor</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="413"/>
+        <location filename="../src/app/mainwindow.cpp" line="416"/>
         <source>Make the program first.</source>
         <translation>Lag programmet først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="414"/>
+        <location filename="../src/app/mainwindow.cpp" line="417"/>
         <source>Print…</source>
         <translation>Skriv ut…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="436"/>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
-        <location filename="../src/app/mainwindow.cpp" line="914"/>
+        <location filename="../src/app/mainwindow.cpp" line="439"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
+        <location filename="../src/app/mainwindow.cpp" line="957"/>
         <source>Process</source>
         <translation>Prosess</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="438"/>
+        <location filename="../src/app/mainwindow.cpp" line="441"/>
         <source>Machine definition (MDD)</source>
         <translation>Maskindefinisjon (MDD)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="439"/>
-        <location filename="../src/app/mainwindow.cpp" line="975"/>
+        <location filename="../src/app/mainwindow.cpp" line="442"/>
+        <location filename="../src/app/mainwindow.cpp" line="1018"/>
         <source>Operation data</source>
         <translation>Operasjonsdata</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="447"/>
-        <location filename="../src/app/mainwindow.cpp" line="545"/>
+        <location filename="../src/app/mainwindow.cpp" line="450"/>
+        <location filename="../src/app/mainwindow.cpp" line="548"/>
         <source>View</source>
         <translation>Visning</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="454"/>
+        <location filename="../src/app/mainwindow.cpp" line="457"/>
         <source>Show everything (F)</source>
         <translation>Vis alt (F)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="454"/>
+        <location filename="../src/app/mainwindow.cpp" line="457"/>
         <source>Zooms so that everything is seen.</source>
         <translation>Zoomer slik at alt synes.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="455"/>
-        <location filename="../src/app/mainwindow.cpp" line="589"/>
-        <location filename="../src/app/mainwindow.cpp" line="1813"/>
+        <location filename="../src/app/mainwindow.cpp" line="458"/>
+        <location filename="../src/app/mainwindow.cpp" line="592"/>
+        <location filename="../src/app/mainwindow.cpp" line="1875"/>
         <source>Straight at the coordinate system</source>
         <translation>Rett på koordinatsystemet</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="455"/>
+        <location filename="../src/app/mainwindow.cpp" line="458"/>
         <source>Turns the view to the current coordinate system.</source>
         <translation>Dreier visningen til gjeldende koordinatsystem.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="456"/>
+        <location filename="../src/app/mainwindow.cpp" line="459"/>
         <source>Looks along the spindle.</source>
         <translation>Ser langs spindelen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="457"/>
+        <location filename="../src/app/mainwindow.cpp" line="460"/>
         <source>Looks down along X.</source>
         <translation>Ser ned langs X.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="458"/>
+        <location filename="../src/app/mainwindow.cpp" line="461"/>
         <source>Looks from a corner.</source>
         <translation>Ser fra et hjørne.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="459"/>
+        <location filename="../src/app/mainwindow.cpp" line="462"/>
         <source>Labels</source>
         <translation>Merkelapper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="459"/>
+        <location filename="../src/app/mainwindow.cpp" line="462"/>
         <source>Shows the number of each line, circle and point.</source>
         <translation>Viser nummeret på hver linje, sirkel og punkt.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="462"/>
+        <location filename="../src/app/mainwindow.cpp" line="465"/>
         <source>What a click on a model selects.</source>
         <translation>Hva et klikk på en modell velger.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="467"/>
+        <location filename="../src/app/mainwindow.cpp" line="470"/>
         <source>Select models</source>
         <translation>Velg modeller</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="469"/>
+        <location filename="../src/app/mainwindow.cpp" line="472"/>
         <source>Select faces</source>
         <translation>Velg flater</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="470"/>
+        <location filename="../src/app/mainwindow.cpp" line="473"/>
         <source>Select edges</source>
         <translation>Velg kanter</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="471"/>
+        <location filename="../src/app/mainwindow.cpp" line="474"/>
         <source>Select points</source>
         <translation>Velg punkter</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="472"/>
+        <location filename="../src/app/mainwindow.cpp" line="475"/>
         <source>The selected model, or the current workgroup, becomes the finished part.</source>
         <translation>Den valgte modellen, eller gjeldende arbeidsgruppe, blir den ferdige delen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="473"/>
+        <location filename="../src/app/mainwindow.cpp" line="476"/>
         <source>The selected model, or the current workgroup, becomes the stock.</source>
         <translation>Den valgte modellen, eller gjeldende arbeidsgruppe, blir emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="477"/>
+        <location filename="../src/app/mainwindow.cpp" line="480"/>
         <source>Workgroup manager</source>
         <translation>Arbeidsgruppeliste</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="477"/>
         <location filename="../src/app/mainwindow.cpp" line="480"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
         <source>No.</source>
         <translation>Nr.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="477"/>
         <location filename="../src/app/mainwindow.cpp" line="480"/>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
-        <location filename="../src/app/mainwindow.cpp" line="963"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
+        <location filename="../src/app/mainwindow.cpp" line="1006"/>
         <source>Comment</source>
         <translation>Kommentar</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="477"/>
+        <location filename="../src/app/mainwindow.cpp" line="480"/>
         <source>Category</source>
         <translation>Kategori</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="477"/>
+        <location filename="../src/app/mainwindow.cpp" line="480"/>
         <source>Visible</source>
         <translation>Synlig</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="477"/>
         <location filename="../src/app/mainwindow.cpp" line="480"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
         <source>Type</source>
         <translation>Type</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="477"/>
+        <location filename="../src/app/mainwindow.cpp" line="480"/>
         <source>Elements</source>
         <translation>Elementer</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="478"/>
+        <location filename="../src/app/mainwindow.cpp" line="481"/>
         <source>Yes</source>
         <translation>Ja</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="478"/>
+        <location filename="../src/app/mainwindow.cpp" line="481"/>
         <source>No</source>
         <translation>Nei</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="478"/>
+        <location filename="../src/app/mainwindow.cpp" line="481"/>
         <source>Part</source>
         <translation>Del</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="480"/>
-        <location filename="../src/app/mainwindow.cpp" line="1065"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
+        <location filename="../src/app/mainwindow.cpp" line="1108"/>
         <source>Tool manager</source>
         <translation>Verktøyliste</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="480"/>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
-        <location filename="../src/app/mainwindow.cpp" line="1035"/>
-        <location filename="../src/app/mainwindow.cpp" line="1084"/>
-        <location filename="../src/app/mainwindow.cpp" line="1123"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
+        <location filename="../src/app/mainwindow.cpp" line="1078"/>
+        <location filename="../src/app/mainwindow.cpp" line="1127"/>
+        <location filename="../src/app/mainwindow.cpp" line="1166"/>
         <source>Place</source>
         <translation>Plass</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="480"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
         <source>Nose radius</source>
         <translation>Neseradius</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="480"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
         <source>Holder</source>
         <translation>Holder</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="480"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
         <source>Tool material</source>
         <translation>Skjærmateriale</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="480"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
         <source>Used by</source>
         <translation>Brukt av</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="496"/>
+        <location filename="../src/app/mainwindow.cpp" line="499"/>
         <source>Second</source>
         <translation>Motspindel</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="496"/>
+        <location filename="../src/app/mainwindow.cpp" line="499"/>
         <source>Main</source>
         <translation>Hoved</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
         <source>Spindle</source>
         <translation>Spindel</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
-        <location filename="../src/app/mainwindow.cpp" line="1799"/>
-        <location filename="../src/app/mainwindow.cpp" line="1799"/>
-        <location filename="../src/app/mainwindow.cpp" line="1841"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
+        <location filename="../src/app/mainwindow.cpp" line="1860"/>
+        <location filename="../src/app/mainwindow.cpp" line="1860"/>
+        <location filename="../src/app/mainwindow.cpp" line="1903"/>
         <source>Feed</source>
         <translation>Mating</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
         <source>Depth of cut</source>
         <translation>Skjæredybde</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
         <source>Coolant</source>
         <translation>Kjøling</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="500"/>
-        <location filename="../src/app/mainwindow.cpp" line="1104"/>
+        <location filename="../src/app/mainwindow.cpp" line="503"/>
+        <location filename="../src/app/mainwindow.cpp" line="1147"/>
         <source>Process manager</source>
         <translation>Prosessliste</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="503"/>
-        <location filename="../src/app/mainwindow.cpp" line="1150"/>
+        <location filename="../src/app/mainwindow.cpp" line="506"/>
+        <location filename="../src/app/mainwindow.cpp" line="1193"/>
         <source>Operation manager</source>
         <translation>Operasjonsliste</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="503"/>
+        <location filename="../src/app/mainwindow.cpp" line="506"/>
         <source>Minutes</source>
         <translation>Minutter</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="529"/>
+        <location filename="../src/app/mainwindow.cpp" line="532"/>
         <source>Document</source>
         <translation>Dokument</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="529"/>
+        <location filename="../src/app/mainwindow.cpp" line="532"/>
         <source>Machine, material, stock, clearances and comments, and the files.</source>
         <translation>Maskin, materiale, emne, klaringer og kommentarer, og filene.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="530"/>
+        <location filename="../src/app/mainwindow.cpp" line="533"/>
         <source>The list of workgroups. The arrow chooses the current one quickly.</source>
         <translation>Listen over arbeidsgrupper. Pilen velger raskt hvilken som gjelder.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="534"/>
+        <location filename="../src/app/mainwindow.cpp" line="537"/>
         <source>Coordinates</source>
         <translation>Koordinater</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="534"/>
+        <location filename="../src/app/mainwindow.cpp" line="537"/>
         <source>The coordinate systems geometry is drawn in.</source>
         <translation>Koordinatsystemene geometrien tegnes i.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="536"/>
+        <location filename="../src/app/mainwindow.cpp" line="539"/>
         <source>Draw points, lines, circles and shapes.</source>
         <translation>Tegn punkter, linjer, sirkler og former.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="537"/>
+        <location filename="../src/app/mainwindow.cpp" line="540"/>
         <source>Dimensions</source>
         <translation>Mål</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="537"/>
+        <location filename="../src/app/mainwindow.cpp" line="540"/>
         <source>Measure geometry and write the numbers in the drawing.</source>
         <translation>Mål geometri og skriv tallene på tegningen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="538"/>
+        <location filename="../src/app/mainwindow.cpp" line="541"/>
         <source>Create, combine and change models.</source>
         <translation>Lag, kombiner og endre modeller.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="539"/>
+        <location filename="../src/app/mainwindow.cpp" line="542"/>
         <source>Body bag</source>
         <translation>Body bag</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="539"/>
+        <location filename="../src/app/mainwindow.cpp" line="542"/>
         <source>Models that are put away.</source>
         <translation>Modeller som er lagt bort.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="541"/>
+        <location filename="../src/app/mainwindow.cpp" line="544"/>
         <source>The machining functions that are dragged to the process list.</source>
         <translation>Bearbeidingsfunksjonene som dras til prosesslisten.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="542"/>
+        <location filename="../src/app/mainwindow.cpp" line="545"/>
         <source>Runs the operations on the stock.</source>
         <translation>Kjører operasjonene på emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="543"/>
+        <location filename="../src/app/mainwindow.cpp" line="546"/>
         <source>Writes the program for the machine.</source>
         <translation>Skriver programmet til maskinen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="545"/>
+        <location filename="../src/app/mainwindow.cpp" line="548"/>
         <source>Directions to look from, and what a click selects.</source>
         <translation>Retninger å se fra, og hva et klikk velger.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="546"/>
+        <location filename="../src/app/mainwindow.cpp" line="549"/>
         <source>Balloons</source>
         <translation>Ballonger</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="549"/>
+        <location filename="../src/app/mainwindow.cpp" line="552"/>
         <source>&lt;b&gt;Balloons&lt;/b&gt;&lt;br&gt;Explains what the mouse points at.</source>
         <translation>&lt;b&gt;Ballonger&lt;/b&gt;&lt;br&gt;Forklarer det musen peker på.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="553"/>
+        <location filename="../src/app/mainwindow.cpp" line="556"/>
         <source>New…</source>
         <translation>Ny…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="555"/>
+        <location filename="../src/app/mainwindow.cpp" line="558"/>
         <source>Close</source>
         <translation>Lukk</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="558"/>
+        <location filename="../src/app/mainwindow.cpp" line="561"/>
         <source>Save as…</source>
         <translation>Lagre som…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="559"/>
+        <location filename="../src/app/mainwindow.cpp" line="562"/>
         <source>Save copy</source>
         <translation>Lagre kopi</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="560"/>
+        <location filename="../src/app/mainwindow.cpp" line="563"/>
         <source>Save as the default for new parts</source>
         <translation>Lagre som standard for nye deler</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="562"/>
+        <location filename="../src/app/mainwindow.cpp" line="565"/>
         <source>Import model…</source>
         <translation>Importer modell…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="562"/>
-        <location filename="../src/app/mainwindow.cpp" line="720"/>
+        <location filename="../src/app/mainwindow.cpp" line="565"/>
+        <location filename="../src/app/mainwindow.cpp" line="725"/>
         <source>Import model</source>
         <translation>Importer modell</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="563"/>
-        <location filename="../src/app/mainwindow.cpp" line="1809"/>
+        <location filename="../src/app/mainwindow.cpp" line="566"/>
+        <location filename="../src/app/mainwindow.cpp" line="1871"/>
         <source>Export model…</source>
         <translation>Eksporter modell…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="563"/>
-        <location filename="../src/app/mainwindow.cpp" line="1809"/>
+        <location filename="../src/app/mainwindow.cpp" line="566"/>
+        <location filename="../src/app/mainwindow.cpp" line="1871"/>
         <source>Export model</source>
         <translation>Eksporter modell</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1226"/>
+        <location filename="../src/app/mainwindow.cpp" line="848"/>
+        <source>the model &quot;%1&quot;</source>
+        <translation>modellen «%1»</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="849"/>
+        <source>workgroup %1</source>
+        <translation>arbeidsgruppe %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="1269"/>
         <source>What should T%1 do?</source>
         <translation>Hva skal T%1 gjøre?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1226"/>
+        <location filename="../src/app/mainwindow.cpp" line="1269"/>
         <source>1. Choose the type of machining</source>
         <translation>1. Velg type bearbeiding</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1213"/>
-        <location filename="../src/app/mainwindow.cpp" line="1288"/>
+        <location filename="../src/app/mainwindow.cpp" line="1256"/>
+        <location filename="../src/app/mainwindow.cpp" line="1331"/>
         <source>New process %1</source>
         <translation>Ny prosess %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1246"/>
+        <location filename="../src/app/mainwindow.cpp" line="1289"/>
         <source>Process groups</source>
         <translation>Prosessgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1247"/>
+        <location filename="../src/app/mainwindow.cpp" line="1290"/>
         <source>Fill the process list, and save it here as a group to use again.</source>
         <translation>Fyll prosesslisten, og lagre den her som en gruppe du kan bruke igjen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1265"/>
+        <location filename="../src/app/mainwindow.cpp" line="1308"/>
         <source>Right-click to change the group.</source>
         <translation>Høyreklikk for å endre gruppen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1273"/>
+        <location filename="../src/app/mainwindow.cpp" line="1316"/>
         <source>Save the process list as a group…</source>
         <translation>Lagre prosesslisten som gruppe…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1273"/>
+        <location filename="../src/app/mainwindow.cpp" line="1316"/>
         <source>Folder…</source>
         <translation>Mappe…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1278"/>
+        <location filename="../src/app/mainwindow.cpp" line="1321"/>
         <source>Save as a process group</source>
         <translation>Lagre som prosessgruppe</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1281"/>
+        <location filename="../src/app/mainwindow.cpp" line="1324"/>
         <source>Folder with process groups</source>
         <translation>Mappe med prosessgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1303"/>
+        <location filename="../src/app/mainwindow.cpp" line="1346"/>
         <source>No tool in the list can do this. Make one first.</source>
         <translation>Ingen verktøy i listen kan gjøre dette. Lag et først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1303"/>
+        <location filename="../src/app/mainwindow.cpp" line="1346"/>
         <source>2. Choose the tool for %1</source>
         <translation>2. Velg verktøy til %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1327"/>
+        <location filename="../src/app/mainwindow.cpp" line="1370"/>
         <source>Back</source>
         <translation>Tilbake</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1397"/>
+        <location filename="../src/app/mainwindow.cpp" line="1440"/>
         <source>Type a name without any of these characters: / \ : * ? &quot; &lt; &gt; |</source>
         <translation>Skriv et navn uten disse tegnene: / \ : * ? &quot; &lt; &gt; |</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1398"/>
+        <location filename="../src/app/mainwindow.cpp" line="1441"/>
         <source>There is already a group with this name.</source>
         <translation>Det finnes alt en gruppe med dette navnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1399"/>
+        <location filename="../src/app/mainwindow.cpp" line="1442"/>
         <source>The folder for process groups cannot be made: %1</source>
         <translation>Mappen for prosessgrupper kan ikke lages: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1407"/>
+        <location filename="../src/app/mainwindow.cpp" line="1450"/>
         <source>The group is empty.</source>
         <translation>Gruppen er tom.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1412"/>
+        <location filename="../src/app/mainwindow.cpp" line="1455"/>
         <source>There is no room for the group in the process list.</source>
         <translation>Det er ikke plass til gruppen i prosesslisten.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1425"/>
+        <location filename="../src/app/mainwindow.cpp" line="1468"/>
         <source>Replace with the process list</source>
         <translation>Erstatt med prosesslisten</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1426"/>
+        <location filename="../src/app/mainwindow.cpp" line="1469"/>
         <source>Rename…</source>
         <translation>Gi nytt navn…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1427"/>
+        <location filename="../src/app/mainwindow.cpp" line="1470"/>
         <source>Rename the process group</source>
         <translation>Gi prosessgruppen nytt navn</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1430"/>
+        <location filename="../src/app/mainwindow.cpp" line="1473"/>
         <source>The group cannot have this name.</source>
         <translation>Gruppen kan ikke ha dette navnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1436"/>
+        <location filename="../src/app/mainwindow.cpp" line="1479"/>
         <source>Delete the process group &quot;%1&quot;?</source>
         <translation>Slette prosessgruppen «%1»?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1437"/>
+        <location filename="../src/app/mainwindow.cpp" line="1480"/>
         <source>The group could not be deleted.</source>
         <translation>Gruppen kunne ikke slettes.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1518"/>
+        <location filename="../src/app/mainwindow.cpp" line="1563"/>
         <source>Select the shape to machine first.</source>
         <translation>Velg formen som skal bearbeides først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1529"/>
+        <location filename="../src/app/mainwindow.cpp" line="1574"/>
         <source>Move the end point to</source>
         <translation>Flytt sluttpunktet til</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1529"/>
+        <location filename="../src/app/mainwindow.cpp" line="1574"/>
         <source>Move the start point to</source>
         <translation>Flytt startpunktet til</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1529"/>
+        <location filename="../src/app/mainwindow.cpp" line="1574"/>
         <source>Past the end of the line</source>
         <translation>Forbi enden av linjen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1530"/>
+        <location filename="../src/app/mainwindow.cpp" line="1575"/>
         <source>A positive number continues the line or arc past its end. A negative number stops before the end. 0 is the end itself.</source>
         <translation>Et positivt tall forlenger linjen eller buen forbi enden. Et negativt tall stopper før enden. 0 er selve enden.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1542"/>
+        <location filename="../src/app/mainwindow.cpp" line="1587"/>
         <source>Side of the shape</source>
         <translation>Side av formen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1560"/>
+        <location filename="../src/app/mainwindow.cpp" line="1605"/>
         <source>This side needs an inside tool, and there is none in the tool list.</source>
         <translation>Denne siden trenger et innvendig verktøy, og det finnes ingen i verktøylisten.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1560"/>
+        <location filename="../src/app/mainwindow.cpp" line="1605"/>
         <source>This side needs an outside tool, and there is none in the tool list.</source>
         <translation>Denne siden trenger et utvendig verktøy, og det finnes ingen i verktøylisten.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1602"/>
+        <location filename="../src/app/mainwindow.cpp" line="1647"/>
         <source>Select a connected shape. Connect its features first.</source>
         <translation>Velg en sammenhengende form. Koble elementene først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1750"/>
+        <location filename="../src/app/mainwindow.cpp" line="1752"/>
+        <source>The second spindle got a stock of its own. Its measures are in document control.</source>
+        <translation>Motspindelen fikk et eget emne. Målene står i dokumentet.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="1813"/>
         <source>The model this operation was made on is gone. Select another shape or model before Redo.</source>
         <translation>Modellen operasjonen ble laget på, finnes ikke lenger. Velg en annen form eller modell før Redo.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1784"/>
+        <location filename="../src/app/mainwindow.cpp" line="1845"/>
         <source>Start marker here</source>
         <translation>Startmarkør her</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1785"/>
+        <location filename="../src/app/mainwindow.cpp" line="1846"/>
         <source>End marker here</source>
         <translation>Sluttmarkør her</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1786"/>
+        <location filename="../src/app/mainwindow.cpp" line="1847"/>
         <source>Move the start point to…</source>
         <translation>Flytt startpunktet til…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1787"/>
+        <location filename="../src/app/mainwindow.cpp" line="1848"/>
         <source>Move the end point to…</source>
         <translation>Flytt sluttpunktet til…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1788"/>
+        <location filename="../src/app/mainwindow.cpp" line="1849"/>
         <source>Markers around the whole shape</source>
         <translation>Markører rundt hele formen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2021"/>
+        <location filename="../src/app/mainwindow.cpp" line="1867"/>
+        <location filename="../src/app/mainwindow.cpp" line="1945"/>
+        <source>Copy to the other spindle</source>
+        <translation>Kopier til den andre spindelen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="2157"/>
         <source>The holder is not checked; its measures are missing in the tool.</source>
         <translation>Holderen kontrolleres ikke, for målene mangler i verktøyet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2089"/>
+        <location filename="../src/app/mainwindow.cpp" line="2226"/>
         <source>The coolant is not in the machine definition (MDD): %1</source>
         <translation>Kjølingen finnes ikke i maskindefinisjonen (MDD): %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2107"/>
+        <location filename="../src/app/mainwindow.cpp" line="2244"/>
         <source>%1 exists already. Replace it?</source>
         <translation>%1 finnes allerede. Skal den erstattes?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="572"/>
+        <location filename="../src/app/mainwindow.cpp" line="575"/>
         <source>Quit</source>
         <translation>Avslutt</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="574"/>
+        <location filename="../src/app/mainwindow.cpp" line="577"/>
         <source>&amp;Edit</source>
         <translation>&amp;Rediger</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="575"/>
-        <location filename="../src/app/mainwindow.cpp" line="753"/>
+        <location filename="../src/app/mainwindow.cpp" line="578"/>
+        <location filename="../src/app/mainwindow.cpp" line="762"/>
         <source>Undo</source>
         <translation>Angre</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="576"/>
-        <location filename="../src/app/mainwindow.cpp" line="754"/>
-        <location filename="../src/app/mainwindow.cpp" line="1688"/>
+        <location filename="../src/app/mainwindow.cpp" line="579"/>
+        <location filename="../src/app/mainwindow.cpp" line="763"/>
+        <location filename="../src/app/mainwindow.cpp" line="1750"/>
         <source>Redo</source>
         <translation>Gjør om</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="151"/>
-        <location filename="../src/app/mainwindow.cpp" line="578"/>
-        <location filename="../src/app/mainwindow.cpp" line="1008"/>
-        <location filename="../src/app/mainwindow.cpp" line="1020"/>
-        <location filename="../src/app/mainwindow.cpp" line="1036"/>
-        <location filename="../src/app/mainwindow.cpp" line="1085"/>
-        <location filename="../src/app/mainwindow.cpp" line="1124"/>
-        <location filename="../src/app/mainwindow.cpp" line="1435"/>
-        <location filename="../src/app/mainwindow.cpp" line="1816"/>
+        <location filename="../src/app/mainwindow.cpp" line="581"/>
+        <location filename="../src/app/mainwindow.cpp" line="1051"/>
+        <location filename="../src/app/mainwindow.cpp" line="1063"/>
+        <location filename="../src/app/mainwindow.cpp" line="1079"/>
+        <location filename="../src/app/mainwindow.cpp" line="1128"/>
+        <location filename="../src/app/mainwindow.cpp" line="1167"/>
+        <location filename="../src/app/mainwindow.cpp" line="1478"/>
+        <location filename="../src/app/mainwindow.cpp" line="1878"/>
         <source>Delete</source>
         <translation>Slett</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="580"/>
+        <location filename="../src/app/mainwindow.cpp" line="583"/>
         <source>Select nothing</source>
         <translation>Velg ingenting</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="585"/>
+        <location filename="../src/app/mainwindow.cpp" line="588"/>
         <source>&amp;View</source>
         <translation>&amp;Vis</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="456"/>
+        <location filename="../src/app/mainwindow.cpp" line="459"/>
         <source>End face</source>
         <translation>Endeflate</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="457"/>
+        <location filename="../src/app/mainwindow.cpp" line="460"/>
         <source>From above</source>
         <translation>Ovenfra</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="458"/>
-        <location filename="../src/app/mainwindow.cpp" line="590"/>
+        <location filename="../src/app/mainwindow.cpp" line="461"/>
+        <location filename="../src/app/mainwindow.cpp" line="593"/>
         <source>Isometric</source>
         <translation>Isometrisk</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="593"/>
+        <location filename="../src/app/mainwindow.cpp" line="596"/>
         <source>Show models</source>
         <translation>Vis modeller</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="594"/>
+        <location filename="../src/app/mainwindow.cpp" line="597"/>
         <source>Show toolpaths</source>
         <translation>Vis verktøybaner</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="437"/>
-        <location filename="../src/app/mainwindow.cpp" line="902"/>
+        <location filename="../src/app/mainwindow.cpp" line="440"/>
+        <location filename="../src/app/mainwindow.cpp" line="945"/>
         <source>Document control</source>
         <translation>Dokumentkontroll</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="384"/>
-        <location filename="../src/app/mainwindow.cpp" line="543"/>
+        <location filename="../src/app/mainwindow.cpp" line="387"/>
+        <location filename="../src/app/mainwindow.cpp" line="546"/>
         <source>Post</source>
         <translation>Post</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="392"/>
+        <location filename="../src/app/mainwindow.cpp" line="395"/>
         <source>Save the NC program</source>
         <translation>Lagre NC-programmet</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="392"/>
+        <location filename="../src/app/mainwindow.cpp" line="395"/>
         <source>NC programs (*.EIA *.nc *.txt);;All files (*)</source>
         <translation>NC-programmer (*.EIA *.nc *.txt);;Alle filer (*)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="605"/>
+        <location filename="../src/app/mainwindow.cpp" line="608"/>
         <source>&amp;Machining</source>
         <translation>&amp;Bearbeiding</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="472"/>
-        <location filename="../src/app/mainwindow.cpp" line="606"/>
-        <location filename="../src/app/mainwindow.cpp" line="1804"/>
-        <location filename="../src/app/mainwindow.cpp" line="1887"/>
+        <location filename="../src/app/mainwindow.cpp" line="475"/>
+        <location filename="../src/app/mainwindow.cpp" line="609"/>
+        <location filename="../src/app/mainwindow.cpp" line="1865"/>
+        <location filename="../src/app/mainwindow.cpp" line="1969"/>
         <source>Use as finished part</source>
         <translation>Bruk som ferdig del</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="478"/>
-        <location filename="../src/app/mainwindow.cpp" line="608"/>
+        <location filename="../src/app/mainwindow.cpp" line="481"/>
+        <location filename="../src/app/mainwindow.cpp" line="611"/>
+        <location filename="../src/app/mainwindow.cpp" line="855"/>
         <source>Stock</source>
         <translation>Emne</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="614"/>
+        <location filename="../src/app/mainwindow.cpp" line="617"/>
         <source>Make a model of the simulated stock</source>
         <translation>Lag modell av det simulerte emnet</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="415"/>
+        <location filename="../src/app/mainwindow.cpp" line="418"/>
         <source>Edit the post processor…</source>
         <translation>Rediger postprosessoren…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="565"/>
+        <location filename="../src/app/mainwindow.cpp" line="568"/>
         <source>Print drawing…</source>
         <translation>Skriv ut tegning…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="566"/>
+        <location filename="../src/app/mainwindow.cpp" line="569"/>
         <source>Preferences…</source>
         <translation>Innstillinger…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="579"/>
+        <location filename="../src/app/mainwindow.cpp" line="582"/>
         <source>Select all geometry in the workgroup</source>
         <translation>Velg all geometri i arbeidsgruppen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="581"/>
-        <location filename="../src/app/mainwindow.cpp" line="1802"/>
-        <location filename="../src/app/mainwindow.cpp" line="1810"/>
+        <location filename="../src/app/mainwindow.cpp" line="584"/>
+        <location filename="../src/app/mainwindow.cpp" line="1863"/>
+        <location filename="../src/app/mainwindow.cpp" line="1872"/>
         <source>Properties…</source>
         <translation>Egenskaper…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="583"/>
-        <location filename="../src/app/mainwindow.cpp" line="1149"/>
+        <location filename="../src/app/mainwindow.cpp" line="586"/>
+        <location filename="../src/app/mainwindow.cpp" line="1192"/>
         <source>Calculate all operations again</source>
         <translation>Beregn alle operasjonene på nytt</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="586"/>
-        <location filename="../src/app/mainwindow.cpp" line="1812"/>
+        <location filename="../src/app/mainwindow.cpp" line="589"/>
+        <location filename="../src/app/mainwindow.cpp" line="1874"/>
         <source>Show everything</source>
         <translation>Vis alt</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="587"/>
+        <location filename="../src/app/mainwindow.cpp" line="590"/>
         <source>Zoom in</source>
         <translation>Zoom inn</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="588"/>
+        <location filename="../src/app/mainwindow.cpp" line="591"/>
         <source>Zoom out</source>
         <translation>Zoom ut</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="595"/>
-        <location filename="../src/app/mainwindow.cpp" line="1066"/>
-        <location filename="../src/app/mainwindow.cpp" line="1105"/>
-        <location filename="../src/app/mainwindow.cpp" line="1151"/>
+        <location filename="../src/app/mainwindow.cpp" line="598"/>
+        <location filename="../src/app/mainwindow.cpp" line="1109"/>
+        <location filename="../src/app/mainwindow.cpp" line="1148"/>
+        <location filename="../src/app/mainwindow.cpp" line="1194"/>
         <source>Large tiles</source>
         <translation>Store fliser</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="597"/>
+        <location filename="../src/app/mainwindow.cpp" line="600"/>
         <source>&amp;Modify</source>
         <translation>&amp;Endre</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="599"/>
-        <location filename="../src/app/mainwindow.cpp" line="1801"/>
+        <location filename="../src/app/mainwindow.cpp" line="602"/>
+        <location filename="../src/app/mainwindow.cpp" line="1862"/>
         <source>Reverse arc</source>
         <translation>Snu bue</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="600"/>
+        <location filename="../src/app/mainwindow.cpp" line="603"/>
         <source>Move and turn the selection…</source>
         <translation>Flytt og drei utvalget…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="602"/>
+        <location filename="../src/app/mainwindow.cpp" line="605"/>
         <source>Duplicate and move…</source>
         <translation>Dupliser og flytt…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="602"/>
+        <location filename="../src/app/mainwindow.cpp" line="605"/>
         <source>Move…</source>
         <translation>Flytt…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="602"/>
+        <location filename="../src/app/mainwindow.cpp" line="605"/>
         <source>Turn…</source>
         <translation>Drei…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="602"/>
+        <location filename="../src/app/mainwindow.cpp" line="605"/>
         <source>Mirror…</source>
         <translation>Speil…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="602"/>
+        <location filename="../src/app/mainwindow.cpp" line="605"/>
         <source>Scale…</source>
         <translation>Skaler…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="602"/>
+        <location filename="../src/app/mainwindow.cpp" line="605"/>
         <source>Set the depth…</source>
         <translation>Sett dybden…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="603"/>
+        <location filename="../src/app/mainwindow.cpp" line="606"/>
         <source>Curves to lines…</source>
         <translation>Kurver til linjer…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="603"/>
+        <location filename="../src/app/mainwindow.cpp" line="606"/>
         <source>Change CS, keep the place in space</source>
         <translation>Bytt koordinatsystem, behold plassen i rommet</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="603"/>
+        <location filename="../src/app/mainwindow.cpp" line="606"/>
         <source>Change CS, keep the coordinates</source>
         <translation>Bytt koordinatsystem, behold koordinatene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="608"/>
+        <location filename="../src/app/mainwindow.cpp" line="611"/>
         <source>Use the cylinder in document control as stock</source>
         <translation>Bruk sylinderen i dokumentet som emne</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="609"/>
+        <location filename="../src/app/mainwindow.cpp" line="612"/>
         <source>Machine definition (MDD)…</source>
         <translation>Maskindefinisjon (MDD)…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="612"/>
-        <location filename="../src/app/mainwindow.cpp" line="1118"/>
-        <location filename="../src/app/mainwindow.cpp" line="1781"/>
+        <location filename="../src/app/mainwindow.cpp" line="615"/>
+        <location filename="../src/app/mainwindow.cpp" line="1161"/>
+        <location filename="../src/app/mainwindow.cpp" line="1842"/>
         <source>Redo the selected operations</source>
         <translation>Redo på de valgte operasjonene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="613"/>
-        <location filename="../src/app/mainwindow.cpp" line="1695"/>
+        <location filename="../src/app/mainwindow.cpp" line="616"/>
+        <location filename="../src/app/mainwindow.cpp" line="1758"/>
         <source>Clear the process list</source>
         <translation>Tøm prosesslisten</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="616"/>
+        <location filename="../src/app/mainwindow.cpp" line="619"/>
         <source>&amp;Window</source>
         <translation>Vi&amp;ndu</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="619"/>
+        <location filename="../src/app/mainwindow.cpp" line="622"/>
         <source>Close all palettes</source>
         <translation>Lukk alle paletter</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="621"/>
+        <location filename="../src/app/mainwindow.cpp" line="624"/>
         <source>&amp;Help</source>
         <translation>&amp;Hjelp</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="623"/>
+        <location filename="../src/app/mainwindow.cpp" line="626"/>
         <source>About</source>
         <translation>Om</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="624"/>
+        <location filename="../src/app/mainwindow.cpp" line="627"/>
         <source>CAM for turning on the Mazak Integrex i-450H S.</source>
         <translation>CAM for dreiing på Mazak Integrex i-450H S.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="625"/>
+        <location filename="../src/app/mainwindow.cpp" line="628"/>
         <source>Always check a new program with a dry run on the machine. Toolholders are not checked for collisions.</source>
         <translation>Tørrkjør alltid et nytt program på maskinen først. Verktøyholdere kontrolleres ikke for kollisjon.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="473"/>
-        <location filename="../src/app/mainwindow.cpp" line="607"/>
-        <location filename="../src/app/mainwindow.cpp" line="1805"/>
-        <location filename="../src/app/mainwindow.cpp" line="1898"/>
+        <location filename="../src/app/mainwindow.cpp" line="476"/>
+        <location filename="../src/app/mainwindow.cpp" line="610"/>
+        <location filename="../src/app/mainwindow.cpp" line="1866"/>
+        <location filename="../src/app/mainwindow.cpp" line="1983"/>
         <source>Use as stock</source>
         <translation>Bruk som emne</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1826"/>
+        <location filename="../src/app/mainwindow.cpp" line="1888"/>
         <source>Rename</source>
         <translation>Gi nytt navn</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="480"/>
-        <location filename="../src/app/mainwindow.cpp" line="1278"/>
-        <location filename="../src/app/mainwindow.cpp" line="1427"/>
-        <location filename="../src/app/mainwindow.cpp" line="1825"/>
+        <location filename="../src/app/mainwindow.cpp" line="483"/>
+        <location filename="../src/app/mainwindow.cpp" line="1321"/>
+        <location filename="../src/app/mainwindow.cpp" line="1470"/>
+        <location filename="../src/app/mainwindow.cpp" line="1887"/>
         <source>Name</source>
         <translation>Navn</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="679"/>
+        <location filename="../src/app/mainwindow.cpp" line="682"/>
         <source>Select a part to see its comment.</source>
         <translation>Velg en del for å se kommentaren.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="704"/>
+        <location filename="../src/app/mainwindow.cpp" line="707"/>
         <source>copy</source>
         <translation>kopi</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="737"/>
+        <location filename="../src/app/mainwindow.cpp" line="746"/>
         <source>The drawing could not be made.</source>
         <translation>Tegningen kunne ikke lages.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="777"/>
+        <location filename="../src/app/mainwindow.cpp" line="788"/>
         <source>Function?</source>
         <translation>Funksjon?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="778"/>
+        <location filename="../src/app/mainwindow.cpp" line="789"/>
         <source>Tool?</source>
         <translation>Verktøy?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1859"/>
+        <location filename="../src/app/mainwindow.cpp" line="1921"/>
         <source>New workgroup</source>
         <translation>Ny arbeidsgruppe</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="536"/>
+        <location filename="../src/app/mainwindow.cpp" line="539"/>
         <source>Geometry</source>
         <translation>Geometri</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="538"/>
+        <location filename="../src/app/mainwindow.cpp" line="541"/>
         <source>Solids</source>
         <translation>Solider</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="435"/>
-        <location filename="../src/app/mainwindow.cpp" line="499"/>
-        <location filename="../src/app/mainwindow.cpp" line="908"/>
+        <location filename="../src/app/mainwindow.cpp" line="438"/>
+        <location filename="../src/app/mainwindow.cpp" line="502"/>
+        <location filename="../src/app/mainwindow.cpp" line="951"/>
         <source>Tool</source>
         <translation>Verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1030"/>
-        <location filename="../src/app/mainwindow.cpp" line="1327"/>
+        <location filename="../src/app/mainwindow.cpp" line="1073"/>
+        <location filename="../src/app/mainwindow.cpp" line="1370"/>
         <source>New tool…</source>
         <translation>Nytt verktøy…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="870"/>
-        <location filename="../src/app/mainwindow.cpp" line="1348"/>
+        <location filename="../src/app/mainwindow.cpp" line="914"/>
+        <location filename="../src/app/mainwindow.cpp" line="1391"/>
         <source>New tool</source>
         <translation>Nytt verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="240"/>
-        <location filename="../src/app/mainwindow.cpp" line="1052"/>
+        <location filename="../src/app/mainwindow.cpp" line="243"/>
+        <location filename="../src/app/mainwindow.cpp" line="1095"/>
         <source>Tools</source>
         <translation>Verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="294"/>
-        <location filename="../src/app/mainwindow.cpp" line="541"/>
+        <location filename="../src/app/mainwindow.cpp" line="297"/>
+        <location filename="../src/app/mainwindow.cpp" line="544"/>
         <source>Machining</source>
         <translation>Bearbeiding</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1120"/>
-        <location filename="../src/app/mainwindow.cpp" line="1121"/>
+        <location filename="../src/app/mainwindow.cpp" line="1163"/>
+        <location filename="../src/app/mainwindow.cpp" line="1164"/>
         <source>Duplicate</source>
         <translation>Dupliser</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="244"/>
+        <location filename="../src/app/mainwindow.cpp" line="247"/>
         <source>Operations</source>
         <translation>Operasjoner</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="327"/>
-        <location filename="../src/app/mainwindow.cpp" line="542"/>
+        <location filename="../src/app/mainwindow.cpp" line="330"/>
+        <location filename="../src/app/mainwindow.cpp" line="545"/>
         <source>Simulation</source>
         <translation>Simulering</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="332"/>
+        <location filename="../src/app/mainwindow.cpp" line="335"/>
         <source>To the start</source>
         <translation>Til starten</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="347"/>
+        <location filename="../src/app/mainwindow.cpp" line="350"/>
         <source>To the end</source>
         <translation>Til slutten</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="349"/>
+        <location filename="../src/app/mainwindow.cpp" line="352"/>
         <source>Cut open</source>
         <translation>Snitt</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="354"/>
-        <location filename="../src/app/mainwindow.cpp" line="2059"/>
+        <location filename="../src/app/mainwindow.cpp" line="357"/>
+        <location filename="../src/app/mainwindow.cpp" line="2196"/>
         <source>Make model</source>
         <translation>Lag modell</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="657"/>
+        <location filename="../src/app/mainwindow.cpp" line="660"/>
         <source>Save the changes?</source>
         <translation>Vil du lagre endringene?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="665"/>
-        <location filename="../src/app/mainwindow.cpp" line="669"/>
-        <location filename="../src/app/mainwindow.cpp" line="756"/>
+        <location filename="../src/app/mainwindow.cpp" line="668"/>
+        <location filename="../src/app/mainwindow.cpp" line="672"/>
+        <location filename="../src/app/mainwindow.cpp" line="765"/>
         <source>New part</source>
         <translation>Ny del</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="530"/>
+        <location filename="../src/app/mainwindow.cpp" line="533"/>
         <source>Workgroups</source>
         <translation>Arbeidsgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="726"/>
+        <location filename="../src/app/mainwindow.cpp" line="731"/>
         <source>Select one model first.</source>
         <translation>Velg én modell først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="708"/>
-        <location filename="../src/app/mainwindow.cpp" line="728"/>
-        <location filename="../src/app/mainwindow.cpp" line="2110"/>
+        <location filename="../src/app/mainwindow.cpp" line="711"/>
+        <location filename="../src/app/mainwindow.cpp" line="737"/>
+        <location filename="../src/app/mainwindow.cpp" line="2247"/>
         <source>Saved %1</source>
         <translation>Lagret %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1883"/>
-        <location filename="../src/app/mainwindow.cpp" line="1895"/>
+        <location filename="../src/app/mainwindow.cpp" line="1962"/>
+        <location filename="../src/app/mainwindow.cpp" line="1977"/>
         <source>Select one model or one workgroup first.</source>
         <translation>Velg én modell eller én arbeidsgruppe først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1838"/>
+        <location filename="../src/app/mainwindow.cpp" line="1900"/>
         <source>Radius</source>
         <translation>Radius</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1837"/>
+        <location filename="../src/app/mainwindow.cpp" line="1899"/>
         <source>Angle</source>
         <translation>Vinkel</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="885"/>
+        <location filename="../src/app/mainwindow.cpp" line="929"/>
         <source>Make a tool first.</source>
         <translation>Lag et verktøy først.</translation>
     </message>
@@ -5974,276 +6053,276 @@
         <translation>Kuttet går %1 mm forbi formen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="219"/>
+        <location filename="../src/app/mainwindow.cpp" line="222"/>
         <source>&lt;b&gt;Processes&lt;/b&gt;&lt;br&gt;Double-click an empty place to choose the machining and the tool step by step, or drag a tool and a machining function to the same place. Select the shape, the model or faces on the model, and press Do It.</source>
         <translation>&lt;b&gt;Prosesser&lt;/b&gt;&lt;br&gt;Dobbeltklikk på en tom plass for å velge bearbeiding og verktøy steg for steg, eller dra et verktøy og en funksjon til samme plass. Velg formen, modellen eller flater på modellen, og trykk Do It.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="796"/>
+        <location filename="../src/app/mainwindow.cpp" line="807"/>
         <source>%1 min</source>
         <translation>%1 min</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="874"/>
+        <location filename="../src/app/mainwindow.cpp" line="918"/>
         <source>Tool %1</source>
         <translation>Verktøy %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="888"/>
+        <location filename="../src/app/mainwindow.cpp" line="932"/>
         <source>Process %1: %2</source>
         <translation>Prosess %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="954"/>
+        <location filename="../src/app/mainwindow.cpp" line="997"/>
         <source>Keep speed, feed, coolant and comment when it is redone</source>
         <translation>Behold hastighet, mating, kjøling og kommentar ved redo</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="958"/>
+        <location filename="../src/app/mainwindow.cpp" line="1001"/>
         <source>None</source>
         <translation>Ingen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="958"/>
+        <location filename="../src/app/mainwindow.cpp" line="1001"/>
         <source>Optional stop (M1)</source>
         <translation>Valgfri stopp (M1)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="958"/>
+        <location filename="../src/app/mainwindow.cpp" line="1001"/>
         <source>Program stop (M0)</source>
         <translation>Programstopp (M0)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="964"/>
+        <location filename="../src/app/mainwindow.cpp" line="1007"/>
         <source>Stop after the operation</source>
         <translation>Stopp etter operasjonen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="965"/>
+        <location filename="../src/app/mainwindow.cpp" line="1008"/>
         <source>Lines before</source>
         <translation>Linjer før</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="966"/>
+        <location filename="../src/app/mainwindow.cpp" line="1009"/>
         <source>Lines after</source>
         <translation>Linjer etter</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="968"/>
+        <location filename="../src/app/mainwindow.cpp" line="1011"/>
         <source>Operation %1</source>
         <translation>Operasjon %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="991"/>
-        <location filename="../src/app/mainwindow.cpp" line="1179"/>
+        <location filename="../src/app/mainwindow.cpp" line="1034"/>
+        <location filename="../src/app/mainwindow.cpp" line="1222"/>
         <source>Move tiles</source>
         <translation>Flytt fliser</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1006"/>
+        <location filename="../src/app/mainwindow.cpp" line="1049"/>
         <source>%1 operations use these tools and are deleted with them. Continue?</source>
         <translation>%1 operasjoner bruker disse verktøyene og blir slettet sammen med dem. Fortsette?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1032"/>
+        <location filename="../src/app/mainwindow.cpp" line="1075"/>
         <source>Copy</source>
         <translation>Kopier</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1033"/>
+        <location filename="../src/app/mainwindow.cpp" line="1076"/>
         <source>Copy tool</source>
         <translation>Kopier verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1035"/>
-        <location filename="../src/app/mainwindow.cpp" line="1084"/>
-        <location filename="../src/app/mainwindow.cpp" line="1123"/>
+        <location filename="../src/app/mainwindow.cpp" line="1078"/>
+        <location filename="../src/app/mainwindow.cpp" line="1127"/>
+        <location filename="../src/app/mainwindow.cpp" line="1166"/>
         <source>Move to…</source>
         <translation>Flytt til…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1035"/>
-        <location filename="../src/app/mainwindow.cpp" line="1084"/>
-        <location filename="../src/app/mainwindow.cpp" line="1123"/>
+        <location filename="../src/app/mainwindow.cpp" line="1078"/>
+        <location filename="../src/app/mainwindow.cpp" line="1127"/>
+        <location filename="../src/app/mainwindow.cpp" line="1166"/>
         <source>Move to</source>
         <translation>Flytt til</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1039"/>
-        <location filename="../src/app/mainwindow.cpp" line="1127"/>
+        <location filename="../src/app/mainwindow.cpp" line="1082"/>
+        <location filename="../src/app/mainwindow.cpp" line="1170"/>
         <source>Find…</source>
         <translation>Finn…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1040"/>
+        <location filename="../src/app/mainwindow.cpp" line="1083"/>
         <source>Find tool</source>
         <translation>Finn verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1040"/>
+        <location filename="../src/app/mainwindow.cpp" line="1083"/>
         <source>Number or name</source>
         <translation>Nummer eller navn</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1043"/>
-        <location filename="../src/app/mainwindow.cpp" line="1133"/>
+        <location filename="../src/app/mainwindow.cpp" line="1086"/>
+        <location filename="../src/app/mainwindow.cpp" line="1176"/>
         <source>Not found.</source>
         <translation>Ikke funnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1046"/>
+        <location filename="../src/app/mainwindow.cpp" line="1089"/>
         <source>Sort tools</source>
         <translation>Sorter verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1047"/>
+        <location filename="../src/app/mainwindow.cpp" line="1090"/>
         <source>Sort by number</source>
         <translation>Sorter etter nummer</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1048"/>
+        <location filename="../src/app/mainwindow.cpp" line="1091"/>
         <source>Sort by type</source>
         <translation>Sorter etter type</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1050"/>
+        <location filename="../src/app/mainwindow.cpp" line="1093"/>
         <source>NordCAM tools (*.ncamtools)</source>
         <translation>NordCAM-verktøy (*.ncamtools)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1051"/>
+        <location filename="../src/app/mainwindow.cpp" line="1094"/>
         <source>Save the selected tools…</source>
         <translation>Lagre de valgte verktøyene…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1052"/>
+        <location filename="../src/app/mainwindow.cpp" line="1095"/>
         <source>Save tools</source>
         <translation>Lagre verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1058"/>
+        <location filename="../src/app/mainwindow.cpp" line="1101"/>
         <source>Load tools…</source>
         <translation>Hent verktøy…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1059"/>
-        <location filename="../src/app/mainwindow.cpp" line="1063"/>
+        <location filename="../src/app/mainwindow.cpp" line="1102"/>
+        <location filename="../src/app/mainwindow.cpp" line="1106"/>
         <source>Load tools</source>
         <translation>Hent verktøy</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1066"/>
-        <location filename="../src/app/mainwindow.cpp" line="1105"/>
-        <location filename="../src/app/mainwindow.cpp" line="1151"/>
+        <location filename="../src/app/mainwindow.cpp" line="1109"/>
+        <location filename="../src/app/mainwindow.cpp" line="1148"/>
+        <location filename="../src/app/mainwindow.cpp" line="1194"/>
         <source>Small tiles</source>
         <translation>Små fliser</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1073"/>
+        <location filename="../src/app/mainwindow.cpp" line="1116"/>
         <source>Change the process</source>
         <translation>Endre prosessen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="445"/>
-        <location filename="../src/app/mainwindow.cpp" line="1073"/>
+        <location filename="../src/app/mainwindow.cpp" line="448"/>
+        <location filename="../src/app/mainwindow.cpp" line="1116"/>
         <source>New process</source>
         <translation>Ny prosess</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1075"/>
+        <location filename="../src/app/mainwindow.cpp" line="1118"/>
         <source>Change the tool</source>
         <translation>Endre verktøyet</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1083"/>
-        <location filename="../src/app/mainwindow.cpp" line="1116"/>
+        <location filename="../src/app/mainwindow.cpp" line="1126"/>
+        <location filename="../src/app/mainwindow.cpp" line="1159"/>
         <source>Open the tool…</source>
         <translation>Åpne verktøyet…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1088"/>
+        <location filename="../src/app/mainwindow.cpp" line="1131"/>
         <source>NordCAM processes (*.ncamproc)</source>
         <translation>NordCAM-prosesser (*.ncamproc)</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1089"/>
+        <location filename="../src/app/mainwindow.cpp" line="1132"/>
         <source>Save the processes…</source>
         <translation>Lagre prosessene…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1090"/>
+        <location filename="../src/app/mainwindow.cpp" line="1133"/>
         <source>Save processes</source>
         <translation>Lagre prosesser</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1094"/>
+        <location filename="../src/app/mainwindow.cpp" line="1137"/>
         <source>Load processes…</source>
         <translation>Hent prosesser…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1095"/>
-        <location filename="../src/app/mainwindow.cpp" line="1099"/>
+        <location filename="../src/app/mainwindow.cpp" line="1138"/>
+        <location filename="../src/app/mainwindow.cpp" line="1142"/>
         <source>Load processes</source>
         <translation>Hent prosesser</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1114"/>
+        <location filename="../src/app/mainwindow.cpp" line="1157"/>
         <source>Operation data…</source>
         <translation>Operasjonsdata…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1115"/>
+        <location filename="../src/app/mainwindow.cpp" line="1158"/>
         <source>Open the processes</source>
         <translation>Åpne prosessene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1117"/>
-        <location filename="../src/app/mainwindow.cpp" line="1769"/>
+        <location filename="../src/app/mainwindow.cpp" line="1160"/>
+        <location filename="../src/app/mainwindow.cpp" line="1830"/>
         <source>Toolpath to geometry</source>
         <translation>Verktøybane til geometri</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1119"/>
+        <location filename="../src/app/mainwindow.cpp" line="1162"/>
         <source>Unlock the data</source>
         <translation>Lås opp dataene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1119"/>
+        <location filename="../src/app/mainwindow.cpp" line="1162"/>
         <source>Lock the data</source>
         <translation>Lås dataene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1119"/>
+        <location filename="../src/app/mainwindow.cpp" line="1162"/>
         <source>Lock</source>
         <translation>Lås</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1128"/>
+        <location filename="../src/app/mainwindow.cpp" line="1171"/>
         <source>Find operation</source>
         <translation>Finn operasjon</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1128"/>
+        <location filename="../src/app/mainwindow.cpp" line="1171"/>
         <source>Tool number or comment</source>
         <translation>Verktøynummer eller kommentar</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1140"/>
+        <location filename="../src/app/mainwindow.cpp" line="1183"/>
         <source>Sort operations</source>
         <translation>Sorter operasjoner</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1147"/>
+        <location filename="../src/app/mainwindow.cpp" line="1190"/>
         <source>Remove the gaps</source>
         <translation>Fjern hullene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1148"/>
+        <location filename="../src/app/mainwindow.cpp" line="1191"/>
         <source>Sort by tool number</source>
         <translation>Sorter etter verktøynummer</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1168"/>
+        <location filename="../src/app/mainwindow.cpp" line="1211"/>
         <source>Tool in process</source>
         <translation>Verktøy i prosess</translation>
     </message>
@@ -6252,183 +6331,183 @@
         <translation type="vanished">Velg én sammenhengende form. Koble elementene først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1621"/>
+        <location filename="../src/app/mainwindow.cpp" line="1682"/>
         <source>Select the shape to machine, or choose a finished part first.</source>
         <translation>Velg formen som skal bearbeides, eller velg en ferdig del først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1658"/>
+        <location filename="../src/app/mainwindow.cpp" line="1720"/>
         <source>Put a tool and a machining function on the same place in the process list first.</source>
         <translation>Legg et verktøy og en bearbeidingsfunksjon på samme plass i prosesslisten først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1664"/>
+        <location filename="../src/app/mainwindow.cpp" line="1726"/>
         <source>Select the operations to replace first.</source>
         <translation>Velg operasjonene som skal erstattes først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1740"/>
+        <location filename="../src/app/mainwindow.cpp" line="1803"/>
         <source>Open operation</source>
         <translation>Åpne operasjon</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1770"/>
+        <location filename="../src/app/mainwindow.cpp" line="1831"/>
         <source>Toolpath %1</source>
         <translation>Verktøybane %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1792"/>
+        <location filename="../src/app/mainwindow.cpp" line="1853"/>
         <source>Connect / disconnect</source>
         <translation>Koble / koble fra</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1793"/>
+        <location filename="../src/app/mainwindow.cpp" line="1854"/>
         <source>Select the whole shape</source>
         <translation>Velg hele formen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1794"/>
+        <location filename="../src/app/mainwindow.cpp" line="1855"/>
         <source>Change CS to</source>
         <translation>Bytt koordinatsystem til</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1796"/>
+        <location filename="../src/app/mainwindow.cpp" line="1857"/>
         <source>Change CS</source>
         <translation>Bytt koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1797"/>
-        <location filename="../src/app/mainwindow.cpp" line="1797"/>
-        <location filename="../src/app/mainwindow.cpp" line="1840"/>
+        <location filename="../src/app/mainwindow.cpp" line="1858"/>
+        <location filename="../src/app/mainwindow.cpp" line="1858"/>
+        <location filename="../src/app/mainwindow.cpp" line="1902"/>
         <source>Wall</source>
         <translation>Vegg</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1798"/>
-        <location filename="../src/app/mainwindow.cpp" line="1798"/>
-        <location filename="../src/app/mainwindow.cpp" line="1840"/>
+        <location filename="../src/app/mainwindow.cpp" line="1859"/>
+        <location filename="../src/app/mainwindow.cpp" line="1859"/>
+        <location filename="../src/app/mainwindow.cpp" line="1902"/>
         <source>Air</source>
         <translation>Luft</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1800"/>
-        <location filename="../src/app/mainwindow.cpp" line="1800"/>
-        <location filename="../src/app/mainwindow.cpp" line="1841"/>
+        <location filename="../src/app/mainwindow.cpp" line="1861"/>
+        <location filename="../src/app/mainwindow.cpp" line="1861"/>
+        <location filename="../src/app/mainwindow.cpp" line="1903"/>
         <source>Rapid</source>
         <translation>Ilgang</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1806"/>
+        <location filename="../src/app/mainwindow.cpp" line="1868"/>
         <source>Turned outline to geometry</source>
         <translation>Dreid omriss til geometri</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1807"/>
+        <location filename="../src/app/mainwindow.cpp" line="1869"/>
         <source>Selection to geometry</source>
         <translation>Utvalg til geometri</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1814"/>
+        <location filename="../src/app/mainwindow.cpp" line="1876"/>
         <source>Document control…</source>
         <translation>Dokument…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1816"/>
+        <location filename="../src/app/mainwindow.cpp" line="1878"/>
         <source>Move and turn…</source>
         <translation>Flytt og drei…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1822"/>
+        <location filename="../src/app/mainwindow.cpp" line="1884"/>
         <source>Select geometry or one model first.</source>
         <translation>Velg geometri eller én modell først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1825"/>
+        <location filename="../src/app/mainwindow.cpp" line="1887"/>
         <source>Model</source>
         <translation>Modell</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1828"/>
+        <location filename="../src/app/mainwindow.cpp" line="1890"/>
         <source>Volume %1 cm³</source>
         <translation>Volum %1 cm³</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1839"/>
+        <location filename="../src/app/mainwindow.cpp" line="1901"/>
         <source>Depth</source>
         <translation>Dybde</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1840"/>
+        <location filename="../src/app/mainwindow.cpp" line="1902"/>
         <source>Side</source>
         <translation>Side</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1841"/>
+        <location filename="../src/app/mainwindow.cpp" line="1903"/>
         <source>Motion</source>
         <translation>Bevegelse</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1842"/>
+        <location filename="../src/app/mainwindow.cpp" line="1904"/>
         <source>Depth, side and motion for everything selected</source>
         <translation>Dybde, side og bevegelse for alt som er valgt</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1844"/>
+        <location filename="../src/app/mainwindow.cpp" line="1906"/>
         <source>Properties</source>
         <translation>Egenskaper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1850"/>
+        <location filename="../src/app/mainwindow.cpp" line="1912"/>
         <source>The radius must be positive.</source>
         <translation>Radiusen må være større enn null.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1855"/>
+        <location filename="../src/app/mainwindow.cpp" line="1917"/>
         <source>Connected features are changed in Geometry Expert, or after they are disconnected.</source>
         <translation>Koblede elementer endres i Geometry Expert, eller etter at de er koblet fra.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1955"/>
+        <location filename="../src/app/mainwindow.cpp" line="2041"/>
         <source>Cutting time %1 min</source>
         <translation>Skjæretid %1 min</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="1989"/>
+        <location filename="../src/app/mainwindow.cpp" line="2105"/>
         <source>There are no toolpaths yet; this is the stock.</source>
         <translation>Det finnes ingen verktøybaner ennå; dette er emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2027"/>
+        <location filename="../src/app/mainwindow.cpp" line="2163"/>
         <source>Simulate the part first.</source>
         <translation>Simuler delen først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2059"/>
+        <location filename="../src/app/mainwindow.cpp" line="2196"/>
         <source>Simulated stock</source>
         <translation>Simulert emne</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2076"/>
+        <location filename="../src/app/mainwindow.cpp" line="2213"/>
         <source>There are no operations to post.</source>
         <translation>Det er ingen operasjoner å poste.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2079"/>
+        <location filename="../src/app/mainwindow.cpp" line="2216"/>
         <source>Operation %1 has no toolpath: %2</source>
         <translation>Operasjon %1 har ingen verktøybane: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2080"/>
+        <location filename="../src/app/mainwindow.cpp" line="2217"/>
         <source>Operation %1: %2</source>
         <translation>Operasjon %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2082"/>
+        <location filename="../src/app/mainwindow.cpp" line="2219"/>
         <source>Post anyway?</source>
         <translation>Poste likevel?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2084"/>
+        <location filename="../src/app/mainwindow.cpp" line="2221"/>
         <source>Could not read the post processor: %1</source>
         <translation>Kunne ikke lese postprosessoren: %1</translation>
     </message>
@@ -6449,32 +6528,32 @@
 <context>
     <name>QPlatformTheme</name>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="189"/>
+        <location filename="../src/app/core_texts.cpp" line="192"/>
         <source>OK</source>
         <translation>OK</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="190"/>
+        <location filename="../src/app/core_texts.cpp" line="193"/>
         <source>Save</source>
         <translation>Lagre</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="191"/>
+        <location filename="../src/app/core_texts.cpp" line="194"/>
         <source>Cancel</source>
         <translation>Avbryt</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="192"/>
+        <location filename="../src/app/core_texts.cpp" line="195"/>
         <source>Discard</source>
         <translation>Forkast</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="193"/>
+        <location filename="../src/app/core_texts.cpp" line="196"/>
         <source>&amp;Yes</source>
         <translation>&amp;Ja</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="194"/>
+        <location filename="../src/app/core_texts.cpp" line="197"/>
         <source>&amp;No</source>
         <translation>&amp;Nei</translation>
     </message>
@@ -6482,532 +6561,532 @@
 <context>
     <name>SolidsUi</name>
     <message>
-        <location filename="../src/app/panels.cpp" line="504"/>
+        <location filename="../src/app/panels.cpp" line="522"/>
         <source>Solids</source>
         <translation>Solider</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="505"/>
-        <location filename="../src/app/panels.cpp" line="516"/>
+        <location filename="../src/app/panels.cpp" line="523"/>
+        <location filename="../src/app/panels.cpp" line="536"/>
         <source>Create solid</source>
         <translation>Lag solid</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="506"/>
-        <location filename="../src/app/panels.cpp" line="517"/>
+        <location filename="../src/app/panels.cpp" line="524"/>
+        <location filename="../src/app/panels.cpp" line="537"/>
         <source>Advanced</source>
         <translation>Avansert</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="507"/>
-        <location filename="../src/app/panels.cpp" line="518"/>
+        <location filename="../src/app/panels.cpp" line="525"/>
+        <location filename="../src/app/panels.cpp" line="538"/>
         <source>Sheets</source>
         <translation>Flatemodeller</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="516"/>
+        <location filename="../src/app/panels.cpp" line="536"/>
         <source>Solids from numbers or from closed shapes.</source>
         <translation>Solider fra tall eller fra lukkede former.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="517"/>
+        <location filename="../src/app/panels.cpp" line="537"/>
         <source>Hollow, offset, fillet, chamfer, repair, tilt, mirror and align.</source>
         <translation>Hul ut, forskyv, avrund, fas, reparer, skråstill, speil og rett inn.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="518"/>
+        <location filename="../src/app/panels.cpp" line="538"/>
         <source>Surfaces without thickness.</source>
         <translation>Overflater uten tykkelse.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="519"/>
-        <location filename="../src/app/panels.cpp" line="519"/>
+        <location filename="../src/app/panels.cpp" line="539"/>
+        <location filename="../src/app/panels.cpp" line="539"/>
         <source>Slice</source>
         <translation>Del opp</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="519"/>
+        <location filename="../src/app/panels.cpp" line="539"/>
         <source>Divides the selected models by the plane of the coordinate system.</source>
         <translation>Deler de valgte modellene med planet til koordinatsystemet.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="520"/>
-        <location filename="../src/app/panels.cpp" line="520"/>
+        <location filename="../src/app/panels.cpp" line="540"/>
+        <location filename="../src/app/panels.cpp" line="540"/>
         <source>Swap</source>
         <translation>Bytt</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="520"/>
+        <location filename="../src/app/panels.cpp" line="540"/>
         <source>Puts the models in the workspace in the bag, and takes out the ones that were there.</source>
         <translation>Legger modellene i arbeidsområdet i body bag, og tar fram dem som lå der.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="521"/>
-        <location filename="../src/app/panels.cpp" line="532"/>
+        <location filename="../src/app/panels.cpp" line="541"/>
+        <location filename="../src/app/panels.cpp" line="550"/>
         <source>Replace</source>
         <translation>Erstatt</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="521"/>
+        <location filename="../src/app/panels.cpp" line="541"/>
         <source>The model selected last takes the place of the first, so part, stock and operations follow the new one.</source>
         <translation>Modellen som velges sist, tar plassen til den første, slik at del, emne og operasjoner følger den nye.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="523"/>
+        <location filename="../src/app/panels.cpp" line="543"/>
         <source>Select two models first.</source>
         <translation>Velg to modeller først.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="534"/>
+        <location filename="../src/app/panels.cpp" line="552"/>
         <source>Add</source>
         <translation>Legg til</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="534"/>
+        <location filename="../src/app/panels.cpp" line="552"/>
         <source>Joins the selected models. The first one is kept.</source>
         <translation>Slår sammen de valgte modellene. Den første beholdes.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="535"/>
+        <location filename="../src/app/panels.cpp" line="553"/>
         <source>Subtract</source>
         <translation>Trekk fra</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="535"/>
+        <location filename="../src/app/panels.cpp" line="553"/>
         <source>Cuts the other models out of the first one. Also trims sheets.</source>
         <translation>Skjærer de andre modellene ut av den første. Trimmer også flatemodeller.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="536"/>
+        <location filename="../src/app/panels.cpp" line="554"/>
         <source>Overlap</source>
         <translation>Overlapp</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="536"/>
+        <location filename="../src/app/panels.cpp" line="554"/>
         <source>Keeps only what the models have in common.</source>
         <translation>Beholder bare det modellene har felles.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="537"/>
-        <location filename="../src/app/panels.cpp" line="537"/>
+        <location filename="../src/app/panels.cpp" line="555"/>
+        <location filename="../src/app/panels.cpp" line="555"/>
         <source>Separate</source>
         <translation>Skill</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="537"/>
+        <location filename="../src/app/panels.cpp" line="555"/>
         <source>Turns the loose pieces of a model into models of their own.</source>
         <translation>Gjør de løse delene av en modell til egne modeller.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="538"/>
-        <location filename="../src/app/panels.cpp" line="703"/>
+        <location filename="../src/app/panels.cpp" line="556"/>
+        <location filename="../src/app/panels.cpp" line="715"/>
         <source>Move and turn</source>
         <translation>Flytt og drei</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="538"/>
+        <location filename="../src/app/panels.cpp" line="556"/>
         <source>Moves, turns or copies the selected models and geometry along and around H, V and D.</source>
         <translation>Flytter, dreier eller kopierer de valgte modellene og geometrien langs og rundt H, V og D.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="541"/>
-        <location filename="../src/app/panels.cpp" line="541"/>
-        <location filename="../src/app/panels.cpp" line="541"/>
+        <location filename="../src/app/panels.cpp" line="559"/>
+        <location filename="../src/app/panels.cpp" line="559"/>
+        <location filename="../src/app/panels.cpp" line="559"/>
         <source>Sphere</source>
         <translation>Kule</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="541"/>
+        <location filename="../src/app/panels.cpp" line="559"/>
         <source>A ball around a point.</source>
         <translation>En kule rundt et punkt.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="541"/>
-        <location filename="../src/app/panels.cpp" line="563"/>
+        <location filename="../src/app/panels.cpp" line="559"/>
+        <location filename="../src/app/panels.cpp" line="581"/>
         <source>Radius</source>
         <translation>Radius</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="542"/>
-        <location filename="../src/app/panels.cpp" line="542"/>
-        <location filename="../src/app/panels.cpp" line="542"/>
+        <location filename="../src/app/panels.cpp" line="560"/>
+        <location filename="../src/app/panels.cpp" line="560"/>
+        <location filename="../src/app/panels.cpp" line="560"/>
         <source>Box</source>
         <translation>Boks</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="542"/>
+        <location filename="../src/app/panels.cpp" line="560"/>
         <source>A box centred on the spindle.</source>
         <translation>En boks sentrert på spindelen.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="542"/>
-        <location filename="../src/app/panels.cpp" line="543"/>
+        <location filename="../src/app/panels.cpp" line="560"/>
+        <location filename="../src/app/panels.cpp" line="561"/>
         <source>Front face Z</source>
         <translation>Endeflate Z</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="543"/>
-        <location filename="../src/app/panels.cpp" line="543"/>
-        <location filename="../src/app/panels.cpp" line="543"/>
+        <location filename="../src/app/panels.cpp" line="561"/>
+        <location filename="../src/app/panels.cpp" line="561"/>
+        <location filename="../src/app/panels.cpp" line="561"/>
         <source>Cylinder</source>
         <translation>Sylinder</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="543"/>
+        <location filename="../src/app/panels.cpp" line="561"/>
         <source>A cylinder on the spindle axis.</source>
         <translation>En sylinder på spindelaksen.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="543"/>
+        <location filename="../src/app/panels.cpp" line="561"/>
         <source>Diameter</source>
         <translation>Diameter</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="543"/>
-        <location filename="../src/app/panels.cpp" line="544"/>
-        <location filename="../src/app/panels.cpp" line="588"/>
-        <location filename="../src/app/panels.cpp" line="603"/>
+        <location filename="../src/app/panels.cpp" line="561"/>
+        <location filename="../src/app/panels.cpp" line="562"/>
+        <location filename="../src/app/panels.cpp" line="606"/>
+        <location filename="../src/app/panels.cpp" line="621"/>
         <source>Length</source>
         <translation>Lengde</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="544"/>
-        <location filename="../src/app/panels.cpp" line="544"/>
-        <location filename="../src/app/panels.cpp" line="547"/>
+        <location filename="../src/app/panels.cpp" line="562"/>
+        <location filename="../src/app/panels.cpp" line="562"/>
+        <location filename="../src/app/panels.cpp" line="565"/>
         <source>Extrude</source>
         <translation>Ekstruder</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="544"/>
+        <location filename="../src/app/panels.cpp" line="562"/>
         <source>Gives closed shapes a depth. Shapes inside each other become holes.</source>
         <translation>Gir lukkede former en dybde. Former inni hverandre blir hull.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="546"/>
-        <location filename="../src/app/panels.cpp" line="551"/>
-        <location filename="../src/app/panels.cpp" line="587"/>
+        <location filename="../src/app/panels.cpp" line="564"/>
+        <location filename="../src/app/panels.cpp" line="569"/>
+        <location filename="../src/app/panels.cpp" line="605"/>
         <source>Draw or select a closed shape first.</source>
         <translation>Tegn eller velg en lukket form først.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="549"/>
-        <location filename="../src/app/panels.cpp" line="549"/>
-        <location filename="../src/app/panels.cpp" line="552"/>
+        <location filename="../src/app/panels.cpp" line="567"/>
+        <location filename="../src/app/panels.cpp" line="567"/>
+        <location filename="../src/app/panels.cpp" line="570"/>
         <source>Revolve</source>
         <translation>Roter</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="549"/>
+        <location filename="../src/app/panels.cpp" line="567"/>
         <source>Turns closed shapes around the horizontal axis. Open shapes are closed to the axis.</source>
         <translation>Dreier lukkede former rundt den vannrette aksen. Åpne former lukkes mot aksen.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="549"/>
-        <location filename="../src/app/panels.cpp" line="579"/>
-        <location filename="../src/app/panels.cpp" line="589"/>
+        <location filename="../src/app/panels.cpp" line="567"/>
+        <location filename="../src/app/panels.cpp" line="597"/>
+        <location filename="../src/app/panels.cpp" line="607"/>
         <source>Angle</source>
         <translation>Vinkel</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="554"/>
-        <location filename="../src/app/panels.cpp" line="554"/>
+        <location filename="../src/app/panels.cpp" line="572"/>
+        <location filename="../src/app/panels.cpp" line="572"/>
         <source>Loft</source>
         <translation>Loft</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="554"/>
+        <location filename="../src/app/panels.cpp" line="572"/>
         <source>Joins two or more closed shapes in different planes.</source>
         <translation>Føyer sammen to eller flere lukkede former i ulike plan.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="555"/>
-        <location filename="../src/app/panels.cpp" line="555"/>
+        <location filename="../src/app/panels.cpp" line="573"/>
+        <location filename="../src/app/panels.cpp" line="573"/>
         <source>Sweep</source>
         <translation>Sveip</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="555"/>
-        <location filename="../src/app/panels.cpp" line="592"/>
+        <location filename="../src/app/panels.cpp" line="573"/>
+        <location filename="../src/app/panels.cpp" line="610"/>
         <source>Moves the first shape along the second one.</source>
         <translation>Flytter den første formen langs den andre.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="555"/>
-        <location filename="../src/app/panels.cpp" line="592"/>
+        <location filename="../src/app/panels.cpp" line="573"/>
+        <location filename="../src/app/panels.cpp" line="610"/>
         <source>Select the shape first, then the path.</source>
         <translation>Velg formen først, og så banen.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="556"/>
-        <location filename="../src/app/panels.cpp" line="556"/>
+        <location filename="../src/app/panels.cpp" line="574"/>
+        <location filename="../src/app/panels.cpp" line="574"/>
         <source>Solidify</source>
         <translation>Gjør til solid</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="556"/>
+        <location filename="../src/app/panels.cpp" line="574"/>
         <source>Makes a solid of a sheet that is closed all the way round.</source>
         <translation>Lager en solid av en flatemodell som er tett hele veien rundt.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="562"/>
+        <location filename="../src/app/panels.cpp" line="580"/>
         <source>Choose Edges in the floating toolbar and select edges on one model.</source>
         <translation>Velg Kanter i den flytende verktøylinjen, og velg kanter på én modell.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="563"/>
-        <location filename="../src/app/panels.cpp" line="564"/>
-        <location filename="../src/app/panels.cpp" line="575"/>
+        <location filename="../src/app/panels.cpp" line="581"/>
+        <location filename="../src/app/panels.cpp" line="582"/>
+        <location filename="../src/app/panels.cpp" line="593"/>
         <source>Round edges</source>
         <translation>Avrund kanter</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="563"/>
-        <location filename="../src/app/panels.cpp" line="564"/>
-        <location filename="../src/app/panels.cpp" line="576"/>
+        <location filename="../src/app/panels.cpp" line="581"/>
+        <location filename="../src/app/panels.cpp" line="582"/>
+        <location filename="../src/app/panels.cpp" line="594"/>
         <source>Chamfer edges</source>
         <translation>Fas kanter</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="563"/>
+        <location filename="../src/app/panels.cpp" line="581"/>
         <source>Size</source>
         <translation>Størrelse</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="568"/>
-        <location filename="../src/app/panels.cpp" line="584"/>
-        <location filename="../src/app/panels.cpp" line="584"/>
+        <location filename="../src/app/panels.cpp" line="586"/>
+        <location filename="../src/app/panels.cpp" line="602"/>
+        <location filename="../src/app/panels.cpp" line="602"/>
         <source>Mirror</source>
         <translation>Speil</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="570"/>
-        <location filename="../src/app/panels.cpp" line="570"/>
-        <location filename="../src/app/panels.cpp" line="570"/>
+        <location filename="../src/app/panels.cpp" line="588"/>
+        <location filename="../src/app/panels.cpp" line="588"/>
+        <location filename="../src/app/panels.cpp" line="588"/>
         <source>Offset</source>
         <translation>Nullpunkt</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="570"/>
+        <location filename="../src/app/panels.cpp" line="588"/>
         <source>Grows or shrinks a model.</source>
         <translation>Gjør en modell større eller mindre.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="570"/>
+        <location filename="../src/app/panels.cpp" line="588"/>
         <source>Distance</source>
         <translation>Avstand</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="571"/>
-        <location filename="../src/app/panels.cpp" line="573"/>
-        <location filename="../src/app/panels.cpp" line="573"/>
+        <location filename="../src/app/panels.cpp" line="589"/>
+        <location filename="../src/app/panels.cpp" line="591"/>
+        <location filename="../src/app/panels.cpp" line="591"/>
         <source>Hollow</source>
         <translation>Hul ut</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="571"/>
+        <location filename="../src/app/panels.cpp" line="589"/>
         <source>Hollows a model out. The selected faces are left open.</source>
         <translation>Huler ut en modell. De valgte flatene blir åpne.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="573"/>
+        <location filename="../src/app/panels.cpp" line="591"/>
         <source>Wall thickness</source>
         <translation>Veggtykkelse</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="575"/>
+        <location filename="../src/app/panels.cpp" line="593"/>
         <source>Rounds the selected edges.</source>
         <translation>Avrunder de valgte kantene.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="576"/>
+        <location filename="../src/app/panels.cpp" line="594"/>
         <source>Breaks the selected edges.</source>
         <translation>Faser de valgte kantene.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="577"/>
-        <location filename="../src/app/panels.cpp" line="579"/>
-        <location filename="../src/app/panels.cpp" line="579"/>
+        <location filename="../src/app/panels.cpp" line="595"/>
+        <location filename="../src/app/panels.cpp" line="597"/>
+        <location filename="../src/app/panels.cpp" line="597"/>
         <source>Tilt faces</source>
         <translation>Skråstill flater</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="577"/>
+        <location filename="../src/app/panels.cpp" line="595"/>
         <source>Tilts the selected faces around the plane of the coordinate system.</source>
         <translation>Skråstiller de valgte flatene rundt planet til koordinatsystemet.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="581"/>
-        <location filename="../src/app/panels.cpp" line="581"/>
+        <location filename="../src/app/panels.cpp" line="599"/>
+        <location filename="../src/app/panels.cpp" line="599"/>
         <source>Take apart</source>
         <translation>Ta fra hverandre</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="581"/>
+        <location filename="../src/app/panels.cpp" line="599"/>
         <source>Every face becomes a sheet of its own.</source>
         <translation>Hver flate blir en egen flatemodell.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="582"/>
-        <location filename="../src/app/panels.cpp" line="582"/>
+        <location filename="../src/app/panels.cpp" line="600"/>
+        <location filename="../src/app/panels.cpp" line="600"/>
         <source>Repair</source>
         <translation>Reparer</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="582"/>
+        <location filename="../src/app/panels.cpp" line="600"/>
         <source>Closes small gaps and corrects faults in imported models.</source>
         <translation>Lukker små åpninger og retter feil i importerte modeller.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="583"/>
-        <location filename="../src/app/panels.cpp" line="583"/>
+        <location filename="../src/app/panels.cpp" line="601"/>
+        <location filename="../src/app/panels.cpp" line="601"/>
         <source>Align to spindle</source>
         <translation>Rett inn mot spindelen</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="583"/>
+        <location filename="../src/app/panels.cpp" line="601"/>
         <source>Puts the main turning axis on Z and the front face at Z0.</source>
         <translation>Legger hoveddreieaksen på Z og endeflaten foran på Z0.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="584"/>
+        <location filename="../src/app/panels.cpp" line="602"/>
         <source>Mirrors the model.</source>
         <translation>Speiler modellen.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="584"/>
+        <location filename="../src/app/panels.cpp" line="602"/>
         <source>Direction</source>
         <translation>Retning</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="587"/>
-        <location filename="../src/app/panels.cpp" line="587"/>
+        <location filename="../src/app/panels.cpp" line="605"/>
+        <location filename="../src/app/panels.cpp" line="605"/>
         <source>Flat sheet</source>
         <translation>Plan flate</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="587"/>
+        <location filename="../src/app/panels.cpp" line="605"/>
         <source>A flat surface inside closed shapes.</source>
         <translation>En plan flate inni lukkede former.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="588"/>
-        <location filename="../src/app/panels.cpp" line="588"/>
-        <location filename="../src/app/panels.cpp" line="588"/>
+        <location filename="../src/app/panels.cpp" line="606"/>
+        <location filename="../src/app/panels.cpp" line="606"/>
+        <location filename="../src/app/panels.cpp" line="606"/>
         <source>Extruded sheet</source>
         <translation>Ekstrudert flate</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="588"/>
+        <location filename="../src/app/panels.cpp" line="606"/>
         <source>Gives a shape a depth, without closing it.</source>
         <translation>Gir en form en dybde uten å lukke den.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="588"/>
-        <location filename="../src/app/panels.cpp" line="589"/>
+        <location filename="../src/app/panels.cpp" line="606"/>
+        <location filename="../src/app/panels.cpp" line="607"/>
         <source>Select a shape first.</source>
         <translation>Velg en form først.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="589"/>
-        <location filename="../src/app/panels.cpp" line="589"/>
-        <location filename="../src/app/panels.cpp" line="589"/>
+        <location filename="../src/app/panels.cpp" line="607"/>
+        <location filename="../src/app/panels.cpp" line="607"/>
+        <location filename="../src/app/panels.cpp" line="607"/>
         <source>Revolved sheet</source>
         <translation>Rotert flate</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="589"/>
+        <location filename="../src/app/panels.cpp" line="607"/>
         <source>Turns a shape around the horizontal axis, without closing it.</source>
         <translation>Dreier en form rundt den vannrette aksen uten å lukke den.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="590"/>
-        <location filename="../src/app/panels.cpp" line="590"/>
+        <location filename="../src/app/panels.cpp" line="608"/>
+        <location filename="../src/app/panels.cpp" line="608"/>
         <source>Loft sheet</source>
         <translation>Loftet flate</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="590"/>
+        <location filename="../src/app/panels.cpp" line="608"/>
         <source>A surface between two or more shapes.</source>
         <translation>En flate mellom to eller flere former.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="591"/>
-        <location filename="../src/app/panels.cpp" line="591"/>
+        <location filename="../src/app/panels.cpp" line="609"/>
+        <location filename="../src/app/panels.cpp" line="609"/>
         <source>Patch</source>
         <translation>Lapp</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="591"/>
+        <location filename="../src/app/panels.cpp" line="609"/>
         <source>A surface that fills the space between edges that meet.</source>
         <translation>En flate som fyller plassen mellom kanter som møtes.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="592"/>
-        <location filename="../src/app/panels.cpp" line="592"/>
+        <location filename="../src/app/panels.cpp" line="610"/>
+        <location filename="../src/app/panels.cpp" line="610"/>
         <source>Swept sheet</source>
         <translation>Sveipt flate</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="593"/>
-        <location filename="../src/app/panels.cpp" line="593"/>
+        <location filename="../src/app/panels.cpp" line="611"/>
+        <location filename="../src/app/panels.cpp" line="611"/>
         <source>Sheet from faces</source>
         <translation>Flatemodell fra flater</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="593"/>
+        <location filename="../src/app/panels.cpp" line="611"/>
         <source>Copies the selected faces of a model.</source>
         <translation>Kopierer de valgte flatene på en modell.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="594"/>
-        <location filename="../src/app/panels.cpp" line="601"/>
+        <location filename="../src/app/panels.cpp" line="612"/>
+        <location filename="../src/app/panels.cpp" line="619"/>
         <source>Stitch</source>
         <translation>Sy sammen</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="594"/>
+        <location filename="../src/app/panels.cpp" line="612"/>
         <source>Joins sheets along their common edges.</source>
         <translation>Føyer flatemodeller sammen langs felles kanter.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="598"/>
+        <location filename="../src/app/panels.cpp" line="616"/>
         <source>Select two or more sheets.</source>
         <translation>Velg to eller flere flatemodeller.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="601"/>
+        <location filename="../src/app/panels.cpp" line="619"/>
         <source>Sheet</source>
         <translation>Flatemodell</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="603"/>
-        <location filename="../src/app/panels.cpp" line="603"/>
-        <location filename="../src/app/panels.cpp" line="603"/>
+        <location filename="../src/app/panels.cpp" line="621"/>
+        <location filename="../src/app/panels.cpp" line="621"/>
+        <location filename="../src/app/panels.cpp" line="621"/>
         <source>Extend</source>
         <translation>Forleng</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="603"/>
+        <location filename="../src/app/panels.cpp" line="621"/>
         <source>Makes a sheet with one face larger on every side.</source>
         <translation>Lager en flatemodell med én flate som er større på alle sider.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="656"/>
+        <location filename="../src/app/panels.cpp" line="674"/>
         <source>Select a model first.</source>
         <translation>Velg en modell først.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="676"/>
+        <location filename="../src/app/panels.cpp" line="692"/>
         <source>Select models or geometry first.</source>
         <translation>Velg modeller eller geometri først.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="707"/>
+        <location filename="../src/app/panels.cpp" line="719"/>
         <source>Select two or more models first. The first one is kept and changed.</source>
         <translation>Velg to eller flere modeller først. Den første beholdes og endres.</translation>
     </message>
     <message>
-        <location filename="../src/app/panels.cpp" line="722"/>
+        <location filename="../src/app/panels.cpp" line="732"/>
         <source>Combine models</source>
         <translation>Kombiner modeller</translation>
     </message>

@@ -100,8 +100,8 @@ void GroupPanel::refresh() {
     for (const QString& c : categories_) parents[c] = heading(list_, c);
     for (const Workgroup& g : s.groups) {
         QString type = g.stock ? tr("Stock") : tr("Part");
-        if (s.partFrom == Source::Workgroup && s.partId == g.number) type = "● " + tr("Part");
-        if (s.stockFrom == Source::Workgroup && s.stockId == g.number) type = "● " + tr("Stock");
+        for (const bool k : {false, true}) if (s.work(k).partFrom == Source::Workgroup && s.work(k).partId == g.number) type = "● " + tr("Part");
+        for (const bool k : {false, true}) if (s.work(k).stockFrom == Source::Workgroup && s.work(k).stockId == g.number) type = "● " + tr("Stock");
         const QStringList text{QString::number(g.number), g.visible ? kEye : QStringLiteral("–"), g.name, type};
         auto* i = g.category.isEmpty() ? new QTreeWidgetItem(list_, text) : new QTreeWidgetItem(parents[g.category], text);
         i->setData(0, kNumber, g.number);
@@ -192,8 +192,15 @@ void GroupPanel::run(const QString& c) {
             const bool stock = in["type"] != 0;
             if (stock != w->stock) {
                 w->stock = stock;
-                if (stock) { s.stockFrom = Source::Workgroup; s.stockId = g.number; if (const auto e = s.refreshStock(); !e.empty()) return coreText(e); }
-                else if (s.stockFrom == Source::Workgroup && s.stockId == g.number) { s.stockFrom = Source::Cylinder; s.stock.clear(); }
+                if (stock) {
+                    const auto o = groupOutline(s, g.number);
+                    if (!o) return coreText(o.error());
+                    Work& k = s.work(o->second);
+                    k.stockFrom = Source::Workgroup;
+                    k.stockId = g.number;
+                    if (const auto e = s.refreshStock(o->second); !e.empty()) return coreText(e);
+                }
+                else for (Work* k : {static_cast<Work*>(&s), &s.second}) if (k->stockFrom == Source::Workgroup && k->stockId == g.number) { k->stockFrom = Source::Cylinder; k->stock.clear(); }
             }
             doc_.edit(tr("Workgroup info"), [&](State& n) { n = std::move(s); });
             return QString();
@@ -296,8 +303,10 @@ void GroupPanel::run(const QString& c) {
             for (Element& e : s.sketch.items) e.group = to[e.group];
             for (Dimension& d : s.dimensions) d.group = to[d.group];
             s.activeGroup = to[s.activeGroup];
-            if (s.partFrom == Source::Workgroup) s.partId = to[s.partId];
-            if (s.stockFrom == Source::Workgroup) s.stockId = to[s.stockId];
+            for (Work* k : {static_cast<Work*>(&s), &s.second}) {
+                if (k->partFrom == Source::Workgroup) k->partId = to[k->partId];
+                if (k->stockFrom == Source::Workgroup) k->stockId = to[k->stockId];
+            }
         });
         return;
     }
@@ -386,7 +395,9 @@ void CsPanel::refresh() {
     for (const QString& c : categories_) parents[c] = heading(list_, c);
     for (int k = 0; k < static_cast<int>(s.planes.size()); ++k) {
         const Cs& p = s.planes[static_cast<std::size_t>(k)];
-        const QStringList text{QString::number(k + 1), QString::fromStdString(p.name), tr("Main"), "G54"};
+        if (p.second && s.machine && s.machine->spindles < 2) continue;
+        const QString name = k < kStandardPlanes ? (p.second ? tr("Sub") : tr("Main")) + " " + QString::fromStdString(p.name).section(' ', -1) : QString::fromStdString(p.name);
+        const QStringList text{QString::number(k + 1), name, p.second ? tr("Sub") : tr("Main"), p.second ? "G55" : "G54"};
         auto* i = p.category.isEmpty() ? new QTreeWidgetItem(list_, text) : new QTreeWidgetItem(parents[p.category], text);
         i->setData(0, kNumber, k);
         if (k == s.activePlane) for (int c = 0; c < 4; ++c) { i->setBackground(c, QColor("#2f7dc4")); i->setForeground(c, Qt::white); }
@@ -400,7 +411,7 @@ void CsPanel::removeSelected() {
     for (const auto* i : list_->selectedItems()) if (const int n = i->data(0, kNumber).toInt(); n >= 0) which.push_back(n);
     std::ranges::sort(which, std::greater{});
     for (const int p : which) {
-        if (p == 0) { emit geometry_->problem(tr("The lathe plane cannot be deleted.")); return; }
+        if (p < kStandardPlanes) { emit geometry_->problem(tr("The standard coordinate systems cannot be deleted.")); return; }
         if (std::ranges::any_of(doc_.state().sketch.items, [p](const Element& e) { return e.plane == p; })) { emit geometry_->problem(tr("The coordinate system has geometry in it.")); return; }
     }
     if (which.empty()) return;
@@ -432,22 +443,29 @@ void CsPanel::run(const QString& c) {
         }, name ? QString() : tr("The current coordinate system is put in the category."), false});
         return;
     }
-    // The rest changes the current CS. Geometry in it would move along, so the lathe plane itself is protected.
-    if (now.activePlane == 0) { emit geometry_->problem(tr("The first coordinate system is always the lathe plane. Make a new CS first.")); return; }
+    // The rest changes the current CS. Geometry in it would move along, so the standard ones are protected.
+    if (now.activePlane < kStandardPlanes) { emit geometry_->problem(tr("The standard coordinate systems of the spindles stay as they are. Make a new CS first.")); return; }
     cad::Plane p = now.plane();
     const auto sel = viewer_->selection();
     std::vector<gp_Pnt> pts;
     for (const auto& s : sel.shapes) if (s.ShapeType() == TopAbs_VERTEX) pts.push_back(BRep_Tool::Pnt(TopoDS::Vertex(s)));
     for (const int id : sel.geometry) if (const Element* e = now.sketch.find(id); e && !e->feature()) pts.push_back(now.planeOf(*e).at(e->p));
     const auto fail = [this](const std::string& e) { emit geometry_->problem(coreText(e)); };
-    if (c == "cs_xz") { p.h = gp_Dir(0, 0, 1); p.v = gp_Dir(1, 0, 0); }
-    else if (c == "cs_xy") { p.h = gp_Dir(1, 0, 0); p.v = gp_Dir(0, 1, 0); }
-    else if (c == "cs_yz") { p.h = gp_Dir(0, 0, 1); p.v = gp_Dir(0, 1, 0); }
+    const double k = now.plane().second ? -1 : 1; // the second spindle looks the other way
+    if (c == "cs_xz") { p.h = gp_Dir(0, 0, k); p.v = gp_Dir(1, 0, 0); }
+    else if (c == "cs_xy") { p.h = gp_Dir(1, 0, 0); p.v = gp_Dir(0, k, 0); }
+    else if (c == "cs_yz") { p.h = gp_Dir(0, 0, k); p.v = gp_Dir(0, k, 0); }
     else if (c == "cs_flip") p.v.Reverse();
     else if (c == "cs_origin") { if (pts.size() != 1) return fail("Select one point."); p.origin = pts[0]; }
     else if (c == "cs_face") { const auto r = sel.shapes.size() == 1 ? cad::planeFrom(sel.shapes[0]) : cad::Result<cad::Plane>(std::unexpected("Select a flat face.")); if (!r) return fail(r.error()); p = *r; }
     else if (c == "cs_points") { if (pts.size() != 3) return fail("Select three points: the origin, one along H, and one towards V."); const auto r = cad::planeFrom(pts[0], pts[1], pts[2]); if (!r) return fail(r.error()); p = *r; }
-    else if (c == "cs_edit" && !editPlane(this, p)) return;
+    else if (c == "cs_edit") { // the numbers are those of the spindle
+        const auto turn = [&p](const gp_Trsf& t) { p.origin.Transform(t); p.h.Transform(t); p.v.Transform(t); };
+        const gp_Trsf t = now.spindleFrame(now.plane().second);
+        turn(t.Inverted());
+        if (!editPlane(this, p)) return;
+        turn(t);
+    }
     if (c != "cs_edit") p.name = now.plane().name;
     doc_.edit(tr("Coordinate system"), [&](State& s) { static_cast<cad::Plane&>(s.planes[static_cast<std::size_t>(s.activePlane)]) = p; });
 }
@@ -512,6 +530,8 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
     const auto form = [this](Form f) { f.stays = false; geometry_->openForm(f); };
     const auto run = [this](const QString& what, auto f) { const Wait w; insert(what, f()); return QString(); };
     using cad::Boolean;
+    // Put on the spindle that the current coordinate system belongs to.
+    const auto seated = [this](cad::Result<TopoDS_Shape> r) { const State& s = doc_.state(); return r && s.plane().second ? cad::transform(*r, s.spindleFrame(true)) : r; };
     add(main_, {
         {"solids", tr("Create solid"), tr("Solids from numbers or from closed shapes."), [=, this] { open(create_); }},
         {"advanced", tr("Advanced"), tr("Hollow, offset, fillet, chamfer, repair, tilt, mirror and align."), [=, this] { open(advanced_); }},
@@ -525,9 +545,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
             const TopoDS_Shape shape = n.body(ids[1])->shape;
             n.removeBody(ids[1]);
             std::ranges::find(n.bodies, ids[0], &Body::uid)->shape = shape;
-            std::string e;
-            if (n.partFrom == Source::Model && n.partId == ids[0]) e = n.refreshPart();
-            if (e.empty() && n.stockFrom == Source::Model && n.stockId == ids[0]) e = n.refreshStock();
+            const std::string e = n.refreshModel(ids[0]);
             if (!e.empty()) return report(coreText(e));
             doc_.edit(tr("Replace"), [&](State& s) { s = std::move(n); });
         }},
@@ -539,8 +557,8 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
     }, 11);
     add(create_, {
         {"sphere", tr("Sphere"), tr("A ball around a point."), [=, this] { form({tr("Sphere"), {"CP"}, false, {{F::Number, "r", tr("Radius"), 25}}, [=, this](const Input& in) { return run(tr("Sphere"), [&] { return cad::sphere(doc_.state().plane().at(in.points[0]), in["r"]); }); }}); }},
-        {"cuboid", tr("Box"), tr("A box centred on the spindle."), [=, this] { form({tr("Box"), {}, false, {{F::Number, "x", "X", 50}, {F::Number, "y", "Y", 50}, {F::Number, "z", "Z", 50}, {F::Number, "front", tr("Front face Z"), 0}}, [=, this](const Input& in) { return run(tr("Box"), [&] { return cad::box(in["x"], in["y"], in["z"], {-in["x"] / 2, -in["y"] / 2, in["front"] - in["z"]}); }); }}); }},
-        {"cylinder", tr("Cylinder"), tr("A cylinder on the spindle axis."), [=, this] { form({tr("Cylinder"), {}, false, {{F::Number, "d", tr("Diameter"), 50}, {F::Number, "l", tr("Length"), 100}, {F::Number, "front", tr("Front face Z"), 0}}, [=, this](const Input& in) { return run(tr("Cylinder"), [&] { return cad::cylinder(in["d"], in["l"], in["front"] - in["l"]); }); }}); }},
+        {"cuboid", tr("Box"), tr("A box centred on the spindle."), [=, this] { form({tr("Box"), {}, false, {{F::Number, "x", "X", 50}, {F::Number, "y", "Y", 50}, {F::Number, "z", "Z", 50}, {F::Number, "front", tr("Front face Z"), 0}}, [=, this](const Input& in) { return run(tr("Box"), [&] { return seated(cad::box(in["x"], in["y"], in["z"], {-in["x"] / 2, -in["y"] / 2, in["front"] - in["z"]})); }); }}); }},
+        {"cylinder", tr("Cylinder"), tr("A cylinder on the spindle axis."), [=, this] { form({tr("Cylinder"), {}, false, {{F::Number, "d", tr("Diameter"), 50}, {F::Number, "l", tr("Length"), 100}, {F::Number, "front", tr("Front face Z"), 0}}, [=, this](const Input& in) { return run(tr("Cylinder"), [&] { return seated(cad::cylinder(in["d"], in["l"], in["front"] - in["l"])); }); }}); }},
         {"extrude", tr("Extrude"), tr("Gives closed shapes a depth. Shapes inside each other become holes."), [=, this] { form({tr("Extrude"), {}, false, {{F::Number, "l", tr("Length"), 10}}, [=, this](const Input& in) {
             const auto p = placed();
             if (p.empty()) return tr("Draw or select a closed shape first.");
@@ -580,7 +598,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
         }},
         {"unstitch", tr("Take apart"), tr("Every face becomes a sheet of its own."), [this] { for (const Uid u : selectedBodies()) replaceWith(tr("Take apart"), u, cad::unstitch(doc_.state().body(u)->shape)); }},
         {"heal", tr("Repair"), tr("Closes small gaps and corrects faults in imported models."), [this] { change(tr("Repair"), cad::heal); }},
-        {"align", tr("Align to spindle"), tr("Puts the main turning axis on Z and the front face at Z0."), [this] { change(tr("Align to spindle"), cad::alignToSpindle); }},
+        {"align", tr("Align to spindle"), tr("Puts the main turning axis on Z and the front face at Z0."), [this] { change(tr("Align to spindle"), cad::alignToSpindle, true); }},
         {"mirror", tr("Mirror"), tr("Mirrors the model."), [=, this] { form({tr("Mirror"), {}, false, {{F::Choice, "a", tr("Direction"), 2, {"X", "Y", "Z"}}}, [=](const Input& in) { mirror("XYZ"[static_cast<int>(in["a"])]); return QString(); }}); }},
     }, 9);
     add(sheets_, {
@@ -632,7 +650,7 @@ void SolidsUi::insert(const QString& what, cad::Result<TopoDS_Shape> r) {
 }
 void SolidsUi::replaceWith(const QString& what, Uid uid, cad::Result<std::vector<TopoDS_Shape>> r) {
     if (!r) return report(coreText(r.error()));
-    doc_.edit(what, [&](State& s) { const QString name = s.body(uid)->name; s.removeBody(uid); int k = 0; for (const auto& p : *r) s.addBody(name + QStringLiteral(" (%1)").arg(++k), p); });
+    doc_.edit(what, [&](State& s) { const QString name = s.body(uid)->name; const bool second = s.body(uid)->second; s.removeBody(uid); int k = 0; for (const auto& p : *r) s.addBody(name + QStringLiteral(" (%1)").arg(++k), p, second); });
 }
 std::vector<cad::Placed> SolidsUi::placed() const {
     const State& s = doc_.state();
@@ -651,23 +669,21 @@ std::vector<cad::Placed> SolidsUi::placed() const {
     }
     return out;
 }
-void SolidsUi::change(const QString& what, const std::function<cad::Result<TopoDS_Shape>(const TopoDS_Shape&)>& f) {
+void SolidsUi::change(const QString& what, const std::function<cad::Result<TopoDS_Shape>(const TopoDS_Shape&)>& f, bool seat) {
     const auto ids = selectedBodies();
     if (ids.empty()) return report(tr("Select a model first."));
     const Wait wait;
     State n = doc_.state();
     std::string e;
-    bool part = false, stock = false;
     for (Body& b : n.bodies) {
         if (std::ranges::find(ids, b.uid) == ids.end()) continue;
         auto r = f(b.shape);
         if (!r) return report(coreText(r.error()));
+        if (seat && b.second) r = cad::transform(*r, n.spindleFrame(true));
+        if (!r) return report(coreText(r.error()));
         b.shape = *r;
-        part |= n.partFrom == Source::Model && n.partId == b.uid;
-        stock |= n.stockFrom == Source::Model && n.stockId == b.uid;
+        if (e.empty()) e = n.refreshModel(b.uid);
     }
-    if (part) e = n.refreshPart();
-    if (stock && e.empty()) e = n.refreshStock();
     if (!e.empty()) return report(coreText(e));
     doc_.edit(what, [&](State& s) { s = std::move(n); });
 }
@@ -678,7 +694,6 @@ void SolidsUi::move(const MoveValues& v) {
     State n = doc_.state();
     const cad::Plane p = n.plane();
     std::string e;
-    bool part = false, stock = false;
     for (int k = 1; k <= std::max(1, v.copies); ++k) {
         gp_Trsf t;
         const std::array dirs{p.h, p.v, p.normal()};
@@ -690,15 +705,12 @@ void SolidsUi::move(const MoveValues& v) {
             const Body b = *n.body(id);
             auto r = cad::transform(b.shape, t);
             if (!r) return report(coreText(r.error()));
-            if (v.copies > 0) { n.addBody(b.name + QStringLiteral(" (%1)").arg(k), *r); continue; }
+            if (v.copies > 0) { n.addBody(b.name + QStringLiteral(" (%1)").arg(k), *r, b.second); continue; }
             std::ranges::find(n.bodies, id, &Body::uid)->shape = *r;
-            part |= n.partFrom == Source::Model && n.partId == id;
-            stock |= n.stockFrom == Source::Model && n.stockId == id;
+            if (k == std::max(1, v.copies) && e.empty()) e = n.refreshModel(id);
         }
         if (!sel.geometry.empty()) n.transformGeometry(sel.geometry, t, v.copies > 0);
     }
-    if (part) e = n.refreshPart();
-    if (stock && e.empty()) e = n.refreshStock();
     if (!e.empty()) return report(coreText(e));
     doc_.edit(tr("Move and turn"), [&](State& s) { s = std::move(n); });
 }
@@ -715,9 +727,7 @@ void SolidsUi::combine(cad::Boolean op) {
     }
     for (std::size_t i = 1; i < ids.size(); ++i) n.removeBody(ids[i]);
     std::ranges::find(n.bodies, ids[0], &Body::uid)->shape = shape;
-    std::string e;
-    if (n.partFrom == Source::Model && n.partId == ids[0]) e = n.refreshPart();
-    if (e.empty() && n.stockFrom == Source::Model && n.stockId == ids[0]) e = n.refreshStock();
+    const std::string e = n.refreshModel(ids[0]);
     if (!e.empty()) return report(coreText(e));
     doc_.edit(tr("Combine models"), [&](State& s) { s = std::move(n); });
 }

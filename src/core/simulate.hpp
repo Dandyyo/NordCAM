@@ -12,6 +12,7 @@ struct ThreadCut {
     bool inside{false};
     Polyline tooth;               // outline around the tip, x is the height
     [[nodiscard]] ThreadCut flipped(double length) const;
+    friend bool operator==(const ThreadCut&, const ThreadCut&) = default;
 };
 // Radius of the surface that the cuts leave at one place; `turn` is the angle as a part of a turn.
 double threadedRadius(const std::vector<ThreadCut>& cuts, double z, double turn, double radius);
@@ -23,6 +24,7 @@ struct Threads {
     Region solid;                 // the stock without the grooves; empty when there are no threads
     std::vector<ThreadCut> cuts;
     [[nodiscard]] Threads flipped(double length) const;
+    friend bool operator==(const Threads&, const Threads&) = default;
 };
 
 struct Simulation {
@@ -51,8 +53,12 @@ struct OperationResult {
     std::vector<std::string> problems;
     std::string error;
     double cuttingTime{0};
-    // Both chucks as they are during the operation, each seen from its own spindle. The one without the part is in its home position.
+    // Both chucks as they are during the operation, each seen from its own spindle. A chuck without a part is at its spindle nose.
     std::array<Held, 2> held;
+    // What is on each spindle after the operation, seen from there, and the length of the finished part. Empty = nothing.
+    std::array<Region, 2> stocks;
+    std::array<Threads, 2> threads;
+    std::array<double, 2> lengths{};
 };
 // Calculates every operation in order; each one sees the stock left by the previous.
 std::vector<OperationResult> calculate(const Job& job);
@@ -60,8 +66,15 @@ std::vector<OperationResult> calculate(const Job& job);
 struct ChuckHit { bool insert{false}, holder{false}; };
 ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck);
 bool chuckHits(const Tool& tool, Point tip, const Region& chuck); // at one place
-// A place for the second spindle to start pressing from, by the measures of the chucks. `stock` is seen from the main spindle.
-std::expected<double, std::string> transferPosition(const Job& job, const Region& stock, Side giver);
+// A place for the second spindle to start pressing from, by the measures of the chucks. `stock` and `length` are of the part as the giver has it.
+std::expected<double, std::string> transferPosition(const Job& job, const Region& stock, Side giver, double length);
+Region seenFromOther(const Region& stock, double length);
+// The chuck of a spindle on this stock. A chuck that is off gives only a plain spindle nose to look at.
+Held chuckOn(const Job& job, int spindle, const Region& stock);
+// What the second spindle has or is expected to get, seen from there.
+Region secondStock(const Job& job);
+// Where Z0 of the second spindle is when it is home, by the distance between the noses and the measures of the chucks.
+double secondOrigin(const Job& job);
 inline constexpr double kTransferClearance = 10.0; // from there to where the jaws meet the work
 const Tool* findTool(const Job& job, const Operation& op);
 

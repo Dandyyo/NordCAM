@@ -16,6 +16,7 @@ struct Body {
     QString name;
     TopoDS_Shape shape;
     bool visible{true};
+    bool second{false};         // it stands at the second spindle, and follows it
 };
 // A workgroup holds geometry. Only the current one can be changed.
 struct Workgroup {
@@ -25,9 +26,30 @@ struct Workgroup {
     bool visible{true};
     bool stock{false};          // "part stock" instead of "part geometry"
 };
-struct Cs : nc::cad::Plane { QString category; };
+struct Cs : nc::cad::Plane {
+    QString category;
+    bool second{false};         // it belongs to the second spindle, and follows it
+    [[nodiscard]] bool lathe() const; // H is Z of its spindle, and V is X
+};
+// These are always there, in this order: ZX, XY and YZ of the main spindle, and the same of the second one.
+inline constexpr int kStandardPlanes = 6, kSecondPlane = 3;
+std::vector<Cs> standardPlanes(double secondZ);
 // The stock and the finished part can each come from a workgroup or a model.
 enum class Source { None, Cylinder, Workgroup, Model };
+// The finished part and the stock on one spindle, seen from that spindle.
+struct Work {
+    Source partFrom{Source::None}, stockFrom{Source::Cylinder};
+    int partId{0}, stockId{0};  // workgroup number or model uid
+    nc::Region part;            // turned outline used for toolpaths
+    std::vector<nc::Segment> partArcs;
+    nc::Region stock;           // empty when the stock is the cylinder
+};
+struct SecondStock {            // a stock of its own on the second spindle; when it is off, the part comes from the main spindle
+    bool on{false};
+    double diameter{100}, bore{0}, face{2}, back{30}, length{100};
+    bool ownLength{false};
+    friend bool operator==(const SecondStock&, const SecondStock&) = default;
+};
 struct Setup {                  // the "document control" values
     QString name{"PART"};
     int programNumber{1};
@@ -35,7 +57,8 @@ struct Setup {                  // the "document control" values
     double stockBore{0};
     double faceAllowance{2};
     double backAllowance{30};
-    double partLength{100};
+    double partLength{100};     // follows the finished part
+    bool ownLength{false};      // ... unless it is typed
     QString post{"mazak-integrex-i450hs.lua"};
     QString comment;            // shown when opening, and written in the program
     int material{0};
@@ -44,6 +67,7 @@ struct Setup {                  // the "document control" values
     double tolerance{0.01};     // for curves taken out of models
     nc::Home home;              // for tool changes
     std::array<nc::Chucking, 2> chucking; // main and second spindle
+    SecondStock second;
     friend bool operator==(const Setup&, const Setup&) = default;
 };
 // One tile in the process list: a process, a tool, or both.
@@ -57,26 +81,25 @@ struct Dimension {
     QString text;
     int group{1}, plane{0};
 };
-struct State {
+struct State : Work {           // the work on the main spindle, and everything else
+    Work second;
     Setup setup;
     std::vector<Body> bodies;
     nc::Sketch sketch;
     std::vector<Dimension> dimensions;
-    std::vector<Cs> planes{Cs{}};
+    std::shared_ptr<const nc::Machine> machine; // from the MDD; not saved with the part
+    double secondZ{1000};       // Z0 of the second spindle at home, seen from the main spindle
+    std::vector<Cs> planes{standardPlanes(secondZ)};
     int activePlane{0};
     std::vector<Workgroup> groups{Workgroup{1, QString(), QString(), true, false}};
     int activeGroup{1};         // workgroup number
     int nextUid{1};
-    Source partFrom{Source::None}, stockFrom{Source::Cylinder};
-    int partId{0}, stockId{0};  // workgroup number or model uid
-    nc::Region part;            // turned outline used for toolpaths
-    std::vector<nc::Segment> partArcs;
-    nc::Region stock;           // empty when the stock is the cylinder
     std::vector<nc::Tool> tools;
     std::vector<ProcessTile> processes;
     std::vector<nc::Operation> operations; // sorted by tile
 
-    void addBody(const QString& name, const TopoDS_Shape& s) { bodies.push_back({nextUid++, name, s, true}); }
+    void addBody(const QString& name, const TopoDS_Shape& s) { addBody(name, s, plane().second); }
+    void addBody(const QString& name, const TopoDS_Shape& s, bool atSecond) { bodies.push_back({nextUid++, name, s, true, atSecond}); }
     [[nodiscard]] const Body* body(Uid uid) const;
     void removeBody(Uid uid);
     [[nodiscard]] const Workgroup* group(int number) const;
@@ -90,8 +113,18 @@ struct State {
     nc::Sketch& pen();                 // the sketch, set to draw in the current workgroup and CS
     std::vector<int> addExtracted(const nc::cad::Extracted& e);
     // Recalculates the outlines after their sources changed; returns an error or nothing.
-    std::string refreshPart();
-    std::string refreshStock();
+    std::string refreshPart(bool second = false);
+    std::string refreshStock(bool second = false);
+    void followLength(bool second);    // of the finished part
+    std::string refreshModel(Uid uid); // the model was changed
+    [[nodiscard]] Work& work(bool atSecond) { return atSecond ? second : *this; }
+    [[nodiscard]] const Work& work(bool atSecond) const { return atSecond ? second : *this; }
+    // Seen from the second spindle, a point in the workspace is at Z = -(z + this). Things at the main spindle are seen as they are after a transfer.
+    [[nodiscard]] double turnLength(bool atSecond) const { return atSecond ? -secondZ : setup.partLength; }
+    [[nodiscard]] gp_Trsf spindleFrame(bool atSecond) const; // from the coordinates of the spindle to the workspace
+    [[nodiscard]] nc::Region stockSeen(nc::Side side) const;
+    [[nodiscard]] bool shapeAtSecond(const std::vector<int>& features, Uid model) const;
+    void placeSecond();   // moves everything at the second spindle to where that spindle is
     void refresh();       // cheap; keeps everything that comes from geometry live
     // Moves geometry; a move out of its plane gives it a coordinate system of its own.
     std::vector<int> transformGeometry(const std::vector<int>& items, const gp_Trsf& t, bool copy);
@@ -110,6 +143,7 @@ public:
     template <class F> void edit(const QString& what, F&& change) {
         auto next = std::make_shared<State>(state());
         change(*next);
+        next->machine = machine_;
         next->refresh();
         push(what, std::move(next));
     }
@@ -126,6 +160,8 @@ public:
     QString load(const QString& file);
     QString saveDefault(const QString& file); // setup and tools for new parts
     void begin(const QString& defaults);     // a new part, from the defaults when they exist
+    // The machine definition decides where the second spindle is. It is not a step to undo.
+    void setMachine(const nc::Machine& m);
     QString path;
 
 signals:
@@ -136,17 +172,22 @@ private:
     std::vector<std::shared_ptr<const State>> history_;
     std::vector<QString> names_;
     std::size_t at_{0};
+    void fitMachine();
     std::shared_ptr<const State> saved_;
+    std::shared_ptr<const nc::Machine> machine_;
 };
 
-struct Outline { nc::Region region; std::vector<nc::Segment> arcs; };
+struct Outline { nc::Region region; std::vector<nc::Segment> arcs; bool second{false}; };
 // Closed outline of a workgroup in the lathe plane; open ends are closed to the centre line.
+// It is seen from the spindle it is drawn at.
 nc::cad::Result<Outline> groupOutline(const State& s, int group);
 // A connected shape in the lathe plane, seen from one spindle.
 nc::cad::Result<nc::Profile> latheProfile(const State& s, const std::vector<int>& features, nc::Side side);
 // The turned outline of a model. It takes time for a detailed model, so the last ones are remembered.
 std::shared_ptr<const nc::cad::Result<nc::cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape);
 bool turnedModelReady(const TopoDS_Shape& shape);
+// The outline of a model seen from the spindle it stands at.
+nc::cad::Result<nc::Workpiece> seatedModel(const State& s, const Body& b);
 // The line on a model that an outside or inside tool follows, seen from one spindle.
 nc::cad::Result<nc::Profile> modelProfile(const State& s, Uid model, nc::Side side, bool inside);
 // The line an operation cuts along, from its geometry or its model.

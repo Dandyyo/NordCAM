@@ -77,7 +77,7 @@ public:
     [[nodiscard]] Palette* palette() const { return main_; }
     void press(const QString& tool);
     // Changes the selected models, and what is made from them.
-    void change(const QString& what, const std::function<nc::cad::Result<TopoDS_Shape>(const TopoDS_Shape&)>& f);
+    void change(const QString& what, const std::function<nc::cad::Result<TopoDS_Shape>(const TopoDS_Shape&)>& f, bool seat = false); // `seat`: the result is seen from the spindle
     void move(const MoveValues& v);
     [[nodiscard]] std::vector<Uid> selectedBodies() const; // or the only visible one
 signals:

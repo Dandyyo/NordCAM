@@ -16,6 +16,8 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QStackedWidget>
 #include <QSettings>
 #include <QSpinBox>
 #include <QHeaderView>
@@ -138,21 +140,21 @@ namespace {
 // The stock and the finished part as the numbers describe them.
 class StockPicture : public QWidget {
 public:
-    std::function<Setup()> value;
+    std::function<SecondStock()> value;
     StockPicture() { setMinimumSize(300, 130); }
     void paintEvent(QPaintEvent*) override {
-        const Setup s = value();
+        const SecondStock s = value();
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const double total = s.faceAllowance + s.partLength + s.backAllowance, k = std::min((width() - 20) / std::max(1.0, total), (height() - 20) / std::max(1.0, s.stockDiameter));
-        const double right = (width() + total * k) / 2, mid = height() / 2.0, z0 = right - s.faceAllowance * k;
+        const double total = s.face + s.length + s.back, k = std::min((width() - 20) / std::max(1.0, total), (height() - 20) / std::max(1.0, s.diameter));
+        const double right = (width() + total * k) / 2, mid = height() / 2.0, z0 = right - s.face * k;
         p.setPen(QPen(QColor("#4a5a68"), 1.5));
         p.setBrush(QColor("#c4cdd5"));
-        p.drawRect(QRectF(right - total * k, mid - s.stockDiameter * k / 2, total * k, s.stockDiameter * k));
+        p.drawRect(QRectF(right - total * k, mid - s.diameter * k / 2, total * k, s.diameter * k));
         p.setPen(Qt::NoPen);
         p.setBrush(QColor("#8fb4d6"));
-        p.drawRect(QRectF(z0 - s.partLength * k, mid - s.stockDiameter * k / 2 + 1, s.partLength * k, s.stockDiameter * k - 2));
-        if (s.stockBore > 0) { p.setBrush(QColor("#eef2f5")); p.drawRect(QRectF(right - total * k, mid - s.stockBore * k / 2, total * k, s.stockBore * k)); }
+        p.drawRect(QRectF(z0 - s.length * k, mid - s.diameter * k / 2 + 1, s.length * k, s.diameter * k - 2));
+        if (s.bore > 0) { p.setBrush(QColor("#eef2f5")); p.drawRect(QRectF(right - total * k, mid - s.bore * k / 2, total * k, s.bore * k)); }
         p.setPen(QPen(QColor("#4a5a68"), 1, Qt::DashDotLine));
         p.drawLine(QPointF(4, mid), QPointF(width() - 4, mid));
         p.setPen(QPen(QColor("#c0392b"), 2));
@@ -162,7 +164,7 @@ public:
 };
 } // namespace
 
-Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const Machine& machine, const StockOf& stock) {
+Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const Machine& machine, const StockOf& stock, const std::array<StockInfo, 2>& info) {
     auto* w = new QWidget;
     auto* all = new QVBoxLayout(w);
     all->setContentsMargins(0, 0, 0, 0);
@@ -206,16 +208,72 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     auto* bottom = new QTabWidget;
     auto* space = new QWidget;
     auto* grid = new QGridLayout(space);
-    auto* picture = new StockPicture;
-    grid->addWidget(picture, 0, 0, 1, 2);
-    auto* dia = number(s.stockDiameter, 0.1), *bore = number(s.stockBore, 0), *face = number(s.faceAllowance, 0), *back = number(s.backAllowance, 0), *len = number(s.partLength, 0.1);
-    auto* sf = new QFormLayout;
-    sf->addRow(Text::tr("Stock diameter"), dia);
-    sf->addRow(Text::tr("Stock hole diameter"), bore);
-    sf->addRow(Text::tr("Stock in front of Z0 (Z+)"), face);
-    sf->addRow(Text::tr("Part length"), len);
-    sf->addRow(Text::tr("Stock behind the part"), back);
-    grid->addLayout(sf, 1, 0);
+    // One page for each spindle. The numbers of the main spindle are part of the setup itself.
+    struct Page { QCheckBox *on{nullptr}, *follow{nullptr}; QDoubleSpinBox *dia{nullptr}, *bore{nullptr}, *face{nullptr}, *back{nullptr}, *len{nullptr}; };
+    std::array<Page, 2> pages;
+    auto* stack = new QStackedWidget;
+    auto* choice = new QHBoxLayout;
+    grid->addLayout(choice, 0, 0, 1, 2);
+    grid->addWidget(stack, 1, 0);
+    const std::array<SecondStock, 2> sizes{SecondStock{true, s.stockDiameter, s.stockBore, s.faceAllowance, s.backAllowance, s.partLength, s.ownLength}, s.second};
+    for (std::size_t k = 0; k < (machine.spindles > 1 ? 2u : 1u); ++k) {
+        const SecondStock& v = sizes[k];
+        Page& p = pages[k];
+        const QString id = QString::number(k);
+        auto* pick = new QRadioButton(k ? Text::tr("Second spindle") : Text::tr("Main spindle"));
+        pick->setObjectName("stockSpindle" + id);
+        pick->setChecked(k == 0);
+        QObject::connect(pick, &QRadioButton::toggled, stack, [stack, k](bool on) { if (on) stack->setCurrentIndex(static_cast<int>(k)); });
+        choice->addWidget(pick);
+        auto* page = new QWidget;
+        auto* sf = new QFormLayout(page);
+        sf->setContentsMargins(0, 0, 0, 0);
+        auto* picture = new StockPicture;
+        sf->addRow(picture);
+        const auto field = [&](const char* key, double value, double lo) { auto* b = number(value, lo); b->setObjectName(key + id); return b; };
+        p.dia = field("stockDiameter", v.diameter, 0.1); p.bore = field("stockBore", v.bore, 0); p.face = field("stockFace", v.face, 0); p.back = field("stockBack", v.back, 0); p.len = field("partLength", v.length, 0.1);
+        if (k) {
+            p.on = new QCheckBox(Text::tr("A stock of its own in this spindle"));
+            p.on->setObjectName("ownStock");
+            p.on->setChecked(v.on);
+            p.on->setToolTip(Text::tr("Off: the second spindle gets the part from the main spindle, with Utility or by hand."));
+            sf->addRow(p.on);
+        }
+        sf->addRow(Text::tr("Stock diameter"), p.dia);
+        sf->addRow(Text::tr("Stock hole diameter"), p.bore);
+        sf->addRow(Text::tr("Stock in front of Z0 (Z+)"), p.face);
+        sf->addRow(Text::tr("Part length"), p.len);
+        if (info[k].part) { // a typed length counts; the tick goes back to the length of the part
+            p.follow = new QCheckBox(Text::tr("Follows the finished part (%1 mm)").arg(num(info[k].partLength)));
+            p.follow->setObjectName("followPart" + id);
+            p.follow->setChecked(!v.ownLength);
+            sf->addRow(QString(), p.follow);
+            QObject::connect(p.len, &QDoubleSpinBox::valueChanged, p.follow, [f = p.follow] { f->setChecked(false); });
+            QObject::connect(p.follow, &QCheckBox::toggled, p.len, [len = p.len, l = info[k].partLength](bool on) { if (on) { const QSignalBlocker block(len); len->setValue(l); } });
+        }
+        sf->addRow(Text::tr("Stock behind the part"), p.back);
+        const std::vector<QDoubleSpinBox*> size{p.dia, p.bore, p.face, p.back};
+        if (!info[k].stock.isEmpty()) { // the numbers do nothing then, so they are not open
+            auto* why = new QLabel(Text::tr("The stock is %1, so its measures are taken from there.").arg(info[k].stock.toHtmlEscaped()));
+            why->setWordWrap(true);
+            sf->insertRow(1, why);
+            auto* numbers = new QPushButton(Text::tr("Use the numbers here instead"));
+            numbers->setObjectName("useNumbers" + id);
+            QObject::connect(numbers, &QPushButton::clicked, w, [f = info[k].useNumbers] { if (f) f(); });
+            sf->insertRow(2, numbers);
+            for (auto* b : size) b->setEnabled(false);
+            if (p.on) p.on->setEnabled(false);
+        } else if (p.on) {
+            const auto enable = [size, p](bool on) { for (auto* b : size) b->setEnabled(on); p.len->setEnabled(on); if (p.follow) p.follow->setEnabled(on); };
+            QObject::connect(p.on, &QCheckBox::toggled, page, enable);
+            enable(v.on);
+        }
+        picture->value = [p] { return SecondStock{true, p.dia->value(), p.bore->value(), p.face->value(), p.back->value(), p.len->value(), false}; };
+        for (auto* b : {p.dia, p.bore, p.face, p.back, p.len}) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, [picture] { picture->update(); });
+        if (p.follow) QObject::connect(p.follow, &QCheckBox::toggled, picture, [picture] { picture->update(); });
+        stack->addWidget(page);
+    }
+    choice->addStretch(1);
     auto* cf = new QFormLayout;
     auto* diameters = new QComboBox;
     diameters->addItems({Text::tr("Diameter"), Text::tr("Radius")});
@@ -258,15 +316,18 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     const auto read = [=] {
         Setup n = s;
         if (!name->text().trimmed().isEmpty()) n.name = name->text().trimmed();
-        n.programNumber = prog->value(); n.stockDiameter = dia->value(); n.stockBore = std::min(bore->value(), dia->value() - 0.1); n.faceAllowance = face->value();
-        n.backAllowance = back->value(); n.partLength = len->value(); n.post = post->currentText(); n.comment = comment->toPlainText(); n.material = material->currentIndex();
+        const auto sizeOf = [](const Page& p, bool own) {
+            return SecondStock{p.on && p.on->isChecked(), p.dia->value(), std::min(p.bore->value(), p.dia->value() - 0.1), p.face->value(), p.back->value(), p.len->value(), p.follow ? !p.follow->isChecked() : own};
+        };
+        const SecondStock one = sizeOf(pages[0], s.ownLength);
+        n.stockDiameter = one.diameter; n.stockBore = one.bore; n.faceAllowance = one.face; n.backAllowance = one.back; n.partLength = one.length; n.ownLength = one.ownLength;
+        if (pages[1].dia) n.second = sizeOf(pages[1], s.second.ownLength);
+        n.programNumber = prog->value(); n.post = post->currentText(); n.comment = comment->toPlainText(); n.material = material->currentIndex();
         n.diameters = diameters->currentIndex() == 0; n.clearance = clearance->value(); n.tolerance = tolerance->value();
         n.chucking = chucking.read();
         n.home = {homeXOn->isChecked(), homeZOn->isChecked(), homeX->value(), homeZ->value()};
         return n;
     };
-    picture->value = read;
-    for (auto* b : {dia, bore, face, back, len}) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, [picture] { picture->update(); });
     return {w, read};
 }
 
