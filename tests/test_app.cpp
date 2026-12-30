@@ -1202,13 +1202,16 @@ private slots:
         QVERIFY2(fast > slow * 3, qPrintable(QString("%1 %2").arg(slow).arg(fast)));
         QVERIFY(slow > 0);
         shot("fart");
-        // One picture of a running thread has to be quick enough to look smooth.
+        // One picture of a running thread has to be quick enough to look smooth. A machine without a graphics card gets more time.
+        bool given = false;
+        const int asked = qEnvironmentVariableIntValue("NORDCAM_PICTURE_MS", &given), limit = given ? asked : 150;
         w->setPlayback(w->playbackLength());
         QElapsedTimer t;
         t.start();
         for (int i = 0; i < 10; ++i) w->setPlayback(w->playbackLength() - (i % 2));
-        qInfo("%lld ms per picture", t.elapsed() / 10);
-        QVERIFY(t.elapsed() / 10 < 150);
+        const qint64 each = t.elapsed() / 10;
+        qInfo("%lld ms per picture", each);
+        QVERIFY2(each < limit, qPrintable(QString("%1 ms per picture, and the limit is %2").arg(each).arg(limit)));
     }
     void holderCollisionIsShown() {
         draw({line(0, 65, -50, 65)});
