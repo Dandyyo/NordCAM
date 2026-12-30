@@ -1285,7 +1285,7 @@
         <location filename="../src/app/panels.cpp" line="399"/>
         <location filename="../src/app/panels.cpp" line="400"/>
         <source>Main</source>
-        <translation>Hoved</translation>
+        <translation>Main</translation>
     </message>
     <message>
         <location filename="../src/app/panels.cpp" line="399"/>
@@ -5165,7 +5165,7 @@
     <message>
         <location filename="../src/app/mainwindow.cpp" line="499"/>
         <source>Main</source>
-        <translation>Hoved</translation>
+        <translation>Main</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="502"/>
