@@ -61,7 +61,7 @@ bool cutsShape(Process p) { return p == Process::Rough || p == Process::Contour 
 int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter)))); }
 // Settings that follow from the tool a process gets.
 void fitTool(Operation& o, const Tool& t) {
-    if (t.inside()) o.approach = Approach::Inside; else if (o.approach == Approach::Inside) o.approach = Approach::Outside;
+    o.approach = approachFor(t, o.process, o.approach);
     if (o.process == Process::Thread && t.threading()) {
         if (t.fullProfile) { o.threadForm = t.threadForm; o.pitch = t.pitchMax; }
         else if (threadShape(o.threadForm).lead != threadShape(t.threadForm).lead) o.threadForm = t.threadForm;
@@ -143,7 +143,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(viewer_, &Viewer::menuRequested, this, &MainWindow::workspaceMenu);
     connect(viewer_, &Viewer::markersMoved, this, [this](const Markers& m) {
         if (!shown_) return;
-        setMarked(*shown_, m);
+        setMarked(shownSlot_, m);
         QMetaObject::invokeMethod(this, &MainWindow::updateMarkers, Qt::QueuedConnection);
         for (const double d : {m.beyondA, m.beyondB}) if (d > 0) statusBar()->showMessage(tr("The cut goes %1 mm past the shape.").arg(num(d)), 6000);
     });
@@ -1290,6 +1290,10 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
         if ((!p.hasTool || chosen >= 0) && found >= 0) { o.toolId = found; p.hasTool = true; }
         if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
+        if (kind == Process::Groove) {
+            o.grooveStock = 0.1;
+            if (p.hasTool) o.depthOfCut = std::round(s.tools[static_cast<std::size_t>(o.toolId)].width * 5) / 10; // half the insert
+        }
         p.tile = tile;
         p.op = o;
         p.hasProcess = true;
@@ -1561,18 +1565,18 @@ cad::Result<MainWindow::Marked> MainWindow::mark(const State& s, const Cut& cut,
     if (!line) return std::unexpected(line.error());
     if (line->empty()) return std::unexpected("Select the shape to machine.");
     Marked m{cut, o.side, std::move(*line), {}, second};
-    if (const auto& was = marked_[static_cast<std::size_t>(o.approach)]; was && was->side == m.side && was->cut.same(cut)) {
+    if (const auto& was = marked_[markedSlot(s, o)]; was && was->side == m.side && was->cut.same(cut)) {
         m.at = {nearest(m.line, was->at.a).p, nearest(m.line, was->at.b).p, was->at.beyondA, was->at.beyondB};
         return m;
     }
-    m.at = defaultMarkers(m.line, o.approach);
+    m.at = defaultMarkers(m.line, o.approach, faceGroove(s.tools, o));
     // Picked faces set the markers. Facing only looks at flat ones, and else takes the front face.
     bool asked = false;
     std::optional<OnProfile> first, last;
     const auto place = [](const OnProfile& p) { return static_cast<double>(p.segment) + p.t; };
     for (const TopoDS_Shape& f : cut.faces) {
         const cad::Touched t = cad::touched(f);
-        if (o.approach == Approach::Face && !t.flat) continue;
+        if (o.approach == Approach::Face && !t.flat && !faceGroove(s.tools, o)) continue;
         asked = true;
         for (Point p : t.points) {
             if (o.side == Side::Sub) p.z = -(p.z + s.turnLength(second));
@@ -1588,33 +1592,33 @@ cad::Result<MainWindow::Marked> MainWindow::mark(const State& s, const Cut& cut,
     }
     return m;
 }
-void MainWindow::setMarked(Approach which, const Markers& at) {
-    auto& m = marked_[static_cast<std::size_t>(which)];
+void MainWindow::setMarked(std::size_t which, const Markers& at) {
+    auto& m = marked_[which];
     if (!m) return;
     m->at = inOrder(m->line, at);
     // Outside and inside follow the same drawn line, but not the same line on a model.
-    if (which != Approach::Face && !m->cut.model) marked_[which == Approach::Outside ? 1 : 0] = *m;
+    if (which < 2 && !m->cut.model) marked_[1 - which] = *m;
 }
 void MainWindow::placeMarker(bool end, Point at) {
     if (!shown_) return;
-    Markers m = marked_[static_cast<std::size_t>(*shown_)]->at;
+    Markers m = marked_[shownSlot_]->at;
     (end ? m.b : m.a) = at;
     (end ? m.beyondB : m.beyondA) = 0;
-    setMarked(*shown_, m);
+    setMarked(shownSlot_, m);
     updateMarkers();
 }
 QString MainWindow::moveMarker(bool end, double number) {
     if (!shown_) return tr("Select the shape to machine first.");
-    const Marked& now = *marked_[static_cast<std::size_t>(*shown_)];
+    const Marked& now = *marked_[shownSlot_];
     const auto m = nc::moveMarker(now.line, now.at, end, number);
     if (!m) return coreText(m.error());
-    setMarked(*shown_, *m);
+    setMarked(shownSlot_, *m);
     updateMarkers();
     return {};
 }
 void MainWindow::askMarker(bool end) {
     if (!shown_) return;
-    const Marked& now = *marked_[static_cast<std::size_t>(*shown_)];
+    const Marked& now = *marked_[shownSlot_];
     geometry_->openForm({end ? tr("Move the end point to") : tr("Move the start point to"), {}, false, {{Field::Number, "past", tr("Past the end of the line"), markerNumber(now.line, now.at, end)}},
         [this, end](const Input& in) { return moveMarker(end, in["past"]); }, tr("A positive number continues the line or arc past its end. A negative number stops before the end. 0 is the end itself."), false});
 }
@@ -1640,7 +1644,7 @@ void MainWindow::chooseOffset(Offset o) {
             int best = -1;
             for (int i = 0; i < static_cast<int>(n.tools.size()); ++i) {
                 const Tool& k = n.tools[static_cast<std::size_t>(i)];
-                if (k.inside() == in && k.groove() == groove && toolFits(t.op.process, k) && (best < 0 || k.tile < n.tools[static_cast<std::size_t>(best)].tile)) best = i;
+                if (k.inside() == in && k.groove() == groove && !k.facing() && toolFits(t.op.process, k) && (best < 0 || k.tile < n.tools[static_cast<std::size_t>(best)].tile)) best = i;
             }
             t.hasTool = best >= 0;
             if (best >= 0) t.op.toolId = best; else missing = true;
@@ -1667,11 +1671,12 @@ void MainWindow::updateMarkers() {
         const Wait wait;
         if (auto m = mark(s, all[0], p->op)) {
             shown_ = p->op.approach;
-            marked_[static_cast<std::size_t>(*shown_)] = std::move(*m);
+            shownSlot_ = markedSlot(s, p->op);
+            marked_[shownSlot_] = std::move(*m);
         } else if (all[0].model) statusBar()->showMessage(coreText(m.error()), 8000);
     }
     if (!shown_) { viewer_->setMarkers({}, {}, false, 0); return; }
-    const Marked& m = *marked_[static_cast<std::size_t>(*shown_)];
+    const Marked& m = *marked_[shownSlot_];
     OffsetChoice offset;
     if (cutsShape(p->op.process)) { // a drawn line can be cut from both sides; a model is solid behind its surface
         const bool in = *shown_ == Approach::Inside, both = !m.cut.model && *shown_ != Approach::Face && p->op.process != Process::Thread;
@@ -1745,12 +1750,13 @@ bool MainWindow::doIt(bool redo) {
                 o.model = shapes[k].model;
                 if (cutsShape(o.process)) {
                     if (const auto e = refreshShape(n, o); !e.empty()) { error(e); return false; }
-                    const Limits l = markerLimits(m->line, o);
+                    const Limits l = markerLimits(m->line, o, faceGroove(n.tools, o));
                     // Limits typed in the process come before the markers.
                     if (!o.limits.zStart) o.limits.zStart = l.zStart;
                     o.endByMarker = !o.limits.zEnd;
                     if (!o.limits.zEnd) o.limits.zEnd = l.zEnd;
                     if (!o.limits.xMin) o.limits.xMin = l.xMin;
+                    if (!o.limits.xMax) o.limits.xMax = l.xMax;
                 } else if (const auto b = threadSpan(markedLine(m->line, m->at), o)) {
                     if (!o.limits.zStart) o.limits.zStart = b->zMax;
                     o.endByMarker = !o.limits.zEnd; // the thread then stops clear of a shoulder
@@ -1828,10 +1834,10 @@ void MainWindow::openOperation(int tile) {
         // Limits that came from the markers follow the markers again.
         if (const auto line = shaped ? cuttingProfile(s, o) : std::unexpected(std::string())) {
             const auto same = [](std::optional<double>& a, const std::optional<double>& b) { if (a && b && std::abs(*a - *b) < 1e-6) a.reset(); };
-            Limits l = markerLimits(*line, o);
+            Limits l = markerLimits(*line, o, faceGroove(s.tools, o));
             if (o.process == Process::Thread) if (const auto b = threadSpan(markedLine(*line, markersOf(o)), o)) { l.zStart = b->zMax; l.zEnd = b->zMin; }
-            same(p.op.limits.zStart, l.zStart); same(p.op.limits.zEnd, l.zEnd); same(p.op.limits.xMin, l.xMin);
-            auto& m = marked_[static_cast<std::size_t>(o.approach)];
+            same(p.op.limits.zStart, l.zStart); same(p.op.limits.zEnd, l.zEnd); same(p.op.limits.xMin, l.xMin); same(p.op.limits.xMax, l.xMax);
+            auto& m = marked_[markedSlot(s, o)];
             if (!m || o.tile == tile) m = Marked{cut, o.side, *line, markersOf(o), s.shapeAtSecond(cut.features, cut.model)};
         }
         p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear();
@@ -1890,7 +1896,7 @@ void MainWindow::workspaceMenu(QPoint at) {
         m.addAction(tr("End marker here"), this, [this, p] { placeMarker(true, *p); });
         m.addAction(tr("Move the start point to…"), this, [this] { askMarker(false); });
         m.addAction(tr("Move the end point to…"), this, [this] { askMarker(true); });
-        m.addAction(tr("Markers around the whole shape"), this, [this] { const Profile& l = marked_[static_cast<std::size_t>(*shown_)]->line; placeMarker(false, l.front().a); placeMarker(true, l.back().b); });
+        m.addAction(tr("Markers around the whole shape"), this, [this] { const Profile& l = marked_[shownSlot_]->line; placeMarker(false, l.front().a); placeMarker(true, l.back().b); });
         m.addSeparator();
     }
     if (!sel.geometry.empty()) {

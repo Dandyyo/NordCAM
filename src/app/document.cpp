@@ -354,11 +354,19 @@ cad::Result<Profile> cuttingProfile(const State& s, const Operation& op) {
     if (p) p = cuttingLine(std::move(*p), inside);
     return p;
 }
-Limits markerLimits(const Profile& line, const Operation& op) {
+bool faceGroove(const std::vector<Tool>& tools, const Operation& op) {
+    if (op.approach != Approach::Face) return false;
+    return op.process == Process::Groove || (usesTool(op.process) && op.toolId >= 0 && op.toolId < static_cast<int>(tools.size()) && tools[static_cast<std::size_t>(op.toolId)].facing());
+}
+Limits markerLimits(const Profile& line, const Operation& op, bool groove) {
     const Markers m = markersOf(op);
     Limits l = limitsBetween(line, m, op.approach);
     // Nothing is known about the material in front of a shape that starts behind the front face, so it is left alone.
     if (op.approach != Approach::Face && !l.zStart) if (const auto b = bounds({toPolyline(markedMaterial(line, m), 0.01)}); b && b->zMax < -1e-3) l.zStart = b->zMax;
+    if (groove) {
+        if (const auto b = bounds({toPolyline(markedMaterial(line, m), 0.01)})) { l.xMin = std::max(0.0, b->xMin); l.xMax = b->xMax; }
+        return l;
+    }
     // The front face of a model with a hole is still faced to the centre when the stock is solid there.
     if (op.model && op.approach == Approach::Face && op.beyondA <= 0 && !line.empty() && distance(op.markerA, line.front().a) < 1e-6) l.xMin.reset();
     return l;
@@ -382,10 +390,12 @@ std::string refreshShape(const State& s, Operation& op) {
     op.shapeArcs = std::move(c->arcs);
     return {};
 }
-Markers defaultMarkers(const Profile& shape, Approach approach) {
+Markers defaultMarkers(const Profile& shape, Approach approach, bool groove) {
     if (shape.empty()) return {};
     Point end = shape.back().b;
-    if (approach == Approach::Face) { // only the front face; the rest of the shape is not faced unless it is asked for
+    if (approach == Approach::Face && groove) { // everything between the first and the last point at the front
+        for (const Segment& s : shape) if (std::abs(s.b.z - shape.front().a.z) < 1e-6) end = s.b;
+    } else if (approach == Approach::Face) { // only the front face; the rest of the shape is not faced unless it is asked for
         end = shape.front().a;
         for (const Segment& s : shape) { if (s.center || std::abs(s.b.z - shape.front().a.z) > 1e-6) break; end = s.b; }
     }
@@ -543,12 +553,13 @@ struct Reader {
     }
 };
 template <class V> void fields(V&& f, Tool& t) {
-    f("number", t.number); f("suffix", t.suffix); f("name", t.name); f.range("kind", t.kind, 7); f("nose", t.noseRadius);
+    f("number", t.number); f("suffix", t.suffix); f("name", t.name); f.range("kind", t.kind, 8); f("nose", t.noseRadius);
     f("tip", t.tipAngle); f("lead", t.leadAngle); f("edge", t.edgeLength); f("width", t.width); f("diameter", t.diameter);
     f("point", t.pointAngle); f("b", t.bAxis); f.range("rotation", t.rotation, 2);
     f("tile", t.tile); f("comment", t.comment); f("holder", t.holder); f("material", t.material);
     f("insert", t.insert); f("type", t.insertType); f("style", t.style); f("ic", t.inscribed); f("thickness", t.thickness); f("clearance", t.clearanceAngle);
     f.range("form", t.threadForm, kThreadForms); f("full", t.fullProfile); f("pitchMin", t.pitchMin); f("pitchMax", t.pitchMax);
+    f("otherCorner", t.otherCorner); f("faceMin", t.faceMin); f("faceMax", t.faceMax);
     f("flat", t.tipFlat); f("tooth", t.toothHeight); f("side", t.edgeOffset);
     f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter);
 }
@@ -560,7 +571,10 @@ template <class V> void fields(V&& f, Operation& o) {
     f("rpm", o.rpm); f("maxRpm", o.maxRpm); f("feed", o.feed); f("threadDiameter", o.threadDiameter);
     f("pitch", o.pitch); f("threadDepth", o.threadDepth); f("firstCut", o.firstCut); f("allowance", o.threadAllowance);
     f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f.range("threadForm", o.threadForm, kThreadForms);
-    f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX); f("code", o.code);
+    f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX);
+    f.range("grooveRough", o.grooveRough, 6); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
+    f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
+    f("code", o.code);
     f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
     f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine);

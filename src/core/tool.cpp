@@ -19,7 +19,9 @@ Polyline circle(double r, double tolerance) {
 Point Tool::tipOffset() const {
     if (kind == ToolKind::Drill) return {0, 0};
     if (threading()) return {0, inside() ? noseRadius : -noseRadius}; // the middle of the tooth
-    return {-noseRadius, inside() ? noseRadius : -noseRadius};
+    const double corner = groove() && otherCorner ? width - noseRadius : -noseRadius;
+    if (facing()) return {-noseRadius, corner};
+    return {corner, inside() ? noseRadius : -noseRadius};
 }
 
 namespace {
@@ -69,7 +71,9 @@ Region Tool::holderShape() const {
     const Point axis{std::cos(b), std::sin(b)};
     const double flip = !inside() && bAxis < 45.0 ? -1.0 : 1.0; // sideways is away from the work
     const Point across = Point{axis.x, -axis.z} * flip;
-    const Point middle = tipOffset() + across * (drill ? 0.0 : holderOffset);
+    Tool standard = *this; // the holder does not move when another corner is measured
+    standard.otherCorner = false;
+    const Point middle = standard.tipOffset() + across * (drill ? 0.0 : holderOffset);
     const auto box = [&](double from, double to, double h) {
         return convexHull({middle + axis * from + across * h, middle + axis * from - across * h, middle + axis * to + across * h, middle + axis * to - across * h});
     };
@@ -82,6 +86,7 @@ Region Tool::holderShape() const {
     if (groove()) {
         // Outside, the blade is free as far as it reaches. A bar is behind the insert, and as thick as it is.
         if (inside()) out.push_back(box(0.5, length, half));
+        else if (facing()) clipped(box(0.0, length, half), rectangle({edgeLength, 1e4, -1e4, 1e4})[0]);
         else clipped(box(0.0, length, half), rectangle({-1e4, 1e4, edgeLength, 1e4})[0]);
     } else if (drill) {
         out.push_back(box(start, length, half));
@@ -137,7 +142,7 @@ void Tool::fitHolder() {
     holderLength = s.length;
     const bool neutral = bAxis >= 45.0 && !threading() && !groove() && (insert == "R" || (!style.empty() && std::string_view("DEMNV").contains(style[0])));
     if (std::abs(bAxis - 45.0) <= 20.0 || neutral) holderOffset = 0;
-    else if (groove()) holderOffset = s.width / 2.0 + (bAxis < 45.0 ? edgeLength : 0.0);
+    else if (groove()) holderOffset = s.width / 2.0 + ((bAxis < 45.0) != facing() ? edgeLength : 0.0); // a shank across the blade
     else holderOffset = s.f - s.width / 2.0;
 }
 
@@ -160,9 +165,10 @@ Polyline Tool::shape(double extra) const {
     const auto addNose = [&](Point at) { for (Point p : nose) pts.push_back(p + at); };
     if (groove()) {
         const double span = width - 2.0 * noseRadius;
-        addNose({span, 0});
-        addNose({0, side * edgeLength});
-        addNose({span, side * edgeLength});
+        const Point across = facing() ? Point{0, span} : Point{span, 0}, back = facing() ? Point{edgeLength, 0} : Point{0, side * edgeLength};
+        addNose(across);
+        addNose(back);
+        addNose(across + back);
     } else if (threading()) {
         const ThreadShape& f = threadShape(threadForm);
         const double height = std::max(0.1, toothHeight > 0 ? toothHeight - noseRadius : edgeLength);
@@ -206,6 +212,7 @@ std::string Tool::problem() const {
     if (kind == ToolKind::Drill) return diameter > 0 && pointAngle > 10 && pointAngle <= 179 ? "" : "The drill diameter or point angle is not valid.";
     if (noseRadius < 0) return "The nose radius cannot be negative.";
     if (groove() && width < 2.0 * noseRadius - 1e-9) return "The nose radius cannot be more than half the groove width.";
+    if (facing() && (faceMin < 0 || faceMax < 0 || (faceMax > 0 && faceMax < faceMin))) return "The diameter range of the first cut is not valid.";
     if (threading()) return edgeLength > 0 ? "" : "The cutting edge length must be positive.";
     if (insert == "R") return inscribed > 0 ? "" : "The insert size must be positive.";
     if (insertShape(insert) && inscribed <= 2.0 * noseRadius) return "The nose radius is too large for this insert.";
