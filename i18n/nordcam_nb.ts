@@ -701,8 +701,8 @@
     </message>
     <message>
         <location filename="../src/app/core_texts.cpp" line="103"/>
-        <source>The insert is wider than the groove.</source>
-        <translation>Skjæret er bredere enn sporet.</translation>
+        <source>The insert is wider than the groove between the limits. Untick the limits in the process to follow the markers.</source>
+        <translation>Skjæret er bredere enn sporet mellom grensene. Fjern haken på grensene i prosessen for å følge markørene.</translation>
     </message>
     <message>
         <location filename="../src/app/core_texts.cpp" line="104"/>
@@ -2334,6 +2334,11 @@
         <location filename="../src/app/dialogs.cpp" line="669"/>
         <source>Select faces, edges or geometry in the model first.</source>
         <translation>Velg flater, kanter eller geometri i modellen først.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/dialogs.cpp" line="671"/>
+        <source>The selection is narrower than the insert. Leave the limits unticked, and the markers are followed.</source>
+        <translation>Utvalget er smalere enn skjæret. La grensene stå uten hake, så følges markørene.</translation>
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="676"/>

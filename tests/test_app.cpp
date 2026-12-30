@@ -1142,6 +1142,45 @@ private slots:
         for (const ProcessTile& t : doc.state().processes) QVERIFY(!t.op.limits.xMin && !t.op.limits.xMax && !t.op.limits.zEnd);
         w->processPalette()->close();
     }
+    void faceGrooveInARing() {
+        // A hole through the part, and a groove on the front with room for the insert.
+        const Profile ring{line(0, 20, 0, 60), line(0, 60, -3, 60), line(-3, 60, -3, 66), line(-3, 66, 0, 66), line(0, 66, 0, 80), line(0, 80, -40, 80), line(-40, 80, -40, 20), line(-40, 20, 0, 20)};
+        doc.edit("tools", [](State& s) {
+            s.setup.stockDiameter = 80; s.setup.stockBore = 20; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            Tool face = newTool(ToolKind::GrooveFace);
+            face.number = face.tile = 30; face.width = 2; face.noseRadius = 0.2;
+            s.tools.push_back(face);
+        });
+        draw(ring);
+        w->placeTool(30, 1);
+        w->placeProcess(Process::Groove, 1);
+        auto* p = w->processPalette();
+        const auto feature = [&](double x0, double x1) { for (const Element& e : doc.state().sketch.items) if (e.feature()) for (const Segment& g : doc.state().sketch.segments(e.id)) if (std::abs(std::min(g.a.x, g.b.x) - x0) < 1e-6 && std::abs(std::max(g.a.x, g.b.x) - x1) < 1e-6) return e.id; return 0; };
+        // One wall is no place for the insert, so it does not become the limits.
+        w->viewer()->select({feature(30, 30)});
+        p->findChild<QPushButton*>("fromModel")->click();
+        w->commitForms();
+        QVERIFY(!doc.state().processes[0].op.limits.xMax && !doc.state().processes[0].op.limits.zStart);
+        QTest::qWait(100);
+        shot("stikk_smalt_utvalg");
+        p->close();
+        doc.edit("finish", [](State& s) { ProcessTile t = s.processes[0]; s.processes[0].op.finishPass = false; t.tile = 2; t.op.grooveRough = GrooveRough::None; s.processes.push_back(t); });
+        w->viewer()->select(doc.state().sketch.connected(feature(30, 30)).features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 2u);
+        for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); for (const auto& x : r.problems) QVERIFY2(false, x.c_str()); }
+        const auto left = [&](std::size_t i) { return area(subtract(intersect(w->results()[i].stockAfter, rectangle({-3, 0, 30, 33})), w->results()[i].before.part)); };
+        QVERIFY2(left(0) > 0.5 && left(1) < 0.05, qPrintable(QString("%1 %2").arg(left(0)).arg(left(1))));
+        w->setPlayback(w->playbackLength());
+        shot("stikk_ring");
+        // The markers around the groove are its limits, also in a closed shape.
+        Operation o = doc.state().operations[1];
+        o.markerA = {0, 29.8}; o.markerB = {0, 33.2};
+        const Limits l = markerLimits(*cuttingProfile(doc.state(), o), o, true);
+        QVERIFY(l.xMin && l.xMax);
+        QVERIFY2(std::abs(*l.xMin - 29.8) < 1e-6 && std::abs(*l.xMax - 33.2) < 1e-6, qPrintable(QString("%1 %2").arg(*l.xMin).arg(*l.xMax)));
+    }
     void threadFromTileToProgram() {
         // A shaft with a thread up to a shoulder.
         draw({line(0, 0, 0, 30), line(0, 30, -30, 30), line(-30, 30, -30, 50), line(-30, 50, -60, 50)});
