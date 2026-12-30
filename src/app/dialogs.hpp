@@ -14,6 +14,8 @@ bool toolFits(nc::Process p, const nc::Tool& t);
 QString processName(nc::Process p);
 QString approachName(nc::Approach a);
 QString toolKindName(nc::ToolKind k);
+// The approach a tool needs, or the one that is wanted when it can do that.
+nc::Approach approachFor(const nc::Tool& t, nc::Process p, nc::Approach wanted);
 
 // A form that lives inside a palette. `read` gives the values as they stand.
 template <class T> struct Sheet {

@@ -5,7 +5,7 @@
 
 namespace nc {
 
-enum class ToolKind { Outside, Inside, Groove, GrooveInside, Thread, ThreadInside, Drill };
+enum class ToolKind { Outside, Inside, Groove, GrooveInside, Thread, ThreadInside, Drill, GrooveFace };
 enum class Rotation { Cw, Ccw };
 
 struct Tool {
@@ -18,6 +18,9 @@ struct Tool {
     double leadAngle{95.0};     // approach angle, degrees
     double edgeLength{12.0};    // cutting edge length
     double width{3.0};          // grooving width
+    // The corner that is measured: the one towards the chuck, or towards the centre for a face groove. Otherwise the other one.
+    bool otherCorner{false};
+    double faceMin{0}, faceMax{0}; // outer diameter of the first cut a face grooving blade has room for; 0 = not known
     double diameter{20.0};      // drills
     double pointAngle{140.0};   // drills
     double bAxis{0.0};          // milling head angle for the main spindle side
@@ -48,7 +51,8 @@ struct Tool {
     [[nodiscard]] bool inside() const {
         return kind == ToolKind::Inside || kind == ToolKind::GrooveInside || kind == ToolKind::ThreadInside;
     }
-    [[nodiscard]] bool groove() const { return kind == ToolKind::Groove || kind == ToolKind::GrooveInside; }
+    [[nodiscard]] bool groove() const { return kind == ToolKind::Groove || kind == ToolKind::GrooveInside || facing(); }
+    [[nodiscard]] bool facing() const { return kind == ToolKind::GrooveFace; } // grooves into the front face
     [[nodiscard]] bool threading() const { return kind == ToolKind::Thread || kind == ToolKind::ThreadInside; }
     [[nodiscard]] double cornerLength() const; // cutting edge length of the standard insert
     // The insert behind the tooth of a threading tool, around the nose centre; empty when unknown.

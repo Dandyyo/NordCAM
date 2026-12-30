@@ -855,7 +855,7 @@ private slots:
         QVERIFY(doc.state().processes[0].hasTool);
         w->toolPalette()->close();
         QTRY_VERIFY(w->processPalette()->isVisible());
-        for (int k = 0; k < 7; ++k) { const Tool t = newTool(static_cast<ToolKind>(k)); QCOMPARE(t.kind, static_cast<ToolKind>(k)); QVERIFY2(t.problem().empty() && !t.name.empty() && t.holderWidth > 0, t.name.c_str()); }
+        for (int k = 0; k < 8; ++k) { const Tool t = newTool(static_cast<ToolKind>(k)); QCOMPARE(t.kind, static_cast<ToolKind>(k)); QVERIFY2(t.problem().empty() && !t.name.empty() && t.holderWidth > 0, t.name.c_str()); }
     }
     // Double-click an empty place, choose the function, choose the tool, and the dialog opens.
     void newProcessStepByStep() {
@@ -1007,6 +1007,131 @@ private slots:
         QVERIFY(doc.save(f).isEmpty());
         QVERIFY(doc.load(f).isEmpty());
         QCOMPARE(tool(20), before);
+    }
+    void groovingToolHasOneKind() {
+        w->openTool(12);
+        auto* p = w->toolPalette();
+        const auto tool = [&]() -> const Tool& { return *std::ranges::find(doc.state().tools, 12, &Tool::number); };
+        const auto click = [&](const char* name) { QTest::mouseClick(p->findChild<QToolButton*>(name), Qt::LeftButton); w->commitForms(); };
+        QVERIFY(!p->findChild<QToolButton*>("kind_3") && !p->findChild<QToolButton*>("kind_7"));
+        QVERIFY(!p->findChild<QDoubleSpinBox*>("faceMin")->isVisible());
+        shot("stikkstal_utvendig");
+        click("side_7");
+        QCOMPARE(tool().kind, ToolKind::GrooveFace);
+        QCOMPARE(tool().name, std::string("FACE GROOVE 3 MM R0.2"));
+        QVERIFY(p->findChild<QToolButton*>("kind_2")->isChecked());
+        QVERIFY(p->findChild<QDoubleSpinBox*>("faceMin")->isVisible());
+        p->findChild<QDoubleSpinBox*>("faceMin")->setValue(60);
+        p->findChild<QDoubleSpinBox*>("faceMax")->setValue(95);
+        auto* corner = p->findChild<QComboBox*>("measuredCorner");
+        corner->setCurrentIndex(1);
+        emit corner->activated(1);
+        w->commitForms();
+        QVERIFY(tool().otherCorner);
+        QCOMPARE(tool().faceMax, 95.0);
+        shot("stikkstal_plan");
+        click("kind_2"); // the kind is the same, so the side is kept
+        QCOMPARE(tool().kind, ToolKind::GrooveFace);
+        const Tool before = tool();
+        const QString f = dir.filePath("stikk.ncam");
+        QVERIFY(doc.save(f).isEmpty());
+        QVERIFY(doc.load(f).isEmpty());
+        QCOMPARE(tool(), before);
+        w->openTool(12);
+        click("side_3");
+        QCOMPARE(tool().kind, ToolKind::GrooveInside);
+        shot("stikkstal_innvendig");
+        p->close();
+    }
+    // Only the groove is drawn. What is beside it has to be left alone, also when nothing says that it is there.
+    void groovesOnDrawnShapes() {
+        doc.edit("tools", [](State& s) {
+            s.setup.stockDiameter = 100; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            Tool face = newTool(ToolKind::GrooveFace), in = newTool(ToolKind::GrooveInside);
+            face.number = face.tile = 30; in.number = in.tile = 31;
+            s.tools.push_back(face); s.tools.push_back(in);
+        });
+        w->placeProcess(Process::Groove, 1);
+        auto* p = w->processPalette();
+        auto* approach = p->findChild<QComboBox*>("approach");
+        approach->setCurrentIndex(static_cast<int>(Approach::Face));
+        const auto now = [&] { w->commitForms(); const Operation& o = doc.state().processes[0].op; return std::pair{doc.state().tools[static_cast<std::size_t>(o.toolId)].number, o}; };
+        QCOMPARE(now().first, 30); // the tool follows the side
+        QVERIFY(!p->findChild<QLabel*>("noTool")->isVisible());
+        p->findChild<QComboBox*>("grooveRough")->setCurrentIndex(static_cast<int>(GrooveRough::Turn));
+        p->findChild<QDoubleSpinBox*>("layer")->setValue(2);
+        QVERIFY(!p->findChild<QDoubleSpinBox*>("peck")->isVisible());
+        QTest::qWait(100);
+        shot("stikk_prosess_lag");
+        QCOMPARE(now().second.grooveRough, GrooveRough::Turn);
+        p->findChild<QComboBox*>("grooveRough")->setCurrentIndex(static_cast<int>(GrooveRough::Side));
+        p->findChild<QDoubleSpinBox*>("peck")->setValue(3);
+        QTest::qWait(100);
+        shot("stikk_prosess");
+        QCOMPARE(now().second.peck, 3.0);
+        p->close();
+        const auto cut = [&](const Profile& shape, Approach a, const Box& groove, const char* name) {
+            const std::size_t from = doc.state().sketch.items.size();
+            draw(shape);
+            doc.edit("side", [&](State& s) { Operation& o = s.processes[0].op; o.approach = a; for (int i = 0; i < static_cast<int>(s.tools.size()); ++i) if (s.tools[static_cast<std::size_t>(i)].groove() && approachFor(s.tools[static_cast<std::size_t>(i)], Process::Groove, a) == a) o.toolId = i; });
+            int id = 0;
+            for (std::size_t i = from; i < doc.state().sketch.items.size() && !id; ++i) if (doc.state().sketch.items[i].feature()) id = doc.state().sketch.items[i].id;
+            w->viewer()->select(doc.state().sketch.connected(id).features);
+            w->viewer()->lookAt(doc.state().plane());
+            for (int rough = 0; rough < 5; ++rough) {
+                    const int finish = rough % 3;
+                    doc.edit("way", [&](State& s) { s.operations.clear(); s.processes[0].op.grooveRough = static_cast<GrooveRough>(rough); s.processes[0].op.grooveFinish = static_cast<GrooveFinish>(finish); });
+                    w->viewer()->select(doc.state().sketch.connected(id).features);
+                    if (rough == 0) shot((std::string(name) + "_markorer").c_str());
+                    QVERIFY(w->doIt());
+                    w->waitForPaths();
+                    const auto& r = w->results().back();
+                    QVERIFY2(r.error.empty(), r.error.c_str());
+                    for (const auto& x : r.problems) QVERIFY2(false, x.c_str());
+                    const auto gone = bounds(subtract(r.before.stock, r.stockAfter));
+                    QVERIFY(gone);
+                    const QString text = QString("%1/%2: Z %3 %4 X %5 %6").arg(rough).arg(finish).arg(gone->zMin).arg(gone->zMax).arg(gone->xMin).arg(gone->xMax);
+                    QVERIFY2(std::abs(gone->zMin - groove.zMin) < 0.01 && std::abs(gone->zMax - groove.zMax) < 0.01 && std::abs(gone->xMin - groove.xMin) < 0.01 && std::abs(gone->xMax - groove.xMax) < 0.01, qPrintable(text));
+                    w->setPlayback(w->playbackLength() * 0.6);
+                    shot((std::string(name) + "_" + std::to_string(rough)).c_str());
+                }
+        };
+        cut({line(0, 60, -8, 60), line(-8, 60, -8, 80), line(-8, 80, 0, 80)}, Approach::Face, {-8, 0, 30, 40}, "plan");
+        if (QTest::currentTestFailed()) return;
+        cut({line(-20, 100, -20, 80), line(-20, 80, -32, 80), line(-32, 80, -32, 100)}, Approach::Outside, {-32, -20, 40, 50}, "utvendig");
+        if (QTest::currentTestFailed()) return;
+        doc.edit("bore", [](State& s) { s.setup.stockBore = 60; });
+        cut({line(-20, 60, -20, 68), line(-20, 68, -32, 68), line(-32, 68, -32, 60)}, Approach::Inside, {-32, -20, 30, 34}, "innvendig");
+    }
+    void faceGrooveOnAModel() {
+        const Profile part{line(0, 0, 0, 50), line(0, 50, -6, 50), line(-6, 50, -6, 70), line(-6, 70, 0, 70), line(0, 70, 0, 90), line(0, 90, -40, 90), line(-40, 90, -40, 0), line(-40, 0, 0, 0)};
+        doc.edit("model", [&](State& s) {
+            s.setup.stockDiameter = 95; s.setup.faceAllowance = 1;
+            Tool face = newTool(ToolKind::GrooveFace);
+            face.number = face.tile = 30;
+            s.tools.push_back(face);
+            s.addBody("Plate", *cad::revolve({part}));
+        });
+        const Uid uid = doc.state().bodies[0].uid;
+        w->placeProcess(Process::Rough, 1);
+        w->processPalette()->close();
+        doc.edit("face", [](State& s) { s.processes[0].op.approach = Approach::Face; s.processes[0].op.finishStock = 0; });
+        w->placeTool(30, 2);
+        w->placeProcess(Process::Groove, 2);
+        w->processPalette()->close();
+        QCOMPARE(doc.state().processes[1].op.approach, Approach::Face);
+        w->selectBody(uid);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); for (const auto& x : r.problems) QVERIFY2(false, x.c_str()); }
+        const auto& r = w->results().back();
+        const double left = area(subtract(intersect(r.stockAfter, rectangle({-6, 0, 25, 35})), r.before.part));
+        QVERIFY2(left < 0.1, qPrintable(QString::number(left)));
+        shot("plan_modell");
+        // Opened again, the markers are not limits that were typed.
+        w->openOperation(2);
+        for (const ProcessTile& t : doc.state().processes) QVERIFY(!t.op.limits.xMin && !t.op.limits.xMax && !t.op.limits.zEnd);
+        w->processPalette()->close();
     }
     void threadFromTileToProgram() {
         // A shaft with a thread up to a shoulder.

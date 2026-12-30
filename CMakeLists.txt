@@ -55,7 +55,7 @@ target_link_libraries(nordcam_cad PUBLIC nordcam_core TKernel TKMath TKG2d TKG3d
 enable_testing()
 find_package(GTest REQUIRED)
 include(GoogleTest)
-add_executable(nordcam_tests tests/test_core.cpp tests/test_chuck.cpp tests/test_sketch.cpp tests/test_solids.cpp tests/test_cad.cpp)
+add_executable(nordcam_tests tests/test_core.cpp tests/test_groove.cpp tests/test_chuck.cpp tests/test_sketch.cpp tests/test_solids.cpp tests/test_cad.cpp)
 target_link_libraries(nordcam_tests PRIVATE nordcam_cad GTest::gtest_main)
 target_compile_definitions(nordcam_tests PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(nordcam_tests DISCOVERY_TIMEOUT 60)

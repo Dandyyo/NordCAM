@@ -25,6 +25,9 @@ Oppslag for videre arbeid med NordCAM. Teksten er skrevet med egne ord etter å 
 | Move Start/End Point to, med + og − | `moveMarker`, `MainWindow::askMarker` |
 | Sirklene for siden av formen, og midt på | `Offset` i `viewer.hpp`, `MainWindow::chooseOffset`. Siden er innkjøringen (utvendig/innvendig); midt på er `Operation::onLine` |
 | Entry/Exit med radius og linje, hver for seg | `Lead` og `leadPath` i `geometry.cpp`, `runAlong` i `turning.cpp` |
+| Rough Type «Plunge»: Cut Width, Center Out Cuts, Multi-Pass, Peck Full Out, Peck Retract, On First Plunge Only, First Feed | `GrooveRough`, `stepover` og `peck…`/`firstFeed` i operasjonen, `plunges` og `plungeLayers` i `turning.cpp` |
+| No Drag: veggene i et spor kjøres nedover | `GrooveFinish` og `finishGroove` i `turning.cpp` |
+| Front Face som innkjøring for stikkstål | `ToolKind::GrooveFace`, `faceGroove` og `wallAtMarker` |
 | Prosessgrupper i en mappe, til bruk i andre deler | `saveGroup`, `insertGroup`; filene er `.ncamproc` |
 | Direkte bearbeiding av solider, med «profiler» for dreiing | Velg modellen eller flater på den: `modelProfile`, `turnLines`, `cad::touched` |
 | Dobbeltklikk på en operasjon henter prosesser, valg og markører tilbake | `openOperation` |
@@ -34,6 +37,8 @@ Oppslag for videre arbeid med NordCAM. Teksten er skrevet med egne ord etter å 
 - Et punkt kan dras forbi enden av hele formen. Forbi enden av en linje midt i formen må det gjøres med et tall, så det ikke skjer ved et uhell.
 - GibbsCAM har egne markører for startelement og startpunkt. NordCAM har én markør, og elementet er det den står på.
 - Vinkelen i inngang og utgang skrives direkte. GibbsCAM bruker «Off Part Dist» til det samme.
+- «Annethvert stikk» og «stikk og drei sidelengs» er ikke fra GibbsCAM-manualen. NordCAM kontrollerer også diameterområdet for første stikk på plan.
+- GibbsCAM kan skrive G74 og G75 for stikking. NordCAM skriver alle bevegelsene.
 
 ## Til fresingen
 

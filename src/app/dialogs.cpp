@@ -110,12 +110,18 @@ QString processName(Process p) {
     return {};
 }
 QString approachName(Approach a) { return a == Approach::Outside ? Text::tr("Outside (OD)") : a == Approach::Inside ? Text::tr("Inside (ID)") : Text::tr("Front face"); }
+Approach approachFor(const Tool& t, Process p, Approach wanted) {
+    if (t.facing()) return Approach::Face;
+    if (t.inside()) return Approach::Inside;
+    return wanted == Approach::Inside || (wanted == Approach::Face && t.groove() && p != Process::Contour) ? Approach::Outside : wanted;
+}
 QString toolKindName(ToolKind k) {
     switch (k) {
     case ToolKind::Outside: return Text::tr("Outside turning");
     case ToolKind::Inside: return Text::tr("Boring bar");
     case ToolKind::Groove: return Text::tr("Outside groove / cut off");
     case ToolKind::GrooveInside: return Text::tr("Inside groove");
+    case ToolKind::GrooveFace: return Text::tr("Face groove");
     case ToolKind::Thread: return Text::tr("Outside thread");
     case ToolKind::ThreadInside: return Text::tr("Inside thread");
     case ToolKind::Drill: return Text::tr("Drill");
@@ -431,7 +437,28 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     g1->addRow(Text::tr("Spindle"), side);
     if (shaped) g1->addRow(Text::tr("Approach type"), approach);
     // An inside tool can only work inside, and the other way round.
-    QObject::connect(tool, &QComboBox::currentIndexChanged, w, [=] { const bool in = toolNow().inside(); if (in != (approach->currentIndex() == static_cast<int>(Approach::Inside))) approach->setCurrentIndex(static_cast<int>(in ? Approach::Inside : Approach::Outside)); });
+    QObject::connect(tool, &QComboBox::currentIndexChanged, w, [=] { approach->setCurrentIndex(static_cast<int>(approachFor(toolNow(), op.process, static_cast<Approach>(approach->currentIndex())))); });
+    if (op.process == Process::Groove) { // another side needs another grooving tool
+        approach->setObjectName("approach");
+        auto* missing = new QLabel(Text::tr("There is no grooving tool for this side in the tool list."));
+        missing->setObjectName("noTool");
+        missing->setWordWrap(true);
+        setLook(missing, "warning");
+        g1->addRow(missing);
+        const auto suits = [=] { const auto a = static_cast<Approach>(approach->currentIndex()); return approachFor(toolNow(), op.process, a) == a; };
+        const auto look = [=] {
+            const int was = tool->currentIndex();
+            if (!suits()) {
+                const QSignalBlocker quiet(tool);
+                int i = 0;
+                for (; i < tool->count(); ++i) { tool->setCurrentIndex(i); if (suits()) break; }
+                if (i == tool->count()) tool->setCurrentIndex(was);
+            }
+            g1->setRowVisible(missing, !suits());
+        };
+        QObject::connect(approach, &QComboBox::currentIndexChanged, w, look);
+        g1->setRowVisible(missing, !suits());
+    }
     g1->addRow(Text::tr("Comment"), comment);
     auto* depth = number(op.depthOfCut, 0.01, 100), *stock = number(op.finishStock, 0, 50), *xs = number(op.xStock * 2, 0, 50), *zs = number(op.zStock, 0, 50);
     auto* clr = number(op.clearance, 0.1, 100), *pull = number(op.pullOff, 0, 20), *peck = number(op.peck, 0, 500), *hole = number(op.depth, 0.1, 5000), *cut = number(op.cutOffX * 2, -10, 5000);
@@ -447,11 +474,64 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         offset();
     }
     if (op.process == Process::Drill) g1->addRow(Text::tr("Depth, full diameter"), hole);
-    if (op.process == Process::Drill || op.process == Process::CutOff || op.process == Process::Groove) g1->addRow(Text::tr("Peck (0 = none)"), peck);
+    if (op.process == Process::Drill || op.process == Process::CutOff) g1->addRow(Text::tr("Peck (0 = none)"), peck);
     if (op.process == Process::CutOff) g1->addRow(Text::tr("End diameter"), cut);
     g1->addRow(Text::tr("Clearance"), clr);
-    if (op.process == Process::Rough || op.process == Process::Groove) g1->addRow(finish);
-    if (op.process == Process::Rough) g1->addRow(under);
+    if (op.process == Process::Rough) { g1->addRow(finish); g1->addRow(under); }
+
+    auto *grooveRough = new QComboBox, *grooveFinish = new QComboBox, *begin = new QComboBox, *peckWay = new QComboBox;
+    auto *step = number(op.stepover, 0, 100), *left_ = number(op.grooveStock, 0, 10), *retract = number(op.peckRetract, 0.05, 20), *firstFeed = number(op.firstFeed, 5, 200, " %", 0);
+    auto *zigzag = check(Text::tr("Cut both ways"), op.zigzag), *peckFirst = check(Text::tr("Only for cuts into solid material"), op.peckFirst);
+    if (op.process == Process::Groove) {
+        grooveRough->setObjectName("grooveRough"); grooveFinish->setObjectName("grooveFinish"); begin->setObjectName("grooveStart"); step->setObjectName("stepover"); peck->setObjectName("peck"); peckWay->setObjectName("peckWay"); depth->setObjectName("layer"); left_->setObjectName("grooveStock");
+        grooveRough->addItems({Text::tr("Plunge from one side"), Text::tr("Plunge from the middle"), Text::tr("Every other plunge, then the ribs"), Text::tr("Plunge layer by layer"), Text::tr("Plunge and turn sideways"), Text::tr("None, only finish")});
+        grooveRough->setCurrentIndex(static_cast<int>(op.grooveRough));
+        grooveFinish->addItems({Text::tr("From both walls to the middle"), Text::tr("All in one cut"), Text::tr("One corner first, then the rest"), Text::tr("None")});
+        grooveFinish->setCurrentIndex(op.finishPass || op.grooveRough == GrooveRough::None ? static_cast<int>(op.grooveFinish) : 3);
+        begin->addItems({QString(), QString()});
+        begin->setCurrentIndex(op.grooveReverse);
+        peckWay->addItems({Text::tr("Short retract"), Text::tr("All the way out")});
+        peckWay->setCurrentIndex(op.peckFull);
+        step->setSpecialValueText(Text::tr("From the insert"));
+        peck->setSpecialValueText(Text::tr("None"));
+        g1->addRow(Text::tr("Start at"), begin);
+        auto* f1 = new QFormLayout, *f2 = new QFormLayout;
+        auto *b1 = new QGroupBox(Text::tr("Roughing")), *b2 = new QGroupBox(Text::tr("Finishing"));
+        b1->setLayout(f1); b2->setLayout(f2);
+        left->addWidget(b1); left->addWidget(b2);
+        f1->addRow(Text::tr("Strategy"), grooveRough);
+        f1->addRow(Text::tr("Between the plunges"), step);
+        f1->addRow(Text::tr("Depth of each layer"), depth);
+        f1->addRow(zigzag);
+        f1->addRow(Text::tr("Peck"), peck);
+        f1->addRow(Text::tr("Between the pecks"), peckWay);
+        f1->addRow(Text::tr("Retract"), retract);
+        f1->addRow(peckFirst);
+        f1->addRow(Text::tr("Feed into solid material"), firstFeed);
+        f2->addRow(Text::tr("Way"), grooveFinish);
+        f2->addRow(Text::tr("Left for the finish pass"), left_);
+        const auto rows = [=] {
+            const auto r = static_cast<GrooveRough>(grooveRough->currentIndex());
+            const bool some = r != GrooveRough::None, layers = r == GrooveRough::Layers || r == GrooveRough::Turn, pecks = some && !layers;
+            f1->setRowVisible(step, some && r != GrooveRough::Turn);
+            f1->setRowVisible(depth, layers);
+            f1->setRowVisible(zigzag, layers);
+            f1->setRowVisible(peck, pecks);
+            for (QWidget* x : std::initializer_list<QWidget*>{peckWay, peckFirst}) f1->setRowVisible(x, pecks && peck->value() > 0);
+            f1->setRowVisible(retract, pecks && peck->value() > 0 && peckWay->currentIndex() == 0);
+            f1->setRowVisible(firstFeed, some);
+            f2->setRowVisible(left_, some && grooveFinish->currentIndex() < 3);
+            const bool face = approach->currentIndex() == static_cast<int>(Approach::Face);
+            begin->setItemText(0, face ? Text::tr("The largest diameter") : Text::tr("The front"));
+            begin->setItemText(1, face ? Text::tr("The smallest diameter") : Text::tr("The chuck side"));
+        };
+        QObject::connect(grooveRough, &QComboBox::currentIndexChanged, w, rows);
+        QObject::connect(grooveFinish, &QComboBox::currentIndexChanged, w, rows);
+        QObject::connect(peckWay, &QComboBox::currentIndexChanged, w, rows);
+        QObject::connect(approach, &QComboBox::currentIndexChanged, w, rows);
+        QObject::connect(peck, &QDoubleSpinBox::valueChanged, w, rows);
+        rows();
+    }
 
     auto* major = number(op.threadDiameter, 0.1), *pitch = number(op.pitch, 0.05, 100), *tdepth = number(op.threadDepth, 0.01, 50), *first = number(op.firstCut, 0.01, 20), *allow = number(op.threadAllowance, 0, 5);
     auto* spring = integer(op.springPasses, 1, 20);
@@ -652,7 +732,13 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
         n.onLine = on->isChecked();
         for (std::size_t i = 0; i < leads.size(); ++i) (i ? n.exit : n.entry) = Lead{leads[i].on->isChecked(), leads[i].radius->value(), leads[i].angle->value(), leads[i].length->value()};
-        n.finishPass = finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
+        if (op.process == Process::Groove) {
+            n.grooveRough = static_cast<GrooveRough>(grooveRough->currentIndex());
+            if (grooveFinish->currentIndex() < 3) n.grooveFinish = static_cast<GrooveFinish>(grooveFinish->currentIndex());
+            n.grooveReverse = begin->currentIndex() == 1; n.grooveStock = left_->value(); n.stepover = step->value(); n.zigzag = zigzag->isChecked();
+            n.peckFull = peckWay->currentIndex() == 1; n.peckFirst = peckFirst->isChecked(); n.peckRetract = retract->value(); n.firstFeed = firstFeed->value();
+        }
+        n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
         n.coolants.clear();
         for (const Row& r : coolants) if (r.on->isChecked()) n.coolants.push_back({r.id, r.level ? r.level->currentData().toString().toStdString() : std::string()});

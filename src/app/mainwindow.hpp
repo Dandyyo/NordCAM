@@ -57,7 +57,7 @@ public:
     void makeRoom(int processTile, int count); // moves processes down, for a drop between two tiles
     void placeMarker(bool end, nc::Point at);  // start or end marker, on the shape that has them
     QString moveMarker(bool end, double number); // past (+) or inside (-) the end of its line or arc; an error text or nothing
-    [[nodiscard]] std::optional<nc::Markers> markers() const { return shown_ ? std::optional(marked_[static_cast<std::size_t>(*shown_)]->at) : std::nullopt; }
+    [[nodiscard]] std::optional<nc::Markers> markers() const { return shown_ ? std::optional(marked_[shownSlot_]->at) : std::nullopt; }
     void chooseOffset(Offset o);          // the side of the shape the tool runs on, or the shape itself
     // Process groups: lists of processes with their tools, kept as files in one folder.
     [[nodiscard]] static QString groupFolder();
@@ -161,7 +161,8 @@ private:
     struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; bool second{false}; }; // `second`: drawn at the second spindle
     [[nodiscard]] std::vector<Cut> cuts() const;
     [[nodiscard]] nc::cad::Result<Marked> mark(const State& s, const Cut& cut, const nc::Operation& o) const; // keeps markers that were moved
-    void setMarked(nc::Approach which, const nc::Markers& m);
+    void setMarked(std::size_t which, const nc::Markers& m);
+    [[nodiscard]] static std::size_t markedSlot(const State& s, const nc::Operation& o) { return faceGroove(s.tools, o) ? 3 : static_cast<std::size_t>(o.approach); }
     void askMarker(bool end);
     [[nodiscard]] const ProcessTile* markerProcess() const;
     void chooseTool(nc::Process p, int processTile);
@@ -209,7 +210,8 @@ private:
     bool balloons_{false}, committing_{false}, calculated_{false}, loading_{false};
 
     // The markers of each approach, in the frame of their spindle; facing has its own, so that turning does not move them.
-    std::array<std::optional<Marked>, 3> marked_;
+    std::array<std::optional<Marked>, 4> marked_; // for each approach, and last for grooves in the front face
+    std::size_t shownSlot_{0};
     std::optional<nc::Approach> shown_; // the markers in the workspace
 
     QFutureWatcher<std::vector<nc::OperationResult>> watcher_;
