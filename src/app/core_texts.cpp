@@ -3,6 +3,8 @@
 
 [[maybe_unused]] static const char* const texts[] = {
     QT_TRANSLATE_NOOP("Core", "The tool holder hits the workpiece."),
+    QT_TRANSLATE_NOOP("Core", "The front edge leans forward, so more and more of it cuts at the end of each pass. Use an insert with a larger lead angle, or a smaller depth of cut."),
+    QT_TRANSLATE_NOOP("Core", "The cut stops before the shoulder, because the whole edge of this insert would cut there."),
     QT_TRANSLATE_NOOP("Core", "The holder measures cannot be negative."),
     QT_TRANSLATE_NOOP("Core", "The thread does not touch the workpiece. Check the diameter."),
     QT_TRANSLATE_NOOP("Core", "The threading insert hits the workpiece beside the tooth."),

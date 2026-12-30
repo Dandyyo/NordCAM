@@ -135,6 +135,80 @@ TEST(Turning, UndercutsAreRoughedInPockets) {
     expectClean(r);
     EXPECT_LT(bounds(intersect(r[0].stockAfter, rectangle({-36, -34, 0, 100})))->xMax, 21.2);
 }
+namespace {
+// How far up its front edge the insert cuts at any time while it feeds.
+double engagement(const Operation& op, const Tool& tool, const OperationResult& r) {
+    double most = 0;
+    const Region insert{tool.shape()};
+    for (std::size_t k = 1; k < r.path.moves.size(); ++k) {
+        if (r.path.moves[k].kind == MoveKind::Rapid) continue;
+        const Region stock = simulate(op, tool, r.path, {}, r.before.stock, {}, 0, static_cast<double>(k)).stock;
+        for (const double part : {0.25, 0.5, 0.75, 1.0}) {
+            const Point at = positionAt(r.path, static_cast<double>(k) + part) - tool.tipOffset();
+            Region here = insert;
+            for (auto& path : here) for (Point& p : path) p = p + at;
+            // A little inside the insert, so that an edge that only touches does not count.
+            for (const auto& piece : intersect(inflate(here, -0.02), stock)) {
+                const Box b = *bounds({piece});
+                most = std::max(most, op.approach == Approach::Face ? b.zMax - b.zMin : b.xMax - b.xMin);
+            }
+        }
+    }
+    return most;
+}
+} // namespace
+// An edge that leans forward must not cut with its whole length at the foot of a shoulder.
+TEST(Turning, LeaningEdgeDoesNotDigIn) {
+    const auto arc = [](Point a, Point b, Point c, bool ccw) { return Segment{a, b, c, ccw}; };
+    for (const Approach way : {Approach::Outside, Approach::Inside, Approach::Face})
+        for (const double lead : {45.0, 60.0, 75.0, 95.0}) {
+            SCOPED_TRACE(testing::Message() << "approach " << static_cast<int>(way) << " lead " << lead);
+            Job j;
+            Tool t;
+            t.insert = "C"; t.edgeLength = 12.9; t.leadAngle = lead; t.noseRadius = 0.8;
+            Operation o;
+            o.approach = way; o.depthOfCut = 2; o.finishStock = 0.2;
+            if (way == Approach::Outside) { // a shoulder of 20 mm behind a diameter of 50
+                j.work = makeWorkpiece({{line(0, 0, 0, 40), arc({0, 20}, {-5, 25}, {-5, 20}, true), line(-5, 50, -25, 50), line(-25, 50, -25, 90), line(-25, 90, -60, 90), line(-60, 90, -60, 0), line(-60, 0, 0, 0)}}, cylinderStock(60, 92, 0, 0, 20));
+                o.limits.zEnd = -25; o.endByMarker = true;
+            } else if (way == Approach::Inside) {
+                t.kind = ToolKind::Inside;
+                j.work = makeWorkpiece({{line(0, 100, 0, 140), line(0, 140, -60, 140), line(-60, 140, -60, 60), line(-60, 60, -25, 60), line(-25, 60, -25, 100), line(-25, 100, 0, 100)}}, cylinderStock(60, 142, 58, 0, 20));
+                o.limits.zEnd = -25; o.endByMarker = true;
+            } else { // a boss of 20 mm in the middle of the face
+                t.leadAngle = 180 - lead - t.tipAngle + 90; // the front edge is this one here
+                if (t.leadAngle + t.tipAngle > 215) continue;
+                j.work = makeWorkpiece({{line(0, 0, 0, 40), line(0, 40, -20, 40), line(-20, 40, -20, 100), line(-20, 100, -60, 100), line(-60, 100, -60, 0), line(-60, 0, 0, 0)}}, cylinderStock(60, 100, 0, 1, 20));
+                o.limits.zEnd = -20; o.limits.xMin = 20; o.endByMarker = true;
+            }
+            o.markerB = way == Approach::Outside ? Point{-25, 45} : way == Approach::Inside ? Point{-25, 30} : Point{0, 20};
+            j.tools = {t};
+            Operation f = o;
+            f.process = Process::Contour; f.finishStock = 0;
+            j.operations = {o, f};
+            const auto r = calculate(j);
+            expectClean(r);
+            for (const std::size_t k : {0u, 1u}) EXPECT_LT(engagement(j.operations[k], t, r[k]), 3.0) << "operation " << k;
+            // The tool still reaches the diameter and most of the length.
+            if (way == Approach::Outside && lead > 50) { EXPECT_LT(bounds(intersect(r[1].stockAfter, rectangle({-10, -6, 0, 100})))->xMax, 25.01); }
+        }
+}
+TEST(Turning, LeaningEdgeInAnOpenEnd) {
+    Workpiece w;
+    w.part = rectangle({-60, 0, 0, 25});
+    w.stock = cylinderStock(60, 70, 0, 0, 20);
+    Tool t;
+    Operation o; o.limits.zEnd = -30;
+    for (const double lead : {75.0, 95.0}) {
+        t.leadAngle = lead;
+        const auto r = makeToolpath(o, t, w);
+        ASSERT_TRUE(r) << r.error();
+        EXPECT_EQ(r->notes.size(), lead < 90 ? 1u : 0u); // the tip still goes to the end Z, but it is said what happens there
+        double z = 1e9;
+        for (const Move& m : r->moves) z = std::min(z, m.to.z);
+        EXPECT_NEAR(z, -30, 1e-3);
+    }
+}
 TEST(Simulation, RapidThroughStockIsReported) {
     Tool t; Operation o; Toolpath p;
     p.moves = {{MoveKind::Rapid, {5, 40}, {}, false, 0}, {MoveKind::Rapid, {-20, 10}, {}, false, 0}};
