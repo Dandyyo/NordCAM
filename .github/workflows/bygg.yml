@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri
       - run: tools/oppsett.sh
       - name: Build
@@ -24,7 +24,7 @@ jobs:
         run: source ~/.nordcam-miljo/aktiver && ctest --test-dir build/release -j4 -E '^App$' --output-on-failure
       - name: Window tests
         run: source ~/.nordcam-miljo/aktiver && tools/vindustest.sh -j 2
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: {name: bilder, path: build/bilder, retention-days: 7, if-no-files-found: ignore}
   windows:
@@ -33,9 +33,9 @@ jobs:
     defaults:
       run: {shell: 'bash -el {0}'}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ilammy/msvc-dev-cmd@v1
-      - uses: mamba-org/setup-micromamba@v2
+      - uses: mamba-org/setup-micromamba@v3
         with: {environment-file: tools/miljo.yml, cache-environment: true}
       - name: Clipper2
         run: |
