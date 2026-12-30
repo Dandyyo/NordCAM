@@ -13,16 +13,16 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [13](#rev-13) | 2026-12-30 | Finish pass alone follows the groove | Yes | PR 3, PR 4 |
 | [12](#rev-12) | 2026-12-30 | Outside, inside and face grooving with one kind of tool | Yes | PR 2 |
 | [11](#rev-11) | 2026-12-30 | New look, automatic builds on Linux and Windows | No | PR 1 |
-| [10](#rev-10) | 2026-12-30 | Work on both spindles, new transfer codes | Yes | `ffaec41` |
-| [9](#rev-9) | 2026-12-30 | Two spindles, chucks and jaws, home position, part transfer | Yes | `31c11f2` |
-| [8](#rev-8) | 2026-12-30 | Markers past the shape, entry and exit, process groups | Yes | `1cd8531` |
-| [7](#rev-7) | 2026-12-30 | Turning directly on models | Yes | `dc65525` |
-| [6](#rev-6) | 2026-12-30 | Collision check of the tool holder | No | `de5df5b` |
-| [5](#rev-5) | 2026-12-29 | New threading and tool dialog | Yes | `72cd7cc` |
-| [4](#rev-4) | 2026-12-29 | Facing stops at Z0, dimensions with the mouse | Yes | `0003b6d` |
-| [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `6973f25` |
-| [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `44be9b9` |
-| [1](#rev-1) | 2026-12-29 | First version | New | `476bee6` |
+| [10](#rev-10) | 2026-12-30 | Work on both spindles, new transfer codes | Yes | `3ececdc` |
+| [9](#rev-9) | 2026-12-30 | Two spindles, chucks and jaws, home position, part transfer | Yes | `f7ebba8` |
+| [8](#rev-8) | 2026-12-30 | Markers past the shape, entry and exit, process groups | Yes | `c96be13` |
+| [7](#rev-7) | 2026-12-30 | Turning directly on models | Yes | `4d39a62` |
+| [6](#rev-6) | 2026-12-30 | Collision check of the tool holder | No | `f814cea` |
+| [5](#rev-5) | 2026-12-29 | New threading and tool dialog | Yes | `3da6c6d` |
+| [4](#rev-4) | 2026-12-29 | Facing stops at Z0, dimensions with the mouse | Yes | `6a10efb` |
+| [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
+| [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
+| [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
 
 ## Rev. 17
 2026-12-30 · [PR 10](https://github.com/Dandyyo/NordCam/pull/10)
@@ -82,7 +82,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Development:** GitHub builds and tests NordCAM on Linux and Windows. Scripts set up the build environment and run the window tests in parallel.
 
 ## Rev. 10
-2026-12-30 · [`ffaec41`](https://github.com/Dandyyo/NordCam/commit/ffaec41), [`1d6dd07`](https://github.com/Dandyyo/NordCam/commit/1d6dd07), [`8a396c3`](https://github.com/Dandyyo/NordCam/commit/8a396c3)
+2026-12-30 · [`3ececdc`](https://github.com/Dandyyo/NordCam/commit/3ececdc), [`6aadea6`](https://github.com/Dandyyo/NordCam/commit/6aadea6), [`59928e1`](https://github.com/Dandyyo/NordCam/commit/59928e1)
 
 - **Added:** The second spindle has its own stock, drawing, models and operations, and is always shown when the machine has two spindles.
 - **Added:** Six fixed coordinate systems: ZX, XY and YZ for Main and for Sub.
@@ -93,7 +93,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Fixed:** The part length can be typed again.
 
 ## Rev. 9
-2026-12-30 · [`31c11f2`](https://github.com/Dandyyo/NordCam/commit/31c11f2)
+2026-12-30 · [`f7ebba8`](https://github.com/Dandyyo/NordCam/commit/f7ebba8)
 
 - **Added:** One or two spindles in the machine definition, with the distance between them.
 - **Added:** Chucks from 8" to 15" and a dialog for chuck and jaws. Tool and holder are checked against them.
@@ -102,7 +102,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Added:** Every function, value and code of the post is described in [postprosessor.md](postprosessor.md) (in Norwegian).
 
 ## Rev. 8
-2026-12-30 · [`1cd8531`](https://github.com/Dandyyo/NordCam/commit/1cd8531), [`d5476cc`](https://github.com/Dandyyo/NordCam/commit/d5476cc)
+2026-12-30 · [`c96be13`](https://github.com/Dandyyo/NordCam/commit/c96be13), [`d2453f6`](https://github.com/Dandyyo/NordCam/commit/d2453f6)
 
 - **Added:** Start and end markers can go past the end of the shape, by dragging or with a number.
 - **Added:** Circles beside the shape choose which side the tool runs on.
@@ -112,7 +112,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Changed:** With the nose centre on the shape, the tool goes in from the nearest free side.
 
 ## Rev. 7
-2026-12-30 · [`dc65525`](https://github.com/Dandyyo/NordCam/commit/dc65525)
+2026-12-30 · [`4d39a62`](https://github.com/Dandyyo/NordCam/commit/4d39a62)
 
 - **Added:** Turning operations directly on a model, or on faces picked on it.
 - **Added:** Double-click an empty process place to choose the function and then the tool.
@@ -121,13 +121,13 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Changed:** A shape that starts behind the front face leaves the material in front of it.
 
 ## Rev. 6
-2026-12-30 · [`de5df5b`](https://github.com/Dandyyo/NordCam/commit/de5df5b)
+2026-12-30 · [`f814cea`](https://github.com/Dandyyo/NordCam/commit/f814cea)
 
 - **Added:** The tool holder is checked against the stock through every move. A hit marks the operation red, and the program asks before posting.
 - **Added:** The holder is shown in the simulation. Tools from older files have no holder measures and are not checked.
 
 ## Rev. 5
-2026-12-29 · [`72cd7cc`](https://github.com/Dandyyo/NordCam/commit/72cd7cc)
+2026-12-29 · [`3da6c6d`](https://github.com/Dandyyo/NordCam/commit/3da6c6d)
 
 - **Added:** New tool dialog with insert codes, ISO insert shapes, ISO 5608 holders, 13 thread forms and a live preview.
 - **Added:** Taper and multi-start threads, flank infeed, run-out and shoulder clearance.
@@ -135,20 +135,20 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Fixed:** The thread cycle started inside the material. It now starts clear of it.
 
 ## Rev. 4
-2026-12-29 · [`0003b6d`](https://github.com/Dandyyo/NordCam/commit/0003b6d)
+2026-12-29 · [`6a10efb`](https://github.com/Dandyyo/NordCam/commit/6a10efb)
 
 - **Changed:** Dimensions: choose the function, click what to measure, and see the dimension while it moves.
 - **Fixed:** The tool tip went one nose radius past the end Z. It now stops at the end Z.
 - **Fixed:** Facing without a limit cut beside the part all the way to the chuck. It now stops at the front face.
 
 ## Rev. 3
-2026-12-29 · [`6973f25`](https://github.com/Dandyyo/NordCam/commit/6973f25)
+2026-12-29 · [`685c517`](https://github.com/Dandyyo/NordCam/commit/685c517)
 
 - **Fixed:** Geometry can be selected with the mouse, also in front of models.
 - **Changed:** A right click ends drawing, so the next click selects.
 
 ## Rev. 2
-2026-12-29 · [`ff9c0da`](https://github.com/Dandyyo/NordCam/commit/ff9c0da), [`44be9b9`](https://github.com/Dandyyo/NordCam/commit/44be9b9)
+2026-12-29 · [`75a84fb`](https://github.com/Dandyyo/NordCam/commit/75a84fb), [`61aaea3`](https://github.com/Dandyyo/NordCam/commit/61aaea3)
 
 - **Added:** Points, lines and circles that are connected into shapes, and Geometry Expert, which describes a shape row by row.
 - **Added:** Dimensions, workgroups and coordinate systems. Solids and sheets can be created and changed.
@@ -156,7 +156,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Changed:** New interface with tools and processes on the left, operations on the right, and every command in a palette.
 
 ## Rev. 1
-2026-12-29 · [`476bee6`](https://github.com/Dandyyo/NordCam/commit/476bee6)
+2026-12-29 · [`87a410e`](https://github.com/Dandyyo/NordCam/commit/87a410e)
 
 First version: CAM for turning on the Mazak Integrex i-450H S.
 
