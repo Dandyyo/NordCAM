@@ -1,6 +1,7 @@
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
 #include <BRepAdaptor_Curve.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -849,4 +850,45 @@ Result<TopoDS_Shape> fromText(const std::string& text) {
     });
 }
 
+Reading read(const TopoDS_Shape& s, const gp_Pnt& click) {
+    Reading out{click, {}, {}, {}, {}};
+    if (s.IsNull()) return out;
+    constexpr double kTiny = 1e-6;
+    const auto degrees = [](const gp_Dir& d) { return std::acos(std::min(1.0, std::abs(d.Z()))) * 180 / std::numbers::pi; };
+    // Turned around the lathe axis, and not only parallel with it.
+    const auto turned = [](const gp_Ax1& a) { return std::abs(std::abs(a.Direction().Z()) - 1) < 1e-9 && std::hypot(a.Location().X(), a.Location().Y()) < 1e-4; };
+    TopTools_IndexedMapOfShape corners;
+    TopExp::MapShapes(s, TopAbs_VERTEX, corners);
+    double best = 1e300, lo = 1e300, hi = -1e300;
+    for (int i = 1; i <= corners.Extent(); ++i) {
+        const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(corners(i)));
+        if (const double d = p.Distance(click); d < best) { best = d; out.at = p; }
+        lo = std::min(lo, p.Z());
+        hi = std::max(hi, p.Z());
+    }
+    if (s.ShapeType() == TopAbs_EDGE) {
+        const BRepAdaptor_Curve c(TopoDS::Edge(s));
+        if (c.GetType() == GeomAbs_Line) {
+            if (std::abs(c.LastParameter() - c.FirstParameter()) < 1e7) out.length = GCPnts_AbscissaPoint::Length(c);
+            out.angle = degrees(c.Line().Direction());
+        } else if (c.GetType() == GeomAbs_Circle) {
+            const gp_Circ circle = c.Circle();
+            const bool whole = std::abs(c.LastParameter() - c.FirstParameter()) > 2 * std::numbers::pi - 1e-6;
+            out.radius = circle.Radius();
+            if (whole || turned(circle.Axis())) { out.diameter = 2 * circle.Radius(); out.at = circle.Location(); }
+        }
+    } else if (s.ShapeType() == TopAbs_FACE) {
+        const BRepAdaptor_Surface f(TopoDS::Face(s));
+        if (f.GetType() == GeomAbs_Cylinder) {
+            out.radius = f.Cylinder().Radius();
+            if (std::abs(f.LastUParameter() - f.FirstUParameter()) > std::numbers::pi || turned(f.Cylinder().Axis())) out.diameter = 2 * *out.radius;
+            if (std::abs(f.LastVParameter() - f.FirstVParameter()) < 1e7) out.length = std::abs(f.LastVParameter() - f.FirstVParameter());
+        } else if (f.GetType() == GeomAbs_Cone) {
+            if (turned(f.Cone().Axis())) out.angle = std::abs(f.Cone().SemiAngle()) * 180 / std::numbers::pi;
+            if (hi - lo > kTiny) out.length = hi - lo;
+        } else if (f.GetType() == GeomAbs_Torus) out.radius = f.Torus().MinorRadius();
+        else if (f.GetType() == GeomAbs_Sphere) out.radius = f.Sphere().Radius();
+    }
+    return out;
+}
 } // namespace nc::cad

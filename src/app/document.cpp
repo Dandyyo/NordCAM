@@ -127,10 +127,17 @@ bool State::shapeAtSecond(const std::vector<int>& features, Uid model) const {
     const Body* b = body(model);
     return b && b->second;
 }
+namespace { constexpr double kCloseGap = 200; }
 void State::placeSecond() {
     if (!machine) return;
     if (machine->spindles < 2 && plane().second) activePlane = 0;
-    const double z = secondOrigin(job()), move = z - secondZ;
+    const Job j = job();
+    double z = secondOrigin(j);
+    if (close) { // room enough to see both, and to take the view in between
+        const auto reach = [](const Region& r) { const auto b = bounds(r); return b ? std::max(b->zMax, 0.0) : 0.0; };
+        z = std::min(z, reach(j.work.stock) + reach(secondStock(j)) + kCloseGap);
+    }
+    const double move = z - secondZ;
     if (std::abs(move) < 1e-9) return;
     const gp_Vec by(0, 0, move);
     gp_Trsf t;
@@ -494,6 +501,7 @@ Document::Document(QObject* parent) : QObject(parent) { reset(); }
 void Document::reset() {
     auto s = std::make_shared<State>();
     s->machine = machine_;
+    s->close = close_;
     s->placeSecond();
     history_ = {s};
     names_ = {QString()};
@@ -519,10 +527,12 @@ void Document::setMachine(const Machine& m) {
     machine_ = std::make_shared<const Machine>(m);
     fitMachine();
 }
+void Document::setClose(bool on) { close_ = on; fitMachine(); }
 void Document::fitMachine() {
-    if (state().machine == machine_) return;
+    if (state().machine == machine_ && state().close == close_) return;
     auto s = std::make_shared<State>(state());
     s->machine = machine_;
+    s->close = close_;
     s->placeSecond();
     if (saved_ == history_[at_]) saved_ = s;
     history_[at_] = std::move(s);
@@ -577,7 +587,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f.range("form", t.threadForm, kThreadForms); f("full", t.fullProfile); f("pitchMin", t.pitchMin); f("pitchMax", t.pitchMax);
     f("otherCorner", t.otherCorner); f("crossing", t.crossing); f("inch", t.inch); f("faceMin", t.faceMin); f("faceMax", t.faceMax);
     f("flat", t.tipFlat); f("tooth", t.toothHeight); f("side", t.edgeOffset);
-    f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter);
+    f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter); f("minHole", t.minHole); f("life", t.life);
 }
 template <class V> void fields(V&& f, Operation& o) {
     f("id", o.id); f.range("process", o.process, 8); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
@@ -596,7 +606,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
     f("exit", o.exit.on); f("exitRadius", o.exit.radius); f("exitAngle", o.exit.angle); f("exitLine", o.exit.length);
-    f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("c1", o.mainAngle); f("c2", o.secondAngle);
+    f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);
 }
 template <class V> void fields(V&& f, Home& h) { f("xOn", h.xOn); f("x", h.x); f("zOn", h.zOn); f("z", h.z); }
 template <class V> void fields(V&& f, Chucking& c) {
@@ -932,6 +942,7 @@ QString Document::load(const QString& file) {
     names("groupCategories", s->groupCategories, s->groups);
     names("planeCategories", s->planeCategories, s->planes);
     s->machine = machine_;
+    s->close = close_;
     s->placeSecond();
     history_ = {s};
     names_ = {QString()};

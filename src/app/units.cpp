@@ -11,12 +11,13 @@ QString len(double mm) { return len(mm, inch); }
 QString speedText(double metres) { return inch ? num(metres * 3.280839895, 0) + " ft/min" : num(metres) + " m/min"; }
 double typedLength(double shown) { return inch ? shown * 25.4 : shown; }
 QDoubleSpinBox* unitBox(const QString& unit, int decimals) {
-    if (unit == " mm") return new LengthBox(LengthBox::What::Length, {}, decimals);
+    if (unit == " mm") return takes(new LengthBox(LengthBox::What::Length, {}, decimals), Takes::Length);
     if (unit.startsWith(" mm/")) return new LengthBox(LengthBox::What::Feed, unit.mid(3), decimals);
     if (unit.startsWith(" m/")) return new LengthBox(LengthBox::What::Speed, unit.mid(2), decimals);
     auto* b = new QDoubleSpinBox;
     b->setDecimals(decimals);
     b->setSuffix(unit);
+    if (unit == QStringLiteral("°")) takes(b, Takes::Angle);
     return b;
 }
 QString lenUnit(double mm) { return len(mm) + " " + lengthUnit(); }

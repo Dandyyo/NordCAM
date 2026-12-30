@@ -132,9 +132,12 @@ return function(post, job)
     op.spindle = post.spindles and post.spindles[op.sub and 2 or 1] or {}
     op.turn = op.ccw and op.spindle.ccw or op.spindle.cw
     op.title = (post.titles or {})[op.process] or op.process:upper()
+    op.from = op.spindle
+    op.to = post.spindles and post.spindles[op.sub and 1 or 2] or {}
+    if (op.sync or op.transfer and op.transfer.hold) and ((op.from.sync or "") == "" or (op.from.sync_off or "") == "") then
+      error("the codes that run the spindles together are missing for " .. (op.from.label or "a spindle"), 0)
+    end
     if op.transfer then
-      op.from = op.spindle
-      op.to = post.spindles and post.spindles[op.sub and 1 or 2] or {}
       if post.transfer == nil then error("the post processor has no transfer block", 0) end
       for _, s in ipairs({op.from, op.to}) do
         if (s.open or "") == "" or (s.close or "") == "" then error("the codes that open and close the chuck are missing for " .. (s.label or "a spindle"), 0) end
@@ -145,7 +148,7 @@ return function(post, job)
   for i, op in ipairs(real) do
     local before = real[i - 1]
     op.same_tool = before ~= nil and before.tool == op.tool and before.suffix == op.suffix and before.sub == op.sub
-      and before.turn == op.turn and ops[op.index - 1] == before
+      and before.turn == op.turn and not before.sync and not op.sync and ops[op.index - 1] == before
   end
   local sequence = 0
   for i, op in ipairs(real) do
@@ -157,7 +160,7 @@ return function(post, job)
     end
     local after = real[i + 1]
     op.last_of_tool = not (after and after.same_tool)
-    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn)
+    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn) or op.sync
   end
 
   emit("program_start", job)

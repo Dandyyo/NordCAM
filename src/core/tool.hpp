@@ -50,6 +50,8 @@ struct Tool {
     double holderOffset{0};     // from the tip to the centre line, away from the work
     double holderLength{0};     // from the tip to the mount; drills: from the end of the drill
     double mountDiameter{0};    // 0 = not known
+    double life{0};             // minutes in the cut for one edge; 0 = not known
+    double minHole{0};          // the smallest hole diameter a bar can work in, by its maker; 0 = worked out from its measures
     friend bool operator==(const Tool&, const Tool&) = default;
 
     [[nodiscard]] bool inside() const {
@@ -64,6 +66,7 @@ struct Tool {
     [[nodiscard]] Region outline() const;      // everything there is to draw of the insert
     // Convex pieces of the holder around the nose centre; empty when the measures are unknown.
     [[nodiscard]] Region holderShape() const;
+    [[nodiscard]] double smallestHole() const; // 0 when it is not known
     void fitHolder();                          // typical measures for this kind, insert and B axis
     // Programmed tip relative to the nose centre.
     [[nodiscard]] Point tipOffset() const;

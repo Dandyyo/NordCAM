@@ -63,7 +63,8 @@ void FormPalette::show(const Form& f, const QString& h, const QString& v, double
     line->addLayout(left, 1);
     if (!f.note.isEmpty()) { auto* n = new QLabel(f.note); n->setWordWrap(true); n->setMinimumWidth(260); left->addRow(n); }
     for (const QString& p : f.points) {
-        Row r{new QToolButton, spin(0), spin(0)};
+        Row r{new QToolButton, takes(spin(0), Takes::H), takes(spin(0), Takes::V)};
+        r.v->setProperty("scale", scale); // the field may show diameters
         r.typed->setText(p);
         r.typed->setCheckable(true);
         r.typed->setToolTip(tr("Pressed: type the coordinates. Not pressed: use points selected in the workspace."));
@@ -79,7 +80,15 @@ void FormPalette::show(const Form& f, const QString& h, const QString& v, double
     static const QSet<QString> plain{"a", "a0", "a1", "angle", "count", "k", "n", "nh", "nv", "pressure", "sides", "teeth"}; // angles, counts and factors
     for (const Field& d : f.fields) {
         QWidget* w = nullptr;
-        if (d.type == Field::Number) w = spin(d.value, !plain.contains(d.key));
+        if (d.type == Field::Number) {
+            static const std::map<QString, Takes> kinds{{"at", Takes::Nothing}, {"r", Takes::Radius}, {"r0", Takes::Radius}, {"r1", Takes::Radius}, {"radius", Takes::Radius}, {"fillet", Takes::Radius}, {"root", Takes::Radius}, {"tip", Takes::Radius},
+                                                        {"diameter", Takes::Diameter}, {"pitch", Takes::Diameter}, {"a", Takes::Angle}, {"angle", Takes::Angle}, {"a0", Takes::Angle}, {"a1", Takes::Angle}};
+            auto* b = spin(d.value, !plain.contains(d.key));
+            if (const auto k = kinds.find(d.key); k != kinds.end()) takes(b, k->second);
+            if (d.label == h) takes(b, Takes::H); // a place, and not a size
+            if (d.label == v) { takes(b, Takes::V); b->setProperty("scale", scale); }
+            w = b;
+        }
         else if (d.type == Field::Check) { auto* c = new QCheckBox(d.label); c->setChecked(d.value != 0); w = c; }
         else if (d.type == Field::Choice) { auto* c = new QComboBox; c->addItems(d.choices); c->setCurrentIndex(static_cast<int>(d.value)); if (!d.text.isEmpty()) c->setCurrentText(d.text); c->setMaxVisibleItems(20); w = c; }
         else { auto* e = new QLineEdit(d.text); e->setMinimumWidth(180); w = e; }

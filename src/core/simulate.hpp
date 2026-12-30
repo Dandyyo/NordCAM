@@ -1,6 +1,7 @@
 // Removes material in the lathe plane and reports collisions and gouges.
 #pragma once
 #include "core/operation.hpp"
+#include <cmath>
 #include <expected>
 
 namespace nc {
@@ -46,6 +47,23 @@ double moveMinutes(const Operation& op, Point from, const Move& m);
 
 double revolvedVolume(const Region& r);
 
+// The stock against the finished part. The outline has points close together, so that it can be coloured.
+struct Comparison {
+    struct At { Point p; double left{0}; bool behind{false}; }; // left: how far outside the part, and negative inside it. Behind the part nothing is compared.
+    std::vector<std::vector<At>> outline; // one for each loop of the stock
+    double most{0}, least{0};             // the largest and the smallest value, both 0 when there is nothing to tell
+    Point mostAt, leastAt;
+};
+inline constexpr double kSame = 0.02;     // closer than this counts as finished
+double leftOver(const Region& part, Point p);
+Comparison compare(const Region& stock, const Region& part, double step = 0.5);
+
+// What one tool does for one part.
+struct ToolUse {
+    double cutting{0};                    // minutes in the cut, for one part
+    [[nodiscard]] int parts(double life) const { return life > 0 && cutting > 0 ? static_cast<int>(std::floor(life / cutting + 1e-9)) : 0; }
+};
+
 struct OperationResult {
     Toolpath path;
     Workpiece before;             // setup frame of the operation
@@ -54,6 +72,7 @@ struct OperationResult {
     std::vector<std::string> problems;
     std::string error;
     double cuttingTime{0}, rapidTime{0};
+    bool together{false};         // both chucks hold the part during the operation, and the second spindle is where it took hold
     // Both chucks as they are during the operation, each seen from its own spindle. A chuck without a part is at its spindle nose.
     std::array<Held, 2> held;
     // What is on each spindle after the operation, seen from there, and the length of the finished part. Empty = nothing.
@@ -78,5 +97,6 @@ Region secondStock(const Job& job);
 double secondOrigin(const Job& job);
 inline constexpr double kTransferClearance = 10.0; // from there to where the jaws meet the work
 const Tool* findTool(const Job& job, const Operation& op);
+ToolUse toolUse(const Job& job, const std::vector<OperationResult>& results, const Tool& tool);
 
 } // namespace nc

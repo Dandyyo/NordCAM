@@ -125,6 +125,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
 
         auto* page = new QWidget;
         page->setObjectName(QStringLiteral("chuckPage%1").arg(side));
+        page->setProperty("spindle", side);
         auto* columns = new QHBoxLayout(page);
         columns->setContentsMargins(0, 0, 0, 0);
         auto* one = new QFormLayout, *two = new QFormLayout;
@@ -178,7 +179,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         const auto automatic = [&](const QString& label, const char* name, double lo, double hi, std::optional<double> Chucking::* field, const std::function<double(const Held&)>& worked) {
             auto* tick = new QCheckBox;
             tick->setObjectName(QByteArray(name) + "On");
-            auto* b = box(name, lo, hi);
+            auto* b = takes(box(name, lo, hi), QByteArray(name) == "front" ? Takes::Z : QByteArray(name) == "diameter" ? Takes::Diameter : Takes::Radius);
             one->addRow(label, rowWidget({tick, b}));
             QObject::connect(tick, &QCheckBox::toggled, page, [=](bool v) { change([&](Chucking& c) { c.*field = v ? std::optional(b->value()) : std::nullopt; }); });
             QObject::connect(b, &QDoubleSpinBox::valueChanged, page, [=](double v) { change([&](Chucking& c) { c.*field = v; }); });
@@ -211,7 +212,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         auto* angle = box("angle", -360, 360, QStringLiteral("°"));
         angle->setToolTip(Text::tr("From X+ when C is at 0"));
         plain(two, Text::tr("Angle of the first jaw"), angle, &Chucking::angle);
-        auto* length = box("jawLength", 5, 1000), *width = box("jawWidth", 2, 1000), *height = box("jawHeight", 2, 1000), *outside = box("segmentDiameter", 20, 2000), *gap = box("segmentGap", 0, 100), *top = box("endRadius", 0, 1000);
+        auto* length = box("jawLength", 5, 1000), *width = box("jawWidth", 2, 1000), *height = box("jawHeight", 2, 1000), *outside = takes(box("segmentDiameter", 20, 2000), Takes::Diameter), *gap = box("segmentGap", 0, 100), *top = takes(box("endRadius", 0, 1000), Takes::Radius);
         plain(two, Text::tr("Jaw length, along the radius"), length, &Chucking::jawLength, true);
         plain(two, Text::tr("Jaw width"), width, &Chucking::jawWidth, true);
         plain(two, Text::tr("Jaw height, from the chuck"), height, &Chucking::jawHeight, true);

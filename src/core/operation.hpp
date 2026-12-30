@@ -81,6 +81,7 @@ struct Operation {
     double pressDistance{2.0};
     double pressFeed{50.0};     // mm/min
     double thrust{0};           // percent; 0 = not written
+    bool keepHold{false};       // both chucks stay closed, and the cut-off that follows parts the piece with the spindles in step
     bool orient{false};         // turn both spindles to an angle first
     double mainAngle{0}, secondAngle{0};
     // The shape this operation cuts, in the frame of its spindle; empty = the whole part.

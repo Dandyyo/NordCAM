@@ -33,6 +33,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QFormLayout>
+#include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
 #include <QToolBar>
@@ -1986,6 +1988,170 @@ private slots:
         r->close();
     }
     // The unit of the document is what is shown, typed and posted; the part keeps its size. Tools have their own.
+    // Both chucks hold the part while it is parted off, and the piece is in the second spindle afterwards.
+    void cutOffWithBothChucks() {
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 60; s.setup.stockDiameter = 50; s.setup.faceAllowance = 0; s.setup.backAllowance = 80;
+            s.part = cylinderStock(60, 50, 0, 0, 0);
+            for (std::size_t i = 0; i < 2; ++i) { Chucking& c = s.setup.chucking[i]; const ChuckType* t = integrexMachine().standardChuck(static_cast<int>(i)); c.on = true; c.chuck = t->id; c.fitJaws(t->diameter); c.grip = 20; }
+            Tool blade; blade.kind = ToolKind::Groove; blade.width = 3; blade.noseRadius = 0.2; blade.edgeLength = 35; blade.number = 40; blade.tile = 40; blade.name = "Blad";
+            s.tools.push_back(blade);
+        });
+        w->placeProcess(Process::Transfer, 1);
+        w->openProcess(1);
+        auto* form = w->processPalette();
+        form->findChild<QPushButton*>("suggest")->click();
+        form->findChild<QCheckBox*>("keepHold")->setChecked(true);
+        shot("overforing_begge");
+        form->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QVERIFY(!w->results()[0].error.empty()); // a cut-off is missing
+        w->clearProcesses();
+        w->placeProcess(Process::CutOff, 1, 40);
+        form->close();
+        doc.edit("limits", [](State& s) { Operation& o = s.processes[0].op; o.limits.zEnd = -60; o.cutOffX = -0.3; });
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), std::size_t(2));
+        for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); for (const auto& p : r.problems) QFAIL(p.c_str()); }
+        w->simPalette()->open();
+        w->setPlayback(4);
+        w->viewer()->fitAll();
+        shot("avstikk_begge");
+        w->setPlayback(w->playbackLength());
+        QVERIFY(!w->results()[1].stocks[1].empty());
+        const QString nc = dir.filePath("avstikk.EIA");
+        QVERIFY(w->post(nc));
+        QFile f(nc);
+        QVERIFY(f.open(QIODevice::ReadOnly) && f.readAll().contains("M511"));
+        w->simPalette()->close();
+        // Only the picture: the distance between the spindles, and hiding one of them.
+        const double real = doc.state().secondZ;
+        const int steps = doc.canUndo();
+        auto* close = w->findChild<QAction*>("closeSpindles");
+        auto* one = w->findChild<QAction*>("oneSpindle");
+        QVERIFY(close && one);
+        close->setChecked(true);
+        QVERIFY(doc.state().secondZ < 600 && real > 1000);
+        QCOMPARE(int(doc.canUndo()), steps);
+        w->waitForPaths();
+        w->viewer()->fitBoth();
+        shot("spindler_naer");
+        one->setChecked(true);
+        shot("en_spindel");
+        QVERIFY(w->post(dir.filePath("avstikk2.EIA")));
+        QFile g(dir.filePath("avstikk2.EIA"));
+        QVERIFY(g.open(QIODevice::ReadOnly) && f.seek(0));
+        QCOMPARE(g.readAll(), f.readAll());
+        one->setChecked(false);
+        close->setChecked(false);
+        QCOMPARE(doc.state().secondZ, real);
+    }
+    // Colours for what is left, and how long an edge lasts.
+    void comparisonAndToolLife() {
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 60; s.setup.stockDiameter = 60;
+            s.part = unite(cylinderStock(60, 50, 0, 0, 0), {});
+            s.part = subtract(s.part, rectangle({-25, 5, 15, 40}));
+            Operation o; o.process = Process::Rough; o.tile = 1; o.finishStock = 0.4; o.finishPass = false; o.limits.zEnd = -60;
+            Operation f; f.process = Process::Contour; f.tile = 2; f.limits.zEnd = -20;
+            s.operations = {o, f};
+            s.tools[0].life = 15;
+        });
+        w->waitForPaths();
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        w->simPalette()->open();
+        w->setPlayback(w->playbackLength());
+        auto* on = w->simPalette()->findChild<QToolButton*>("compare");
+        QVERIFY(on);
+        on->click();
+        auto* text = w->simPalette()->findChild<QLabel*>("difference");
+        QVERIFY(text->isVisible());
+        const Comparison& c = w->viewer()->comparison(0);
+        QVERIFY(c.most > 0.3);
+        QVERIFY(c.least > -0.05);
+        w->viewer()->fitAll();
+        shot("sammenligning");
+        const QPoint at = w->viewer()->onScreen(gp_Pnt(c.mostAt.x, 0, c.mostAt.z));
+        QTest::mouseMove(w->viewer(), at);
+        QTest::qWait(50);
+        shot("sammenligning_tall");
+        on->click();
+        QVERIFY(!text->isVisible());
+        w->simPalette()->close();
+        w->openTool(1);
+        auto* life = w->toolPalette()->findChild<QDoubleSpinBox*>("life");
+        QVERIFY(life);
+        QCOMPARE(life->value(), 15.0);
+        w->toolPalette()->close();
+        w->report()->open();
+        QTRY_VERIFY(w->report()->html().contains("deler per egg"));
+        w->report()->close();
+    }
+    // Stand in a number field, hold Alt, and click the model.
+    void numbersFromTheModel() {
+        doc.edit("shaft", [](State& s) { s.addBody("Aksel", *cad::revolve({{line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70), line(-60, 70, -60, 0), line(-60, 0, 0, 0)}})); });
+        w->placeProcess(Process::Rough, 1);
+        w->openProcess(1);
+        w->processPalette()->move(w->mapToGlobal(QPoint(700, 420)));
+        auto* v = w->viewer();
+        v->fitAll();
+        const auto open = [&](const char* what) {
+            QDoubleSpinBox* found = nullptr;
+            for (auto* f : w->processPalette()->findChildren<QFormLayout*>()) for (int r = 0; r < f->rowCount(); ++r) {
+                auto *l = f->itemAt(r, QFormLayout::LabelRole), *c = f->itemAt(r, QFormLayout::FieldRole);
+                const auto* text = l ? qobject_cast<QLabel*>(l->widget()) : nullptr;
+                if (!text || !c || !c->widget() || text->text() != what) continue;
+                if (auto* tick = c->widget()->findChild<QCheckBox*>()) tick->setChecked(true);
+                found = qobject_cast<QDoubleSpinBox*>(c->widget());
+                if (!found) found = c->widget()->findChild<QDoubleSpinBox*>();
+            }
+            return found;
+        };
+        const auto alt = [&](const gp_Pnt& p) {
+            const QPoint at = v->onScreen(p);
+            QMouseEvent move(QEvent::MouseMove, QPointF(at), QPointF(v->mapToGlobal(at)), Qt::NoButton, Qt::NoButton, Qt::AltModifier);
+            QApplication::sendEvent(v, &move);
+            QTest::mouseClick(v, Qt::LeftButton, Qt::AltModifier, at);
+        };
+        const auto seen = [](double z, double r) { return gp_Pnt(r * std::sqrt(0.5), r * std::sqrt(0.5), z); }; // the side towards the viewer
+        QDoubleSpinBox *end = open("Slutt Z"), *big = open("Største diameter"), *clear = open("Klaring");
+        QVERIFY(end && big && clear);
+        QSignalSpy filled(v, &Viewer::taken);
+        w->processPalette()->activateWindow();
+        big->setFocus();
+        QTRY_VERIFY(big->hasFocus());
+        { // what the click gives is shown at the mouse
+            const QPoint at = v->onScreen(seen(-45, 35));
+            QMouseEvent move(QEvent::MouseMove, QPointF(at), QPointF(v->mapToGlobal(at)), Qt::NoButton, Qt::NoButton, Qt::AltModifier);
+            QApplication::sendEvent(v, &move);
+            shot("hent_maal");
+        }
+        alt(seen(-45, 35));
+        QCOMPARE(filled.size(), 1);
+        QCOMPARE(big->value(), 70.0);
+        QVERIFY(v->selection().empty()); // nothing was selected
+        clear->setFocus();
+        QTRY_VERIFY(clear->hasFocus());
+        alt(seen(-15, 20));
+        QCOMPARE(clear->value(), 30.0); // the length of the cylinder
+        end->setFocus();
+        QTRY_VERIFY(end->hasFocus());
+        alt(seen(-30, 34.95)); // the edge at the shoulder
+        QCOMPARE(filled.size(), 3);
+        QCOMPARE(end->value(), -30.0);
+        // The other way in, for window managers that keep Alt and a click: once, without Alt.
+        v->takeOnce();
+        QTest::mouseClick(v, Qt::LeftButton, {}, v->onScreen(seen(-60, 35)));
+        QCOMPARE(end->value(), -60.0);
+        QTest::mouseClick(v, Qt::LeftButton, {}, v->onScreen(seen(-45, 35)));
+        QCOMPARE(filled.size(), 4); // selects again
+        QVERIFY(!v->selection().empty());
+        w->processPalette()->close();
+        QCOMPARE(doc.state().processes[0].op.limits.zEnd.value_or(0), -60.0);
+        QCOMPARE(doc.state().processes[0].op.limits.xMax.value_or(0), 35.0);
+    }
     void millimetresAndInches() {
         draw({line(0, 50.8, -25.4, 50.8)});
         w->openSetup();

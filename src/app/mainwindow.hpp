@@ -10,10 +10,12 @@
 #include "viewer.hpp"
 #include <QFutureWatcher>
 #include <QMainWindow>
+#include <QPointer>
 #include <QTimer>
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
@@ -112,6 +114,11 @@ protected:
 
 private:
     void buildMenus();
+    // The number field that a click on the model with Alt held down fills in.
+    [[nodiscard]] QDoubleSpinBox* fieldToFill() const;
+    [[nodiscard]] std::optional<double> valueFor(const QDoubleSpinBox* field, const nc::cad::Reading& r, bool second) const;
+    void fillField(const nc::cad::Reading& r, bool second);
+    QPointer<QDoubleSpinBox> field_;
     [[nodiscard]] QString viewerHelp() const;
     void buildColumns();
     void buildPalettes();
@@ -218,7 +225,9 @@ private:
     QLineEdit* postFile_;
     QCheckBox* postSend_;
     QPlainTextEdit* postText_;
-    QToolButton *cut_, *glass_, *playButton_;
+    QLabel* difference_;                 // what the comparison says
+    QToolButton *cut_, *glass_, *compare_, *playButton_;
+    QToolButton *oneSpindle_, *close_;   // how the spindles are drawn
     QSlider* slider_;
     QTimer timer_;
     bool balloons_{false}, committing_{false}, calculated_{false}, loading_{false};

@@ -13,6 +13,7 @@ struct ReportData {
     QImage picture;                           // may be empty
 };
 [[nodiscard]] QString clockText(double minutes);
+[[nodiscard]] QString partsText(const nc::ToolUse& use, double life); // how many parts an edge makes; empty when that is not known
 // A complete page in HTML, simple enough for both a browser and the printer.
 [[nodiscard]] QString reportHtml(const State& s, const ReportData& d);
 QString saveReport(const QString& html, const QString& file); // *.pdf or *.html; an error text or nothing

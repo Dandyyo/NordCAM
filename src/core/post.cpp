@@ -183,12 +183,14 @@ int buildJob(lua_State* L) {
             }
             set(L, "rpm", static_cast<int>(rpm + 1e-9));
         }
+        set(L, "sync", r.together && usesTool(op.process)); // the spindles turn together, with both chucks on the part
         if (op.process == Process::Transfer) {
             lua_newtable(L);
             set(L, "w", op.transferW.value_or(0) * u);
             set(L, "press", op.pressDistance * u);
             set(L, "feed", op.pressFeed * u);
             set(L, "thrust", static_cast<int>(std::lround(op.thrust)));
+            set(L, "hold", op.keepHold);
             set(L, "orient", op.orient);
             set(L, "c1", op.mainAngle);
             set(L, "c2", op.secondAngle);

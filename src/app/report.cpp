@@ -80,7 +80,7 @@ QString detailsOf(const Operation& o) {
         out << "⌀" + lenUnit(o.threadDiameter) + " × " + lenUnit(o.pitch) + (o.threadStarts > 1 ? ", " + Text::tr("%n starts", nullptr, o.threadStarts) : QString());
         break;
     case Process::Drill: out << Text::tr("depth %1").arg(lenUnit(o.depth)); break;
-    case Process::Transfer: if (o.transferW) out << "W " + lenUnit(*o.transferW); break;
+    case Process::Transfer: if (o.transferW) out << "W " + lenUnit(*o.transferW); if (o.keepHold) out << Text::tr("both chucks stay closed"); break;
     default: break;
     }
     if (o.finishStock > 0 && o.process == Process::Rough) out << Text::tr("leaves %1").arg(lenUnit(o.finishStock));
@@ -128,6 +128,12 @@ QString clockText(double minutes) {
     const auto s = static_cast<long>(std::lround(minutes * 60));
     if (s >= 3600) return Text::tr("%1 h %2 min").arg(s / 3600).arg(s % 3600 / 60, 2, 10, QLatin1Char('0'));
     return Text::tr("%1 min %2 s").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString partsText(const ToolUse& use, double life) {
+    if (life <= 0 || use.cutting <= 0) return {};
+    const int n = use.parts(life);
+    return n > 0 ? Text::tr("%n parts for each edge", nullptr, n) : Text::tr("%1 edges for each part").arg(static_cast<int>(std::ceil(use.cutting / life - 1e-9)));
 }
 
 QString reportHtml(const State& s, const ReportData& d) {
@@ -182,22 +188,22 @@ QString reportHtml(const State& s, const ReportData& d) {
         if (!t || std::ranges::find(seen, t) != seen.end()) continue;
         seen.push_back(t);
         QStringList used;
-        double minutes = 0;
         for (std::size_t k = 0; k < d.job.operations.size(); ++k) {
             const Operation& o = d.job.operations[k];
             if (!usesTool(o.process) || findTool(d.job, o) != t) continue;
             used << QString::number(o.tile);
-            if (ready) minutes += d.results[k].cuttingTime;
         }
+        const ToolUse use = toolUse(d.job, d.results, *t);
+        const QString parts = partsText(use, t->life);
         QStringList more{esc(t->comment), t->material.empty() ? QString() : Text::tr("grade %1").arg(esc(t->material)), measuredAt(*t)};
         more.removeAll(QString());
         const auto l = [&](double mm) { return len(mm, t->inch) + (t->inch ? " in" : " mm"); };
-        QStringList holder{esc(t->holder), t->bAxis != 0 ? "B" + num(t->bAxis) + "°" : QString(), t->holderLength > 0 ? Text::tr("reaches out %1").arg(l(t->holderLength)) : QString()};
+        QStringList holder{esc(t->holder), t->bAxis != 0 ? "B" + num(t->bAxis) + "°" : QString(), t->holderLength > 0 ? Text::tr("reaches out %1").arg(l(t->holderLength)) : QString(), t->minHole > 0 && t->inside() ? Text::tr("smallest hole %1").arg(l(t->minHole)) : QString()};
         holder.removeAll(QString());
         rows.push_back({"<b>" + toolId(*t) + "</b>", "<b>" + esc(t->name) + "</b><br>" + toolKindName(t->kind) + (more.isEmpty() ? QString() : "<br><span class=\"dim\">" + more.join("<br>") + "</span>"),
-                        toolMeasures(*t), holder.join("<br>"), used.join(", "), ready ? clockText(minutes) : "…"});
+                        toolMeasures(*t), holder.join("<br>"), used.join(", "), ready ? clockText(use.cutting) + (parts.isEmpty() ? QString() : "<br>" + parts) : "…"});
     }
-    if (!rows.empty()) out += heading(Text::tr("Tools")) + list({Text::tr("No."), Text::tr("Tool"), Text::tr("Measures"), Text::tr("Holder"), Text::tr("Operations"), Text::tr("Time")}, rows);
+    if (!rows.empty()) out += heading(Text::tr("Tools")) + list({Text::tr("No."), Text::tr("Tool"), Text::tr("Measures"), Text::tr("Holder"), Text::tr("Operations"), Text::tr("In the cut")}, rows);
 
     rows.clear();
     for (std::size_t k = 0; k < d.job.operations.size(); ++k) {

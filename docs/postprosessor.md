@@ -72,6 +72,8 @@ Hver spindel i `spindles` har:
 | `spindle.r` | R-ordet etter turtall og skjærefart | R1 | R2 |
 | `spindle.open` | Åpner chucken | M206 | M306 |
 | `spindle.close` | Lukker chucken | M207 | M307 |
+| `spindle.sync` | Begge spindlene roterer sammen, og denne styrer | M511 | M512 |
+| `spindle.sync_off` | Spindlene roterer hver for seg igjen | M513 | M513 |
 
 ## Blokkene, og når de skrives
 
@@ -206,16 +208,18 @@ Brukes i `thread_cycle`. Verdiene følger G276.
 
 ### Overføring
 
-Brukes i `transfer`.
+`from`, `to` og `sync` finnes i alle operasjoner, resten i `transfer`.
 
 | Navn | Betydning |
 |---|---|
 | `from` | Kodene for spindelen som gir fra seg delen, for eksempel `{from.open}` |
 | `to` | Kodene for spindelen som tar imot |
+| `sync` | Operasjonen er avstikket med delen i begge chuckene, så spindlene skal rotere sammen |
 | `transfer.w` | W i maskinkoordinater der pressingen starter |
 | `transfer.press` | Lengste vei andre spindel presser |
 | `transfer.feed` | Matingen under pressing, per minutt |
 | `transfer.thrust` | Presskraft i prosent. 0 betyr at den ikke skrives. |
+| `transfer.hold` | Begge chuckene blir lukket, og et avstikk kommer etterpå |
 | `transfer.orient` | Spindlene skal dreies til en vinkel først |
 | `transfer.c1` `transfer.c2` | C på hovedspindelen, og U på andre spindel |
 
@@ -348,7 +352,26 @@ Hva som er sikkert, og hva som må prøves:
 - Resten av rekkefølgen til andre spindel er den samme som i eksemplene i Mazaks programmeringsmanual for SmoothAi (side 13-174 og 18-4).
 - Manualen for SmoothAi har ikke et eksempel den andre veien, og den nevner ikke `M207`. Begge deler er tatt fra Mazaks manual for Integrex e-serien. **Sjekk `M207` mot M-kodelisten til maskinen.**
 - Manualen skriver W i arbeidskoordinater i eksemplene. Posten bruker `G53`, som manualen viser for W på side 14-15, så posisjonen ikke avhenger av nullpunktet.
-- Overføring mens spindlene roterer sammen er ikke laget. Det gjelder også avstikk med delen i begge chuckene.
+- Overføringen skjer alltid med begge spindlene i ro. De roterer bare sammen under et avstikk, se under.
+
+### Avstikk med delen i begge chuckene
+
+Er **Hold begge chuckene lukket for et avstikk** valgt i Utility, slutter overføringen etter at chucken som tar imot er lukket. Den andre åpner ikke, og andre spindel blir stående. Neste operasjon må være et avstikk på spindelen som gir fra seg delen, og det må gå helt gjennom. Ellers skrives det ikke noe program.
+
+Avstikket er et vanlig verktøyskift med dette i tillegg:
+
+| Linje | Hva som skjer |
+|---|---|
+| `M202` `M302` | Begge spindlene i dreiemodus |
+| `M511` (fra andre spindel: `M512`) | Spindlene roterer sammen. Den som gir fra seg delen, styrer. |
+| `G97S…M203R1` og resten av avstikket | Som et vanlig avstikk |
+| `M205` | Spindlene stopper |
+| `G0G53X0.Y0.` `G53Z0.` | Verktøyet går hjem |
+| `M513` | Synkroniseringen av |
+| `M902` `M302` | Spindelen som har fått delen, velges |
+| `G0G53W0.` | Andre spindel går hjem med delen |
+
+> **Ikke prøvd på maskinen.** `M511`, `M512` og `M513` er hentet fra Mazaks manual for Integrex e-serien. Sjekk dem mot M-kodelisten til maskinen før første bruk, og kjør uten emne først. Verktøyskiftet skjer mens andre spindel står inntil delen, så se etter at det er plass. Turtallsgrensen i prosessen må passe for begge chuckene.
 
 ## Hva som kommer fra MDD, dokumentet og operasjonen
 
@@ -390,6 +413,7 @@ Hva som er sikkert, og hva som må prøves:
 | M306, M307 | Andre chuck åpen og lukket |
 | M250 | Fulgte med i programmene posten er laget etter. Betydningen er ikke slått opp. |
 | M508, M509 | Pressing med andre spindel på og av |
+| M511, M512, M513 | Spindlene roterer sammen med hovedspindelen som styrer, med andre spindel som styrer, og av |
 | M540, M541 | Overføringsmodus på og av |
 | M901, M902 | Velger hoved- og andre spindel |
 
@@ -402,6 +426,8 @@ Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
 | `unknown name {…}` | En mal bruker et navn som ikke finnes. Sammenlign med tabellene over. |
 | `the post processor has no transfer block` | Posten er eldre enn Utility. Kopier blokken `transfer`, og `open` og `close` for spindlene, fra Mazak-posten. |
 | `the codes that open and close the chuck are missing for …` | Fyll inn `open` og `close` for spindelen i `spindles` |
+| `the codes that run the spindles together are missing for …` | Fyll inn `sync` og `sync_off` for spindelen i `spindles`, og kopier blokkene `transfer`, `tool_change` og `tool_end` fra Mazak-posten |
+| Begge chuckene holder delen … | Sett et avstikk rett etter Utility, på spindelen som gir fra seg delen, eller ta bort haken i Utility |
 | Maskinen har bare én spindel (MDD) | Flytt operasjonen til hovedspindelen, eller rett antallet i MDD |
 | Det står alt en del i spindelen som tar imot | Slå av det egne emnet til spindelen i dokumentet, eller overfør delen som står der, først |
 | Kjølingen finnes ikke i maskindefinisjonen (MDD) | Velg en annen kjøling i prosessen, eller legg den inn i MDD |

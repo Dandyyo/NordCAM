@@ -121,9 +121,15 @@ Region Tool::holderShape() const {
     return out;
 }
 
+double Tool::smallestHole() const {
+    if (!inside()) return 0;
+    if (minHole > 0) return minHole;
+    // The tip is at the wall, and the back of the bar goes as far to the other side.
+    return holderWidth > 0 ? std::max(holderWidth, holderOffset + holderWidth / 2) : 0;
+}
 void Tool::fitHolder() {
     struct Size { double width, f, length; }; // f: from the tip to the far side of a shank, or to the middle of a bar
-    mountDiameter = 0;
+    mountDiameter = minHole = 0;
     if (kind == ToolKind::Drill) {
         holderWidth = diameter <= 20.0 ? 50.0 : diameter + 30.0;
         holderOffset = 0;

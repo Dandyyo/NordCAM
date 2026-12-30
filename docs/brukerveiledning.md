@@ -71,6 +71,21 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - På plan starter kjøringen på største diameter. **Start ved** snur retningen.
 - Marker sporet på modellen eller i geometrien. Er bare sporet tegnet, blir materialet ved siden av stående.
 
+### Hente tall fra modellen
+
+Stå i et tallfelt, hold **Alt** og klikk på et punkt, en kant eller en flate. Tallet fylles inn, og musa viser det på forhånd. Hva det blir, følger feltet: et diameterfelt får diameteren, Z får Z sett fra spindelen operasjonen er på, en lengde får lengden på kanten eller flaten (eller dybden fra Z0), en radius får radien og en vinkel får vinkelen mot senterlinjen. Det virker på modeller og geometri i arbeidsområdet.
+
+Noen skrivebord på Linux bruker Alt + klikk til å flytte vinduer. Høyreklikk da i tallfeltet, velg **Hent fra modellen …** og klikk uten Alt.
+
+### Minste hull og levetid
+
+- **Minste hull** i verktøyet er den minste diameteren en borestang kan jobbe i. NordCAM regner den ut fra stangen, uten klaring. Skriv inn Dmin fra katalogen for å bruke den i stedet. Er hullet mindre, blir operasjonen rød.
+- **Levetid for en egg** er minutter i kutt. Med den viser **Verktøyoversikt** og jobbrapporten hvor mange deler en egg rekker til. Tiden i kutt er uten ilgang.
+
+### Sammenligne med den ferdige delen
+
+Knappen **Sammenlign med ferdig del** i simuleringen farger emnet: grått er ferdig (innenfor 0,02 mm), blått til lilla er materiale som står igjen, og rødt er kuttet for mye. Under står det mest og hvor det er. Hold musa på kanten av emnet for å lese av tallet der. Gjenger er ikke med, og det bak delen regnes ikke.
+
 ### Prosessgrupper
 
 En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosesslisten, dobbeltklikk på en tom plass og velg **Lagre prosesslisten som gruppe…**. Gruppen ligger siden under typene i det samme vinduet, i alle deler. Verktøy som mangler, blir lagt til. Høyreklikk på en gruppe for å erstatte, gi nytt navn eller slette. **Mappe…** velger hvor gruppene ligger.
@@ -104,6 +119,8 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 - **Chuck og bakker** i dokumentet har én side for hver spindel: hvilken chuck som står på, typen bakker (myke, harde, høye, segment eller egne mål), radien på den ytre enden av bakkene, hvor langt emnet går inn, og om hver bakke skal plasseres for seg. Bakkene er runde der de ligger mot emnet. Bildet følger tallene.
 - Med **Vis og kontroller chucken** på vises chucken hele tiden, gjennomsiktig utenfor simuleringen, og en operasjon blir rød når skjæret eller holderen treffer chuck eller bakker.
 - **Utility** overfører delen fra hovedspindel til motspindel, eller tilbake. Den trenger ikke noe verktøy. Hele delen følger med og er emnet på den andre spindelen. Operasjonene etterpå velger spindelen delen står i; feil spindel gir en feilmelding. **Foreslå fra chuckene** regner ut W-posisjonen fra målene i dokumentet og MDD.
+- **Avstikk med delen i begge chuckene**: kryss av for **Hold begge chuckene lukket for et avstikk** i Utility, og sett et avstikk som neste operasjon på spindelen som gir fra seg delen. Spindlene roterer sammen mens det kutter, og motspindelen kjører hjem med delen etterpå. Avstikket må gå helt gjennom. Kodene er ikke prøvd på maskinen; se [postprosessor.md](postprosessor.md).
+- **Visning → Bare én spindel** skjuler den andre spindelen, og **Kort avstand mellom spindlene** tegner dem nærmere hverandre. Begge endrer bare bildet.
 - **Hjemposisjon** skrur egen X og egen Z på hver for seg. Av gir den vanlige hjemposisjonen til maskinen.
 
 ### Geometri
@@ -164,9 +181,10 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 
 - Program i tommer, krysningspunktet og snudd kutteretning er ikke prøvd på maskinen. Tørrkjør dem først.
 - I tommer skrives lengder og mating med opptil 5 desimaler.
+- Ilgang som ville gått gjennom emne som står igjen, stopper foran det og fortsetter med mating. Operasjonen sier fra når det skjer.
 - Holderen kontrolleres i dreieplanet mot emnet slik det er i øyeblikket, med målene i verktøydialogen. Målene som fylles inn av seg selv, er typiske standardmål; sjekk dem mot holderen. Verktøy uten mål kontrolleres ikke, og det står da i simuleringen.
 - Chuck og bakker kontrolleres mot skjæret og holderen når de er slått på i dokumentet, som om bakkene roterer. Målene på chuck og bakker er typiske; segmentbakkene er anslått. Fresehodet og kjøringen til og fra verktøyskift kontrolleres ikke.
-- Overføringen skjer med begge spindlene i ro. Overføring med roterende, synkroniserte spindler og avstikk med delen i begge chuckene er ikke laget. Den er ikke prøvd på maskinen.
+- Overføringen skjer med begge spindlene i ro. Overføringen, og avstikk med delen i begge chuckene, er ikke prøvd på maskinen. Turtallsgrensen i avstikket må passe for begge chuckene.
 - Stikking er ikke prøvd på maskinen. Hvert lag i «lag for lag» og «drei sidelengs» har samme dybde, så på skrå vegger står det igjen trapper som finkjøringen tar. Undersnitt i spor støttes ikke.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.

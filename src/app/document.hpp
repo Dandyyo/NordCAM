@@ -98,6 +98,7 @@ struct State : Work {           // the work on the main spindle, and everything 
     nc::Sketch sketch;
     std::vector<Dimension> dimensions;
     std::shared_ptr<const nc::Machine> machine; // from the MDD; not saved with the part
+    bool close{false};          // the spindles are drawn close together; a way to look at it, so it is not saved
     double secondZ{1000};       // Z0 of the second spindle at home, seen from the main spindle
     std::vector<Cs> planes{standardPlanes(secondZ)};
     int activePlane{0};
@@ -175,6 +176,7 @@ public:
     void begin(const QString& defaults);     // a new part, from the defaults when they exist
     // The machine definition decides where the second spindle is. It is not a step to undo.
     void setMachine(const nc::Machine& m);
+    void setClose(bool on); // neither is this
     QString path;
 
 signals:
@@ -188,6 +190,7 @@ private:
     void fitMachine();
     std::shared_ptr<const State> saved_;
     std::shared_ptr<const nc::Machine> machine_;
+    bool close_{false};
 };
 
 struct Outline { nc::Region region; std::vector<nc::Segment> arcs; bool second{false}; };

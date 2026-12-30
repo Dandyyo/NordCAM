@@ -749,6 +749,75 @@ TEST(Holder, BarTooThickForTheHoleIsReported) {
     EXPECT_TRUE(bore(24, 25));  // it meets the other side of the hole
     EXPECT_FALSE(bore(32, 20)); // 17 + 10 mm behind the tip
 }
+TEST(Compare, TellsWhatIsLeft) {
+    const Region part = cylinderStock(50, 40, 0, 0, 0);
+    EXPECT_NEAR(leftOver(part, {-10, 22}), 2, 1e-9);
+    EXPECT_NEAR(leftOver(part, {-10, 19}), -1, 1e-9);
+    EXPECT_NEAR(leftOver(part, {-10, 0}), -10, 1e-9); // the centre line is not a surface
+    // 1 mm left on the diameter from Z-20, a groove that is 0.5 too deep, and the bar behind the part.
+    Region stock = subtract(cylinderStock(50, 42, 0, 0, 30), rectangle({-20, 1, 20, 30}));
+    stock = subtract(stock, rectangle({-12, -10, 19.5, 30}));
+    const Comparison c = compare(stock, part);
+    EXPECT_NEAR(c.most, 1, 1e-6);
+    EXPECT_LE(c.mostAt.z, -20 + 1e-6);
+    EXPECT_NEAR(c.least, -0.5, 1e-6);
+    EXPECT_TRUE(std::ranges::any_of(c.outline[0], [](const auto& at) { return at.behind; }));
+    EXPECT_EQ(compare(part, part).most, 0);
+    EXPECT_EQ(compare(stock, {}).most, 0);
+}
+TEST(Tools, LifeInParts) {
+    ToolUse use{2.5};
+    EXPECT_EQ(use.parts(15), 6);
+    EXPECT_EQ(use.parts(2), 0);
+    EXPECT_EQ(use.parts(0), 0);
+    Job j = shaftJob();
+    const auto r = calculate(j);
+    double all = 0;
+    for (const auto& x : r) all += x.cuttingTime - x.rapidTime;
+    double sum = 0;
+    for (const Tool& t : j.tools) sum += toolUse(j, r, t).cutting;
+    EXPECT_GT(sum, 0);
+    EXPECT_NEAR(sum, all, 1e-9);
+}
+TEST(Holder, SmallestHoleForABar) {
+    Tool bar;
+    bar.kind = ToolKind::Inside;
+    applyInsertCode(bar, "CCMT 09T308");
+    bar.fitHolder(); // 25 mm, and 17 mm from the tip to its middle
+    EXPECT_NEAR(bar.smallestHole(), 29.5, 1e-9);
+    Job j;
+    j.partLength = 60;
+    j.work.stock = cylinderStock(60, 80, 30, 0, 0);
+    j.work.part = cylinderStock(60, 80, 36, 0, 0);
+    j.tools = {bar};
+    Operation o;
+    o.process = Process::Contour;
+    o.approach = Approach::Inside;
+    o.limits.zEnd = -40;
+    j.operations = {o};
+    const std::string problem = "The hole is smaller than the smallest one this bar can work in.";
+    const auto warned = [&] { const auto r = calculate(j); EXPECT_TRUE(r[0].error.empty()) << r[0].error; return std::ranges::find(r[0].problems, problem) != r[0].problems.end(); };
+    EXPECT_FALSE(warned());
+    j.tools[0].minHole = 40; // what the maker says
+    EXPECT_TRUE(warned());
+    j.tools[0].minHole = 36;
+    EXPECT_FALSE(warned());
+    j.tools[0].kind = ToolKind::Outside;
+    EXPECT_EQ(j.tools[0].smallestHole(), 0);
+    // A groove is cut from the hole that is there.
+    Tool g;
+    g.kind = ToolKind::GrooveInside;
+    g.noseRadius = 0.2;
+    g.width = 3;
+    g.minHole = 32;
+    j.tools[0] = g;
+    j.work.part = subtract(j.work.stock, Region{{{-30, 15}, {-20, 15}, {-20, 20}, {-30, 20}}});
+    j.operations[0].process = Process::Groove;
+    j.operations[0].limits = {-20, -30, 15, 20};
+    EXPECT_TRUE(warned());
+    j.tools[0].minHole = 30;
+    EXPECT_FALSE(warned());
+}
 TEST(Holder, ReachIsChecked) {
     // Parting: a blade that reaches 20 mm cannot part a 65 mm bar, but it can part a 30 mm one.
     const auto part = [](double dia, double reach) {

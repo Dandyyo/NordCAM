@@ -33,5 +33,9 @@ private:
     bool inch_;
 };
 // The right kind of field for a unit: " mm", " mm/…" and " m/…" follow the document, and others are plain numbers.
+// What a number field gets from a click on the model with Alt held down. H and V are the axes of the plane that is worked in.
+enum class Takes { Nothing, Length, Diameter, Radius, Z, H, V, Angle };
+template <class Box> Box* takes(Box* b, Takes t) { b->setProperty("takes", static_cast<int>(t)); return b; }
+[[nodiscard]] inline Takes whatItTakes(const QWidget* b) { return static_cast<Takes>(b->property("takes").toInt()); }
 QDoubleSpinBox* unitBox(const QString& unit, int decimals);
 void showUnits(const QWidget* in, bool inch); // all length fields in a form

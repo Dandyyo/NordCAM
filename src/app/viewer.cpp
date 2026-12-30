@@ -1,6 +1,7 @@
 #include "viewer.hpp"
 #include "panels.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <AIS_Trihedron.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Aspect_DisplayConnection.hxx>
@@ -27,6 +28,7 @@
 #include <StdSelect_BRepOwner.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Lin.hxx>
+#include <gp_Pln.hxx>
 #include <algorithm>
 #include <array>
 #ifdef _WIN32
@@ -48,6 +50,7 @@ public:
     std::vector<Area> areas; // flat colours, drawn after the lines and each on top of the one before
     Handle(Poly_Triangulation) mesh;
     Quantity_Color meshColor;
+    std::function<Quantity_Color(int)> colourOf; // for each node, instead of the one colour
     float transparency{0};
 private:
     void Compute(const Handle(PrsMgr_PresentationManager)&, const Handle(Prs3d_Presentation)& prs, const Standard_Integer) override {
@@ -70,8 +73,8 @@ private:
             g->AddPrimitiveArray(a);
         }
         if (!mesh.IsNull()) {
-            Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(mesh->NbNodes(), mesh->NbTriangles() * 3, true);
-            for (int i = 1; i <= mesh->NbNodes(); ++i) a->AddVertex(mesh->Node(i), mesh->Normal(i));
+            Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(mesh->NbNodes(), mesh->NbTriangles() * 3, true, static_cast<bool>(colourOf));
+            for (int i = 1; i <= mesh->NbNodes(); ++i) if (colourOf) a->AddVertex(mesh->Node(i), mesh->Normal(i), colourOf(i)); else a->AddVertex(mesh->Node(i), mesh->Normal(i));
             for (int i = 1; i <= mesh->NbTriangles(); ++i) {
                 int x = 0, y = 0, z = 0;
                 mesh->Triangle(i).Get(x, y, z);
@@ -80,7 +83,7 @@ private:
             Graphic3d_MaterialAspect m(Graphic3d_NameOfMaterial_Steel);
             m.SetSpecularColor(Quantity_Color(0.03, 0.03, 0.03, Quantity_TOC_RGB)); // no glare on faces that look straight at the viewer
             m.SetAmbientColor(Quantity_Color(0.1, 0.1, 0.1, Quantity_TOC_RGB));
-            m.SetColor(meshColor);
+            m.SetColor(colourOf ? Quantity_Color(Quantity_NOC_WHITE) : meshColor);
             m.SetTransparency(transparency);
             Handle(Graphic3d_AspectFillArea3d) fill = new Graphic3d_AspectFillArea3d(Aspect_IS_SOLID, meshColor, meshColor, Aspect_TOL_SOLID, 1, m, m);
             fill->SetFaceCulling(Graphic3d_TypeOfBackfacingModel_DoubleSided);
@@ -101,6 +104,10 @@ Handle(Prs3d_PointAspect) square(const Quantity_Color& c, int size) {
 [[maybe_unused]] Quantity_Color rgb(int r, int g, int b) { return {r / 255.0, g / 255.0, b / 255.0, Quantity_TOC_sRGB}; }
 } // namespace
 
+const std::vector<LeftBand>& leftBands() {
+    static const std::vector<LeftBand> bands{{-kSame, QColor(240, 70, 60)}, {kSame, QColor(176, 184, 190)}, {0.1, QColor(150, 225, 255)}, {0.5, QColor(70, 165, 255)}, {2, QColor(40, 95, 235)}, {1e9, QColor(130, 60, 200)}};
+    return bands;
+}
 Viewer::Viewer(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_PaintOnScreen);
     setAttribute(Qt::WA_NoSystemBackground);
@@ -176,6 +183,7 @@ void Viewer::clear(std::vector<Handle(AIS_InteractiveObject)>& list) {
 }
 void Viewer::activate(const Handle(AIS_InteractiveObject)& o) {
     context_->Deactivate(o);
+    if (taking_ && !geoIndex_.contains(o.get())) { for (const TopAbs_ShapeEnum t : {TopAbs_VERTEX, TopAbs_EDGE, TopAbs_FACE}) context_->Activate(o, AIS_Shape::SelectionMode(t)); return; }
     const TopAbs_ShapeEnum type = mode_ == PickMode::Faces ? TopAbs_FACE : mode_ == PickMode::Edges ? TopAbs_EDGE : mode_ == PickMode::Points ? TopAbs_VERTEX : TopAbs_SHAPE;
     context_->Activate(o, geoIndex_.contains(o.get()) ? 0 : AIS_Shape::SelectionMode(type));
 }
@@ -213,7 +221,11 @@ void Viewer::show(const State& s) {
     axes(plane_, 20, rgb(235, 235, 235), s.lathe());
     // Z0 of the spindle that is not worked on.
     if (const Cs& other = s.planes[s.plane().second ? 0 : kSecondPlane]; !s.machine || s.machine->spindles > 1) axes(other, 12, rgb(150, 165, 180), true);
-    secondZ_ = s.secondZ;
+    if (std::abs(secondZ_ - s.secondZ) > 1e-9) { // the view stays at what it looks at
+        if (atSecond_) { gp_Trsf t; t.SetTranslation(gp_Vec(0, 0, s.secondZ - secondZ_)); view_->Camera()->Transform(t); }
+        secondZ_ = s.secondZ;
+        clip();
+    }
     workAtSecond_ = s.plane().second;
     if (!simulating_) lookAtSpindle(workAtSecond_);
     // Unchanged models stay as they are, with whatever is selected on them.
@@ -354,10 +366,7 @@ void Viewer::showCoordinates(std::optional<Point> p) {
     if (!p && coordinate_.empty()) return;
     clear(coordinate_);
     if (p && coordinates) {
-        const auto cam = view_->Camera();
-        const gp_Dir up = cam->Up(), right = cam->Direction().Crossed(up);
-        const double k = view_->Convert(14);
-        coordinate_.push_back(label(coordinates(*p), plane_.at(*p).Translated(gp_Vec(right) * k + gp_Vec(up) * k), rgb(255, 240, 150), 18));
+        labelAt(plane_.at(*p), coordinates(*p));
     }
     view_->Redraw();
 }
@@ -544,15 +553,39 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
     simulating_ = true;
     clear(outlines_);
     for (std::size_t i = 0; i < 2; ++i) {
-        ShownStock next{stocks[i], threads[i], i ? length : 0, cut, translucent};
+        ShownStock next{stocks[i], threads[i], i ? length : 0, cut, translucent, finished_[i]};
         if (next == shownStock_[i]) continue; // the one that waits stays as it is
         shownStock_[i] = std::move(next);
+        compared_[i] = {};
         if (!stock_[i].IsNull()) context_->Remove(stock_[i], false);
         stock_[i].Nullify();
         if (stocks[i].empty()) continue;
         Handle(Primitives) o = new Primitives;
         // Open towards the viewer in the lathe plane, so the inside can be seen.
-        if (i == 0) o->mesh = cad::revolvedMesh(stocks[i], cut ? 90 : 0, cut ? 270 : 360, threads[i]);
+        if (!finished_[i].empty()) {
+            const auto box = bounds(stocks[i]);
+            compared_[i] = compare(stocks[i], finished_[i], std::max(0.3, std::max(box->zMax - box->zMin, box->xMax) / 400));
+            Region dense;
+            std::map<std::pair<long long, long long>, const Comparison::At*> known;
+            const auto key = [](double z, double x) { return std::pair{std::llround(z * 1e4), std::llround(x * 1e4)}; };
+            for (const auto& l : compared_[i].outline) { Polyline& p = dense.emplace_back(); for (const auto& at : l) { p.push_back(at.p); known[key(at.p.z, at.p.x)] = &at; } }
+            if (i) dense = seenFromOther(dense, length);
+            o->mesh = cad::revolvedMesh(dense, cut ? 90 : 0, cut ? 270 : 360);
+            o->colourOf = [&mesh = o->mesh, known = std::move(known), key, turn = i == 1, length](int n) {
+                const gp_Pnt p = mesh->Node(n);
+                const gp_Dir d = mesh->Normal(n);
+                const double r = std::hypot(p.X(), p.Y());
+                // The faces where the workpiece is cut open are not surfaces of it.
+                const bool open = std::abs(d.Z()) < 1e-6 && std::abs(d.X() * p.X() + d.Y() * p.Y()) < 1e-6 * std::max(1.0, r);
+                const double z = turn ? -(p.Z() + length) : p.Z();
+                auto at = known.end();
+                for (const int dz : {0, 1, -1}) for (const int dx : {0, 1, -1}) if (at == known.end()) { const auto k = key(z, r); at = known.find({k.first + dz, k.second + dx}); }
+                if (open || at == known.end() || at->second->behind) return rgb(118, 124, 130);
+                const double left = at->second->left;
+                for (const LeftBand& b : leftBands()) if (left <= b.upTo) return rgb(b.colour.red(), b.colour.green(), b.colour.blue());
+                return rgb(118, 124, 130);
+            };
+        } else if (i == 0) o->mesh = cad::revolvedMesh(stocks[i], cut ? 90 : 0, cut ? 270 : 360, threads[i]);
         else {
             std::vector<ThreadCut> turned;
             for (const ThreadCut& t : threads[i]) turned.push_back(t.flipped(length));
@@ -564,6 +597,27 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
     }
     for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) context_->Erase(b.object, false); // they would hide the stock
     // showTool draws the picture; twice would be half as fast.
+}
+void Viewer::setFinished(const std::array<Region, 2>& parts) {
+    finished_ = parts;
+    if (parts[0].empty() && parts[1].empty()) clear(coordinate_);
+}
+// The number at the edge of the workpiece under the mouse, in the plane it is cut open along.
+std::optional<std::pair<gp_Pnt, double>> Viewer::leftAt(QPoint p) const {
+    std::optional<std::pair<gp_Pnt, double>> out;
+    int closest = 12;
+    for (std::size_t i = 0; i < 2; ++i) for (const auto& l : compared_[i].outline) for (const auto& at : l) if (!at.behind && at.p.x > 1e-6)
+        for (const double side : {1.0, -1.0}) {
+            const gp_Pnt q(side * at.p.x, 0, i ? -(at.p.z + shownStock_[i].length) : at.p.z);
+            if (const int d = (pixel(q) - p).manhattanLength(); d < closest) { closest = d; out = {q, at.left}; }
+        }
+    return out;
+}
+void Viewer::labelAt(const gp_Pnt& at, const QString& text) {
+    const auto cam = view_->Camera();
+    const gp_Dir up = cam->Up(), right = cam->Direction().Crossed(up);
+    const double k = view_->Convert(14);
+    coordinate_.push_back(label(text, at.Translated(gp_Vec(right) * k + gp_Vec(up) * k), rgb(255, 240, 150), 18));
 }
 void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double length) {
     clear(outlines_);
@@ -581,9 +635,18 @@ void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double lengt
     }
     view_->Redraw();
 }
+// Nothing is drawn or can be clicked behind the plane between the spindles.
+void Viewer::clip() {
+    if (half_.IsNull()) { half_ = new Graphic3d_ClipPlane; half_->SetCapping(false); view_->AddClipPlane(half_); }
+    half_->SetEquation(atSecond_ ? gp_Pln(gp_Pnt(0, 0, secondZ_ / 2), gp_Dir(0, 0, 1)) : gp_Pln(gp_Pnt(0, 0, secondZ_ / 2), gp_Dir(0, 0, -1)));
+    half_->SetOn(one_ && !meeting_);
+}
+void Viewer::showOneSpindle(bool on) { one_ = on; clip(); fitAll(); }
+void Viewer::setMeeting(bool on) { if (on != meeting_) { meeting_ = on; clip(); } }
 void Viewer::lookAtSpindle(bool second) {
     if (second == atSecond_) return;
     atSecond_ = second;
+    clip();
     gp_Trsf t;
     t.SetTranslation(gp_Vec(0, 0, second ? secondZ_ : -secondZ_));
     view_->Camera()->Transform(t);
@@ -592,8 +655,11 @@ void Viewer::lookAtSpindle(bool second) {
 }
 void Viewer::hideStock() {
     simulating_ = false;
+    setMeeting(false);
     for (Object& o : stock_) { if (!o.IsNull()) context_->Remove(o, false); o.Nullify(); }
     shownStock_ = {};
+    setFinished({});
+    compared_ = {};
     if (!tool_.IsNull()) context_->Remove(tool_, false);
     if (!holder_.IsNull()) context_->Remove(holder_, false);
     clear(chucks_);
@@ -741,6 +807,7 @@ void Viewer::fitAll() {
     if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
 }
 void Viewer::fitBoth() {
+    if (one_ && !meeting_) { fitAll(); return; }
     view_->FitAll(0.08, false);
     view_->ZFitAll();
     if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
@@ -840,8 +907,28 @@ void Viewer::detect(QPoint p) {
     }
     for (; first > 0; --first) context_->HilightNextDetected(view_, false);
 }
+void Viewer::setTaking(bool on) {
+    if (on == taking_) return;
+    taking_ = on;
+    for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) activate(b.object);
+    if (!on) clear(coordinate_);
+    setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+}
+void Viewer::takeOnce() { once_ = true; setTaking(true); }
+std::optional<std::pair<cad::Reading, bool>> Viewer::readAt(QPoint p) {
+    detect(p);
+    const auto s = context_->MainSelector();
+    if (!context_->HasDetected() || s->NbPicked() == 0) return {};
+    const Handle(StdSelect_BRepOwner) owner = Handle(StdSelect_BRepOwner)::DownCast(context_->DetectedOwner());
+    if (owner.IsNull() || !owner->HasShape()) return {};
+    const gp_Pnt at = s->PickedPoint(1);
+    return std::pair{cad::read(owner->Shape(), at), at.Z() > secondZ_ / 2};
+}
+void Viewer::leaveEvent(QEvent*) { if (taking_ && !once_) setTaking(false); }
 void Viewer::mousePressEvent(QMouseEvent* e) {
     last_ = pressed_ = pixel(e->position());
+    if (e->button() == Qt::LeftButton && (e->modifiers() & Qt::AltModifier) && mayTake && mayTake()) setTaking(true); // also when the mouse has not moved since
+    if (e->button() == Qt::LeftButton && taking_) { drag_ = Drag::None; doubled_ = panning_ = mayPan_ = false; return; } // the field keeps the focus
     setFocus();
     drag_ = Drag::None;
     doubled_ = panning_ = false;
@@ -870,6 +957,17 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
     }
     const bool pan = panning_ || (e->buttons() & Qt::RightButton) || ((e->buttons() & Qt::MiddleButton) && (e->modifiers() & Qt::ShiftModifier));
     const auto here = inPlane(p, drawing_, plane_);
+    if (e->buttons() == Qt::NoButton) setTaking(once_ || ((e->modifiers() & Qt::AltModifier) && mayTake && mayTake()));
+    if (taking_ && !pan && !(e->buttons() & Qt::MiddleButton)) {
+        const auto r = readAt(p);
+        clear(coordinate_);
+        if (const QString text = r && taking ? taking(r->first, r->second) : QString(); !text.isEmpty()) {
+            labelAt(context_->MainSelector()->PickedPoint(1), text);
+        }
+        view_->Redraw();
+        last_ = p;
+        return;
+    }
     if (pan) view_->Pan(p.x() - last_.x(), last_.y() - p.y());
     else if (e->buttons() & Qt::MiddleButton) view_->Rotation(p.x(), p.y());
     else if (drag_ == Drag::Start || drag_ == Drag::End) {
@@ -902,7 +1000,11 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
         detect(p);
         view_->RedrawImmediate();
         if (drawing_) showCoordinates(here);
-        else {
+        else if (simulating_ && !(finished_[0].empty() && finished_[1].empty())) {
+            clear(coordinate_);
+            if (const auto at = leftAt(p)) labelAt(at->first, lenUnit(at->second));
+            view_->Redraw();
+        } else {
             // Points tell where they are before they are clicked.
             const Element* at = nullptr;
             if (const auto g = context_->HasDetected() ? geoIndex_.find(context_->DetectedInteractive().get()) : geoIndex_.end(); g != geoIndex_.end() && elementOf) at = elementOf(g->second);
@@ -921,6 +1023,7 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     if (std::exchange(panning_, false)) { setCursor(Qt::ArrowCursor); return; }
     if (doubled_) { doubled_ = false; return; } // the second release of a double click
     if (e->button() == Qt::RightButton && click) {
+        if (std::exchange(once_, false)) { setTaking(false); view_->Redraw(); return; }
         if (drawing_ || measuring_) { emit drawingFinished(); return; }
         detect(p);
         if (const int id = dimensionAt(p, !context_->HasDetected()); id && std::ranges::find(dimPicked_, id) == dimPicked_.end()) { // the menu is for what was clicked
@@ -941,6 +1044,15 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() != Qt::LeftButton) return;
+    if (taking_) {
+        const auto r = click ? readAt(p) : std::nullopt;
+        if (click && !r) return; // nothing there; try again
+        once_ = false;
+        setTaking(false);
+        view_->Redraw();
+        if (r) emit taken(r->first, r->second);
+        return;
+    }
     if (drawing_) { if (const auto q = inPlane(p, true, plane_)) emit pointClicked(*q); return; }
     if (!answers_.empty()) {
         const auto q = click ? inPlane(p, false, plane_) : std::nullopt;
@@ -1018,7 +1130,8 @@ void Viewer::wheelEvent(QWheelEvent* e) {
     if (!handles_.empty()) drawMarkers(); // they keep their size on the screen
 }
 void Viewer::keyPressEvent(QKeyEvent* e) {
-    if (e->key() == Qt::Key_Escape && (drawing_ || measuring_)) emit drawingFinished();
+    if (e->key() == Qt::Key_Escape && taking_) { once_ = false; setTaking(false); view_->Redraw(); }
+    else if (e->key() == Qt::Key_Escape && (drawing_ || measuring_)) emit drawingFinished();
     else if (e->key() == Qt::Key_Escape && !selection().empty()) clearSelection();
     else if (e->key() == Qt::Key_Delete && !selection().empty()) emit deletePressed();
     else QWidget::keyPressEvent(e);

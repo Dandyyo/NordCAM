@@ -275,7 +275,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     for (const LetterValue& c : clearanceAngles()) clearance->addItem(QString(QLatin1Char(c.letter)) + "  " + num(c.value) + kDeg, QString(QLatin1Char(c.letter)));
     for (const CodeValue& c : insertThicknesses()) thickness->addItem(QString(c.code) + "  " + num(c.value) + " mm", c.value);
     for (const CodeValue& c : noseRadii()) if (c.value > 0) radius->addItem("R" + num(c.value), c.value);
-    auto* nose = number(0, 50), *tip = number(1, 170, kDeg), *lead = number(1, 179, kDeg), *edge = number(0.1, 1000);
+    auto* nose = takes(number(0, 50), Takes::Radius), *tip = number(1, 170, kDeg), *lead = number(1, 179, kDeg), *edge = number(0.1, 1000);
     nose->setObjectName("nose");
     lead->setObjectName("lead");
     auto* measures = new QGridLayout;
@@ -335,7 +335,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     // ---- Grooving
     auto* grooving = new QWidget;
     auto* gf = new QFormLayout(grooving);
-    auto* width = number(0.1, 100), *corner = number(0, 50), *reach = number(0.1, 1000);
+    auto* width = number(0.1, 100), *corner = takes(number(0, 50), Takes::Radius), *reach = number(0.1, 1000);
     width->setObjectName("width");
     const auto quick = [w](QDoubleSpinBox* box, std::initializer_list<double> values) {
         QList<QWidget*> row;
@@ -359,7 +359,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     measured->setObjectName("measuredCorner");
     measured->addItems({QString(), QString()});
     measured->setToolTip(Text::tr("The corner of the insert that the tool offset on the machine is measured to. It is marked in the picture."));
-    auto* faceMin = number(0, 5000), *faceMax = number(0, 5000);
+    auto* faceMin = takes(number(0, 5000), Takes::Diameter), *faceMax = takes(number(0, 5000), Takes::Diameter);
     faceMin->setObjectName("faceMin");
     faceMax->setObjectName("faceMax");
     for (auto* x : {faceMin, faceMax}) { x->setSpecialValueText(Text::tr("Not known")); x->setToolTip(Text::tr("The outer diameter of the first cut that the curved blade has room for. It is in the catalogue or on the tool.")); }
@@ -377,7 +377,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     // ---- Drills
     auto* drilling = new QWidget;
     auto* df = new QFormLayout(drilling);
-    auto* diameter = number(0.1, 500), *point = number(11, 179, kDeg), *length = number(1, 2000);
+    auto* diameter = takes(number(0.1, 500), Takes::Diameter), *point = number(11, 179, kDeg), *length = number(1, 2000);
     diameter->setObjectName("diameter");
     df->addRow(Text::tr("Diameter"), diameter);
     df->addRow(Text::tr("Point angle"), quick(point, {90, 118, 130, 135, 140, 179}));
@@ -410,11 +410,17 @@ Sheet<Tool> toolEditor(const Tool& first) {
     common->addRow(Text::tr("B axis, main spindle"), quick(b, {0, 45, 90}));
     common->addRow(Text::tr("Spindle direction"), turn);
     common->addRow(Text::tr("Holder"), holder);
-    auto* shank = number(0, 500), *shankOffset = number(-500, 500), *shankLength = number(0, 1000), *mount = number(0, 500);
+    auto* shank = number(0, 500), *shankOffset = number(-500, 500), *shankLength = number(0, 1000), *mount = number(0, 500), *hole = takes(number(0, 1000), Takes::Diameter);
     shank->setObjectName("shank");
     shankOffset->setObjectName("shankOffset");
     shankLength->setObjectName("shankLength");
     mount->setObjectName("mount");
+    auto* life = number(0, 10000, Text::tr(" min"), 1);
+    life->setObjectName("life");
+    life->setSpecialValueText(Text::tr("Not known"));
+    life->setToolTip(Text::tr("How long one edge of the insert lasts in the cut. With it, the tool manager and the job report tell how many parts an edge makes."));
+    hole->setObjectName("minHole");
+    hole->setToolTip(Text::tr("The smallest hole diameter the bar can work in. 0 = worked out from the diameter of the bar and its centre offset, without any clearance. The maker of the bar gives a somewhat larger value (Dmin); type that one. Operations in a smaller hole get a warning."));
     shank->setToolTip(Text::tr("The width of the shank, or the diameter of a bar or chuck. 0 = not known, and then the holder is not checked."));
     shankOffset->setToolTip(Text::tr("From the tip to the centre line of the holder, away from the work."));
     shankLength->setToolTip(Text::tr("How far the holder reaches out of its mount. For drills, from the end of the drill."));
@@ -427,15 +433,17 @@ Sheet<Tool> toolEditor(const Tool& first) {
     holderHint->setWordWrap(true);
     common->addRow(Text::tr("Width and centre offset"), rowWidget({shank, shankOffset}));
     common->addRow(Text::tr("Reach and mount diameter"), rowWidget({shankLength, mount}));
+    common->addRow(Text::tr("Smallest hole"), hole);
     common->addRow(fit, holderHint);
     common->addRow(Text::tr("Tool material"), material);
+    common->addRow(Text::tr("Life of an edge"), life);
     common->addRow(Text::tr("Comment"), comment);
 
     // ---- From the tool to the fields
     const auto typing = std::make_shared<bool>(false); // leave the code field alone while it is typed in
     const auto show = [=] {
         const Tool& t = *cur;
-        const QList<QObject*> fields{unit, code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, crossing, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount};
+        const QList<QObject*> fields{unit, code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, crossing, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount, hole, life};
         std::vector<QSignalBlocker> quiet;
         for (QObject* o : fields) quiet.emplace_back(o);
         kinds->button(static_cast<int>(t.groove() ? ToolKind::Groove : t.kind))->setChecked(true);
@@ -494,6 +502,12 @@ Sheet<Tool> toolEditor(const Tool& first) {
         corner->setEnabled(!round->isChecked());
         diameter->setValue(t.diameter); point->setValue(t.pointAngle); length->setValue(t.edgeLength);
         shank->setValue(t.holderWidth); shankOffset->setValue(t.holderOffset); shankLength->setValue(t.holderLength); mount->setValue(t.mountDiameter);
+        common->setRowVisible(hole, t.inside());
+        Tool own = t;
+        own.minHole = 0;
+        hole->setSpecialValueText(own.smallestHole() > 0 ? Text::tr("%1 (worked out)").arg(len(own.smallestHole(), t.inch) + (t.inch ? " in" : " mm")) : Text::tr("Not known"));
+        hole->setValue(t.minHole);
+        life->setValue(t.life);
         shankOffset->setEnabled(t.kind != ToolKind::Drill);
         holderHint->setText(t.holderShape().empty() ? Text::tr("No measures: the holder is not checked.") : typicalHolder(t) ? Text::tr("Typical measures. Check them against your holder.") : QString());
         const std::string p = t.problem();
@@ -600,6 +614,8 @@ Sheet<Tool> toolEditor(const Tool& first) {
     edit(point, [](Tool& t, double v) { t.pointAngle = v; });
     edit(length, [](Tool& t, double v) { t.edgeLength = v; });
     edit(shank, [](Tool& t, double v) { t.holderWidth = v; });
+    edit(life, [](Tool& t, double v) { t.life = v; });
+    edit(hole, [](Tool& t, double v) { t.minHole = v; });
     edit(shankOffset, [](Tool& t, double v) { t.holderOffset = v; });
     edit(shankLength, [](Tool& t, double v) { t.holderLength = v; });
     edit(mount, [](Tool& t, double v) { t.mountDiameter = v; });
@@ -610,7 +626,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
 
     const auto read = [=] {
         for (auto* box : pages->currentWidget()->findChildren<QDoubleSpinBox*>()) if (box->hasFocus()) box->interpretText();
-        for (auto* box : {shank, shankOffset, shankLength, mount, b}) if (box->hasFocus()) box->interpretText();
+        for (auto* box : {shank, shankOffset, shankLength, mount, hole, life, b}) if (box->hasFocus()) box->interpretText();
         Tool t = *cur;
         t.number = no->value(); t.suffix = suffix->value(); t.bAxis = b->value(); t.rotation = static_cast<Rotation>(turn->currentIndex());
         t.holder = holder->text().toStdString(); t.material = material->text().toStdString(); t.comment = comment->text().toStdString();
