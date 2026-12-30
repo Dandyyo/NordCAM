@@ -23,6 +23,7 @@ jobs:
       - name: Tests of the core and the models
         run: source ~/.nordcam-miljo/aktiver && ctest --test-dir build/release -j4 -E '^App$' --output-on-failure
       - name: Window tests
+        env: {NORDCAM_PICTURE_MS: 300} # no graphics card here, and the speed of these machines varies
         run: source ~/.nordcam-miljo/aktiver && tools/vindustest.sh -j 2
       - uses: actions/upload-artifact@v7
         if: always()
