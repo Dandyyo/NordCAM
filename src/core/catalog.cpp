@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdio>
 #include <iterator>
+#include <regex>
 
 namespace nc {
 namespace {
@@ -235,12 +236,42 @@ void fitThreadInsert(Tool& t) {
     t.toothHeight = threadDepthFor(t.threadForm, t.pitchMax, in, t) + 0.15 + 0.05 * t.pitchMax;
 }
 
+namespace {
+// The numbers of an inch code: the inscribed circle in eighths, the thickness in sixteenths and the nose in 64ths.
+// It names the same inserts as the metric code, so 432 is 120408. Empty when it is not such a code.
+std::string metricNumbers(char shape, std::string_view inch) {
+    static const std::regex form(R"(([1-9](?:\.[258])?)([1-9](?:\.[2-8])?)(\.5|[0-8]))");
+    std::match_results<std::string_view::const_iterator> m;
+    if (!std::regex_match(inch.begin(), inch.end(), m, form)) return {};
+    const auto closest = [](std::span<const CodeValue> list, double v) -> std::string { const CodeValue* best = nullptr; for (const CodeValue& c : list) if (std::abs(c.value - v) < (best ? std::abs(best->value - v) : 0.12)) best = &c; return best ? best->code : ""; };
+    const std::string size = closest(insertSizes(shape), std::stod(m[1]) * 25.4 / 8), thick = closest(kThickness, std::stod(m[2]) * 25.4 / 16);
+    const std::string nose = shape == 'R' ? "M0" : closest(kNose, m[3] == "0" ? 0.1 : std::stod(m[3]) * 0.4);
+    return size.empty() || thick.empty() || nose.empty() ? std::string() : size + thick + nose;
+}
+std::string inchNumbers(const Tool& t) {
+    const auto part = [](double v) { // whole, or with the one decimal these codes use
+        const double r = std::floor(v * 10 + 0.5) / 10;
+        std::string s = trimmed(r);
+        return s;
+    };
+    const double size = t.inscribed / 25.4 * 8, thick = t.thickness / 25.4 * 16, nose = t.noseRadius / 0.4;
+    if (std::abs(size * 2 - std::round(size * 2)) > 0.02 && std::abs(size * 4 - std::round(size * 4)) > 0.02) return {};
+    const bool round = t.insert == "R", sharp = std::abs(t.noseRadius - 0.1) < 0.01, half = std::abs(nose - 0.5) < 0.01;
+    if (!round && !sharp && !half && std::abs(nose - std::round(nose)) > 0.01) return {};
+    return part(size) + part(thick) + (round || sharp ? "0" : half ? ".5" : std::to_string(static_cast<int>(std::round(nose))));
+}
+} // namespace
+
 bool applyInsertCode(Tool& t, std::string_view code) {
     const auto w = words(code);
     if (applyThreadCode(t, w)) return true;
     // Shape, clearance, tolerance and type; then size, thickness and nose. "T3" splits the numbers.
     std::string all;
     for (const char c : code) if (std::isalnum(static_cast<unsigned char>(c))) all += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (std::string shown; all.size() >= 7 && all.size() < 10 && insertShape(all.substr(0, 1))) {
+        for (const char c : code) if (std::isalnum(static_cast<unsigned char>(c)) || c == '.') shown += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        if (const std::string metric = metricNumbers(all[0], std::string_view(shown).substr(4)); !metric.empty()) all = all.substr(0, 4) + metric;
+    }
     if (all.size() < 10 || t.threading() || t.groove() || t.kind == ToolKind::Drill) return false;
     const InsertShape* shape = insertShape(all.substr(0, 1));
     const auto clear = std::ranges::find(kClearance, all[1], &LetterValue::letter);
@@ -276,6 +307,7 @@ std::string insertCode(const Tool& t) {
     }
     const InsertShape* shape = insertShape(t.insert);
     if (!shape) return {};
+    if (t.inch) if (const std::string inch = inchNumbers(t); !inch.empty()) return t.insert + t.insertType + " " + inch;
     const auto nearest = [](std::span<const CodeValue> list, double v) -> std::string {
         const CodeValue* best = nullptr;
         for (const CodeValue& c : list) if (!best || std::abs(c.value - v) < std::abs(best->value - v)) best = &c;

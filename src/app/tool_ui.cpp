@@ -186,8 +186,9 @@ private:
 };
 } // namespace
 
-Tool newTool(ToolKind kind) {
+Tool newTool(ToolKind kind, bool inch) {
     Tool t;
+    t.inch = inch;
     applyInsertCode(t, "CNMG 120408");
     setStyle(t, 'L');
     t.name = insertCode(t);
@@ -238,9 +239,9 @@ Sheet<Tool> toolEditor(const Tool& first) {
     tl->setContentsMargins(0, 0, 0, 0);
     auto* code = new QLineEdit;
     code->setObjectName("insertCode");
-    code->setPlaceholderText("CNMG 120408");
+    code->setPlaceholderText("CNMG 120408 / CNMG 432");
     auto* codeForm = new QFormLayout;
-    codeForm->addRow(Text::tr("Insert code (ISO)"), code);
+    codeForm->addRow(Text::tr("Insert code"), code);
     tl->addLayout(codeForm);
     auto* shapes = new QButtonGroup(w);
     auto* shapeBox = new QGroupBox(Text::tr("Insert shape"));
@@ -460,7 +461,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
         const bool ring = t.insert == "R";
         if (!*typing) code->setText(QString::fromStdString(insertCode(t)));
         size->clear();
-        if (s) for (const CodeValue& c : insertSizes(s->letter)) size->addItem(QString(c.code) + "   IC " + num(c.value), c.value);
+        if (s) for (const CodeValue& c : insertSizes(s->letter)) size->addItem(QString(c.code) + "   IC " + len(c.value, t.inch), c.value);
         const auto nearest = [](QComboBox* box, double v) { int best = -1; for (int i = 0; i < box->count(); ++i) if (best < 0 || std::abs(box->itemData(i).toDouble() - v) < std::abs(box->itemData(best).toDouble() - v)) best = i; return best; };
         size->setCurrentIndex(nearest(size, t.inscribed));
         size->setEnabled(s);

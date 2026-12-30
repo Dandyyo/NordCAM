@@ -1,0 +1,43 @@
+// The job report: what the one at the machine needs on paper, with the parts of it that are filled in by hand.
+#pragma once
+#include "document.hpp"
+#include "palette.hpp"
+#include <QImage>
+
+class QTextBrowser;
+
+struct ReportData {
+    nc::Job job;                              // the one the results belong to
+    std::vector<nc::OperationResult> results; // empty while the toolpaths are being calculated
+    double minutes{0}, changing{0};           // everything, and the tool changes in it
+    QImage picture;                           // may be empty
+};
+[[nodiscard]] QString clockText(double minutes);
+// A complete page in HTML, simple enough for both a browser and the printer.
+[[nodiscard]] QString reportHtml(const State& s, const ReportData& d);
+QString saveReport(const QString& html, const QString& file); // *.pdf or *.html; an error text or nothing
+
+class ReportPalette : public Palette {
+    Q_OBJECT
+public:
+    ReportPalette(Document& doc, QWidget* owner);
+    std::function<ReportData()> data;           // without the picture
+    std::function<QImage()> photograph;         // the workspace on white; it is seen when it is taken, so not for every change
+    std::function<QString(const QString& title, const QString& filter, const QString& name)> askFile;
+    void refresh();             // what is typed belongs to the document, and the page follows everything
+    void commit();              // what was typed
+    [[nodiscard]] QString html() const { return html_; }
+signals:
+    void problem(const QString& text);
+protected:
+    void showEvent(QShowEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
+private:
+    void rebuild(bool newPicture = false);
+    Document& doc_;
+    std::vector<std::pair<QString JobInfo::*, QWidget*>> fields_;
+    QTextBrowser* page_;
+    QString html_;
+    QImage picture_;
+    class QCheckBox* withPicture_;
+};

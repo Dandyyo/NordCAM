@@ -120,6 +120,7 @@ private:
     void detect(QPoint p);
     void activate(const Object& o);
     int flatLayer_{0};
+    Handle(AIS_InteractiveObject) cube_;    // the directions, in the corner
     void drawMarkers();
     void drawDimensions(const State& s);
     void showDimension(const Dimension& d, const Measure& m, const nc::cad::Plane& plane, const Quantity_Color& c, std::vector<Object>& to);

@@ -6,6 +6,7 @@
 #include "dialogs.hpp"
 #include "geometry_ui.hpp"
 #include "panels.hpp"
+#include "report.hpp"
 #include "viewer.hpp"
 #include <QFutureWatcher>
 #include <QMainWindow>
@@ -83,6 +84,7 @@ public:
     [[nodiscard]] BodyBag* bag() const { return bag_; }
     [[nodiscard]] ModelProperties* modelProperties() const { return model_; }
     [[nodiscard]] Library* library() const { return library_; }
+    [[nodiscard]] ReportPalette* report() const { return report_; }
     [[nodiscard]] QString totalText() const { return total_->text(); }
     [[nodiscard]] SolidsUi* solids() const { return solids_; }
     [[nodiscard]] TileList* toolList() const { return tools_; }
@@ -192,6 +194,7 @@ private:
     BodyBag* bag_;
     ModelProperties* model_;
     Library* library_;
+    ReportPalette* report_;
     TileList *tools_, *processes_, *operations_;
     Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_, *new_;
     QWidget* choices_{nullptr};         // the step shown in new_

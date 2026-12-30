@@ -182,7 +182,7 @@ QIcon processIcon(Process process) {
 QIcon uiIcon(const QString& name) {
     // Common commands have the pictures people know from other programs (Tabler Icons).
     static const QHash<QString, QString> files{
-        {"document", "file-settings"}, {"workgroups", "stack-2"}, {"geometry", "geometry"}, {"dimensions", "ruler-measure"}, {"solids", "cube"}, {"bag", "briefcase"}, {"sim", "player-play"}, {"post", "code"},
+        {"document", "file-settings"}, {"workgroups", "stack-2"}, {"geometry", "geometry"}, {"dimensions", "ruler-measure"}, {"solids", "cube"}, {"bag", "briefcase"}, {"sim", "player-play"}, {"post", "code"}, {"report", "clipboard-list"},
         {"view", "eye"}, {"eye_off", "eye-off"}, {"balloon", "help-circle"}, {"save", "device-floppy"}, {"open", "folder-open"}, {"import", "file-import"}, {"new", "file-plus"}, {"undo", "arrow-back-up"}, {"redo", "arrow-forward-up"},
         {"trash", "trash"}, {"lock", "lock"}, {"rewind", "player-skip-back"}, {"play", "player-play"}, {"pause", "player-pause"}, {"step", "arrow-bar-to-right"}, {"next_op", "player-track-next"}, {"to_end", "player-skip-forward"},
         {"labels", "tag"}, {"model", "cube-plus"}, {"plus", "plus"}, {"fold", "minus"}, {"close", "x"}, {"alert", "alert-triangle"}};

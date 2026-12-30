@@ -21,6 +21,7 @@
 #include <QMenuBar>
 #include <QScrollBar>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -1940,6 +1941,50 @@ private slots:
         for (Palette* p : all) p->close();
     }
 
+    // The report has what is filled in, and the jaws, the tools and the operations of the part.
+    void jobReport() {
+        doc.edit("part", [](State& s) {
+            s.setup.name = "BOLT <M20>"; s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            for (int k : {0, 1}) { Chucking& c = s.setup.chucking[k]; const ChuckType* t = s.machine->standardChuck(k); c.on = true; c.chuck = t->id; c.fitJaws(t->diameter); }
+            Operation f; f.tile = 1; f.process = Process::Rough; f.approach = Approach::Face; f.limits.zEnd = 0; f.comment = "FIRST SIDE";
+            Operation g; g.tile = 2; g.process = Process::Code; g.code = "M0";
+            s.operations = {f, g};
+        });
+        w->waitForPaths();
+        auto* r = w->report();
+        r->open();
+        QTRY_VERIFY(r->isVisible());
+        const auto type = [&](const char* name, const QString& text) { auto* e = r->findChild<QLineEdit*>(name); e->setFocus(); e->setText(text); emit e->editingFinished(); };
+        type("customer", "Ola & sønn");
+        type("drawing", "A-123");
+        r->findChild<QPlainTextEdit*>("clamping")->setPlainText("Bored to 80\nStop at the back");
+        r->commit();
+        QCOMPARE(doc.state().setup.info.customer, QString("Ola & sønn"));
+        QVERIFY(doc.state().setup.info.clamping.contains("Stop"));
+        const QString html = r->html();
+        for (const char* what : {"BOLT &lt;M20&gt;", "Ola &amp; sønn", "A-123", "Stop at the back", "FIRST SIDE", "T1.01", "data:image/png", "⌀80 mm"}) QVERIFY2(html.contains(what), what);
+        QTest::qWait(100);
+        shot("rapport");
+        const QString pdf = dir.filePath("report.pdf"), page = dir.filePath("report.html");
+        QCOMPARE(saveReport(html, pdf), QString());
+        QCOMPARE(saveReport(html, page), QString());
+        QFile f(pdf);
+        QVERIFY(f.open(QIODevice::ReadOnly) && f.read(5) == "%PDF-" && f.size() > 5000);
+        QFile::remove("/tmp/report.pdf"); QFile::copy(pdf, "/tmp/report.pdf"); QFile::remove("/tmp/report.html"); QFile::copy(page, "/tmp/report.html");
+        QVERIFY(!saveReport(html, dir.filePath("nowhere/report.pdf")).isEmpty());
+        // It is saved with the part, and the document form does not take it away.
+        w->openSetup();
+        w->setupPalette()->findChild<QLineEdit*>()->setText("OTHER");
+        type("order", "77");
+        w->commitForms();
+        QCOMPARE(doc.state().setup.info.order, QString("77"));
+        const QString file = dir.filePath("report.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().setup.info.order, QString("77"));
+        w->setupPalette()->close();
+        r->close();
+    }
     // The unit of the document is what is shown, typed and posted; the part keeps its size. Tools have their own.
     void millimetresAndInches() {
         draw({line(0, 50.8, -25.4, 50.8)});

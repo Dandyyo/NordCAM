@@ -483,6 +483,18 @@ TEST(Catalog, InsertsFollowTheirCode) {
     EXPECT_DOUBLE_EQ(r.noseRadius, 6.0);
     Tool same;
     EXPECT_FALSE(applyInsertCode(same, "MY OWN TOOL 1"));
+    // The inch codes name the same inserts, and an inch tool is named by them.
+    for (const auto& [inch, metric] : {std::pair{"CNMG 432", "CNMG 120408"}, {"DCMT 32.51", "DCMT 11T304"}, {"VBMT 221", "VBMT 110304"}, {"TNMG 331", "TNMG 160404"}, {"WNMG 433", "WNMG 080412"}, {"CCGT 21.5.5", "CCGT 060202"}}) {
+        Tool a, b;
+        ASSERT_TRUE(applyInsertCode(a, inch)) << inch;
+        ASSERT_TRUE(applyInsertCode(b, metric)) << metric;
+        EXPECT_EQ(insertCode(a), metric);
+        a.name = b.name;
+        EXPECT_EQ(a, b);
+        a.inch = true;
+        EXPECT_EQ(insertCode(a), inch);
+    }
+    EXPECT_FALSE(applyInsertCode(same, "CNMG 12"));
     EXPECT_EQ(same, Tool{});
 }
 TEST(Catalog, EveryShapeHasItsInscribedCircle) {

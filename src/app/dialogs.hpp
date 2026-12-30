@@ -24,7 +24,7 @@ template <class T> struct Sheet {
     std::function<QString()> problem = [] { return QString(); };
 };
 Sheet<nc::Tool> toolEditor(const nc::Tool& t);
-nc::Tool newTool(nc::ToolKind kind); // a complete standard tool to start from
+nc::Tool newTool(nc::ToolKind kind, bool inch = false); // a complete standard tool to start from
 // `pick` returns the extents (z min, z max, x min, x max) of the
 // selection in the model, in the frame of the given spindle.
 using PickLimits = std::function<std::optional<nc::Box>(nc::Side)>;

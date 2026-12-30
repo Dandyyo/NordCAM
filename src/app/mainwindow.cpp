@@ -67,11 +67,6 @@ bool backwards(const std::vector<Tool>& tools, const Operation& o) {
 }
 bool cutsShape(Process p) { return p == Process::Rough || p == Process::Contour || p == Process::Groove; }
 // Minutes as a clock would say them.
-QString clock(double minutes) {
-    const auto s = static_cast<long long>(std::llround(minutes * 60));
-    if (s >= 3600) return MainWindow::tr("%1 h %2 min").arg(s / 3600).arg(s % 3600 / 60, 2, 10, QLatin1Char('0'));
-    return MainWindow::tr("%1 min %2 s").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
-}
 int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter)))); }
 // Settings that follow from the tool a process gets.
 void fitTool(Operation& o, const Tool& t) {
@@ -117,6 +112,22 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     library_ = new Library(doc_, this);
     library_->chosen = [this](Library::Kind k) { return (k == Library::Tools ? tools_ : operations_)->selection(); };
     library_->before = [this] { commitForms(); };
+    report_ = new ReportPalette(doc_, this);
+    report_->data = [this] {
+        ReportData d;
+        if (const auto t = times()) { d.job = job_; d.results = results_; d.minutes = t->all(); d.changing = t->changing; }
+        else d.job = doc_.state().job();
+        d.job.machine = machine_;
+        return d;
+    };
+    report_->photograph = [this] {
+        const QString file = QDir::tempPath() + QStringLiteral("/nordcam-report-%1.png").arg(QCoreApplication::applicationPid());
+        const QImage image = viewer_->saveImage(file, true) ? QImage(file) : QImage();
+        QFile::remove(file);
+        return image;
+    };
+    report_->askFile = [this](const QString& title, const QString& filter, const QString& name) { return askFile(true, title, filter, name); };
+    connect(report_, &ReportPalette::problem, this, qOverload<const QString&>(&MainWindow::error));
     connect(library_, &Library::problem, this, qOverload<const QString&>(&MainWindow::error));
     connect(library_, &Library::added, this, [this](int kind, const std::set<int>& tiles) { (kind == Library::Tools ? tools_ : kind == Library::Operations ? operations_ : processes_)->select(tiles); });
     connect(bag_, &BodyBag::propertiesWanted, model_, &ModelProperties::show);
@@ -609,6 +620,7 @@ void MainWindow::buildMenus() {
     panel("cam", tr("Machining"), tr("The machining functions that are dragged to the process list."), cam_, false);
     panel("sim", tr("Simulation"), tr("Runs the operations on the stock."), sim_, false, [this] { sim_->open(); showPlayback(); });
     panel("post", tr("Post"), tr("Writes the program for the machine."), post_, false);
+    auto* report = panel("report", tr("Report"), tr("The job report for the one at the machine: job, stock, jaws, tools, operations and times. Print it or save it as a PDF."), report_, false, [this] { commitForms(); report_->open(); });
     panel("library", tr("Library"), tr("Saved tools and operations. They are files, so they can be shared with other computers."), library_, false);
     bar_->addSeparator();
     panel("view", tr("View"), tr("Directions to look from, and what a click selects."), view_, false);
@@ -632,6 +644,7 @@ void MainWindow::buildMenus() {
     file->addAction(tr("Export model…"), QKeySequence("Ctrl+E"), this, [this] { if (const QString f = askFile(true, tr("Export model"), "STEP (*.step);;STL (*.stl);;BREP (*.brep)", doc_.state().setup.name + ".step"); !f.isEmpty()) exportModel(f); });
     file->addSeparator();
     file->addAction(tr("Print drawing…"), QKeySequence::Print, this, &MainWindow::print);
+    file->addAction(uiIcon("report"), tr("Job report…"), this, [this] { commitForms(); report_->open(); });
     file->addAction(tr("Preferences…"), this, [this] {
         const QVariant language = QSettings().value("language", "nb");
         if (!editSettings(this)) return;
@@ -716,7 +729,7 @@ void MainWindow::buildMenus() {
         {tr("Save"), tr("Saves the part in its file.")}, {tr("Save as…"), tr("Saves the part in another file, and goes on with that one.")}, {tr("Save copy"), tr("Saves a copy beside the file. You go on with the one you have.")},
         {tr("Save as the default for new parts"), tr("The machine, tools, stock and settings you have now are what new parts start with.")},
         {tr("Import model…"), tr("Brings a STEP, STL, IGES or BREP model into the part.")}, {tr("Export model…"), tr("Saves the selected model, or the only one that is seen, as STEP, STL or BREP.")},
-        {tr("Print drawing…"), tr("Prints what is seen in the workspace, or saves it as a PDF.")}, {tr("Preferences…"), tr("Language, level and how the program behaves.")}, {tr("Quit"), tr("Closes the program. It asks first when something is not saved.")},
+        {tr("Print drawing…"), tr("Prints what is seen in the workspace, or saves it as a PDF.")}, {tr("Job report…"), tr("The job, the stock, the jaws, the tools and the operations on paper or as a PDF.")}, {tr("Preferences…"), tr("Language, level and how the program behaves.")}, {tr("Quit"), tr("Closes the program. It asks first when something is not saved.")},
         {tr("Undo"), tr("Takes back the last change.")}, {tr("Redo"), tr("Does again what was taken back.")}, {tr("Delete"), tr("Deletes what is selected in the workspace or in the lists.")},
         {tr("Select all geometry in the workgroup"), tr("Selects everything that is drawn in the current workgroup.")}, {tr("Select nothing"), tr("Lets go of everything that is selected.")},
         {tr("Properties…"), tr("Numbers and settings of the one thing that is selected: geometry, a model or an operation.")}, {tr("Calculate all operations again"), tr("Makes all the toolpaths again from the stock and the shapes as they are now.")},
@@ -919,6 +932,7 @@ void MainWindow::refresh() {
     systems_->refresh();
     bag_->refresh();
     model_->refresh();
+    report_->refresh();
     for (Manager* m : {groupManager_, toolManager_, processManager_, operationManager_}) m->refresh();
     viewer_->show(doc_.state());
     showSetting();
@@ -960,8 +974,8 @@ void MainWindow::refreshTiles() {
     }
     operations_->setTiles(std::move(t));
     if (const auto sum = times()) {
-        total_->setText(tr("Total time") + " <b>" + clock(sum->all()) + "</b>");
-        total_->setToolTip(tr("Cutting %1, rapid moves %2, %3 tool changes %4").arg(clock(sum->cutting), clock(sum->rapid)).arg(sum->changes).arg(clock(sum->changing)));
+        total_->setText(tr("Total time") + " <b>" + clockText(sum->all()) + "</b>");
+        total_->setToolTip(tr("Cutting %1, rapid moves %2, %3 tool changes %4").arg(clockText(sum->cutting), clockText(sum->rapid)).arg(sum->changes).arg(clockText(sum->changing)));
     } else { total_->setText(tr("Total time") + (s.operations.empty() ? " –" : " …")); total_->setToolTip({}); }
     updateButtons();
 }
@@ -1068,10 +1082,9 @@ void MainWindow::openMachine() {
 void MainWindow::openTool(int tile) {
     commitForms();
     if (toolAt(tile) < 0) {
-        Tool t = newTool(ToolKind::Outside);
+        Tool t = newTool(ToolKind::Outside, inches());
         t.number = 1;
         t.tile = tile;
-        t.inch = inches();
         for (const Tool& o : doc_.state().tools) t.number = std::max(t.number, std::min(998, o.number) + 1);
         doc_.edit(tr("New tool"), [&](State& s) { s.tools.push_back(t); });
     }
@@ -1102,6 +1115,7 @@ void MainWindow::commitForms() {
     bool changed = false;           // another machine definition, or changes in it
     if (setup_.palette->isVisible()) {
         Setup n = setup_.sheet.read();
+        n.info = setup_.shown.info = doc_.state().setup.info; // belongs to the job report
         if (!(n == setup_.shown)) {
             changed = n.machine != setup_.shown.machine;
             setup_.shown = n;
@@ -1556,7 +1570,7 @@ void MainWindow::chooseTool(Process kind, int tile) {
 // A tool of the kind the process needs. Its dialog opens first, and the process follows when it is closed.
 void MainWindow::makeToolFor(Process kind, int tile) {
     commitForms();
-    Tool t = newTool(kind == Process::Thread ? ToolKind::Thread : kind == Process::Drill ? ToolKind::Drill : kind == Process::Groove || kind == Process::CutOff ? ToolKind::Groove : ToolKind::Outside);
+    Tool t = newTool(kind == Process::Thread ? ToolKind::Thread : kind == Process::Drill ? ToolKind::Drill : kind == Process::Groove || kind == Process::CutOff ? ToolKind::Groove : ToolKind::Outside, inches());
     std::vector<int> used;
     t.number = 1;
     for (const Tool& o : doc_.state().tools) { used.push_back(o.tile); t.number = std::max(t.number, std::min(998, o.number) + 1); }
@@ -2212,6 +2226,7 @@ void MainWindow::showResults() {
     // Only the paths of the selected operations, so that nothing is in the way when none is.
     viewer_->showPaths(paths_->isChecked() && !chosen.empty() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
     if (sim_->isVisible()) showPlayback(); else showSetting();
+    if (report_->isVisible()) report_->refresh();
 }
 int MainWindow::playbackLength() const {
     std::size_t n = 0;

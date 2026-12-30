@@ -3,6 +3,7 @@
 #include "cad/solids.hpp"
 #include "icons.hpp"
 #include <BRep_Tool.hxx>
+#include <QPainter>
 #include <QApplication>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -17,6 +18,17 @@ using namespace nc;
 using F = Field;
 
 namespace {
+// For a row in the accent colour, where the usual icons are hard to see.
+QIcon white(const QString& name) {
+    QPixmap p = uiIcon(name).pixmap(QSize(48, 48));
+    QPainter paint(&p);
+    paint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    paint.fillRect(p.rect(), Qt::white);
+    paint.end();
+    QIcon out;
+    for (const auto state : {QIcon::On, QIcon::Off}) for (const auto mode : {QIcon::Normal, QIcon::Selected, QIcon::Active}) out.addPixmap(p, mode, state);
+    return out;
+}
 constexpr int kNumber = Qt::UserRole; // -1 heading, -2 new item, -3 new category
 constexpr int kCategory = Qt::UserRole + 1; // the name behind a heading, or the category of a row
 struct Wait {
@@ -187,6 +199,7 @@ void GroupPanel::refresh() {
         i->setIcon(1, uiIcon(g.visible ? "view" : "eye_off"));
         i->setData(1, Qt::AccessibleTextRole, g.visible ? tr("Shown") : tr("Hidden"));
         i->setToolTip(1, g.visible ? tr("Shown also while another workgroup is the current one. Click to hide it then.") : tr("Seen only while it is the current one. Click to show it always."));
+        if (g.number == s.activeGroup) i->setIcon(1, white(g.visible ? "view" : "eye_off"));
         if (g.number == s.activeGroup) for (int c = 0; c < 4; ++c) { i->setBackground(c, theme().accent); i->setForeground(c, Qt::white); }
         else if (!g.visible) for (int c = 0; c < 4; ++c) i->setForeground(c, theme().dim);
         if (std::ranges::find(keep, g.number) != keep.end()) i->setSelected(true);

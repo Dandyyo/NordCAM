@@ -157,6 +157,7 @@ void Viewer::init() {
     for (const auto part : {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) cube->Attributes()->DatumAspect()->TextAspect(part)->SetColor(rgb(225, 232, 238));
     cube->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_TriedronPers, Aspect_TOTP_RIGHT_UPPER, Graphic3d_Vec2i(80, 80)));
     context_->Display(cube, false);
+    cube_ = cube;
     band_ = new AIS_RubberBand(rgb(255, 255, 255), Aspect_TOL_DASH, 1.0);
     setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
 }
@@ -813,11 +814,11 @@ void Viewer::selectBodies(const std::vector<Uid>& uids) {
 }
 bool Viewer::saveImage(const QString& file, bool onWhite) {
     onWhite_ = onWhite;
-    if (onWhite) colourDimensions();
+    if (onWhite) { colourDimensions(); context_->Erase(cube_, false); }
     if (onWhite) { view_->SetBgGradientColors(rgb(255, 255, 255), rgb(255, 255, 255), Aspect_GFM_NONE); view_->SetBackgroundColor(rgb(255, 255, 255)); }
     view_->Redraw();
     const bool ok = view_->Dump(file.toUtf8().constData());
-    if (onWhite) { setSky(); onWhite_ = false; colourDimensions(); view_->Redraw(); }
+    if (onWhite) { setSky(); onWhite_ = false; colourDimensions(); context_->Display(cube_, false); view_->Redraw(); }
     return ok;
 }
 
