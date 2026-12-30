@@ -373,8 +373,8 @@ void Viewer::setCandidates(const std::vector<Element>& answers, const std::vecto
             for (std::size_t k = 0; k < ring.size(); ++k) { l.points.push_back(plane_.at(e.p + ring[k])); l.points.push_back(plane_.at(e.p + ring[(k + 1) % ring.size()])); }
             at = e.p + Point{e.radius * 0.707, e.radius * 0.707};
         } else if (e.kind == Kind::Line) {
-            const double far = std::max(200.0, length(e.p) * 4);
-            l.points = {plane_.at(e.p - e.dir() * far), plane_.at(e.p + e.dir() * far)};
+            const double reach = std::max(200.0, length(e.p) * 4);
+            l.points = {plane_.at(e.p - e.dir() * reach), plane_.at(e.p + e.dir() * reach)};
         } else {
             const double d = view_->Convert(7);
             l.points = {plane_.at(e.p + Point{-d, -d}), plane_.at(e.p + Point{d, d}), plane_.at(e.p + Point{-d, d}), plane_.at(e.p + Point{d, -d})};
@@ -689,8 +689,8 @@ std::optional<Point> Viewer::inPlane(QPoint px, bool snap, const cad::Plane& pla
     if (!snap) return p;
     const double reach = view_->Convert(10);
     const Point* best = nullptr;
-    double near = reach;
-    for (const Point& q : snaps_) if (const double e = distance(p, q); e < near) { near = e; best = &q; }
+    double closest = reach;
+    for (const Point& q : snaps_) if (const double e = distance(p, q); e < closest) { closest = e; best = &q; }
     if (best) return *best;
     if (grid_ > 0) p = {std::round(p.z / grid_) * grid_, std::round(p.x / grid_) * grid_};
     return p;
@@ -760,7 +760,10 @@ void Viewer::detect(QPoint p) {
     context_->MoveTo(p.x(), p.y(), view_, false);
     if (mode_ == PickMode::Edges || mode_ == PickMode::Points) return;
     int first = -1, i = 0;
-    for (context_->InitDetected(); context_->MoreDetected() && first < 0; context_->NextDetected(), ++i) if (geoIndex_.contains(context_->DetectedCurrentObject().get())) first = i;
+    for (context_->InitDetected(); context_->MoreDetected() && first < 0; context_->NextDetected(), ++i) {
+        const Handle(SelectMgr_EntityOwner) owner = context_->DetectedCurrentOwner();
+        if (const Handle(AIS_InteractiveObject) o = owner.IsNull() ? nullptr : Handle(AIS_InteractiveObject)::DownCast(owner->Selectable()); geoIndex_.contains(o.get())) first = i;
+    }
     for (; first > 0; --first) context_->HilightNextDetected(view_, false);
 }
 void Viewer::mousePressEvent(QMouseEvent* e) {

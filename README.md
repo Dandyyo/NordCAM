@@ -45,6 +45,17 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - **Sirklene** ved formen viser hvor verktøyet går. Klikk på den andre siden for å bytte mellom utvendig og innvendig; prosessene bytter da til et verktøy som passer. Sirkelen midt på setter sentrum av neseradien på selve formen (bare Kontur), så skjæret går en neseradius forbi den. En modell har bare én side.
 - **Inngang og utgang** settes hver for seg i Kontur, med radius, vinkel og linje. Buen tangerer formen. Radius 0 gir bare en linje i vinkelen. Uten hake finner programmet korteste frie vei. Skjærer de i formen, blir operasjonen merket rød.
 
+### Stikking
+
+**Stikkstål** er ett valg i verktøydialogen. Der velger du om stålet stikker **utvendig**, på **plan** eller **innvendig**. I prosessen **Spor** velger du siden under Innkjøring, og programmet tar et stikkstål som passer.
+
+- **Plan**: skriv minste og største diameter for første stikk, slik de står i katalogen. Operasjonen blir merket rød når første stikk i fullt materiale ligger utenfor. Med 0 kontrolleres det ikke.
+- **Målt hjørne** er hjørnet som er målt inn på maskinen. Det er merket med en ring i bildet.
+- **Grovstikking**: stikk fra én side, fra midten og utover, annethvert stikk med ribbene etterpå, lag for lag, eller stikk og drei sidelengs i hvert lag. De tre første kan ha sponbryting med kort tilbaketrekk eller helt ut.
+- **Finkjøring**: fra begge vegger mot midten, alt i ett kutt, eller ett hjørne først og så resten. Med **Ingen, bare finkjøring** kan et annet stål ta finkjøringen i en egen prosess.
+- På plan starter kjøringen på største diameter. **Start ved** snur retningen.
+- Marker sporet på modellen eller i geometrien. Er bare sporet tegnet, blir materialet ved siden av stående.
+
 ### Prosessgrupper
 
 En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosesslisten, dobbeltklikk på en tom plass og velg **Lagre prosesslisten som gruppe…**. Gruppen ligger siden under typene i det samme vinduet, i alle deler. Verktøy som mangler, blir lagt til. Høyreklikk på en gruppe for å erstatte, gi nytt navn eller slette. **Mappe…** velger hvor gruppene ligger.
@@ -114,6 +125,7 @@ Windows bruker vcpkg og `--preset windows`. **Det er ikke prøvd ennå.**
 - Holderen kontrolleres i dreieplanet mot emnet slik det er i øyeblikket, med målene i verktøydialogen. Målene som fylles inn av seg selv, er typiske standardmål; sjekk dem mot holderen. Verktøy uten mål kontrolleres ikke, og det står da i simuleringen.
 - Chuck og bakker kontrolleres mot skjæret og holderen når de er slått på i dokumentet, som om bakkene roterer. Målene på chuck og bakker er typiske; segmentbakkene er anslått. Fresehodet og kjøringen til og fra verktøyskift kontrolleres ikke.
 - Overføringen skjer med begge spindlene i ro. Overføring med roterende, synkroniserte spindler og avstikk med delen i begge chuckene er ikke laget. Den er ikke prøvd på maskinen.
+- Stikking er ikke prøvd på maskinen. Hvert lag i «lag for lag» og «drei sidelengs» har samme dybde, så på skrå vegger står det igjen trapper som finkjøringen tar. Undersnitt i spor støttes ikke.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
 - Fresing er ikke laget ennå. Det er heller ikke tommer, flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.

@@ -136,7 +136,7 @@ Finnes i alle blokkene.
 | `sequence` | Løpenummer for verktøyskift, brukes etter N |
 | `process` | `rough`, `contour`, `groove`, `thread`, `drill`, `cutoff`, `code` eller `transfer` |
 | `title` | Navnet på prosessen fra `titles` |
-| `approach` | `outside`, `inside` eller `face` |
+| `approach` | `outside`, `inside` eller `face`. Stikking på plan er `groove` med `face`. |
 | `comment` | Kommentaren til operasjonen, tom når kommentarer er slått av under Innstillinger |
 | `code` | Teksten i «Legg til G-kode» |
 | `text_before` `text_after` | Egne linjer før og etter operasjonen. NordCAM skriver dem selv. |
@@ -229,6 +229,19 @@ En funksjon kan gå gjennom `moves`. Hver bevegelse har:
 | `move.i` `move.k` | Fra start av buen til sentrum, som radius |
 
 En kontur med egen inngang eller utgang begynner eller slutter med en linje og en bue. De kommer som vanlige `feed`- og `arc`-bevegelser, så posten trenger ikke noe eget for dem.
+
+### Stikking
+
+Alle strategiene for stikking, utvendig, innvendig og på plan, kommer som vanlige `rapid`-, `feed`- og `arc`-bevegelser. Posten skriver dem med G0, G1, G2 og G3. Den bruker ikke G74 og G75, for de er ikke kontrollert mot maskinen. Sponbryting er skrevet ut steg for steg, og `move.f` har egen mating der stikket går i fullt materiale.
+
+X og Z gjelder for hjørnet som er valgt under **Målt hjørne** i verktøyet:
+
+| Stikkstål | Vanlig | Det andre valget |
+|---|---|---|
+| Utvendig og innvendig | Hjørnet nærmest chucken | Hjørnet lengst fra chucken |
+| Plan | Hjørnet nærmest senter | Hjørnet lengst fra senter |
+
+Valget må stemme med hjørnet som er målt inn på maskinen. Er det feil, blir sporet flyttet en skjærbredde. **Koden for stikking er ikke prøvd på maskinen. Tørrkjør den først.**
 
 ## Blokker som funksjoner
 
