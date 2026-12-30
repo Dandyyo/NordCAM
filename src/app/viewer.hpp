@@ -24,6 +24,7 @@ public:
     QPaintEngine* paintEngine() const override { return nullptr; }
 
     void show(const State& s);
+    [[nodiscard]] std::size_t shownPaths() const { return paths_.size(); }
     void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
     // Stocks and chucks are each seen from their own spindle. `length` tells where the second one is: a point there is at Z = -(z + length).
     void showStock(const std::array<nc::Region, 2>& stocks, const std::array<std::vector<nc::ThreadCut>, 2>& threads, double length, bool section, bool translucent);
