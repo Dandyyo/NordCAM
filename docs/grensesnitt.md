@@ -10,6 +10,7 @@ Alt utseende ligger på ett sted. Skal noe se annerledes ut, endres det der, ikk
 | Vanlige ikoner | `resources/icons/`, fra Tabler Icons |
 | Egne ikoner for geometri og bearbeiding | tegnespråket øverst i `uiIcon()` i `src/app/icons.cpp` |
 | Skrift | `resources/fonts/`: Inter i vinduet, JetBrains Mono i NC-kode og koordinater |
+| Logoen | `resources/logo/` |
 | Fliser, paletter og papirkurv | `src/app/palette.cpp` |
 
 ## Farger
@@ -36,6 +37,17 @@ Arbeidsområdet er mørkt i begge temaene, fordi fargene på geometri og baner e
 3. Gi den et navn i listen `files` i `uiIcon()`, og bruk `uiIcon("navn")`.
 
 Ikonene tegnes på nytt i hver størrelse, så de er skarpe på alle skjermer. De får farge fra temaet, og `accent` når knappen er på. Ikoner for geometri og bearbeiding tegnes med tegnespråket, der store bokstaver er det som lages og små er det som var der fra før.
+
+## Logoen
+
+En N der skråstreken er et 35° vendeskjær som også er en kompassnål mot nord. Fargene er gull `#f5b921`, lyst stål `#e3e8ed` og den mørke flaten bak.
+
+| Fil | Bruk |
+|---|---|
+| `nordcam.svg` | vinduet, fra 32 piksler |
+| `nordcam-small.svg` | 16 og 24 piksler, uten hull og skygge |
+| `nordcam.ico` | programfilen på Windows, 16 til 256 piksler. Lages på nytt fra SVG-ene når de endres. |
+| `nordcam-text-dark.svg`, `nordcam-text-light.svg` | README, på mørk og lys bakgrunn. Teksten er Inter, gjort om til former. |
 
 ## Se på resultatet
 
