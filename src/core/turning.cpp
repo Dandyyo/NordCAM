@@ -412,6 +412,19 @@ private:
         return {};
     }
 
+    // Feeds down to a point that lies in the stock, the shortest way from outside it.
+    void sink(Point start, const Region& solid) {
+        for (double k = 0; k < 500; k += 0.5)
+            for (const Point d : {Point{1, 0}, Point{0, 1}}) {
+                const Point p = start + d * k;
+                if (strictlyInside(solid, p) || !free(p, p + d * op_.clearance, solid)) continue;
+                const Point from = p + d * op_.clearance;
+                rapid(d.x > 0 ? Point{from.z, safe_.x} : Point{safe_.z, safe_.x});
+                rapid(d.x > 0 ? from : Point{safe_.z, from.x});
+                if (d.x > 0 || free({safe_.z, from.x}, from, solid)) { rapid(from); feed(start); return; }
+            }
+        lead(start, solid);
+    }
     // Entry, cut and exit. `solid` is what an entry of its own has to stay clear of, `part` what must not be cut.
     void runAlong(Profile cut, const Region& solid, const Region& part) {
         // With an entry of its own the cut starts on its first line, not on the way around the corner before it.
@@ -431,7 +444,8 @@ private:
             return std::ranges::any_of(toPolyline(p, 0.005), [&](Point q) { return strictlyInside(inner, q); });
         };
         rapid(safe_);
-        if (in.empty()) lead(cut.front().a, solid);
+        if (in.empty() && part.empty()) sink(cut.front().a, solid);
+        else if (in.empty()) lead(cut.front().a, solid);
         else {
             const Region all = unite(part, sweep(stock_, circle(r_)));
             const Point p = in.front().a;

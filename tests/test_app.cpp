@@ -779,6 +779,7 @@ private slots:
         w->waitForPaths();
         const auto& r = w->results().back();
         QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str());
         QCOMPARE(r.path.notes.size(), 1u);
         const Tool t = doc.state().tools[1];
         int on = 0;
