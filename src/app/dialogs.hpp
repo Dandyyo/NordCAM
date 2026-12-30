@@ -44,7 +44,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
 Sheet<std::array<nc::Chucking, 2>> chuckEditor(const std::array<nc::Chucking, 2>& c, const nc::Machine& machine, const StockOf& stock);
 QString jawName(nc::JawKind k);
 
-struct Material { QString name; double rough, finish, thread, drill, feed; }; // suggested m/min and mm/rev
+struct Material { QString name; double rough, finish, thread, drill, feed, density; }; // suggested m/min and mm/rev, and g/cm³
 const std::vector<Material>& materials();
 void suggest(nc::Operation& op, int material);
 

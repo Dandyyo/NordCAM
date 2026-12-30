@@ -32,6 +32,7 @@ struct Machine {
     int spindles{2};
     double spindleDistance{1500};      // between the spindle noses, with the second spindle in its home position
     std::vector<ChuckType> chucks;
+    double toolChange{10};             // seconds, for the total time; a guess until it is measured
     [[nodiscard]] const ChuckType* chuck(const std::string& id) const;
     [[nodiscard]] const ChuckType* standardChuck(int spindle) const; // the first one that fits
     friend bool operator==(const Machine&, const Machine&) = default;

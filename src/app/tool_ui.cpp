@@ -145,7 +145,12 @@ protected:
             QPainterPath all;
             for (const Polyline& s : shapes) { QPolygonF poly; for (const Point q : s) poly << at(q); QPainterPath one; one.addPolygon(poly); one.closeSubpath(); all = all.united(one); }
             p.drawPath(all);
-            if (t.groove()) { p.setPen(QPen(theme().error, 2)); p.setBrush(Qt::NoBrush); p.drawEllipse(at(tip), 5, 5); } // the corner that is measured
+            if (t.crossing && !t.groove() && !t.threading() && t.kind != ToolKind::Drill) { // the two lines the tool is measured along
+                p.setPen(QPen(theme().error, 1.2, Qt::DashLine));
+                p.drawLine(at({-wide, tip.x}), at({wide, tip.x}));
+                p.drawLine(at({tip.z, -wide}), at({tip.z, wide}));
+            }
+            if (!t.threading() && t.kind != ToolKind::Drill) { p.setPen(QPen(theme().error, 2)); p.setBrush(Qt::NoBrush); p.drawEllipse(at(tip), 5, 5); } // the corner that is measured
             if (holder && !t.groove() && t.kind != ToolKind::Drill) { p.setBrush(steel); const QRectF c = all.boundingRect(); const double r = t.inscribed * 0.2 * k; Point middle{}; double n = 0; for (const Point q : shapes.back()) { middle = middle + q; ++n; } Q_UNUSED(c); p.drawEllipse(at(middle * (1 / n)), r, r); }
             p.restore();
         };
@@ -273,6 +278,11 @@ Sheet<Tool> toolEditor(const Tool& first) {
     cell(measures, 2, 0, Text::tr("Thickness"), thickness);
     cell(measures, 2, 1, Text::tr("Insert angle"), tip);
     cell(measures, 3, 1, Text::tr("Cutting edge length / reach"), edge);
+    auto* crossing = new QComboBox;
+    crossing->setObjectName("crossing");
+    crossing->addItems({Text::tr("The nose"), Text::tr("Where the lines cross")});
+    crossing->setToolTip(Text::tr("What the tool offset on the machine is measured to. The nose: X and Z both touch the nose radius. Where the lines cross: the outermost points in X and in Z, also when they are not on the nose. That point lies outside the insert, and it is what a touch probe finds when the tool is held at an angle. It is marked in the picture."));
+    cell(measures, 3, 0, Text::tr("Measured to"), crossing);
     measures->setColumnStretch(1, 1);
     measures->setColumnStretch(3, 1);
     tl->addLayout(measures);
@@ -416,7 +426,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     const auto typing = std::make_shared<bool>(false); // leave the code field alone while it is typed in
     const auto show = [=] {
         const Tool& t = *cur;
-        const QList<QObject*> fields{code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount};
+        const QList<QObject*> fields{code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, crossing, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount};
         std::vector<QSignalBlocker> quiet;
         for (QObject* o : fields) quiet.emplace_back(o);
         kinds->button(static_cast<int>(t.groove() ? ToolKind::Groove : t.kind))->setChecked(true);
@@ -424,6 +434,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
         measured->setItemText(0, t.facing() ? Text::tr("Nearest the centre") : Text::tr("Nearest the chuck"));
         measured->setItemText(1, t.facing() ? Text::tr("Farthest from the centre") : Text::tr("Farthest from the chuck"));
         measured->setCurrentIndex(t.otherCorner);
+        crossing->setCurrentIndex(t.crossing);
         faceMin->setValue(t.faceMin); faceMax->setValue(t.faceMax);
         gf->setRowVisible(faceMin, t.facing()); gf->setRowVisible(faceMax, t.facing());
         pages->setCurrentIndex(family(t));
@@ -494,6 +505,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     QObject::connect(kinds, &QButtonGroup::idClicked, w, [=](int id) { if (id != static_cast<int>(ToolKind::Groove) || !cur->groove()) setKind(*cur, static_cast<ToolKind>(id)); show(); });
     QObject::connect(sides, &QButtonGroup::idClicked, w, [=](int id) { setKind(*cur, static_cast<ToolKind>(id)); show(); });
     QObject::connect(measured, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.otherCorner = i == 1; }); });
+    QObject::connect(crossing, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.crossing = i == 1; }); });
     const auto typed = [=](const QString& text) {
         Tool t = *cur;
         if (!applyInsertCode(t, text.toStdString())) {

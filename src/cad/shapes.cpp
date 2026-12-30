@@ -812,6 +812,27 @@ double volume(const TopoDS_Shape& s) {
     BRepGProp::VolumeProperties(s, g);
     return g.Mass();
 }
+Physical physical(const TopoDS_Shape& s) {
+    Physical p;
+    TopTools_IndexedMapOfShape faces, edges, solids;
+    TopExp::MapShapes(s, TopAbs_FACE, faces);
+    TopExp::MapShapes(s, TopAbs_EDGE, edges);
+    TopExp::MapShapes(s, TopAbs_SOLID, solids);
+    p.faces = faces.Extent();
+    p.edges = edges.Extent();
+    p.solid = solids.Extent() > 0;
+    GProp_GProps area, volume;
+    BRepGProp::SurfaceProperties(s, area);
+    p.area = area.Mass();
+    p.centre = area.CentreOfMass().XYZ();
+    if (p.solid) {
+        BRepGProp::VolumeProperties(s, volume);
+        p.volume = std::abs(volume.Mass());
+        if (p.volume > 1e-9) p.centre = volume.CentreOfMass().XYZ();
+    }
+    return p;
+}
+bool sound(const TopoDS_Shape& s) { return BRepCheck_Analyzer(s).IsValid(); }
 
 std::string toText(const TopoDS_Shape& s) {
     std::ostringstream out;

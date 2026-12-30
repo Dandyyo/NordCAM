@@ -33,6 +33,7 @@ struct Simulation {
     std::vector<std::string> problems;
     double removed{0};            // mm3
     double cuttingTime{0};        // minutes, without tool changes
+    double rapidTime{0};          // the part of it that is rapid moves
 };
 
 // `from` and `to` choose the moves for playback; a fraction stops inside a move.
@@ -52,7 +53,7 @@ struct OperationResult {
     Threads threadsBefore, threadsAfter;
     std::vector<std::string> problems;
     std::string error;
-    double cuttingTime{0};
+    double cuttingTime{0}, rapidTime{0};
     // Both chucks as they are during the operation, each seen from its own spindle. A chuck without a part is at its spindle nose.
     std::array<Held, 2> held;
     // What is on each spindle after the operation, seen from there, and the length of the finished part. Empty = nothing.

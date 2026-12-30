@@ -114,7 +114,6 @@
     QT_TRANSLATE_NOOP("Core", "This tool cannot be used for this process."),
     QT_TRANSLATE_NOOP("Core", "Threading needs a threading tool."),
     QT_TRANSLATE_NOOP("Core", "Tool number must be between 1 and 999."),
-    QT_TRANSLATE_NOOP("Core", "A closed shape has no end to go past."),
     QT_TRANSLATE_NOOP("Core", "The number is longer than the line or arc the marker is on."),
     QT_TRANSLATE_NOOP("Core", "The start point has to stay in front of the end point."),
     QT_TRANSLATE_NOOP("Core", "The nose centre follows the shape, so the tool cuts its nose radius past it."),

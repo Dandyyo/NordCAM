@@ -106,15 +106,22 @@ TEST(Chuck, OwnPlacesAndSegments) {
     c.jaws = JawKind::Segment;
     c.fitJaws(304);
     c.count = 6;
-    c.topRadius = 5;
     h = hold(c, j.machine.chuck("12"), j.work.stock);
     EXPECT_DOUBLE_EQ(h.jaws[0].left, 30);
     EXPECT_DOUBLE_EQ(h.jaws[0].right, 30);
     EXPECT_NEAR(bounds(h.jaw(h.jaws[0], true))->xMax, 152, 1e-6);
-    // The edge at the front is rounded.
-    const auto front = bounds(intersect(h.jaw(h.jaws[0], true), rectangle({h.front - 0.01, h.front, 0, 1000})));
-    ASSERT_TRUE(front);
-    EXPECT_NEAR(front->xMax, 147, 0.5);
+    // The outer end is flat, or round so that its corners reach less far out; the inner end follows the work.
+    c = {};
+    c.on = true;
+    c.jawWidth = 60;
+    const auto reach = [&](double radius) { c.endRadius = radius; h = hold(c, j.machine.chuck("12"), j.work.stock); return bounds(h.jaw(h.jaws[0], true))->xMax; };
+    const double flat = reach(0), outer = h.jaws[0].outer;
+    EXPECT_NEAR(flat, std::hypot(outer, 30), 1e-6);
+    EXPECT_NEAR(reach(outer), outer, 1e-6); // round the spindle
+    EXPECT_NEAR(bounds(h.jaw(h.jaws[0], false))->xMax, outer, 1e-6);
+    EXPECT_NEAR(reach(5), outer, 1e-6);     // not rounder than half round
+    for (const Point p : h.across(h.jaws[0], h.jaws[0].grip)) EXPECT_GE(length(p), h.jaws[0].grip - 1e-6);
+    EXPECT_NEAR(length(h.across(h.jaws[0], h.jaws[0].grip)[6]), h.jaws[0].grip, 1e-6);
 }
 TEST(Chuck, ToolInTheJawsIsReported) {
     const std::string insert = "The tool hits the chuck or the jaws.", holder = "The tool holder hits the chuck or the jaws.";

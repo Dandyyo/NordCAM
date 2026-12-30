@@ -82,7 +82,9 @@ public:
                 path.arcTo(square(j.grip), 90 - a, -sweep);
                 path.closeSubpath();
                 p.drawPath(path);
-            } else p.drawRect(QRectF(-h.jawWidth / 2 * k, -j.outer * k, h.jawWidth * k, (j.outer - j.inner) * k));
+            } else { // what is behind the step is seen under the step
+                for (const double inner : {j.inner, j.grip}) { QPolygonF q; for (const Point c : h.across(j, inner)) q << QPointF(c.z * k, -c.x * k); p.setBrush(inner == j.inner ? jaw.darker(118) : jaw); p.drawPolygon(q); }
+            }
             p.setPen(Qt::black);
             p.drawText(QRectF(-12, -j.outer * k + 1, 24, 14), Qt::AlignCenter, QString::number(++n));
             p.restore();
@@ -210,13 +212,15 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         auto* angle = box("angle", -360, 360, QStringLiteral("°"));
         angle->setToolTip(Text::tr("From X+ when C is at 0"));
         plain(two, Text::tr("Angle of the first jaw"), angle, &Chucking::angle);
-        auto* length = box("jawLength", 5, 1000), *width = box("jawWidth", 2, 1000), *height = box("jawHeight", 2, 1000), *outside = box("segmentDiameter", 20, 2000), *gap = box("segmentGap", 0, 100), *top = box("topRadius", 0, 200);
+        auto* length = box("jawLength", 5, 1000), *width = box("jawWidth", 2, 1000), *height = box("jawHeight", 2, 1000), *outside = box("segmentDiameter", 20, 2000), *gap = box("segmentGap", 0, 100), *top = box("endRadius", 0, 1000);
         plain(two, Text::tr("Jaw length, along the radius"), length, &Chucking::jawLength, true);
         plain(two, Text::tr("Jaw width"), width, &Chucking::jawWidth, true);
         plain(two, Text::tr("Jaw height, from the chuck"), height, &Chucking::jawHeight, true);
         plain(two, Text::tr("Outside diameter of the segments"), outside, &Chucking::segmentDiameter);
         plain(two, Text::tr("Gap between the segments"), gap, &Chucking::segmentGap);
-        plain(two, Text::tr("Radius at the front edges"), top, &Chucking::topRadius);
+        top->setSpecialValueText(Text::tr("Flat"));
+        top->setToolTip(Text::tr("The end of the jaw that is farthest from the work, seen along the spindle. With the same radius as the chuck it follows the outside of the chuck. It decides how far out the corners reach when the jaws turn."));
+        plain(two, Text::tr("Radius of the outer end of the jaws"), top, &Chucking::endRadius);
         auto* each = new QCheckBox(Text::tr("Place each jaw by itself"));
         each->setObjectName("each");
         QObject::connect(each, &QCheckBox::toggled, page, [=](bool v) { change([&](Chucking& c) { c.each = v; }); });
@@ -259,9 +263,9 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             grip->setValue(c.grip);
             front(c, h); diameter(c, h); inner(c, h);
             count->setValue(c.count); angle->setValue(c.angle); length->setValue(c.jawLength); width->setValue(c.jawWidth); height->setValue(c.jawHeight);
-            outside->setValue(c.segmentDiameter); gap->setValue(c.segmentGap); top->setValue(c.topRadius); each->setChecked(c.each);
+            outside->setValue(c.segmentDiameter); gap->setValue(c.segmentGap); top->setValue(c.endRadius); each->setChecked(c.each);
             const bool segments = c.jaws == JawKind::Segment;
-            for (QWidget* x : {length, width}) two->setRowVisible(x, !segments);
+            for (QWidget* x : {length, width, top}) two->setRowVisible(x, !segments);
             for (QWidget* x : {outside, gap}) two->setRowVisible(x, segments);
             two->setRowVisible(table, c.each);
             table->setRowCount(c.count);

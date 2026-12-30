@@ -132,9 +132,9 @@ QString toolKindName(ToolKind k) {
 // Cautious starting values for coated carbide; the insert maker's table wins.
 const std::vector<Material>& materials() {
     static std::vector<Material> m;
-    m = {{Text::tr("Unalloyed steel"), 220, 260, 120, 90, 0.3}, {Text::tr("Alloyed steel"), 180, 220, 100, 75, 0.3}, {Text::tr("Tool steel"), 130, 160, 70, 55, 0.25},
-         {Text::tr("Stainless steel"), 130, 160, 80, 55, 0.25}, {Text::tr("Cast iron"), 180, 220, 100, 85, 0.3}, {Text::tr("Aluminium"), 500, 700, 200, 200, 0.3},
-         {Text::tr("Brass and bronze"), 250, 320, 150, 120, 0.25}, {Text::tr("Titanium"), 50, 65, 35, 30, 0.2}, {Text::tr("Heat-resistant alloy"), 35, 45, 25, 20, 0.2}, {Text::tr("Plastic"), 300, 400, 150, 120, 0.25}};
+    m = {{Text::tr("Unalloyed steel"), 220, 260, 120, 90, 0.3, 7.85}, {Text::tr("Alloyed steel"), 180, 220, 100, 75, 0.3, 7.85}, {Text::tr("Tool steel"), 130, 160, 70, 55, 0.25, 7.8},
+         {Text::tr("Stainless steel"), 130, 160, 80, 55, 0.25, 7.9}, {Text::tr("Cast iron"), 180, 220, 100, 85, 0.3, 7.2}, {Text::tr("Aluminium"), 500, 700, 200, 200, 0.3, 2.7},
+         {Text::tr("Brass and bronze"), 250, 320, 150, 120, 0.25, 8.5}, {Text::tr("Titanium"), 50, 65, 35, 30, 0.2, 4.43}, {Text::tr("Heat-resistant alloy"), 35, 45, 25, 20, 0.2, 8.2}, {Text::tr("Plastic"), 300, 400, 150, 120, 0.25, 1.2}};
     return m;
 }
 void suggest(Operation& op, int material) {
@@ -472,6 +472,12 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     if (shaped) { g1->addRow(Text::tr("Finish stock"), stock); g1->addRow(Text::tr("X stock (diameter)"), xs); g1->addRow(Text::tr("Z stock"), zs); }
     auto* on = check(Text::tr("Nose centre on the shape, no offset"), op.onLine);
     on->setObjectName("onLine");
+    auto* turn = new QComboBox;
+    turn->setObjectName("reverse");
+    turn->addItems({Text::tr("From the start of the shape"), Text::tr("From the end of the shape")});
+    turn->setCurrentIndex(op.reverse);
+    turn->setToolTip(Text::tr("The blue arrow at the shape shows it, and a click on the other arrow changes it. The insert must be able to cut in that direction."));
+    if (op.process == Process::Rough || op.process == Process::Contour) g1->addRow(Text::tr("Direction"), turn);
     if (op.process == Process::Contour) {
         g1->addRow(on);
         const auto offset = [=] { for (auto* f : {stock, xs, zs}) f->setDisabled(on->isChecked()); };
@@ -741,6 +747,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.depthOfCut = depth->value(); n.finishStock = stock->value(); n.xStock = xs->value() / 2; n.zStock = zs->value();
         n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
         n.onLine = on->isChecked();
+        if (const bool back = turn->currentIndex() == 1; op.process != Process::Groove && back != op.reverse) n.reverse = n.grooveReverse = back;
         for (std::size_t i = 0; i < leads.size(); ++i) (i ? n.exit : n.entry) = Lead{leads[i].on->isChecked(), leads[i].radius->value(), leads[i].angle->value(), leads[i].length->value()};
         if (op.process == Process::Groove) {
             n.grooveRough = static_cast<GrooveRough>(grooveRough->currentIndex());
@@ -794,6 +801,10 @@ Sheet<Machine> machineEditor(const Machine& m) {
     QObject::connect(spindles, &QComboBox::currentIndexChanged, between, [between](int i) { between->setEnabled(i > 0); });
     form->addRow(Text::tr("Spindles"), spindles);
     form->addRow(Text::tr("Between the spindle noses, second spindle at home"), between);
+    auto* change = number(m.toolChange, 0, 600, " s", 1);
+    change->setObjectName("toolChange");
+    change->setToolTip(Text::tr("Only used for the total time of the operations. Measure it on the machine; 10 s is a guess."));
+    form->addRow(Text::tr("Time for a tool change"), change);
     auto* tabs = new QTabWidget;
     all->addWidget(tabs);
     auto* chuckTab = new QWidget;
@@ -890,6 +901,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
         Machine n{name->text().trimmed().toStdString(), off->text().trimmed().toUpper().toStdString(), {}, 2, 1500, {}};
         n.spindles = spindles->currentIndex() + 1;
         n.spindleDistance = between->value();
+        n.toolChange = change->value();
         for (int r = 0; r < chucks->rowCount(); ++r) {
             const auto value = [&](int c) { return std::clamp(chucks->item(r, c)->text().trimmed().replace(',', '.').toDouble(), 0.0, 5000.0); };
             const auto ticked = [&](int c) { return chucks->item(r, c)->checkState() == Qt::Checked; };

@@ -91,6 +91,7 @@ struct Operation {
     Point markerA, markerB;     // machining markers on that geometry
     double beyondA{0}, beyondB{0}; // how far the cut goes past them, outside the shape
     bool onLine{false};         // the nose centre follows the shape itself, without an offset to either side
+    bool reverse{false};        // the cut runs from the end of the shape to its start; a grooving insert has grooveReverse
     Profile line;               // that line, in the frame of the spindle
     bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
     // List and output

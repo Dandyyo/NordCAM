@@ -20,6 +20,10 @@ struct Tool {
     double width{3.0};          // grooving width
     // The corner that is measured: the one towards the chuck, or towards the centre for a face groove. Otherwise the other one.
     bool otherCorner{false};
+    // Turning: measured to where the measuring lines in X and Z cross, not to the nose. They are the same point unless
+    // another part of the insert reaches further than the nose, as it does when the tool is held at an angle.
+    bool crossing{false};
+    bool inch{false};           // its measures are shown in inches; they are always kept in millimetres
     double faceMin{0}, faceMax{0}; // outer diameter of the first cut a face grooving blade has room for; 0 = not known
     double diameter{20.0};      // drills
     double pointAngle{140.0};   // drills

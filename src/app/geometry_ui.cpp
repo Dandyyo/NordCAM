@@ -70,6 +70,7 @@ void FormPalette::show(const Form& f, const QString& h, const QString& v, double
         auto* w = new QWidget;
         auto* l = new QHBoxLayout(w);
         l->setContentsMargins(0, 0, 0, 0);
+        r.h->setAccessibleName(p + " " + h); r.v->setAccessibleName(p + " " + v);
         l->addWidget(new QLabel(h)); l->addWidget(r.h); l->addWidget(new QLabel(v)); l->addWidget(r.v);
         left->addRow(r.typed, w);
         connect(r.typed, &QToolButton::toggled, this, [r](bool on) { r.h->setEnabled(on); r.v->setEnabled(on); });
@@ -575,7 +576,7 @@ void GeometryUi::show(const QString& tool, Form f) { form_->setProperty("tool", 
 
 void GeometryUi::build() {
     using F = Field;
-    auto* row = new QHBoxLayout;
+    std::vector<QWidget*> all;
     const std::vector<std::array<QString, 3>> buttons{
         {"point", tr("Point"), tr("Points by coordinates, angle, pattern or mouse. With two features selected: the point where they meet, and they are connected.")},
         {"line", tr("Line"), tr("Lines have no end until they are connected. With two points selected: the line through them. With circles selected: the tangent line.")},
@@ -592,12 +593,12 @@ void GeometryUi::build() {
         b->setObjectName(name);
         connect(b, &QToolButton::clicked, this, [this, i] { smart(i + 1); });
         tools_[name] = [this, i] { smart(i + 1); };
-        row->addWidget(b);
+        all.push_back(b);
         auto* key = new QShortcut(QKeySequence(Qt::Key_1 + i), owner_);
         key->setContext(Qt::ApplicationShortcut);
         connect(key, &QShortcut::activated, this, [this, i] { if (main_->isVisible() && !qobject_cast<QLineEdit*>(QApplication::focusWidget()) && !QApplication::activeModalWidget()) smart(i + 1); });
     }
-    main_->body()->addLayout(row);
+    main_->body()->addLayout(sections({{tr("Draw"), {all[0], all[1], all[2], all[3], all[4]}}, {tr("Corners and ends"), {all[5], all[7]}}, {tr("From a model or a table"), {all[6], all[8]}}}, 9, 3));
     const QString deg = tr("Angle"), rad = tr("Radius"), noCircle = tr("Select a circle first."), noLine = tr("Select a line first.");
 
     sub("point", tr("Point"), {
@@ -945,23 +946,21 @@ void GeometryUi::build() {
         {"g_outline", tr("Outline"), tr("The outside of the model, seen straight at the coordinate system."), [this] { take(Take::Outline); }},
     });
 
-    auto* grid = new QGridLayout;
-    grid->setSpacing(2);
     const std::vector<std::tuple<QString, QString, DimKind>> kinds{
         {"dim_text", tr("Text"), DimKind::Text}, {"dim_aligned", tr("Along the points"), DimKind::Aligned}, {"dim_h", tr("Horizontal"), DimKind::Horizontal}, {"dim_v", tr("Vertical"), DimKind::Vertical},
         {"dim_oh", tr("Horizontal from the origin"), DimKind::FromOriginH}, {"dim_ov", tr("Vertical from the origin"), DimKind::FromOriginV}, {"dim_point", tr("Coordinates of a point"), DimKind::Point}, {"dim_angle", tr("Angle between lines"), DimKind::Angle},
         {"dim_radius", tr("Radius"), DimKind::Radius}, {"dim_diameter", tr("Diameter"), DimKind::Diameter}, {"dim_ah", tr("Angle to the horizontal axis"), DimKind::AngleToH}, {"dim_av", tr("Angle to the vertical axis"), DimKind::AngleToV}};
-    int i = 0;
+    std::map<QString, QWidget*> made;
     for (const auto& [name, label, kind] : kinds) {
         auto* b = iconButton(uiIcon(name), label, tr("Click the function and then what to measure, or select first. Drag the text to move it, or onto the trash to delete it."));
         b->setCheckable(true);
         dimButtons_[kind] = b;
         connect(b, &QToolButton::clicked, this, [this, b, kind] { b->setChecked(false); addDimension(kind); });
         tools_[name] = [this, kind] { addDimension(kind); };
-        grid->addWidget(b, i / 6, i % 6);
-        ++i;
+        made[name] = b;
     }
-    dims_->body()->addLayout(grid);
+    dims_->body()->addLayout(sections({{tr("Between points"), {made["dim_h"], made["dim_v"], made["dim_aligned"]}}, {tr("From the origin"), {made["dim_oh"], made["dim_ov"], made["dim_point"]}},
+                                       {tr("Circles and text"), {made["dim_radius"], made["dim_diameter"], made["dim_text"]}}, {tr("Angles"), {made["dim_angle"], made["dim_ah"], made["dim_av"]}}}, 3, 2));
     auto* many = new QCheckBox(tr("From point to point through the whole selection"));
     connect(many, &QCheckBox::toggled, this, [this](bool on) { manyDims_ = on; });
     dims_->body()->addWidget(many);

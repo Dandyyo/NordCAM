@@ -14,7 +14,11 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <TopExp_Explorer.hxx>
+#include <QMenuBar>
+#include <QScrollBar>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
@@ -769,6 +773,50 @@ private slots:
         double low = 1e9;
         for (const Move& m : w->results().back().path.moves) low = std::min(low, m.to.x);
         QVERIFY2(w->results().back().error.empty() && low < -0.9, qPrintable(QString::number(low)));
+    }
+    // Squares go to other lines, circles to exact points, and the arrows turn the cut.
+    void markersAreEasyToMove() {
+        draw({line(0, 36, -2, 40), line(-2, 40, -30, 40), line(-30, 40, -40, 60), line(-40, 60, -60, 60)});
+        doc.edit("processes", [](State& s) {
+            s.setup.stockDiameter = 70; s.setup.partLength = 60;
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Contour; a.op.toolId = 1;
+            s.processes = {a};
+        });
+        Viewer* v = w->viewer();
+        v->lookAt(doc.state().plane());
+        v->select(doc.state().sketch.connected(1).features);
+        QTest::qWait(50);
+        shot("banevelger");
+        const auto drag = [&](QPoint from, QPoint to) { QTest::mousePress(v, Qt::LeftButton, {}, from); QTest::mouseMove(v, (from + to) / 2); QTest::mouseMove(v, to); QTest::mouseRelease(v, Qt::LeftButton, {}, to); QTest::qWait(50); };
+        const auto at = [&](Point p) { return v->onScreen(gp_Pnt(p.x, 0, p.z)); };
+        drag(v->markerHandle(true, MarkerGrip::Square), at({-16, 20.2}));
+        QVERIFY2(distance(w->markers()->b, {-30, 20}) < 1e-6, qPrintable(QString::number(w->markers()->b.z)));
+        const QPoint c = v->markerHandle(true, MarkerGrip::Circle), tenth = at({-20, 20}) - at({-30, 20});
+        drag(c, c + tenth);
+        QVERIFY2(std::abs(w->markers()->b.z + 20) < 0.5 && w->markers()->b.x == 20, qPrintable(QString::number(w->markers()->b.z)));
+        const QPoint e = v->markerHandle(true, MarkerGrip::Circle);
+        drag(e, e - tenth * 1.5); // out past the end of its line, though the shape goes another way there
+        QVERIFY2(std::abs(w->markers()->beyondB - 5) < 0.7, qPrintable(QString::number(w->markers()->beyondB)));
+        drag(v->markerHandle(true, MarkerGrip::Square), at({-50, 30.2}));
+        QVERIFY(distance(w->markers()->b, {-60, 30}) < 1e-6 && w->markers()->beyondB == 0);
+        QVERIFY(v->otherArrow() && !v->markerHint(*v->otherArrow()).isEmpty());
+        QTest::mouseClick(v, Qt::LeftButton, {}, *v->otherArrow());
+        QTest::qWait(50);
+        QVERIFY(doc.state().processes[0].op.reverse);
+        QVERIFY(w->markers());
+        shot("banevelger_andre_veien");
+        w->openProcess(1);
+        QCOMPARE(w->processPalette()->findChild<QComboBox*>("reverse")->currentIndex(), 1);
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto& r = w->results().back();
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        shot("banevelger_bane");
+        w->openOperation(1);
+        QVERIFY(doc.state().processes[0].op.reverse);
+        w->processPalette()->close();
     }
     void entryAndExit() {
         draw({line(0, 40, -30, 40), line(-30, 40, -40, 60)});
@@ -1725,7 +1773,7 @@ private slots:
         QVERIFY(w->viewer()->chuckParts() >= 8); // both, without a simulation
         w->viewer()->fitBoth();
         w->systems()->open();
-        QCOMPARE(w->systems()->findChild<QTreeWidget*>()->topLevelItemCount(), 6 + 2); // and the two to make new ones
+        QCOMPARE(w->systems()->findChild<QTreeWidget*>()->topLevelItemCount(), 2 + 2); // Main and Sub, and the two to make new ones
         shot("begge_spindler");
         w->systems()->close();
         draw({line(0, 90, -40, 90), line(-40, 90, -40, 110)});
@@ -1889,6 +1937,216 @@ private slots:
         for (const char* n : {"point", "line", "circle", "shape", "curve"}) { w->geometry()->press(n); QTest::qWait(20); }
         w->geometry()->back();
         for (Palette* p : all) p->close();
+    }
+
+    // The eye is the user's own: going into a workgroup and out of it again does not change it.
+    void eyesStayAsTheyAreSet() {
+        draw({line(0, 40, -30, 40)});
+        w->newGroup("B");
+        w->newGroup("C");
+        w->groups()->toggleEye(1);
+        const auto eyes = [&] { std::vector<bool> v; for (const Workgroup& g : doc.state().groups) v.push_back(g.visible); return v; };
+        const auto before = eyes();
+        QVERIFY(before[0]);
+        for (const int g : {2, 1, 3, 1, 2}) { w->selectGroup(g); QCOMPARE(eyes(), before); QVERIFY(doc.state().shown(*doc.state().group(g))); }
+        QVERIFY(doc.state().shown(*doc.state().group(1)) && !doc.state().shown(*doc.state().group(3)));
+        w->groups()->toggleEye(1);
+        w->selectGroup(1);
+        w->selectGroup(2);
+        QVERIFY(!doc.state().shown(*doc.state().group(1)));
+    }
+    void categories() {
+        doc.edit("c", [](State& s) { s.groupCategories = {"OP10", "OP20"}; });
+        w->newGroup("A");
+        w->groups()->open();
+        auto* groups = dynamic_cast<CategoryTree*>(w->groups()->findChild<QTreeWidget*>());
+        QVERIFY(groups && groups->dropped);
+        groups->dropped({1, 2}, "OP10");
+        QCOMPARE(doc.state().group(2)->category, QString("OP10"));
+        w->groups()->chooseCategory(QString("OP20"));
+        w->groups()->run("new");
+        QCOMPARE(doc.state().groups.back().category, QString("OP20"));
+        w->systems()->open();
+        QCOMPARE(doc.state().planeCategories, QStringList({"Main", "Sub"}));
+        for (int i = 0; i < kStandardPlanes; ++i) QCOMPARE(doc.state().planes[static_cast<std::size_t>(i)].category, QString(i < 3 ? "Main" : "Sub"));
+        w->systems()->chooseCategory(QString("Sub"));
+        w->systems()->run("new");
+        QCOMPARE(doc.state().planes.back().category, QString("Sub"));
+        QVERIFY(doc.state().planes.back().second);
+        QMenu m;
+        CsPanel::quickMenu(doc, &m);
+        QVERIFY(m.actions().size() >= 7);
+        shot("kategorier");
+        const QString file = dir.filePath("c.ncam");
+        const State before = doc.state();
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().groupCategories, before.groupCategories);
+        QCOMPARE(doc.state().planes.back().category, QString("Sub"));
+        w->systems()->tools()->close();
+    }
+    void modelsHaveNamesAndPictures() {
+        doc.edit("m", [](State& s) {
+            s.addBody("Flange", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -30), gp::DZ()), 40, 30).Shape(), false);
+            s.addBody("Flange", BRepPrimAPI_MakeBox(gp_Pnt(-20, -20, -60), 40, 40, 60).Shape(), false);
+            for (Body& b : s.bodies) b.visible = false;
+        });
+        QCOMPARE(doc.state().bodies[1].name, QString("Flange 2"));
+        w->bag()->open();
+        QCOMPARE(w->bag()->list()->count(), 2);
+        for (int i = 0; i < 2; ++i) QVERIFY(!w->bag()->list()->item(i)->icon().isNull());
+        w->bag()->list()->item(1)->setText("Kloss");
+        QTest::qWait(10);
+        QCOMPARE(doc.state().bodies[1].name, QString("Kloss"));
+        w->modelProperties()->show(doc.state().bodies[0].uid);
+        shot("body_bag");
+        QStringList texts;
+        for (const auto* l : w->modelProperties()->findChildren<QLabel*>()) texts << l->text();
+        QVERIFY2(texts.join(" ").contains("80"), qPrintable(texts.join(" ")));
+    }
+    void ctrlDragPans() {
+        draw({line(0, 40, -30, 40)});
+        w->viewer()->fitAll();
+        QTest::qWait(100);
+        const auto look = [&] { const QString f = dir.filePath("pan.png"); w->viewer()->saveImage(f); return QImage(f); };
+        w->viewer()->select({});
+        QTest::qWait(100);
+        const QImage a = look();
+        const QPoint c = w->viewer()->rect().center();
+        QTest::mousePress(w->viewer(), Qt::LeftButton, Qt::ControlModifier, c);
+        for (int i = 1; i <= 5; ++i) { QMouseEvent e(QEvent::MouseMove, c + QPoint(20 * i, 8 * i), w->viewer()->mapToGlobal(c + QPoint(20 * i, 8 * i)), Qt::NoButton, Qt::LeftButton, Qt::ControlModifier); QApplication::sendEvent(w->viewer(), &e); }
+        QTest::mouseRelease(w->viewer(), Qt::LeftButton, Qt::ControlModifier, c + QPoint(100, 40));
+        QTest::qWait(150);
+        QVERIFY(look() != a);
+        QVERIFY(w->viewer()->selection().geometry.empty());
+    }
+    // Leaving the simulation shows the chucks again at once, and an empty place that is chosen is coloured and used.
+    void chucksAfterTheSimulationAndEmptyPlaces() {
+        doc.edit("start", [](State& s) {
+            s.setup.stockDiameter = 120; s.setup.partLength = 100;
+            Chucking& c = s.setup.chucking[0]; const ChuckType* t = s.machine->standardChuck(0); c.on = true; c.chuck = t->id; c.fitJaws(t->diameter);
+            Operation f; f.tile = 1; f.process = Process::Rough; f.approach = Approach::Face; f.limits.zEnd = 0; s.operations = {f};
+        });
+        w->waitForPaths();
+        QVERIFY2(w->totalText().contains(QRegularExpression("\\d")), qPrintable(w->totalText()));
+        const int before = w->viewer()->chuckParts();
+        QVERIFY(before > 0);
+        w->setPlayback(w->playbackLength() / 2);
+        w->simPalette()->close();
+        QTest::qWait(50);
+        QCOMPARE(w->viewer()->chuckParts(), before);
+        QTest::mouseClick(w->operationList()->canvas(), Qt::LeftButton, {}, w->operationList()->centre(3));
+        QCOMPARE(w->operationList()->emptyPlace(), 3);
+        QTest::mouseClick(w->toolList()->canvas(), Qt::LeftButton, {}, w->toolList()->centre(3));
+        QCOMPARE(w->toolList()->emptyPlace(), 3);
+        shot("tom_rute");
+    }
+    // Tools and operations go to files, and from them into another part.
+    void libraryOfToolsAndOperations() {
+        QSettings().setValue("library", dir.filePath("bibliotek"));
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            Operation f; f.tile = 1; f.process = Process::Rough; f.approach = Approach::Face; f.limits.zEnd = 0;
+            Operation g; g.tile = 2; g.process = Process::Contour; g.toolId = 1; g.features = {s.sketch.items[0].id}; g.comment = "FINISH";
+            s.operations = {f, g};
+        });
+        w->waitForPaths();
+        Library* lib = w->library();
+        QCOMPARE(lib->saveTools("Svarfer", {1, 12, 66}), QString());
+        QCOMPARE(lib->saveTools("Svarfer", {1, 7}), QString()); // the first one is there already
+        QVERIFY(!lib->saveTools("a/b", {1}).isEmpty() && !lib->saveTools("Tom", {}).isEmpty());
+        QCOMPARE(lib->saveOperations("Aksel", {2}), QString());
+        QVERIFY(!lib->saveOperations("Aksel", {1}).isEmpty()); // is not replaced without a question
+        QCOMPARE(lib->saveOperations("Hele", {1, 2}), QString());
+        const Tool tool = doc.state().tools[1];
+        const Operation op = doc.state().operations[1];
+        const auto shapes = doc.state().sketch.shapes(1);
+        lib->show(Library::Tools);
+        shot("bibliotek_verktoy");
+        QCOMPARE(lib->findChild<QListWidget*>("toolsList")->count(), 4);
+        lib->show(Library::Operations);
+        shot("bibliotek_operasjoner");
+
+        doc.reset();
+        QCOMPARE(lib->takeTools("Svarfer", {}), QString());
+        QCOMPARE(doc.state().tools.size(), 4u);
+        QCOMPARE(lib->takeTools("Svarfer", {0}), QString()); // not twice
+        QCOMPARE(doc.state().tools.size(), 4u);
+        doc.edit("other", [](State& s) { s.setup.stockDiameter = 80; s.setup.partLength = 60; s.tools.erase(s.tools.begin()); s.pen().shape({line(5, 5, 6, 6)}); });
+        const int own = static_cast<int>(doc.state().sketch.items.size());
+        QCOMPARE(lib->takeOperations("Hele", false), QString());
+        w->waitForPaths();
+        const State& s = doc.state();
+        QCOMPARE(s.operations.size(), 2u);
+        const Operation& got = s.operations[1];
+        QCOMPARE(got.comment, op.comment);
+        QCOMPARE(s.tools[static_cast<std::size_t>(got.toolId)].name, tool.name);
+        QCOMPARE(got.features.size(), 1u);
+        const Element* e = s.sketch.find(got.features[0]);
+        QVERIFY(e && e->group != 1);
+        QCOMPARE(s.sketch.shapes(e->group).size(), shapes.size());
+        QCOMPARE(s.sketch.shapes(e->group)[0].size(), shapes[0].size());
+        QVERIFY(static_cast<int>(s.sketch.items.size()) > own);
+        QCOMPARE(w->operationList()->selection(), (std::set<int>{1, 2}));
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        QCOMPARE(lib->takeOperations("Aksel", true), QString());
+        QCOMPARE(doc.state().processes.size(), 1u);
+        QVERIFY(doc.state().processes[0].op.features.empty());
+        QCOMPARE(doc.state().processes[0].op.comment, op.comment);
+        lib->close();
+    }
+
+    // Everything the mouse can be over has a name, and the balloons have something to say about it.
+    void everythingHasAName() {
+        QStringList bad;
+        const auto look = [&](QWidget* top, const QString& where) {
+            for (QWidget* c : top->findChildren<QWidget*>()) {
+                if (c->window() != top->window() || c->isHidden()) continue;
+                const QString id = where + ": " + c->metaObject()->className() + " " + c->objectName();
+                if (auto* b = qobject_cast<QAbstractButton*>(c); b && !b->objectName().startsWith("qt_") && !qobject_cast<QAbstractItemView*>(b->parentWidget()) && !qobject_cast<QTabBar*>(b->parentWidget()) && !qobject_cast<QLineEdit*>(b->parentWidget())) {
+                    if (b->text().isEmpty() && helpFor(b, {}, false).isEmpty()) bad << id + " has no name";
+                    if (helpFor(b, {}, true).isEmpty()) bad << id + " has no balloon";
+                } else if (qobject_cast<QAbstractSpinBox*>(c) || qobject_cast<QComboBox*>(c) || (qobject_cast<QLineEdit*>(c) && !qobject_cast<QAbstractSpinBox*>(c->parentWidget()) && !qobject_cast<QComboBox*>(c->parentWidget())) || qobject_cast<QAbstractSlider*>(c)) {
+                    if (qobject_cast<QScrollBar*>(c)) continue;
+                    if (!helpFor(c, {}, true).startsWith("<b>")) bad << id + " has no name in its balloon";
+                }
+            }
+        };
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70)});
+        for (Palette* p : w->findChildren<Palette*>()) if (!p->onClose) { p->open(); look(p, p->windowTitle()); p->close(); } // the forms come below
+        look(w.get(), "window");
+        w->openSetup(); look(w->setupPalette(), "document"); w->setupPalette()->close();
+        w->openMachine(); look(w->machinePalette(), "machine"); w->machinePalette()->close();
+        for (const Tool& t : testTools()) { w->openTool(t.tile); look(w->toolPalette(), "tool " + QString::fromStdString(t.name)); w->toolPalette()->close(); }
+        for (int k = 0; k < 8; ++k) {
+            w->clearProcesses();
+            w->newProcess(1); look(w->newPalette(), "new process"); w->newPalette()->close();
+            w->placeProcess(static_cast<Process>(k), 1);
+            look(w->processPalette(), "process " + QString::number(k));
+            w->processPalette()->close();
+        }
+        w->clearProcesses();
+        for (const char* n : {"p_explicit", "p_polar", "l_angle", "c_centre", "s_rectangle", "s_text", "s_gear"}) { w->geometry()->press(n); look(w->geometry()->form(), n); }
+        w->geometry()->back();
+        for (QAction* top : w->menuBar()->actions()) for (const QAction* a : top->menu()->actions()) if (!a->isSeparator() && a->whatsThis().isEmpty()) bad << "menu: " + a->text();
+        QVERIFY2(w->testAttribute(Qt::WA_AlwaysShowToolTips), "names are not shown over inactive windows");
+        for (Palette* p : w->findChildren<Palette*>()) QVERIFY(p->testAttribute(Qt::WA_AlwaysShowToolTips));
+        boxes.clear();
+        // The names can be under the pictures all the time.
+        showNames(true);
+        w->solids()->palette()->open(); w->geometry()->palette()->open(); w->systems()->tools()->open();
+        const auto* point = w->geometry()->palette()->findChild<QToolButton*>("point");
+        QVERIFY(!point->text().isEmpty() && point->toolButtonStyle() == Qt::ToolButtonTextUnderIcon);
+        shot("navn_under_ikonene");
+        for (Palette* p : w->findChildren<Palette*>()) p->close();
+        w->findChild<QAction*>("names")->setChecked(true);
+        w->findChild<QAction*>("names")->setChecked(false);
+        QVERIFY(point->toolButtonStyle() == Qt::ToolButtonIconOnly);
+        w->geometry()->palette()->open(); w->geometry()->dimensions()->open(); w->camPalette()->open();
+        shot("overskrifter");
+        bad.removeDuplicates();
+        QVERIFY2(bad.isEmpty(), qPrintable("\n" + bad.join("\n")));
     }
 
     void workgroupCommands() {

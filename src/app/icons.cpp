@@ -183,7 +183,7 @@ QIcon uiIcon(const QString& name) {
     // Common commands have the pictures people know from other programs (Tabler Icons).
     static const QHash<QString, QString> files{
         {"document", "file-settings"}, {"workgroups", "stack-2"}, {"geometry", "geometry"}, {"dimensions", "ruler-measure"}, {"solids", "cube"}, {"bag", "briefcase"}, {"sim", "player-play"}, {"post", "code"},
-        {"view", "eye"}, {"balloon", "help-circle"}, {"save", "device-floppy"}, {"open", "folder-open"}, {"import", "file-import"}, {"new", "file-plus"}, {"undo", "arrow-back-up"}, {"redo", "arrow-forward-up"},
+        {"view", "eye"}, {"eye_off", "eye-off"}, {"balloon", "help-circle"}, {"save", "device-floppy"}, {"open", "folder-open"}, {"import", "file-import"}, {"new", "file-plus"}, {"undo", "arrow-back-up"}, {"redo", "arrow-forward-up"},
         {"trash", "trash"}, {"lock", "lock"}, {"rewind", "player-skip-back"}, {"play", "player-play"}, {"pause", "player-pause"}, {"step", "arrow-bar-to-right"}, {"next_op", "player-track-next"}, {"to_end", "player-skip-forward"},
         {"labels", "tag"}, {"model", "cube-plus"}, {"plus", "plus"}, {"fold", "minus"}, {"close", "x"}, {"alert", "alert-triangle"}};
     static const QHash<QString, QString> pictures{
@@ -218,7 +218,7 @@ QIcon uiIcon(const QString& name) {
         {"pick_bodies", "F 6 6 20 20"}, {"pick_faces", "r 5 5 22 22 F 9 9 14 14"}, {"pick_edges", "l 5 27 5 5 L 5 5 27 5"}, {"pick_points", "l 5 27 5 5 l 5 5 27 5 P 5 5"}, {"paths", "l 3 26 28 26 L 28 8 6 8 L 6 13 28 13 L 28 18 6 18"}, {"part", "R 4 12 11 14 R 15 7 13 24"}, {"stock", "F 4 8 24 16"},
         {"cut_open", "Z 6 16 3 27 9 16 16 16 29 5 23 5 9"}, {"glass", "r 6 6 20 20 c 16 16 6"},
         {"arc_ccw", "A 16 18 9 0 180 L 7 18 3 13 L 7 18 12 14"}, {"arc_cw", "A 16 18 9 0 180 L 25 18 20 14 L 25 18 29 13"}, {"return", "L 26 7 26 18 L 26 18 7 18 L 7 18 13 12 L 7 18 13 24"},
-        {"one", "L 7 25 25 7"}, {"many", "L 3 25 15 7 L 10 25 22 7 L 17 25 29 7"},};
+        {"library", "R 4 5 6 22 R 11 5 6 22 Z 4 19 8 24 6 29 25 24 27 l 7 9 7 13 l 14 9 14 13"}, {"operations", "L 5 8 27 8 L 5 16 27 16 L 5 24 27 24"}, {"one", "L 7 25 25 7"}, {"many", "L 3 25 15 7 L 10 25 22 7 L 17 25 29 7"},};
     if (const QString file = files.value(name); !file.isEmpty()) {
         QFile f(":/icons/" + file + ".svg");
         const QByteArray svg = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();

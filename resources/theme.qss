@@ -6,6 +6,7 @@ QToolTip { background: @raised; color: @text; border: 1px solid @line; padding: 
 
 QLabel[look="heading"] { font-weight: 600; }
 QLabel[look="dim"] { color: @dim; }
+QLabel[look="section"] { color: @dim; font-size: 10px; font-weight: 600; }
 QLabel[look="problem"] { color: @error; }
 QLabel[look="warning"] { color: @warn; }
 QLabel[look="note"] { background: @field; color: @text; border: 1px solid @line; border-radius: 6px; padding: 8px; }
@@ -29,6 +30,7 @@ QStatusBar::item { border: none; }
 
 QToolButton { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px; }
 QToolButton[autoRaise="false"] { background: @raised; border-color: @line; padding: 3px 6px; }
+QToolButton[look="caption"] { font-size: 10px; }
 QToolButton:hover { background: @hover; }
 QToolButton:pressed { background: @line; }
 QToolButton:checked { background: @soft; border-color: @accent; }

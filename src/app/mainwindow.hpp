@@ -1,6 +1,7 @@
 // Main window: command bar, tile columns, floating palettes and the way of
 // working with processes and operations (Do It and Redo).
 #pragma once
+#include "library.hpp"
 #include "core/post.hpp"
 #include "dialogs.hpp"
 #include "geometry_ui.hpp"
@@ -58,6 +59,7 @@ public:
     void placeMarker(bool end, nc::Point at);  // start or end marker, on the shape that has them
     QString moveMarker(bool end, double number); // past (+) or inside (-) the end of its line or arc; an error text or nothing
     [[nodiscard]] std::optional<nc::Markers> markers() const { return shown_ ? std::optional(marked_[shownSlot_]->at) : std::nullopt; }
+    void turnDirection();                 // the cut runs the other way along the shape
     void chooseOffset(Offset o);          // the side of the shape the tool runs on, or the shape itself
     // Process groups: lists of processes with their tools, kept as files in one folder.
     [[nodiscard]] static QString groupFolder();
@@ -78,6 +80,10 @@ public:
     [[nodiscard]] GeometryUi* geometry() const { return geometry_; }
     [[nodiscard]] GroupPanel* groups() const { return groups_; }
     [[nodiscard]] CsPanel* systems() const { return systems_; }
+    [[nodiscard]] BodyBag* bag() const { return bag_; }
+    [[nodiscard]] ModelProperties* modelProperties() const { return model_; }
+    [[nodiscard]] Library* library() const { return library_; }
+    [[nodiscard]] QString totalText() const { return total_->text(); }
     [[nodiscard]] SolidsUi* solids() const { return solids_; }
     [[nodiscard]] TileList* toolList() const { return tools_; }
     [[nodiscard]] TileList* processList() const { return processes_; }
@@ -104,6 +110,7 @@ protected:
 
 private:
     void buildMenus();
+    [[nodiscard]] QString viewerHelp() const;
     void buildColumns();
     void buildPalettes();
     void buildCam();
@@ -114,6 +121,8 @@ private:
     void refreshForms();
     void recalculate(bool force = false);
     void showResults();
+    struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
+    [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
     void showPlayback();
     void showSetting();
     [[nodiscard]] nc::Region arrived() const;
@@ -181,6 +190,8 @@ private:
     GroupPanel* groups_;
     CsPanel* systems_;
     BodyBag* bag_;
+    ModelProperties* model_;
+    Library* library_;
     TileList *tools_, *processes_, *operations_;
     Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_, *new_;
     QWidget* choices_{nullptr};         // the step shown in new_

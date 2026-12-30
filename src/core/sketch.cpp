@@ -440,16 +440,17 @@ Markers inOrder(const Profile& p, Markers m) {
 Profile markedLine(const Profile& p, const Markers& given) {
     const Markers m = inOrder(p, given);
     Profile out = between(p, m.a, m.b);
-    if (out.empty() || isClosed(p, 1e-3)) return out;
+    if (out.empty()) return out;
     if (m.beyondA > 0) { Segment s = out.front().reversed(); lengthen(s, m.beyondA); out.front() = s.reversed(); }
     if (m.beyondB > 0) lengthen(out.back(), m.beyondB);
     return out;
 }
 Profile markedMaterial(const Profile& p, const Markers& given) {
     Markers m = inOrder(p, given);
-    if (p.empty() || isClosed(p, 1e-3) || (m.beyondA <= 0 && m.beyondB <= 0)) return p;
+    if (p.empty() || (m.beyondA <= 0 && m.beyondB <= 0)) return p;
+    const bool closed = isClosed(p, 1e-3); // all of it round to the start again would cross the line that goes on
     if (m.beyondA <= 0) m.a = p.front().a;
-    if (m.beyondB <= 0) m.b = p.back().b;
+    if (m.beyondB <= 0 && !closed) m.b = p.back().b;
     Profile out = markedLine(p, m);
     // The tool may go past the centre line, but there is no material on the other side.
     const auto stop = [](const Segment& s, Point& e, Point o) { if (!s.center && e.x < 0 && o.x > e.x) e = lerp(e, o, std::clamp(-e.x / (o.x - e.x), 0.0, 1.0)); };
@@ -457,9 +458,24 @@ Profile markedMaterial(const Profile& p, const Markers& given) {
     std::erase_if(out, [](const Segment& s) { return !s.center && distance(s.a, s.b) < 1e-7; });
     return out;
 }
-Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap) {
+Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap, MarkerGrip grip) {
     if (p.empty()) return m;
     const OnProfile on = nearest(p, to);
+    if (grip == MarkerGrip::Square) {
+        (end ? m.b : m.a) = end ? p[on.segment].b : p[on.segment].a;
+        (end ? m.beyondB : m.beyondA) = 0;
+        return m;
+    }
+    if (grip == MarkerGrip::Circle) {
+        const Segment& own = p[owner(p, nearest(p, end ? m.b : m.a), end)];
+        Segment s = end ? own : own.reversed(); // out along it
+        const double t = where(s, to), over = (t - 1) * lengthOf(s);
+        const double room = s.center ? (2 * kPi - std::abs(sweepOf(s))) * s.radius() : 1e300;
+        const bool past = t > 1 && over < room * 0.97, front = s.center && t > 1 && over > room / 2; // an arc comes round to its other end
+        (end ? m.beyondB : m.beyondA) = past && !front && over > snap ? std::max(0.1, std::round(over * 10) / 10) : 0;
+        (end ? m.b : m.a) = at(s, front ? 0.0 : std::clamp(t, 0.0, 1.0));
+        return m;
+    }
     Point place = on.p;
     double beyond = 0;
     if (!isClosed(p, 1e-3)) {
@@ -486,7 +502,6 @@ double markerNumber(const Profile& p, const Markers& m, bool end) {
 }
 std::expected<Markers, std::string> moveMarker(const Profile& p, Markers m, bool end, double number) {
     if (p.empty()) return std::unexpected("Select the shape to machine.");
-    if (number > 0 && isClosed(p, 1e-3)) return std::unexpected("A closed shape has no end to go past.");
     const Segment& s = p[owner(p, nearest(p, end ? m.b : m.a), end)];
     const double inside = std::max(0.0, -number) / std::max(1e-12, lengthOf(s));
     if (inside >= 1) return std::unexpected("The number is longer than the line or arc the marker is on.");

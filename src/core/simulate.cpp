@@ -238,7 +238,9 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
                 out.problems.emplace_back("The tool holder hits the workpiece.");
             }
         }
-        out.cuttingTime += moveMinutes(op, at, m);
+        const double time = moveMinutes(op, at, m);
+        out.cuttingTime += time;
+        if (m.kind == MoveKind::Rapid) out.rapidTime += time;
         at = m.to;
         before = &path.moves[n];
     }
@@ -392,6 +394,7 @@ std::vector<OperationResult> calculate(const Job& job) {
             if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");
             if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.");
             r.cuttingTime = s.cuttingTime;
+            r.rapidTime = s.rapidTime;
             // A cut that goes past its shape may meet another part of the finished part.
             if (const Region& whole = here.base.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty())
                 if (area(intersect(subtract(w.stock, s.stock), inflate(whole, -0.02))) > 0.02) r.problems.emplace_back("Past the end of the shape the tool cuts into the finished part.");

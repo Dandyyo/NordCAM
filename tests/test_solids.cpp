@@ -162,6 +162,27 @@ TEST(CutShape, MarkersOutsideTheShape) {
     EXPECT_NEAR(markedLine(face, past).front().a.x, -2, 1e-9);
     EXPECT_NEAR(markedMaterial(face, past).front().a.x, 0, 1e-9);
 }
+TEST(CutShape, SquaresGoToLinesAndCirclesStayOnThem) {
+    // A closed ring section: front, bore, back and outside.
+    const Profile p{{{0, 30}, {-40, 30}, {}, false}, {{-40, 30}, {-40, 10}, {}, false}, {{-40, 10}, {0, 10}, {}, false}, {{0, 10}, {0, 30}, {}, false}};
+    ASSERT_TRUE(isClosed(p, 1e-3));
+    Markers m = dragMarker(p, {{0, 30}, {-40, 30}}, true, {-41, 20}, 0.5, MarkerGrip::Square);
+    EXPECT_NEAR(distance(m.b, {-40, 10}), 0, 1e-9); // the end of the back
+    m = dragMarker(p, m, true, {-20, 31}, 0.5, MarkerGrip::Square);
+    EXPECT_NEAR(distance(m.b, {-40, 30}), 0, 1e-9);
+    // Its circle stays on the outside, also when another line is nearer, and goes past the end of it.
+    m = dragMarker(p, m, true, {-30, 12}, 0.5, MarkerGrip::Circle);
+    EXPECT_NEAR(distance(m.b, {-30, 30}), 0, 1e-9);
+    m = dragMarker(p, m, true, {-45, 28}, 0.5, MarkerGrip::Circle);
+    EXPECT_NEAR(m.beyondB, 5, 1e-9);
+    m = dragMarker(p, m, false, {3, 33}, 0.5, MarkerGrip::Circle);
+    EXPECT_NEAR(m.beyondA, 3, 1e-9);
+    const Profile line = markedLine(p, m);
+    ASSERT_EQ(line.size(), 1u);
+    EXPECT_NEAR(distance(line[0].a, {3, 30}), 0, 1e-9);
+    EXPECT_NEAR(distance(line[0].b, {-45, 30}), 0, 1e-9);
+    EXPECT_EQ(markedMaterial(p, m).size(), 1u);
+}
 TEST(CutShape, ExtensionIntoThePartIsReported) {
     // The first diameter is cut 5 mm into the shoulder behind it.
     const Profile p{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-30, 35}, {}, false}, {{-30, 35}, {-60, 35}, {}, false}};

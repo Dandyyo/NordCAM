@@ -14,7 +14,7 @@ enum class PickMode { Bodies, Faces, Edges, Points };
 
 // The circles beside the marked shape: where the tool runs, and what can be chosen with a click.
 enum class Offset { Outer, On, Inner };
-struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; };
+struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; bool turns{false}, reverse{false}; }; // and the way of the cut, which some processes can turn
 
 class Viewer : public QWidget {
     Q_OBJECT
@@ -77,6 +77,9 @@ public:
     void select(const std::vector<int>& geometry, bool add = false);
     void selectBodies(const std::vector<Uid>& uids);
     bool saveImage(const QString& file, bool onWhite = false);
+    [[nodiscard]] QString markerHint(QPoint p) const; // what the handle at a place does, or nothing
+    [[nodiscard]] QPoint markerHandle(bool end, nc::MarkerGrip g) const; // for tests
+    [[nodiscard]] std::optional<QPoint> otherArrow() const;
     [[nodiscard]] std::optional<QPoint> offsetCircle(Offset o) const { const auto i = circles_.find(o); return i == circles_.end() ? std::nullopt : std::optional(onScreen(markerAt(i->second))); } // for tests
     [[nodiscard]] QPoint onScreen(const gp_Pnt& p) const; // widget position, for tests
 
@@ -91,6 +94,7 @@ signals:
     void menuRequested(QPoint global);
     void candidatePicked(int index);
     void markersMoved(nc::Markers m);
+    void directionClicked(); // the arrow of the other way
     void offsetClicked(Offset o);
     void dimensionMoved(int id, nc::Point at);
     void dimensionsDropped(const QList<int>& ids); // on the trash
@@ -115,6 +119,7 @@ private:
     void clear(std::vector<Object>& list);
     void detect(QPoint p);
     void activate(const Object& o);
+    int flatLayer_{0};
     void drawMarkers();
     void drawDimensions(const State& s);
     void showDimension(const Dimension& d, const Measure& m, const nc::cad::Plane& plane, const Quantity_Color& c, std::vector<Object>& to);
@@ -130,7 +135,7 @@ private:
     Handle(V3d_Viewer) viewer_;
     Handle(V3d_View) view_;
     Handle(AIS_InteractiveContext) context_;
-    struct Shown { TopoDS_Shape shape; Object object; };
+    struct Shown { TopoDS_Shape shape; QString colour; Object object; };
     std::map<Uid, Shown> bodies_;
     std::vector<Object> geometry_, paths_, preview_, candidates_, markers_, dimensions_;
     std::map<const Standard_Transient*, int> bodyIndex_, geoIndex_;
@@ -163,9 +168,15 @@ private:
     std::optional<nc::Point> place_;
     bool markerSub_{false};
     double markerLength_{0};
-    enum class Drag { None, Start, End, Dimension, Circle } drag_{Drag::None};
+    enum class Drag { None, Start, End, Dimension, Circle, Turn } drag_{Drag::None};
+    struct Handle_ { Drag drag; nc::MarkerGrip grip; nc::Point at; int reach; };
+    std::vector<Handle_> handles_;              // the squares, circles and arrows, the ones on top first
+    nc::MarkerGrip grip_{};
+    nc::Point gripOffset_;                      // from the handle to the marker it moves
+    [[nodiscard]] const Handle_* handleAt(QPoint p) const;
     PickMode mode_{PickMode::Faces};
     bool bodiesVisible_{true}, drawing_{false}, first_{true}, labels_{false}, multi_{false}, doubled_{false}, measuring_{false}, onWhite_{false};
+    bool mayPan_{false}, panning_{false}; // Ctrl was down when the left button was pressed; the picture is being moved with it
     double grid_{0.5};
     QPoint last_, pressed_;
 };

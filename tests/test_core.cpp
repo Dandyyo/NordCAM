@@ -209,6 +209,61 @@ TEST(Turning, LeaningEdgeInAnOpenEnd) {
         EXPECT_NEAR(z, -30, 1e-3);
     }
 }
+// The other way along the shape: the same surface, nothing cut into the part, and the opposite order.
+TEST(Turning, TheOtherWay) {
+    Job j;
+    Tool t; t.insert = "V"; t.tipAngle = 35; t.leadAngle = 107.5; t.noseRadius = 0.4; t.edgeLength = 16;
+    t.fitHolder();
+    j.tools = {t};
+    const Profile outline{{{0, 0}, {0, 18}, {}, false}, {{0, 18}, {-2, 20}, {}, false}, {{-2, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-34, 24}, Point{-30, 24}, false}, {{-34, 24}, {-60, 24}, {}, false}, {{-60, 24}, {-60, 0}, {}, false}, {{-60, 0}, {0, 0}, {}, false}};
+    j.work = makeWorkpiece({outline}, cylinderStock(60, 60, 0, 0, 40));
+    Operation rough; rough.finishStock = 0.4; rough.limits.zEnd = -55;
+    Operation fine = rough; fine.process = Process::Contour; fine.finishStock = 0;
+    for (const bool back : {false, true}) {
+        rough.reverse = fine.reverse = back;
+        j.operations = {rough, fine};
+        const auto r = calculate(j);
+        if (getenv("DBG")) for (const auto& o : r) for (const Move& m : o.path.moves) printf("%d %.3f %.3f\n", (int)m.kind, m.to.z, m.to.x);
+        for (const auto& o : r) EXPECT_EQ(o.error, "");
+        // Nothing of the part is cut, and next to nothing is left on it.
+        EXPECT_LT(area(subtract(j.work.part, r[1].stockAfter)), 0.05);
+        EXPECT_LT(area(intersect(subtract(r[1].stockAfter, j.work.part), rectangle({-54, 1, 0, 40}))), 0.3);
+        double first = 0, last = 0;
+        bool any = false;
+        for (const Move& m : r[1].path.moves) if (m.kind != MoveKind::Rapid) { if (!any) first = m.to.z; any = true; last = m.to.z; }
+        EXPECT_EQ(first < last, back);
+        for (const auto& o : r) for (const auto& w : o.path.warnings) ADD_FAILURE() << back << w;
+    }
+}
+TEST(Tool, MeasuredToTheCrossing) {
+    Tool t;
+    Tool crossed = t;
+    crossed.crossing = true;
+    EXPECT_NEAR(distance(t.tipOffset(), crossed.tipOffset()), 0, 1e-9); // 95 degrees: the nose is outermost both ways
+    for (const ToolKind kind : {ToolKind::Outside, ToolKind::Inside}) {
+        t.kind = kind; t.insert = "S"; t.tipAngle = 90; t.leadAngle = 45; t.edgeLength = 12.7;
+        t.fitHolder();
+        crossed = t;
+        crossed.crossing = true;
+        const Box b = *bounds({t.shape()});
+        EXPECT_NEAR(crossed.tipOffset().z, b.zMin, 1e-9);
+        EXPECT_LT(crossed.tipOffset().z, t.tipOffset().z - 5); // the next corner is in front of the nose
+        EXPECT_NEAR(crossed.tipOffset().x, t.tipOffset().x, 1e-9);
+        EXPECT_EQ(crossed.holderShape(), t.holderShape());
+        // The tool goes the same way; only the programmed point is another.
+        const bool in = kind == ToolKind::Inside;
+        Workpiece w;
+        w.part = in ? rectangle({-60, 0, 30, 50}) : rectangle({-60, 0, 0, 25});
+        w.stock = cylinderStock(60, in ? 100 : 60, in ? 50 : 0, 0, 0);
+        Operation o;
+        o.approach = in ? Approach::Inside : Approach::Outside;
+        const auto one = makeToolpath(o, t, w), two = makeToolpath(o, crossed, w);
+        ASSERT_TRUE(one && two);
+        ASSERT_EQ(one->moves.size(), two->moves.size());
+        const Point by = crossed.tipOffset() - t.tipOffset();
+        for (std::size_t i = 0; i < one->moves.size(); ++i) EXPECT_NEAR(distance(one->moves[i].to + by, two->moves[i].to), 0, 1e-6) << i;
+    }
+}
 TEST(Simulation, RapidThroughStockIsReported) {
     Tool t; Operation o; Toolpath p;
     p.moves = {{MoveKind::Rapid, {5, 40}, {}, false, 0}, {MoveKind::Rapid, {-20, 10}, {}, false, 0}};

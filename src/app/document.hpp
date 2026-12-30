@@ -17,13 +17,16 @@ struct Body {
     TopoDS_Shape shape;
     bool visible{true};
     bool second{false};         // it stands at the second spindle, and follows it
+    int material{-1};           // as in the list of materials; -1 is the material of the document
+    QString colour;             // "#rrggbb"; empty is the usual one
+    QString comment;
 };
 // A workgroup holds geometry. Only the current one can be changed.
 struct Workgroup {
     int number{1};
     QString name;               // the comment column
     QString category;
-    bool visible{true};
+    bool visible{false};        // its eye: shown also when another workgroup is the current one
     bool stock{false};          // "part stock" instead of "part geometry"
 };
 struct Cs : nc::cad::Plane {
@@ -50,6 +53,10 @@ struct SecondStock {            // a stock of its own on the second spindle; whe
     bool ownLength{false};
     friend bool operator==(const SecondStock&, const SecondStock&) = default;
 };
+struct JobInfo {                // what is only written in the job report
+    QString customer, order, drawing, revision, quantity, programmer, date, clamping, notes;
+    friend bool operator==(const JobInfo&, const JobInfo&) = default;
+};
 struct Setup {                  // the "document control" values
     QString name{"PART"};
     int programNumber{1};
@@ -69,6 +76,8 @@ struct Setup {                  // the "document control" values
     std::array<nc::Chucking, 2> chucking; // main and second spindle
     SecondStock second;
     QString machine{"mazak-integrex-i450hs.mdd"}; // the machine definition, a file in the folder mdd
+    bool inch{false};           // inches in the fields and in the program; everything is kept in millimetres
+    JobInfo info;
     friend bool operator==(const Setup&, const Setup&) = default;
 };
 // One tile in the process list: a process, a tool, or both.
@@ -92,7 +101,8 @@ struct State : Work {           // the work on the main spindle, and everything 
     double secondZ{1000};       // Z0 of the second spindle at home, seen from the main spindle
     std::vector<Cs> planes{standardPlanes(secondZ)};
     int activePlane{0};
-    std::vector<Workgroup> groups{Workgroup{1, QString(), QString(), true, false}};
+    std::vector<Workgroup> groups{Workgroup{1, QString(), QString(), false, false}};
+    QStringList groupCategories, planeCategories{"Main", "Sub"}; // in the order they are listed; also empty ones
     int activeGroup{1};         // workgroup number
     int nextUid{1};
     std::vector<nc::Tool> tools;
@@ -100,11 +110,13 @@ struct State : Work {           // the work on the main spindle, and everything 
     std::vector<nc::Operation> operations; // sorted by tile
 
     void addBody(const QString& name, const TopoDS_Shape& s) { addBody(name, s, plane().second); }
-    void addBody(const QString& name, const TopoDS_Shape& s, bool atSecond) { bodies.push_back({nextUid++, name, s, true, atSecond}); }
+    void addBody(const QString& name, const TopoDS_Shape& s, bool atSecond); // a name that is taken gets a number
     [[nodiscard]] const Body* body(Uid uid) const;
     void removeBody(Uid uid);
     [[nodiscard]] const Workgroup* group(int number) const;
     [[nodiscard]] Workgroup* group(int number);
+    // The current workgroup is always seen, the others when their eye is on.
+    [[nodiscard]] bool shown(const Workgroup& g) const { return g.visible || g.number == activeGroup; }
     int addGroup(const QString& name); // takes the first free number, and makes it current
     void removeGroup(int number);
     [[nodiscard]] const Cs& plane() const { return planes[static_cast<std::size_t>(activePlane)]; }

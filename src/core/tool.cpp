@@ -19,6 +19,7 @@ Polyline circle(double r, double tolerance) {
 Point Tool::tipOffset() const {
     if (kind == ToolKind::Drill) return {0, 0};
     if (threading()) return {0, inside() ? noseRadius : -noseRadius}; // the middle of the tooth
+    if (crossing && !groove()) { const Box b = *bounds({shape()}); return {b.zMin, inside() ? b.xMax : b.xMin}; }
     const double corner = groove() && otherCorner ? width - noseRadius : -noseRadius;
     if (facing()) return {-noseRadius, corner};
     return {corner, inside() ? noseRadius : -noseRadius};
@@ -72,7 +73,7 @@ Region Tool::holderShape() const {
     const double flip = !inside() && bAxis < 45.0 ? -1.0 : 1.0; // sideways is away from the work
     const Point across = Point{axis.x, -axis.z} * flip;
     Tool standard = *this; // the holder does not move when another corner is measured
-    standard.otherCorner = false;
+    standard.otherCorner = standard.crossing = false;
     const Point middle = standard.tipOffset() + across * (drill ? 0.0 : holderOffset);
     const auto box = [&](double from, double to, double h) {
         return convexHull({middle + axis * from + across * h, middle + axis * from - across * h, middle + axis * to + across * h, middle + axis * to - across * h});
@@ -109,7 +110,7 @@ Region Tool::holderShape() const {
         const double back = threading() ? kInset : insert == "R" ? 0.0 : kInset - noseRadius;
         const Point apex = corner + bisector * (back / open);
         for (const Region& r : {Region{shape()}, Region{body()}})
-            for (const Polyline& p : r) for (const Point q : p) { const Point d = q - tipOffset(); start = std::max(start, d.z * axis.z + d.x * axis.x); }
+            for (const Polyline& p : r) for (const Point q : p) { const Point d = q - standard.tipOffset(); start = std::max(start, d.z * axis.z + d.x * axis.x); }
         // A slanted shank narrows towards the insert, so that its corners stay above the work.
         if (const double slant = std::min(std::abs(std::remainder(bAxis, 180.0)), std::abs(std::remainder(bAxis - 90.0, 180.0))); slant > 20.0) start = std::max(start, half / std::tan(radians(slant - 5.0)));
         start = std::min(start, length);

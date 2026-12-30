@@ -57,6 +57,11 @@ void forget(Work& w, Source from, int id) {
     if (w.stockFrom == from && w.stockId == id) { w.stockFrom = Source::Cylinder; w.stock.clear(); }
 }
 } // namespace
+void State::addBody(const QString& name, const TopoDS_Shape& s, bool atSecond) {
+    QString own = name;
+    for (int n = 2; std::ranges::find(bodies, own, &Body::name) != bodies.end(); ++n) own = name + " " + QString::number(n);
+    bodies.push_back({nextUid++, own, s, true, atSecond, -1, {}, {}});
+}
 void State::removeBody(Uid uid) {
     std::erase_if(bodies, [uid](const Body& b) { return b.uid == uid; });
     forget(*this, Source::Model, uid);
@@ -68,7 +73,7 @@ int State::addGroup(const QString& name) {
     int n = 1;
     while (group(n)) ++n;
     const Workgroup* now = group(activeGroup);
-    groups.push_back({n, name, now ? now->category : QString(), true, false});
+    groups.push_back({n, name, now ? now->category : QString(), false, false});
     std::ranges::stable_sort(groups, {}, &Workgroup::number);
     return activeGroup = n;
 }
@@ -97,6 +102,7 @@ std::vector<Cs> standardPlanes(double secondZ) {
             c.h = h;
             c.v = v;
             c.second = second;
+            c.category = second ? "Sub" : "Main";
             out.push_back(c);
         }
     }
@@ -542,6 +548,7 @@ struct Writer {
     void operator()(const char* k, int& v) { o[k] = v; }
     void operator()(const char* k, bool& v) { o[k] = v; }
     void operator()(const char* k, std::string& v) { o[k] = QString::fromStdString(v); }
+    void operator()(const char* k, QString& v) { o[k] = v; }
     void operator()(const char* k, std::optional<double>& v) { if (v) o[k] = *v; }
     template <class E> requires std::is_enum_v<E> void operator()(const char* k, E& v) { o[k] = static_cast<int>(v); }
     template <class E> void range(const char* k, E& v, int) { (*this)(k, v); }
@@ -552,6 +559,7 @@ struct Reader {
     void operator()(const char* k, int& v) const { v = o[QLatin1String(k)].toInt(v); }
     void operator()(const char* k, bool& v) const { v = o[QLatin1String(k)].toBool(v); }
     void operator()(const char* k, std::string& v) const { v = o[QLatin1String(k)].toString(QString::fromStdString(v)).toStdString(); }
+    void operator()(const char* k, QString& v) const { v = o[QLatin1String(k)].toString(v); }
     void operator()(const char* k, std::optional<double>& v) const { if (o.contains(QLatin1String(k))) v = o[QLatin1String(k)].toDouble(); }
     template <class E> void range(const char* k, E& v, int count) const {
         const int n = o[QLatin1String(k)].toInt(static_cast<int>(v));
@@ -565,7 +573,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f("tile", t.tile); f("comment", t.comment); f("holder", t.holder); f("material", t.material);
     f("insert", t.insert); f("type", t.insertType); f("style", t.style); f("ic", t.inscribed); f("thickness", t.thickness); f("clearance", t.clearanceAngle);
     f.range("form", t.threadForm, kThreadForms); f("full", t.fullProfile); f("pitchMin", t.pitchMin); f("pitchMax", t.pitchMax);
-    f("otherCorner", t.otherCorner); f("faceMin", t.faceMin); f("faceMax", t.faceMax);
+    f("otherCorner", t.otherCorner); f("crossing", t.crossing); f("inch", t.inch); f("faceMin", t.faceMin); f("faceMax", t.faceMax);
     f("flat", t.tipFlat); f("tooth", t.toothHeight); f("side", t.edgeOffset);
     f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter);
 }
@@ -583,7 +591,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("code", o.code);
     f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
-    f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine);
+    f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
     f("exit", o.exit.on); f("exitRadius", o.exit.radius); f("exitAngle", o.exit.angle); f("exitLine", o.exit.length);
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("c1", o.mainAngle); f("c2", o.secondAngle);
@@ -591,8 +599,12 @@ template <class V> void fields(V&& f, Operation& o) {
 template <class V> void fields(V&& f, Home& h) { f("xOn", h.xOn); f("x", h.x); f("zOn", h.zOn); f("z", h.z); }
 template <class V> void fields(V&& f, Chucking& c) {
     f("on", c.on); f("chuck", c.chuck); f.range("jaws", c.jaws, kJawKinds); f("jawLength", c.jawLength); f("jawWidth", c.jawWidth); f("jawHeight", c.jawHeight);
-    f("count", c.count); f("angle", c.angle); f("segmentDiameter", c.segmentDiameter); f("segmentGap", c.segmentGap); f("topRadius", c.topRadius);
+    f("count", c.count); f("angle", c.angle); f("segmentDiameter", c.segmentDiameter); f("segmentGap", c.segmentGap); f("endRadius", c.endRadius);
     f("grip", c.grip); f("front", c.front); f("diameter", c.diameter); f("inner", c.inner); f("each", c.each);
+}
+template <class V> void fields(V&& f, JobInfo& i) {
+    f("customer", i.customer); f("order", i.order); f("drawing", i.drawing); f("revision", i.revision); f("quantity", i.quantity);
+    f("programmer", i.programmer); f("date", i.date); f("clamping", i.clamping); f("notes", i.notes);
 }
 template <class V> void fields(V&& f, JawPlace& p) { f("radius", p.radius); f("angle", p.angle); }
 template <class V> void fields(V&& f, ChuckType& c) { f("id", c.id); f("name", c.name); f("diameter", c.diameter); f("height", c.height); f("bore", c.bore); f("main", c.main); f("second", c.second); }
@@ -646,6 +658,7 @@ std::optional<Machine> readMachine(const QString& file) {
     m.coolants.clear();
     m.spindles = std::clamp(o["spindles"].toInt(m.spindles), 1, 2);
     m.spindleDistance = o["spindleDistance"].toDouble(m.spindleDistance);
+    m.toolChange = o["toolChange"].toDouble(m.toolChange);
     if (o.contains("chucks")) {
         m.chucks.clear();
         for (const auto v : o["chucks"].toArray()) { const QJsonObject c = v.toObject(); fields(Reader{c}, m.chucks.emplace_back()); }
@@ -683,7 +696,7 @@ QString saveMachine(const QString& name, const Machine& m) {
     QSaveFile f(file);
     if (!f.open(QIODevice::WriteOnly)) return QDir::toNativeSeparators(file) + "\n" + f.errorString();
     f.write(QJsonDocument(QJsonObject{{"format", "nordcam-mdd"}, {"name", q(m.name)}, {"coolantOff", q(m.coolantOff)}, {"coolants", coolants},
-        {"spindles", m.spindles}, {"spindleDistance", m.spindleDistance}, {"chucks", chucks}}).toJson());
+        {"spindles", m.spindles}, {"spindleDistance", m.spindleDistance}, {"toolChange", m.toolChange}, {"chucks", chucks}}).toJson());
     return f.commit() ? QString() : QDir::toNativeSeparators(file) + "\n" + f.errorString();
 }
 
@@ -692,7 +705,8 @@ QString Document::save(const QString& file) {
     QJsonObject root{{"format", "nordcam"}, {"version", 2}};
     root["setup"] = QJsonObject{{"name", s.setup.name}, {"number", s.setup.programNumber}, {"stockDiameter", s.setup.stockDiameter},
         {"stockBore", s.setup.stockBore}, {"face", s.setup.faceAllowance}, {"back", s.setup.backAllowance}, {"length", s.setup.partLength}, {"post", s.setup.post}, {"mdd", s.setup.machine},
-        {"comment", s.setup.comment}, {"material", s.setup.material}, {"diameters", s.setup.diameters}, {"clearance", s.setup.clearance}, {"tolerance", s.setup.tolerance}};
+        {"comment", s.setup.comment}, {"material", s.setup.material}, {"diameters", s.setup.diameters}, {"clearance", s.setup.clearance}, {"tolerance", s.setup.tolerance}, {"inch", s.setup.inch}};
+    { Writer w; fields(w, s.setup.info); root["info"] = w.o; }
     QJsonArray chucking;
     for (Chucking& c : s.setup.chucking) {
         Writer w;
@@ -708,7 +722,7 @@ QString Document::save(const QString& file) {
     root["chucking"] = chucking;
     QJsonArray bodies, geometry, planes, arcs, tools, operations, processes, groups, dimensions;
     for (const Body& b : s.bodies)
-        bodies.append(QJsonObject{{"uid", b.uid}, {"name", b.name}, {"visible", b.visible}, {"second", b.second}, {"shape", QString::fromLatin1(qCompress(QByteArray::fromStdString(cad::toText(b.shape))).toBase64())}});
+        bodies.append(QJsonObject{{"uid", b.uid}, {"name", b.name}, {"visible", b.visible}, {"second", b.second}, {"material", b.material}, {"colour", b.colour}, {"comment", b.comment}, {"shape", QString::fromLatin1(qCompress(QByteArray::fromStdString(cad::toText(b.shape))).toBase64())}});
     for (Element& e : s.sketch.items) {
         Writer w;
         fields(w, e);
@@ -728,6 +742,7 @@ QString Document::save(const QString& file) {
     root["groups"] = groups; root["dimensions"] = dimensions; root["activeGroup"] = s.activeGroup; root["stock"] = json(s.stock); root["nextUid"] = s.nextUid;
     root["partFrom"] = static_cast<int>(s.partFrom); root["partId"] = s.partId;
     root["stockFrom"] = static_cast<int>(s.stockFrom); root["stockId"] = s.stockId;
+    root["groupCategories"] = QJsonArray::fromStringList(s.groupCategories); root["planeCategories"] = QJsonArray::fromStringList(s.planeCategories);
     root["standardPlanes"] = true; root["secondZ"] = s.secondZ; root["ownLength"] = s.setup.ownLength;
     const SecondStock& own = s.setup.second;
     QJsonArray secondArcs;
@@ -750,6 +765,7 @@ QString Document::saveDefault(const QString& file) {
     s.setup = state().setup;
     s.setup.name = "PART";
     s.setup.comment.clear();
+    s.setup.info = {{}, {}, {}, {}, {}, s.setup.info.programmer, {}, {}, {}}; // the rest belongs to this part
     s.tools = state().tools;
     d.edit({}, [&](State& n) { n = s; });
     return d.save(file);
@@ -790,7 +806,8 @@ QString Document::load(const QString& file) {
     const QJsonObject u = root["setup"].toObject();
     s->setup = {u["name"].toString(), u["number"].toInt(1), u["stockDiameter"].toDouble(100), u["stockBore"].toDouble(), u["face"].toDouble(),
                 u["back"].toDouble(), u["length"].toDouble(100), u["ownLength"].toBool(), u["post"].toString(), u["comment"].toString(), u["material"].toInt(), u["diameters"].toBool(true),
-                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}, {}, u["mdd"].toString()};
+                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}, {}, u["mdd"].toString(), u["inch"].toBool(), {}};
+    { const QJsonObject info = root["info"].toObject(); fields(Reader{info}, s->setup.info); }
     if (s->setup.machine.isEmpty()) { // older files used the MDD with the name of the post processor
         const QString same = QFileInfo(s->setup.post).completeBaseName() + ".mdd";
         s->setup.machine = machineFiles().contains(same) ? same : Setup{}.machine;
@@ -808,7 +825,8 @@ QString Document::load(const QString& file) {
         const QJsonObject o = v.toObject();
         auto shape = cad::fromText(qUncompress(QByteArray::fromBase64(o["shape"].toString().toLatin1())).toStdString());
         if (!shape) return coreText(shape.error());
-        s->bodies.push_back({o["uid"].toInt(), o["name"].toString(), *shape, o["visible"].toBool(true), o["second"].toBool()});
+        s->bodies.push_back({o["uid"].toInt(), o["name"].toString(), *shape, o["visible"].toBool(true), o["second"].toBool(),
+            o["material"].toInt(-1), o["colour"].toString(), o["comment"].toString()});
     }
     s->planes.clear();
     for (const auto v : root["planes"].toArray()) {
@@ -894,6 +912,10 @@ QString Document::load(const QString& file) {
         w.stock = region(two["stock"]);
         for (const auto v : two["arcs"].toArray()) { const Segment a = segment(v.toObject()); if (a.center) w.partArcs.push_back(a); }
     }
+    const auto names = [&](const char* key, QStringList& list, const auto& items) {
+        if (root.contains(QLatin1String(key))) { list.clear(); for (const auto v : root[QLatin1String(key)].toArray()) list << v.toString(); }
+        for (const auto& i : items) if (!i.category.isEmpty() && !list.contains(i.category)) list << i.category;
+    };
     s->secondZ = root["secondZ"].toDouble(s->secondZ);
     if (!root["standardPlanes"].toBool() || planes < kStandardPlanes) { // an older file has only the lathe plane, and then its own
         const auto to = [](int p) { return p == 0 ? 0 : p + kStandardPlanes - 1; };
@@ -904,6 +926,9 @@ QString Document::load(const QString& file) {
         for (Dimension& d : s->dimensions) d.plane = to(d.plane);
         s->activePlane = to(s->activePlane);
     }
+    if (!root.contains("planeCategories")) for (std::size_t i = 0; i < static_cast<std::size_t>(kStandardPlanes); ++i) if (s->planes[i].category.isEmpty()) s->planes[i].category = s->planes[i].second ? "Sub" : "Main";
+    names("groupCategories", s->groupCategories, s->groups);
+    names("planeCategories", s->planeCategories, s->planes);
     s->machine = machine_;
     s->placeSecond();
     history_ = {s};
