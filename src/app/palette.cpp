@@ -12,6 +12,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSizeGrip>
+#include <QTableView>
 #include <QTimer>
 #include <QAbstractItemView>
 #include <QCheckBox>
@@ -455,6 +456,13 @@ QString helpFor(QWidget* w, QPoint at, bool full) {
         }
         if (auto* m = qobject_cast<QMenuBar*>(w)) { const QAction* a = m->actionAt(at); return a && full ? a->whatsThis() : QString(); }
         if (auto* v = qobject_cast<QAbstractItemView*>(w)) row = v->indexAt(at).data(Qt::ToolTipRole).toString();
+        // A cell that is being typed in: the name of its column, and what the table is for.
+        if (const auto* cell = qobject_cast<QLineEdit*>(w); cell && cell->parentWidget())
+            if (const auto* t = qobject_cast<QTableView*>(cell->parentWidget()->parentWidget())) {
+                const QString name = t->model()->headerData(t->columnAt(cell->geometry().center().x()), Qt::Horizontal).toString();
+                for (const QWidget* p = t; p; p = p->parentWidget()) if (!p->whatsThis().isEmpty()) return titled(name, p->whatsThis());
+                return titled(name, {});
+            }
         if (auto* t = qobject_cast<QTabBar*>(w)) { const int i = t->tabAt(at); return i < 0 ? QString() : titled(plainName(t->tabText(i)), t->tabToolTip(i)); }
         if (auto* b = qobject_cast<QToolButton*>(w); b && b->defaultAction()) {
             const QAction* a = b->defaultAction();

@@ -2408,6 +2408,9 @@ private slots:
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 70)});
         for (Palette* p : w->findChildren<Palette*>()) if (!p->onClose) { p->open(); look(p, p->windowTitle()); p->close(); } // the forms come below
         look(w.get(), "window");
+        w->geometry()->press("expert"); // with a cell that is being typed in
+        { auto* t = w->geometry()->expert()->findChild<QTableWidget*>(); t->setCurrentCell(0, 3); t->editItem(t->item(0, 3)); QVERIFY(t->viewport()->findChild<QLineEdit*>()); }
+        look(w->geometry()->expert(), "expert"); w->geometry()->expert()->close();
         w->openSetup(); look(w->setupPalette(), "document"); w->setupPalette()->close();
         w->openMachine(); look(w->machinePalette(), "machine"); w->machinePalette()->close();
         for (const Tool& t : testTools()) { w->openTool(t.tile); look(w->toolPalette(), "tool " + QString::fromStdString(t.name)); w->toolPalette()->close(); }
