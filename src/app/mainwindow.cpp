@@ -138,7 +138,13 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(viewer_, &Viewer::featureDoubleClicked, geometry_, &GeometryUi::selectShape);
     connect(viewer_, &Viewer::bodyDoubleClicked, this, [this](int uid) { doc_.edit(tr("Put in the bag"), [uid](State& s) { for (Body& b : s.bodies) if (b.uid == uid) b.visible = false; }); });
     connect(viewer_, &Viewer::menuRequested, this, &MainWindow::workspaceMenu);
-    connect(viewer_, &Viewer::markersMoved, this, [this](Point a, Point b) { if (shown_) setMarked(*shown_, a, b); });
+    connect(viewer_, &Viewer::markersMoved, this, [this](const Markers& m) {
+        if (!shown_) return;
+        setMarked(*shown_, m);
+        QMetaObject::invokeMethod(this, &MainWindow::updateMarkers, Qt::QueuedConnection);
+        for (const double d : {m.beyondA, m.beyondB}) if (d > 0) statusBar()->showMessage(tr("The cut goes %1 mm past the shape.").arg(num(d)), 6000);
+    });
+    connect(viewer_, &Viewer::offsetClicked, this, &MainWindow::chooseOffset, Qt::QueuedConnection);
     connect(viewer_, &Viewer::dimensionMoved, this, [this](int id, Point at) { doc_.edit(tr("Move dimension"), [&](State& s) { for (Dimension& d : s.dimensions) if (d.id == id) d.at = at; }); });
     connect(viewer_, &Viewer::deletePressed, this, &MainWindow::deleteSelected, Qt::QueuedConnection);
     viewer_->overTrash = [trash](QPoint p) { return trash->rect().adjusted(-12, -12, 12, 12).contains(trash->mapFromGlobal(p)); };
@@ -837,12 +843,7 @@ void MainWindow::openMachine() {
 void MainWindow::openTool(int tile) {
     commitForms();
     if (toolAt(tile) < 0) {
-        Tool t = defaultTools().front(); // a complete standard insert to start from
-        applyInsertCode(t, "CNMG 120408");
-        t.name = insertCode(t);
-        t.bAxis = 0;
-        t.fitHolder();
-        t.rotation = Rotation::Cw;
+        Tool t = newTool(ToolKind::Outside);
         t.number = 1;
         t.tile = tile;
         for (const Tool& o : doc_.state().tools) t.number = std::max(t.number, std::min(998, o.number) + 1);
@@ -1061,10 +1062,7 @@ void MainWindow::processMenu(int tile, QPoint at) {
     m.addAction(tr("Save the processes…"), this, [=, this] {
         const QString f = askFile(true, tr("Save processes"), filter, tr("Processes") + ".ncamproc");
         if (f.isEmpty()) return;
-        commitForms();
-        Document d;
-        d.edit({}, [&](State& s) { s = State{}; s.tools = doc_.state().tools; s.processes = doc_.state().processes; });
-        error(d.save(f));
+        error(writeProcesses(f));
     })->setEnabled(!doc_.state().processes.empty());
     m.addAction(tr("Load processes…"), this, [=, this] {
         const QString f = askFile(false, tr("Load processes"), filter);
@@ -1073,19 +1071,7 @@ void MainWindow::processMenu(int tile, QPoint at) {
         if (const QString e = d.load(f); !e.isEmpty()) return error(e);
         doc_.edit(tr("Load processes"), [&](State& s) {
             s.processes.clear();
-            for (ProcessTile p : d.state().processes) {
-                p.op.features.clear();
-                p.op.shape.clear();
-                if (p.hasTool) { // the same tool when it is here already
-                    Tool t = d.state().tools[static_cast<std::size_t>(p.op.toolId)];
-                    std::vector<int> used;
-                    for (const Tool& o : s.tools) used.push_back(o.tile);
-                    const auto same = std::ranges::find_if(s.tools, [&](Tool o) { o.tile = t.tile; return o == t; });
-                    p.op.toolId = static_cast<int>(same - s.tools.begin());
-                    if (same == s.tools.end()) { t.tile = s.freeTile(used); s.tools.push_back(t); }
-                }
-                s.processes.push_back(p);
-            }
+            for (const ProcessTile& p : d.state().processes) addProcess(s, d.state(), p);
         });
     });
     m.addAction(tr("Process manager"), processManager_, &Palette::open);
@@ -1195,7 +1181,11 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         p.hasProcess = true;
         if (i != s.processes.end()) *i = p; else { s.processes.push_back(p); std::ranges::sort(s.processes, {}, &ProcessTile::tile); }
     });
-    openProcess(tile);
+    if (doc_.state().processes[static_cast<std::size_t>(processAt(tile))].hasTool || kind == Process::Code) return openProcess(tile);
+    // Nothing in the tool list can do this: choose or make a tool before the dialog.
+    new_->setTitle(tr("New process %1").arg(tile));
+    chooseTool(kind, tile);
+    new_->open();
 }
 // ---- A new process, step by step ---------------------------------------------------------
 void MainWindow::newProcess(int tile) {
@@ -1223,6 +1213,51 @@ void MainWindow::newProcess(int tile) {
         }, Qt::QueuedConnection);
         l->addWidget(b, 1 + k / 4, k % 4);
     }
+    // Own groups: several processes with their tools and settings at once.
+    int row = 3;
+    const QStringList groups = processGroups();
+    l->addWidget(new QLabel("<b>" + tr("Process groups") + "</b>"), row++, 0, 1, 4);
+    if (groups.isEmpty()) l->addWidget(new QLabel(tr("Fill the process list, and save it here as a group to use again.")), row++, 0, 1, 4);
+    for (int k = 0; k < groups.size(); ++k) {
+        const QString name = groups[k];
+        Document d;
+        QStringList what;
+        QIcon icon;
+        if (d.load(groupFolder() + "/" + name + ".ncamproc").isEmpty()) for (const ProcessTile& p : d.state().processes) {
+            if (!p.hasProcess) continue;
+            if (what.isEmpty()) icon = processIcon(p.op.process);
+            what << processName(p.op.process) + (p.hasTool ? "  " + QString::fromStdString(d.state().tools[static_cast<std::size_t>(p.op.toolId)].name) : QString());
+        }
+        auto* b = new QToolButton;
+        b->setObjectName("group_" + name);
+        b->setIcon(icon);
+        b->setIconSize({24, 24});
+        b->setText(name + QStringLiteral("  (%1)").arg(what.size()));
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        b->setAutoRaise(true);
+        b->setToolTip(what.join("\n") + "\n\n" + tr("Right-click to change the group."));
+        b->setContextMenuPolicy(Qt::CustomContextMenu);
+        b->setEnabled(!what.isEmpty());
+        connect(b, &QToolButton::clicked, this, [this, name, tile] { new_->close(); error(insertGroup(name, tile)); }, Qt::QueuedConnection);
+        connect(b, &QWidget::customContextMenuRequested, this, [this, b, name, tile](QPoint p) { groupMenu(name, tile, b->mapToGlobal(p)); });
+        l->addWidget(b, row + k / 2, (k % 2) * 2, 1, 2);
+    }
+    row += static_cast<int>(groups.size() + 1) / 2;
+    auto *keep = new QPushButton(tr("Save the process list as a group…")), *folder = new QPushButton(tr("Folder…"));
+    keep->setObjectName("saveGroup");
+    keep->setEnabled(std::ranges::any_of(doc_.state().processes, &ProcessTile::hasProcess));
+    folder->setToolTip(groupFolder());
+    connect(keep, &QPushButton::clicked, this, [this, tile] {
+        ask(tr("Save as a process group"), {{Field::Text, "name", tr("Name")}}, [this, tile](const Input& in) { const QString e = saveGroup(in.text("name")); if (e.isEmpty() && new_->isVisible()) QMetaObject::invokeMethod(this, [this, tile] { newProcess(tile); }, Qt::QueuedConnection); return e; });
+    });
+    connect(folder, &QPushButton::clicked, this, [this, tile] {
+        const QString f = QFileDialog::getExistingDirectory(this, tr("Folder with process groups"), groupFolder());
+        if (f.isEmpty()) return;
+        QSettings().setValue("processGroups", f);
+        newProcess(tile);
+    }, Qt::QueuedConnection);
+    l->addWidget(keep, row, 0, 1, 3);
+    l->addWidget(folder, row, 3);
     new_->setTitle(tr("New process %1").arg(tile));
     if (choices_) { choices_->hide(); choices_->deleteLater(); }
     new_->body()->addWidget(choices_ = w);
@@ -1264,12 +1299,8 @@ void MainWindow::chooseTool(Process kind, int tile) {
     auto* row = new QHBoxLayout;
     auto *back = new QPushButton(tr("Back")), *make = new QPushButton(tr("New tool…"));
     connect(back, &QPushButton::clicked, this, [this, tile] { newProcess(tile); }, Qt::QueuedConnection);
-    connect(make, &QPushButton::clicked, this, [this] {
-        std::vector<int> used;
-        for (const Tool& t : doc_.state().tools) used.push_back(t.tile);
-        new_->close();
-        openTool(doc_.state().freeTile(used));
-    }, Qt::QueuedConnection);
+    make->setObjectName("newTool");
+    connect(make, &QPushButton::clicked, this, [this, kind, tile] { new_->close(); makeToolFor(kind, tile); }, Qt::QueuedConnection);
     row->addWidget(back);
     row->addWidget(make);
     row->addStretch(1);
@@ -1279,9 +1310,113 @@ void MainWindow::chooseTool(Process kind, int tile) {
     list->setFocus();
 }
 
+// A tool of the kind the process needs. Its dialog opens first, and the process follows when it is closed.
+void MainWindow::makeToolFor(Process kind, int tile) {
+    commitForms();
+    Tool t = newTool(kind == Process::Thread ? ToolKind::Thread : kind == Process::Drill ? ToolKind::Drill : kind == Process::Groove || kind == Process::CutOff ? ToolKind::Groove : ToolKind::Outside);
+    std::vector<int> used;
+    t.number = 1;
+    for (const Tool& o : doc_.state().tools) { used.push_back(o.tile); t.number = std::max(t.number, std::min(998, o.number) + 1); }
+    t.tile = doc_.state().freeTile(used);
+    doc_.edit(tr("New tool"), [&](State& s) { s.tools.push_back(t); });
+    placeProcess(kind, tile, t.tile);
+    process_.palette->close();
+    openTool(t.tile);
+    connect(tool_.palette, &Palette::closed, this, [this, tile] { if (processAt(tile) >= 0) openProcess(tile); }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+}
+
+// ---- Process groups ------------------------------------------------------------------------
+QString MainWindow::groupFolder() { return QSettings().value("processGroups", QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/processes").toString(); }
+QStringList MainWindow::processGroups() {
+    QStringList out;
+    for (const QFileInfo& f : QDir(groupFolder()).entryInfoList({"*.ncamproc"}, QDir::Files, QDir::Name | QDir::IgnoreCase)) out << f.completeBaseName();
+    return out;
+}
+// The process list with only the tools it uses.
+QString MainWindow::writeProcesses(const QString& file) {
+    commitForms();
+    Document d;
+    d.edit({}, [&](State& s) {
+        s = State{};
+        for (const ProcessTile& p : doc_.state().processes) addProcess(s, doc_.state(), p);
+    });
+    return d.save(file);
+}
+void MainWindow::addProcess(State& s, const State& from, ProcessTile p) {
+    Operation& o = p.op;
+    o.features.clear(); o.shape.clear(); o.shapeArcs.clear(); o.line.clear();
+    o.model = o.step = o.link = 0;
+    o.beyondA = o.beyondB = 0;
+    if (p.hasTool) { // the same tool when it is here already; its number and place are not a part of what it is
+        Tool t = from.tools[static_cast<std::size_t>(o.toolId)];
+        const auto plain = [](Tool k) { k.tile = k.number = k.suffix = 0; k.comment.clear(); return k; };
+        auto same = std::ranges::find(s.tools, t);
+        if (same == s.tools.end()) same = std::ranges::find_if(s.tools, [&](const Tool& k) { return plain(k) == plain(t); });
+        o.toolId = static_cast<int>(same - s.tools.begin());
+        if (same == s.tools.end()) {
+            std::vector<int> used;
+            int highest = 0;
+            for (const Tool& k : s.tools) { used.push_back(k.tile); highest = std::max(highest, k.number); }
+            if (std::ranges::find(used, t.tile) != used.end()) t.tile = s.freeTile(used);
+            if (std::ranges::any_of(s.tools, [&](const Tool& k) { return k.number == t.number && k.suffix == t.suffix; })) t.number = std::min(999, highest + 1);
+            s.tools.push_back(t);
+        }
+    } else o.toolId = 0;
+    s.processes.push_back(std::move(p));
+    std::ranges::sort(s.processes, {}, &ProcessTile::tile);
+}
+QString MainWindow::saveGroup(const QString& given, bool replace) {
+    const QString name = given.trimmed();
+    if (name.isEmpty() || name.startsWith('.') || name.endsWith('.') || name.contains(QRegularExpression(R"([/\\:*?"<>|])"))) return tr("Type a name without any of these characters: / \\ : * ? \" < > |");
+    if (!replace && processGroups().contains(name, Qt::CaseInsensitive)) return tr("There is already a group with this name.");
+    if (!QDir().mkpath(groupFolder())) return tr("The folder for process groups cannot be made: %1").arg(groupFolder());
+    return writeProcesses(groupFolder() + "/" + name + ".ncamproc");
+}
+QString MainWindow::insertGroup(const QString& name, int tile) {
+    commitForms();
+    Document d;
+    if (const QString e = d.load(groupFolder() + "/" + name + ".ncamproc"); !e.isEmpty()) return e;
+    std::vector<ProcessTile> list = d.state().processes;
+    if (list.empty()) return tr("The group is empty.");
+    const int count = static_cast<int>(list.size());
+    int next = tile + count;
+    std::vector<int> moved; // the processes in the way go down; what lies after a gap can stay
+    for (const ProcessTile& p : doc_.state().processes) { moved.push_back(p.tile >= tile ? std::max(p.tile, next) : p.tile); if (p.tile >= tile) next = moved.back() + 1; }
+    if (tile < 1 || tile + count - 1 > 99 || (!moved.empty() && moved.back() > 99)) return tr("There is no room for the group in the process list.");
+    std::set<int> tiles;
+    doc_.edit(name, [&](State& s) {
+        for (std::size_t i = 0; i < s.processes.size(); ++i) s.processes[i].tile = moved[i];
+        for (int i = 0; i < count; ++i) { list[static_cast<std::size_t>(i)].tile = tile + i; tiles.insert(tile + i); addProcess(s, d.state(), list[static_cast<std::size_t>(i)]); }
+    });
+    processes_->select(tiles);
+    return {};
+}
+void MainWindow::groupMenu(const QString& name, int tile, QPoint at) {
+    QMenu m;
+    const auto again = [this, tile] { if (new_->isVisible()) newProcess(tile); };
+    const QString file = groupFolder() + "/" + name + ".ncamproc";
+    m.addAction(tr("Replace with the process list"), this, [=, this] { error(saveGroup(name, true)); again(); })->setEnabled(std::ranges::any_of(doc_.state().processes, &ProcessTile::hasProcess));
+    m.addAction(tr("Rename…"), this, [=, this] {
+        ask(tr("Rename the process group"), {{Field::Text, "name", tr("Name"), 0, {}, name}}, [=, this](const Input& in) {
+            const QString to = in.text("name").trimmed();
+            if (to == name) return QString();
+            if (to.isEmpty() || to.startsWith('.') || to.contains(QRegularExpression(R"([/\\:*?"<>|])")) || !QFile::rename(file, groupFolder() + "/" + to + ".ncamproc")) return tr("The group cannot have this name.");
+            QMetaObject::invokeMethod(this, again, Qt::QueuedConnection);
+            return QString();
+        });
+    });
+    m.addAction(tr("Delete"), this, [=, this] {
+        if (QMessageBox::question(this, "NordCAM", tr("Delete the process group \"%1\"?").arg(name)) != QMessageBox::Yes) return;
+        if (!QFile::moveToTrash(file)) error(tr("The group could not be deleted."));
+        again();
+    });
+    m.exec(at);
+}
+
 // ---- What the processes are applied to -------------------------------------------------------
 bool MainWindow::Cut::same(const Cut& o) const {
-    return features == o.features && model == o.model && std::ranges::equal(faces, o.faces, [](const TopoDS_Shape& a, const TopoDS_Shape& b) { return a.IsSame(b); });
+    // A shape is the same whichever of its lines was clicked first.
+    return std::ranges::is_permutation(features, o.features) && model == o.model && std::ranges::equal(faces, o.faces, [](const TopoDS_Shape& a, const TopoDS_Shape& b) { return a.IsSame(b); });
 }
 std::vector<MainWindow::Cut> MainWindow::cuts() const {
     const State& s = doc_.state();
@@ -1311,7 +1446,7 @@ cad::Result<MainWindow::Marked> MainWindow::mark(const State& s, const Cut& cut,
     if (line->empty()) return std::unexpected("Select the shape to machine.");
     Marked m{cut, o.side, std::move(*line), {}};
     if (const auto& was = marked_[static_cast<std::size_t>(o.approach)]; was && was->side == m.side && was->cut.same(cut)) {
-        m.at = {nearest(m.line, was->at.first).p, nearest(m.line, was->at.second).p};
+        m.at = {nearest(m.line, was->at.a).p, nearest(m.line, was->at.b).p, was->at.beyondA, was->at.beyondB};
         return m;
     }
     m.at = defaultMarkers(m.line, o.approach);
@@ -1333,30 +1468,81 @@ cad::Result<MainWindow::Marked> MainWindow::mark(const State& s, const Cut& cut,
     }
     if (asked) {
         if (!first || distance(first->p, last->p) < 1e-3) return std::unexpected(o.approach == Approach::Inside ? "The picked faces are not in the hole that an inside tool turns." : "The picked faces are not on the outside that an outside tool turns.");
-        m.at = {first->p, last->p};
+        m.at = {first->p, last->p, 0, 0};
     }
     return m;
 }
-void MainWindow::setMarked(Approach which, Point a, Point b) {
+void MainWindow::setMarked(Approach which, const Markers& at) {
     auto& m = marked_[static_cast<std::size_t>(which)];
     if (!m) return;
-    m->at = {a, b};
+    m->at = inOrder(m->line, at);
     // Outside and inside follow the same drawn line, but not the same line on a model.
     if (which != Approach::Face && !m->cut.model) marked_[which == Approach::Outside ? 1 : 0] = *m;
 }
 void MainWindow::placeMarker(bool end, Point at) {
     if (!shown_) return;
-    auto p = marked_[static_cast<std::size_t>(*shown_)]->at;
-    (end ? p.second : p.first) = at;
-    setMarked(*shown_, p.first, p.second);
+    Markers m = marked_[static_cast<std::size_t>(*shown_)]->at;
+    (end ? m.b : m.a) = at;
+    (end ? m.beyondB : m.beyondA) = 0;
+    setMarked(*shown_, m);
     updateMarkers();
+}
+QString MainWindow::moveMarker(bool end, double number) {
+    if (!shown_) return tr("Select the shape to machine first.");
+    const Marked& now = *marked_[static_cast<std::size_t>(*shown_)];
+    const auto m = nc::moveMarker(now.line, now.at, end, number);
+    if (!m) return coreText(m.error());
+    setMarked(*shown_, *m);
+    updateMarkers();
+    return {};
+}
+void MainWindow::askMarker(bool end) {
+    if (!shown_) return;
+    const Marked& now = *marked_[static_cast<std::size_t>(*shown_)];
+    geometry_->openForm({end ? tr("Move the end point to") : tr("Move the start point to"), {}, false, {{Field::Number, "past", tr("Past the end of the line"), markerNumber(now.line, now.at, end)}},
+        [this, end](const Input& in) { return moveMarker(end, in["past"]); }, tr("A positive number continues the line or arc past its end. A negative number stops before the end. 0 is the end itself."), false});
+}
+void MainWindow::chooseOffset(Offset o) {
+    if (!shown_) return;
+    commitForms();
+    if (!shown_) return;
+    const Approach was = *shown_, now = was == Approach::Face ? was : o == Offset::Inner ? Approach::Inside : o == Offset::Outer ? Approach::Outside : was;
+    const ProcessTile* p = markerProcess();
+    if (!p) return;
+    const int tile = p->tile;
+    if (o == Offset::On ? p->op.onLine : now == was && !p->op.onLine) return;
+    bool missing = false;
+    doc_.edit(tr("Side of the shape"), [&](State& n) {
+        for (ProcessTile& t : n.processes) {
+            if (!t.hasProcess || !cutsShape(t.op.process) || t.op.approach != was) continue;
+            if (t.tile == tile) t.op.onLine = o == Offset::On;
+            if (now == was) continue;
+            t.op.approach = now; // the processes for this shape change side together
+            const bool in = now == Approach::Inside;
+            if (!t.hasTool || n.tools[static_cast<std::size_t>(t.op.toolId)].inside() == in) continue;
+            const bool groove = n.tools[static_cast<std::size_t>(t.op.toolId)].groove();
+            int best = -1;
+            for (int i = 0; i < static_cast<int>(n.tools.size()); ++i) {
+                const Tool& k = n.tools[static_cast<std::size_t>(i)];
+                if (k.inside() == in && k.groove() == groove && toolFits(t.op.process, k) && (best < 0 || k.tile < n.tools[static_cast<std::size_t>(best)].tile)) best = i;
+            }
+            t.hasTool = best >= 0;
+            if (best >= 0) t.op.toolId = best; else missing = true;
+        }
+    });
+    if (missing) statusBar()->showMessage(now == Approach::Inside ? tr("This side needs an inside tool, and there is none in the tool list.") : tr("This side needs an outside tool, and there is none in the tool list."), 10000);
+}
+// The process whose markers are shown: the selected one, else the first that cuts a shape.
+const ProcessTile* MainWindow::markerProcess() const {
+    const ProcessTile* p = nullptr;
+    for (const ProcessTile& t : doc_.state().processes) if (t.hasProcess && (cutsShape(t.op.process) || t.op.process == Process::Thread) && (!p || processes_->selection().contains(t.tile))) p = &t;
+    return p;
 }
 // The markers show while a process is waiting and one shape or model is selected.
 void MainWindow::updateMarkers() {
     if (loading_) return;
     const State& s = doc_.state();
-    const ProcessTile* p = nullptr;
-    for (const ProcessTile& t : s.processes) if (t.hasProcess && (cutsShape(t.op.process) || t.op.process == Process::Thread) && (!p || processes_->selection().contains(t.tile))) p = &t;
+    const ProcessTile* p = markerProcess();
     shown_.reset();
     const auto all = p ? cuts() : std::vector<Cut>{};
     // A very detailed model is not calculated for a click, only by Do It.
@@ -1368,9 +1554,17 @@ void MainWindow::updateMarkers() {
             marked_[static_cast<std::size_t>(*shown_)] = std::move(*m);
         } else if (all[0].model) statusBar()->showMessage(coreText(m.error()), 8000);
     }
-    if (!shown_) { viewer_->setMarkers({}, {}, {}, false, 0); return; }
+    if (!shown_) { viewer_->setMarkers({}, {}, false, 0); return; }
     const Marked& m = *marked_[static_cast<std::size_t>(*shown_)];
-    viewer_->setMarkers(m.line, m.at.first, m.at.second, m.side == Side::Sub, s.setup.partLength);
+    OffsetChoice offset;
+    if (cutsShape(p->op.process)) { // a drawn line can be cut from both sides; a model is solid behind its surface
+        const bool in = *shown_ == Approach::Inside, both = !m.cut.model && *shown_ != Approach::Face && p->op.process != Process::Thread;
+        if (!in || both) offset.can.push_back(Offset::Outer);
+        if (p->op.process == Process::Contour) offset.can.push_back(Offset::On);
+        if (in || both) offset.can.push_back(Offset::Inner);
+        offset.now = p->op.onLine ? Offset::On : in ? Offset::Inner : Offset::Outer;
+    }
+    viewer_->setMarkers(m.line, m.at, m.side == Side::Sub, s.setup.partLength, offset);
 }
 bool MainWindow::doIt(bool redo) {
     commitForms();
@@ -1386,7 +1580,7 @@ bool MainWindow::doIt(bool redo) {
         if (const auto e = n.refreshPart(); !e.empty()) { error(e); return false; }
         // The second spindle measures from the back of the part, which may have moved.
         const double moved = doc_.state().setup.partLength - n.setup.partLength;
-        for (auto& m : marked_) if (m && m->side == Side::Sub) { m->at.first.z += moved; m->at.second.z += moved; }
+        for (auto& m : marked_) if (m && m->side == Side::Sub) { m->at.a.z += moved; m->at.b.z += moved; }
     }
     std::vector<Operation> made;
     int link = 0;
@@ -1408,10 +1602,12 @@ bool MainWindow::doIt(bool redo) {
             o.shape.clear();
             o.shapeArcs.clear();
             o.endByMarker = false;
+            o.beyondA = o.beyondB = 0;
+            o.line.clear();
             if (follows && !shapes.empty()) {
                 const auto m = mark(n, shapes[k], o);
                 if (!m) { error(m.error()); return false; }
-                std::tie(o.markerA, o.markerB) = m->at;
+                std::tie(o.markerA, o.markerB, o.beyondA, o.beyondB) = std::tie(m->at.a, m->at.b, m->at.beyondA, m->at.beyondB);
                 o.features = shapes[k].features;
                 o.model = shapes[k].model;
                 if (cutsShape(o.process)) {
@@ -1422,7 +1618,7 @@ bool MainWindow::doIt(bool redo) {
                     o.endByMarker = !o.limits.zEnd;
                     if (!o.limits.zEnd) o.limits.zEnd = l.zEnd;
                     if (!o.limits.xMin) o.limits.xMin = l.xMin;
-                } else if (const auto b = threadSpan(between(m->line, o.markerA, o.markerB), o)) {
+                } else if (const auto b = threadSpan(markedLine(m->line, m->at), o)) {
                     if (!o.limits.zStart) o.limits.zStart = b->zMax;
                     o.endByMarker = !o.limits.zEnd; // the thread then stops clear of a shoulder
                     if (!o.limits.zEnd) o.limits.zEnd = b->zMin;
@@ -1499,13 +1695,15 @@ void MainWindow::openOperation(int tile) {
         if (const auto line = shaped ? cuttingProfile(s, o) : std::unexpected(std::string())) {
             const auto same = [](std::optional<double>& a, const std::optional<double>& b) { if (a && b && std::abs(*a - *b) < 1e-6) a.reset(); };
             Limits l = markerLimits(*line, o);
-            if (o.process == Process::Thread) if (const auto b = threadSpan(between(*line, o.markerA, o.markerB), o)) { l.zStart = b->zMax; l.zEnd = b->zMin; }
+            if (o.process == Process::Thread) if (const auto b = threadSpan(markedLine(*line, markersOf(o)), o)) { l.zStart = b->zMax; l.zEnd = b->zMin; }
             same(p.op.limits.zStart, l.zStart); same(p.op.limits.zEnd, l.zEnd); same(p.op.limits.xMin, l.xMin);
             auto& m = marked_[static_cast<std::size_t>(o.approach)];
-            if (!m || o.tile == tile) m = Marked{cut, o.side, *line, {o.markerA, o.markerB}};
+            if (!m || o.tile == tile) m = Marked{cut, o.side, *line, markersOf(o)};
         }
         p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear();
         p.op.model = p.op.step = 0;
+        p.op.line.clear();
+        p.op.beyondA = p.op.beyondB = 0; // the markers have them
         list.push_back(std::move(p));
     }
     const Uid model = shapes.size() == 1 ? shapes[0].model : 0;
@@ -1558,6 +1756,8 @@ void MainWindow::workspaceMenu(QPoint at) {
     if (const auto p = viewer_->markerPlace(); p && shown_) {
         m.addAction(tr("Start marker here"), this, [this, p] { placeMarker(false, *p); });
         m.addAction(tr("End marker here"), this, [this, p] { placeMarker(true, *p); });
+        m.addAction(tr("Move the start point to…"), this, [this] { askMarker(false); });
+        m.addAction(tr("Move the end point to…"), this, [this] { askMarker(true); });
         m.addAction(tr("Markers around the whole shape"), this, [this] { const Profile& l = marked_[static_cast<std::size_t>(*shown_)]->line; placeMarker(false, l.front().a); placeMarker(true, l.back().b); });
         m.addSeparator();
     }

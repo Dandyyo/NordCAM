@@ -371,29 +371,49 @@ void Viewer::setCandidates(const std::vector<Element>& answers, const std::vecto
     view_->Redraw();
 }
 gp_Pnt Viewer::markerAt(Point p) const { return {p.x, 0, markerSub_ ? -(p.z + markerLength_) : p.z}; }
-void Viewer::setMarkers(const Profile& shape, Point a, Point b, bool sub, double length) {
+void Viewer::setMarkers(const Profile& shape, const Markers& m, bool sub, double length, const OffsetChoice& offset) {
     markerShape_ = shape;
-    marker_ = {a, b};
+    marker_ = m;
     markerSub_ = sub;
     markerLength_ = length;
+    offset_ = offset;
     drawMarkers();
 }
+double Viewer::pixels(int n) const { return view_->Convert(n); }
 void Viewer::drawMarkers() {
     clear(markers_);
+    circles_.clear();
     if (!markerShape_.empty()) {
         Handle(Primitives) o = new Primitives;
         Primitives::Lines l{{}, rgb(120, 255, 140), Aspect_TOL_SOLID, 4.0}, rest{{}, rgb(150, 205, 255), Aspect_TOL_SOLID, 1.5};
-        const Polyline whole = toPolyline(markerShape_, 0.02);
-        for (std::size_t i = 1; i < whole.size(); ++i) { rest.points.push_back(markerAt(whole[i - 1])); rest.points.push_back(markerAt(whole[i])); }
-        const Polyline p = toPolyline(between(markerShape_, marker_[0], marker_[1]), 0.02);
-        for (std::size_t i = 1; i < p.size(); ++i) { l.points.push_back(markerAt(p[i - 1])); l.points.push_back(markerAt(p[i])); }
+        const auto draw = [this](Primitives::Lines& to, const Polyline& p) { for (std::size_t i = 1; i < p.size(); ++i) { to.points.push_back(markerAt(p[i - 1])); to.points.push_back(markerAt(p[i])); } };
+        draw(rest, toPolyline(markerShape_, 0.02));
+        const Polyline cut = toPolyline(markedLine(markerShape_, marker_), 0.02);
+        draw(l, cut);
+        markerEnds_ = cut.empty() ? std::array{marker_.a, marker_.b} : std::array{cut.front(), cut.back()};
+        Primitives::Lines thin{{}, rgb(235, 240, 250), Aspect_TOL_SOLID, 1.5}, bold{{}, rgb(60, 150, 255), Aspect_TOL_SOLID, 4.0};
+        if (cut.size() > 1 && !offset_.can.empty()) { // beside the middle of the longest straight piece
+            std::size_t k = 1;
+            for (std::size_t i = 2; i < cut.size(); ++i) if (distance(cut[i - 1], cut[i]) > distance(cut[k - 1], cut[k]) + 1e-6) k = i;
+            const Point d = (cut[k] - cut[k - 1]) * (1 / std::max(1e-9, distance(cut[k - 1], cut[k]))), out{d.x, -d.z}; // the shape runs from the front, so away from the axis is to the right
+            for (const Offset c : offset_.can) {
+                const Point at = lerp(cut[k - 1], cut[k], 0.5) + out * (c == Offset::Outer ? pixels(22) : c == Offset::Inner ? -pixels(22) : 0.0);
+                circles_[c] = at;
+                Polyline ring = circle(pixels(8), pixels(1) * 0.1);
+                ring.push_back(ring.front());
+                for (Point& p : ring) p = p + at;
+                draw(c == offset_.now ? bold : thin, ring);
+            }
+        }
         o->lines = {std::move(rest), std::move(l)};
+        if (!thin.points.empty()) o->lines.push_back(std::move(thin));
+        if (!bold.points.empty()) o->lines.push_back(std::move(bold));
         o->SetZLayer(Graphic3d_ZLayerId_Topmost); // also seen in the hole of a model
         context_->Display(o, 0, -1, false);
         markers_.push_back(o);
         for (const int i : {0, 1}) {
             const Quantity_Color c = i ? rgb(255, 80, 70) : rgb(60, 230, 90);
-            Handle(AIS_Shape) m = new AIS_Shape(cad::toShape({{0, 0}, {0, 0}, {}, false}, cad::Plane{"", markerAt(marker_[static_cast<std::size_t>(i)])}));
+            Handle(AIS_Shape) m = new AIS_Shape(cad::toShape({{0, 0}, {0, 0}, {}, false}, cad::Plane{"", markerAt(markerEnds_[static_cast<std::size_t>(i)])}));
             m->Attributes()->SetPointAspect(square(c, 14));
             m->SetZLayer(Graphic3d_ZLayerId_Topmost);
             context_->Display(m, AIS_WireFrame, -1, false);
@@ -508,9 +528,9 @@ void Viewer::lookAt(const cad::Plane& p) { setView(p.normal(), p.v); }
 void Viewer::fitAll() {
     view_->FitAll(0.08, false);
     view_->ZFitAll();
-    view_->Redraw();
+    if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
 }
-void Viewer::zoom(double f) { view_->SetZoom(f); view_->Redraw(); }
+void Viewer::zoom(double f) { view_->SetZoom(f); if (markerShape_.empty()) view_->Redraw(); else drawMarkers(); }
 void Viewer::setDrawing(bool on) {
     drawing_ = on;
     if (!on) showCoordinates({});
@@ -611,8 +631,9 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton || drawing_ || !answers_.empty()) return;
     const auto close = [this](const gp_Pnt& p, int reach) { return (pixel(p) - pressed_).manhattanLength() < reach; };
     // The end marker is drawn on top of the start marker.
-    if (!markerShape_.empty() && close(markerAt(marker_[1]), 16)) drag_ = Drag::End;
-    else if (!markerShape_.empty() && close(markerAt(marker_[0]), 16)) drag_ = Drag::Start;
+    if (!markerShape_.empty() && close(markerAt(markerEnds_[1]), 16)) drag_ = Drag::End;
+    else if (!markerShape_.empty() && close(markerAt(markerEnds_[0]), 16)) drag_ = Drag::Start;
+    else if (std::ranges::any_of(circles_, [&](const auto& c) { return close(markerAt(c.second), 12); })) drag_ = Drag::Circle;
     else if (!measuring_) {
         detect(pressed_);
         if (const int id = dimensionAt(pressed_, !context_->HasDetected())) { drag_ = Drag::Dimension; dragged_ = id; moved_.reset(); }
@@ -627,7 +648,7 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
     else if (drag_ == Drag::Start || drag_ == Drag::End) {
         if (const auto q = inPlane(p, false, cad::Plane{})) {
             const Point at = markerSub_ ? Point{-(q->z + markerLength_), q->x} : *q;
-            marker_[drag_ == Drag::End] = nearest(markerShape_, at).p;
+            marker_ = dragMarker(markerShape_, marker_, drag_ == Drag::End, at, pixels(8));
             drawMarkers();
         }
     } else if (drag_ == Drag::Dimension) {
@@ -700,7 +721,11 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     const Drag was = std::exchange(drag_, Drag::None);
-    if (was == Drag::Start || was == Drag::End) { emit markersMoved(marker_[0], marker_[1]); return; }
+    if (was == Drag::Start || was == Drag::End) { emit markersMoved(marker_); return; }
+    if (was == Drag::Circle) {
+        for (const auto& [o, at] : circles_) if (click && (pixel(markerAt(at)) - p).manhattanLength() < 12) { emit offsetClicked(o); return; } // the signal draws them again
+        return;
+    }
     if (was == Drag::Dimension) {
         const int id = dragged_;
         const auto to = std::exchange(moved_, std::nullopt);
@@ -759,6 +784,7 @@ void Viewer::wheelEvent(QWheelEvent* e) {
     const int d = e->angleDelta().y() / 8;
     view_->StartZoomAtPoint(p.x(), p.y());
     view_->ZoomAtPoint(0, 0, d * 2, 0);
+    if (!circles_.empty()) drawMarkers(); // they keep their size on the screen
 }
 void Viewer::keyPressEvent(QKeyEvent* e) {
     if (e->key() == Qt::Key_Escape && (drawing_ || measuring_)) emit drawingFinished();

@@ -56,6 +56,14 @@ public:
     void newProcess(int processTile);     // step by step: the function, the tool, and then its dialog
     void makeRoom(int processTile, int count); // moves processes down, for a drop between two tiles
     void placeMarker(bool end, nc::Point at);  // start or end marker, on the shape that has them
+    QString moveMarker(bool end, double number); // past (+) or inside (-) the end of its line or arc; an error text or nothing
+    [[nodiscard]] std::optional<nc::Markers> markers() const { return shown_ ? std::optional(marked_[static_cast<std::size_t>(*shown_)]->at) : std::nullopt; }
+    void chooseOffset(Offset o);          // the side of the shape the tool runs on, or the shape itself
+    // Process groups: lists of processes with their tools, kept as files in one folder.
+    [[nodiscard]] static QString groupFolder();
+    [[nodiscard]] static QStringList processGroups();
+    QString saveGroup(const QString& name, bool replace = false);
+    QString insertGroup(const QString& name, int processTile);
     bool doIt(bool redo = false);
     void clearProcesses();
     void openOperation(int tile);         // the operation and its companions, back as processes
@@ -143,11 +151,17 @@ private:
         std::vector<TopoDS_Shape> faces;
         [[nodiscard]] bool same(const Cut& o) const;
     };
-    struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; std::pair<nc::Point, nc::Point> at; };
+    struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; };
     [[nodiscard]] std::vector<Cut> cuts() const;
     [[nodiscard]] nc::cad::Result<Marked> mark(const State& s, const Cut& cut, const nc::Operation& o) const; // keeps markers that were moved
-    void setMarked(nc::Approach which, nc::Point a, nc::Point b);
+    void setMarked(nc::Approach which, const nc::Markers& m);
+    void askMarker(bool end);
+    [[nodiscard]] const ProcessTile* markerProcess() const;
     void chooseTool(nc::Process p, int processTile);
+    void makeToolFor(nc::Process p, int processTile);
+    void groupMenu(const QString& name, int processTile, QPoint at);
+    QString writeProcesses(const QString& file);
+    static void addProcess(State& s, const State& from, ProcessTile p);
     [[nodiscard]] QString postDir() const;
     [[nodiscard]] QString defaultsFile() const;
     QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {});

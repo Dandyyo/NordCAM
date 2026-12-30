@@ -12,6 +12,10 @@
 
 enum class PickMode { Bodies, Faces, Edges, Points };
 
+// The circles beside the marked shape: where the tool runs, and what can be chosen with a click.
+enum class Offset { Outer, On, Inner };
+struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; };
+
 class Viewer : public QWidget {
     Q_OBJECT
 public:
@@ -48,7 +52,7 @@ public:
     // Possible answers to choose between; a click near one of them picks it.
     void setCandidates(const std::vector<nc::Element>& answers, const std::vector<bool>& chosen);
     // Machining markers on a shape, in the frame of the given spindle. An empty profile removes them.
-    void setMarkers(const nc::Profile& shape, nc::Point start, nc::Point end, bool sub, double partLength);
+    void setMarkers(const nc::Profile& shape, const nc::Markers& m, bool sub, double partLength, const OffsetChoice& offset = {});
     // The place on the shape with the markers that was right-clicked, on geometry or on the surface of a model.
     [[nodiscard]] std::optional<nc::Point> markerPlace() const { return place_; }
 
@@ -64,6 +68,7 @@ public:
     void select(const std::vector<int>& geometry, bool add = false);
     void selectBodies(const std::vector<Uid>& uids);
     bool saveImage(const QString& file, bool onWhite = false);
+    [[nodiscard]] std::optional<QPoint> offsetCircle(Offset o) const { const auto i = circles_.find(o); return i == circles_.end() ? std::nullopt : std::optional(onScreen(markerAt(i->second))); } // for tests
     [[nodiscard]] QPoint onScreen(const gp_Pnt& p) const; // widget position, for tests
 
 signals:
@@ -76,7 +81,8 @@ signals:
     void bodyDoubleClicked(int uid);
     void menuRequested(QPoint global);
     void candidatePicked(int index);
-    void markersMoved(nc::Point start, nc::Point end);
+    void markersMoved(nc::Markers m);
+    void offsetClicked(Offset o);
     void dimensionMoved(int id, nc::Point at);
     void dimensionsDropped(const QList<int>& ids); // on the trash
     void filesDropped(const QStringList& files);
@@ -131,11 +137,15 @@ private:
     std::vector<Object> coordinate_;
     std::optional<nc::Point> moved_;
     nc::Profile markerShape_;
-    std::array<nc::Point, 2> marker_{};
+    nc::Markers marker_{};
+    std::array<nc::Point, 2> markerEnds_{};     // where they are drawn, also outside the shape
+    OffsetChoice offset_;
+    std::map<Offset, nc::Point> circles_;       // the middle of each circle
+    [[nodiscard]] double pixels(int n) const; // as a length in the workspace
     std::optional<nc::Point> place_;
     bool markerSub_{false};
     double markerLength_{0};
-    enum class Drag { None, Start, End, Dimension } drag_{Drag::None};
+    enum class Drag { None, Start, End, Dimension, Circle } drag_{Drag::None};
     PickMode mode_{PickMode::Faces};
     bool bodiesVisible_{true}, drawing_{false}, first_{true}, labels_{false}, multi_{false}, doubled_{false}, measuring_{false}, onWhite_{false};
     double grid_{0.5};

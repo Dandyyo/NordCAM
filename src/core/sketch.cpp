@@ -417,6 +417,84 @@ Profile between(const Profile& p, Point a, Point b) {
     }
     return out;
 }
+namespace {
+bool after(const OnProfile& x, const OnProfile& y) { return x.segment > y.segment || (x.segment == y.segment && x.t > y.t); }
+double lengthOf(const Segment& s) { return s.center ? std::abs(sweepOf(s)) * s.radius() : distance(s.a, s.b); }
+// Makes the far end longer.
+void lengthen(Segment& s, double by) {
+    if (!s.center) { s.b = s.b + unit(s.b - s.a) * by; return; }
+    const double sweep = sweepOf(s), room = std::max(0.0, 2 * kPi * 0.97 - std::abs(sweep));
+    s.b = at(s, 1 + std::min(by / s.radius(), room) / std::abs(sweep));
+}
+// The line or arc a marker belongs to: the one that starts at the start marker, or stops at the end marker.
+std::size_t owner(const Profile& p, const OnProfile& m, bool end) {
+    if (end && m.t < 1e-9 && m.segment > 0) return m.segment - 1;
+    if (!end && m.t > 1 - 1e-9 && m.segment + 1 < p.size()) return m.segment + 1;
+    return m.segment;
+}
+} // namespace
+Markers inOrder(const Profile& p, Markers m) {
+    if (!p.empty() && after(nearest(p, m.a), nearest(p, m.b))) return {m.b, m.a, 0, 0};
+    return m;
+}
+Profile markedLine(const Profile& p, const Markers& given) {
+    const Markers m = inOrder(p, given);
+    Profile out = between(p, m.a, m.b);
+    if (out.empty() || isClosed(p, 1e-3)) return out;
+    if (m.beyondA > 0) { Segment s = out.front().reversed(); lengthen(s, m.beyondA); out.front() = s.reversed(); }
+    if (m.beyondB > 0) lengthen(out.back(), m.beyondB);
+    return out;
+}
+Profile markedMaterial(const Profile& p, const Markers& given) {
+    Markers m = inOrder(p, given);
+    if (p.empty() || isClosed(p, 1e-3) || (m.beyondA <= 0 && m.beyondB <= 0)) return p;
+    if (m.beyondA <= 0) m.a = p.front().a;
+    if (m.beyondB <= 0) m.b = p.back().b;
+    Profile out = markedLine(p, m);
+    // The tool may go past the centre line, but there is no material on the other side.
+    const auto stop = [](const Segment& s, Point& e, Point o) { if (!s.center && e.x < 0 && o.x > e.x) e = lerp(e, o, std::clamp(-e.x / (o.x - e.x), 0.0, 1.0)); };
+    if (!out.empty()) { stop(out.front(), out.front().a, out.front().b); stop(out.back(), out.back().b, out.back().a); }
+    std::erase_if(out, [](const Segment& s) { return !s.center && distance(s.a, s.b) < 1e-7; });
+    return out;
+}
+Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap) {
+    if (p.empty()) return m;
+    const OnProfile on = nearest(p, to);
+    Point place = on.p;
+    double beyond = 0;
+    if (!isClosed(p, 1e-3)) {
+        Segment s = end ? p.back() : p.front().reversed();
+        const double t = where(s, to), over = (t - 1) * lengthOf(s);
+        const bool near = !s.center || over < (2 * kPi - std::abs(sweepOf(s))) * s.radius() / 2;
+        if (t > 1 && over > snap && near) {
+            const Point corner = s.b;
+            lengthen(s, over);
+            if (distance(s.b, to) < distance(on.p, to)) { place = corner; beyond = std::max(0.1, std::round(over * 10) / 10); }
+        }
+    }
+    (end ? m.b : m.a) = place;
+    (end ? m.beyondB : m.beyondA) = beyond;
+    return m;
+}
+double markerNumber(const Profile& p, const Markers& m, bool end) {
+    if (p.empty()) return 0;
+    if (const double beyond = end ? m.beyondB : m.beyondA; beyond > 0) return beyond;
+    const OnProfile on = nearest(p, end ? m.b : m.a);
+    const std::size_t i = owner(p, on, end);
+    const double t = i == on.segment ? on.t : end ? 1.0 : 0.0, inside = lengthOf(p[i]) * (end ? 1 - t : t);
+    return inside < 1e-9 ? 0 : -inside;
+}
+std::expected<Markers, std::string> moveMarker(const Profile& p, Markers m, bool end, double number) {
+    if (p.empty()) return std::unexpected("Select the shape to machine.");
+    if (number > 0 && isClosed(p, 1e-3)) return std::unexpected("A closed shape has no end to go past.");
+    const Segment& s = p[owner(p, nearest(p, end ? m.b : m.a), end)];
+    const double inside = std::max(0.0, -number) / std::max(1e-12, lengthOf(s));
+    if (inside >= 1) return std::unexpected("The number is longer than the line or arc the marker is on.");
+    (end ? m.b : m.a) = at(s, end ? 1 - inside : inside);
+    (end ? m.beyondB : m.beyondA) = std::max(0.0, number);
+    if (const OnProfile a = nearest(p, m.a), b = nearest(p, m.b); !after(b, a) || distance(a.p, b.p) < 1e-6) return std::unexpected("The start point has to stay in front of the end point.");
+    return m;
+}
 Profile frontFirst(Profile p, bool inside) {
     if (p.empty()) return p;
     const Point a = p.front().a, b = p.back().b;

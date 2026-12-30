@@ -10,8 +10,8 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 
 1. **Dokument**: maskin, materiale, emne og klaringer. Her ligger også Ny, Åpne og Lagre.
 2. **Geometri** eller **Solider**: tegn formen, eller importer en modell (STEP, STL, IGES, BREP) og rett den inn mot spindelen.
-3. Dobbeltklikk på en tom plass i verktøylisten for å lage et verktøy. Skriv skjærkoden (`CNMG 120408`, `16ER AG60`, `16ER 1.5 ISO`), eller velg skjærform og holder med knappene.
-4. Dobbeltklikk på en tom plass i prosesslisten, velg type bearbeiding og så verktøyet. Dialogen til prosessen åpnes.
+3. En ny del starter uten verktøy. Dobbeltklikk på en tom plass i verktøylisten for å lage et. Skriv skjærkoden (`CNMG 120408`, `16ER AG60`, `16ER 1.5 ISO`), eller velg skjærform og holder med knappene.
+4. Dobbeltklikk på en tom plass i prosesslisten, velg type bearbeiding og så verktøyet. Dialogen til prosessen åpnes. Mangler verktøyet, lager **Nytt verktøy…** ett av riktig type.
    Du kan også åpne **Bearbeiding** og dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode) og et verktøy til samme plass. Slipp på streken mellom to fliser for å sette inn en ny.
 5. Velg det som skal dreies: en form, flere former, en hel modell eller flater på modellen. Se [Dreie direkte på en modell](#dreie-direkte-på-en-modell).
    Den grønne streken er det som kjøres. Dra markørene, eller høyreklikk der de skal stå, om bare en del av formen skal kjøres.
@@ -34,6 +34,18 @@ Modellen må være rettet inn mot spindelen med fronten i Z0. Du trenger ikke å
 - Modellen blir også den ferdige delen. En ferdig del som alt er valgt, brukes fortsatt når ingenting er markert.
 
 En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjøres ikke skulderen; flytt markøren opp for å ta den med. En form som starter bak fronten, lar materialet foran være i fred; står det fortsatt noe der når verktøyet kommer, blir operasjonen merket rød.
+
+### Markører, side og inn- og utgang
+
+- **Utenfor formen**: dra start- eller sluttmarkøren forbi enden. Linjen fortsetter rett fram, og en bue følger sirkelen sin. Grenser du skriver selv i **Start Z** og **Slutt Z**, går foran markørene.
+- **Med et tall**: høyreklikk og velg **Flytt startpunktet til…** eller **Flytt sluttpunktet til…**. Et positivt tall går forbi enden av linjen, et negativt stopper før. Tallet virker også på en linje midt i formen. Kuttet kan da gå inn i det som ligger bak, og blir merket rødt når en ferdig del er valgt.
+- **Forbi senter**: ved planing gir et tall på startpunktet hvor langt verktøyet går forbi senterlinjen.
+- **Sirklene** ved formen viser hvor verktøyet går. Klikk på den andre siden for å bytte mellom utvendig og innvendig; prosessene bytter da til et verktøy som passer. Sirkelen midt på setter sentrum av neseradien på selve formen (bare Kontur), så skjæret går en neseradius forbi den. En modell har bare én side.
+- **Inngang og utgang** settes hver for seg i Kontur, med radius, vinkel og linje. Buen tangerer formen. Radius 0 gir bare en linje i vinkelen. Uten hake finner programmet korteste frie vei. Skjærer de i formen, blir operasjonen merket rød.
+
+### Prosessgrupper
+
+En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosesslisten, dobbeltklikk på en tom plass og velg **Lagre prosesslisten som gruppe…**. Gruppen ligger siden under typene i det samme vinduet, i alle deler. Verktøy som mangler, blir lagt til. Høyreklikk på en gruppe for å erstatte, gi nytt navn eller slette. **Mappe…** velger hvor gruppene ligger.
 
 ### Geometri
 

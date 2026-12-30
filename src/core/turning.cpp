@@ -79,7 +79,7 @@ Polyline clip(const Polyline& line, const Window& w) {
 class Planner {
 public:
     Planner(const Operation& op, const Tool& tool, const Workpiece& work) : op_(op), tool_(tool), frame_{op.approach} {
-        Region part = work.part;
+        Region part = op.onLine ? Region{} : work.part;
         Region stock = work.stock;
         if (op.approach == Approach::Face) { // a face continues across the centre line
             const auto mirrored = [](Region r) {
@@ -129,7 +129,7 @@ public:
         std::expected<void, Error> done;
         switch (op_.process) {
         case Process::Rough: done = tool_.groove() ? groove() : rough(); break;
-        case Process::Contour: done = contour(); break;
+        case Process::Contour: done = op_.onLine ? along() : contour(); break;
         case Process::Groove: done = groove(); break;
         default: done = std::unexpected("This process does not use a contour."); break;
         }
@@ -379,6 +379,7 @@ private:
 
     // An end marker at the foot of a shoulder ends the cut there; the shoulder is not cut as well.
     void stopAtMarker(Polyline& line) const {
+        if (op_.beyondB > 0) return; // the shape itself stops there
         const Point end = frame_.map(op_.markerB);
         const auto [us, vs] = axisStock();
         const double top = end.x + r_ + extra() + vs + 1e-3, near = end.z + r_ + extra() + us + 0.01;
@@ -407,11 +408,67 @@ private:
         Polyline line = clip(chain(forbidden_), w);
         if (op_.endByMarker && op_.approach != Approach::Face) stopAtMarker(line);
         if (line.size() < 2) return std::unexpected("The machining limits leave no contour to cut.");
+        runAlong(fit(line), forbidden_, forbidden_);
+        return {};
+    }
+
+    // Entry, cut and exit. `solid` is what an entry of its own has to stay clear of, `part` what must not be cut.
+    void runAlong(Profile cut, const Region& solid, const Region& part) {
+        // With an entry of its own the cut starts on its first line, not on the way around the corner before it.
+        const auto corner = [&](const Segment& s) { return !part.empty() && s.center && s.ccw && std::abs(s.radius() - r_ - extra()) < 0.005; };
+        if (op_.entry.on && cut.size() > 1 && corner(cut.front())) cut.erase(cut.begin());
+        if (op_.exit.on && cut.size() > 1 && corner(cut.back())) cut.pop_back();
+        const auto direction = [](const Segment& s, Point p) { // of the cut, at one of its ends
+            if (!s.center) return s.b - s.a;
+            const Point o = p - *s.center;
+            return s.ccw ? Point{-o.x, o.z} : Point{o.x, -o.z};
+        };
+        // The tool is always to the right of the cut here.
+        const Profile in = op_.entry.on ? leadPath(op_.entry, cut.front().a, direction(cut.front(), cut.front().a), true, false) : Profile{};
+        const Profile out = op_.exit.on ? leadPath(op_.exit, cut.back().b, direction(cut.back(), cut.back().b), true, true) : Profile{};
+        const auto hits = [&](const Profile& p) { // a little outwards, because it touches the cut
+            const Region inner = part.empty() ? Region{} : inflate(part, -0.005);
+            return std::ranges::any_of(toPolyline(p, 0.005), [&](Point q) { return strictlyInside(inner, q); });
+        };
         rapid(safe_);
-        lead(line.front(), forbidden_);
-        follow(fit(line));
-        leave(forbidden_);
+        if (in.empty()) lead(cut.front().a, solid);
+        else {
+            const Region all = unite(part, sweep(stock_, circle(r_)));
+            const Point p = in.front().a;
+            if (free({p.z, safe_.x}, p, all)) { rapid({p.z, safe_.x}); rapid(p); }
+            else if (free({safe_.z, p.x}, p, all)) { rapid({safe_.z, p.x}); rapid(p); }
+            else lead(p, all);
+            if (hits(in)) path_.warnings.emplace_back("The entry cuts into the shape. Change its radius, angle or line.");
+            follow(in);
+        }
+        follow(cut);
+        if (out.empty()) leave(part);
+        else {
+            if (hits(out)) path_.warnings.emplace_back("The exit cuts into the shape. Change its radius, angle or line.");
+            follow(out);
+        }
         retreat();
+    }
+    // The nose centre on the shape itself; there is no side to keep clear of.
+    std::expected<void, Error> along() {
+        Profile way;
+        for (Segment s : op_.line) {
+            s.a = frame_.map(s.a); s.b = frame_.map(s.b);
+            if (s.center) { s.center = frame_.map(*s.center); s.ccw = frame_.mirrors() ? !s.ccw : s.ccw; }
+            way.push_back(s);
+        }
+        if (way.empty()) return std::unexpected("Select the shape to machine.");
+        const Window& w = window_;
+        const Polyline all = toPolyline(way, kTolerance);
+        // Limits that were typed shorten the line; those from the markers are at its ends.
+        if (const Box b = *bounds({all}); b.zMin < w.uEnd - 0.02 || b.zMax > w.uStart + 0.02 || b.xMin < w.vMin - 0.02 || b.xMax > w.vMax + 0.02) {
+            std::vector<Segment> arcs;
+            for (const Segment& s : way) if (s.center) arcs.push_back(s);
+            way = fitArcs(clip(all, w), arcs, {}, {}, 0.0025);
+            if (way.empty()) return std::unexpected("The machining limits leave no contour to cut.");
+        }
+        runAlong(way, sweep(stock_, circle(r_)), {});
+        path_.notes.emplace_back("The nose centre follows the shape, so the tool cuts its nose radius past it.");
         return {};
     }
 

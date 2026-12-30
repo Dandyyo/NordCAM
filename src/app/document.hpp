@@ -151,10 +151,11 @@ nc::cad::Result<nc::Profile> modelProfile(const State& s, Uid model, nc::Side si
 nc::cad::Result<nc::Profile> cuttingProfile(const State& s, const nc::Operation& op);
 // Fills in the cutting shape of an operation from its geometry or its model.
 std::string refreshShape(const State& s, nc::Operation& op);
-std::pair<nc::Point, nc::Point> defaultMarkers(const nc::Profile& shape, nc::Approach approach);
+nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach);
 // The machining markers of an operation as limits.
 nc::Limits markerLimits(const nc::Profile& line, const nc::Operation& op);
-nc::Limits limitsBetween(const nc::Profile& p, nc::Point a, nc::Point b, nc::Approach approach);
+nc::Limits limitsBetween(const nc::Profile& p, const nc::Markers& m, nc::Approach approach);
+inline nc::Markers markersOf(const nc::Operation& o) { return {o.markerA, o.markerB, o.beyondA, o.beyondB}; }
 struct Measure { QString text; std::vector<nc::Segment> lines; }; // lines and arrows in the plane of the dimension
 std::optional<Measure> measure(const State& s, const Dimension& d);
 QString num(double v, int decimals = 3); // without trailing zeros
@@ -164,5 +165,4 @@ std::vector<nc::Profile> closedToAxis(std::vector<nc::Profile> loops);
 QString machineFile(const QString& post);
 nc::Machine loadMachine(const QString& post);
 QString saveMachine(const QString& post, const nc::Machine& m); // an error text or nothing
-std::vector<nc::Tool> defaultTools();
 QString coreText(const std::string& s); // translated message from the core

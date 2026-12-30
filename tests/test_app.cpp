@@ -25,6 +25,36 @@
 
 using namespace nc;
 
+namespace {
+// The program itself has no tools; these are the ones the tests work with.
+std::vector<Tool> testTools() {
+    const auto make = [](int n, ToolKind k, const char* code, double lead, const char* style, double b, Rotation r) {
+        Tool t;
+        t.number = n; t.name = code; t.kind = k; t.bAxis = b; t.rotation = r;
+        applyInsertCode(t, code);
+        if (lead > 0) { t.leadAngle = lead; t.style = style; }
+        return t;
+    };
+    using enum ToolKind;
+    std::vector<Tool> v{
+        make(1, Outside, "CNMG 120412", 95, "L", 45, Rotation::Ccw),
+        make(7, Outside, "CNMG 120404", 95, "L", 45, Rotation::Ccw),
+        make(18, Outside, "VBMT 160404", 93, "J", 0, Rotation::Cw),
+        make(12, Groove, "GROOVE 3 MM R0.2", 0, "", 0, Rotation::Ccw),
+        make(17, Inside, "DCMT 11T308", 93, "J", 0, Rotation::Cw),
+        make(16, Inside, "DCMT 11T304", 93, "J", 0, Rotation::Cw),
+        make(20, Thread, "16ER AG60", 0, "", 0, Rotation::Cw),
+        make(21, ThreadInside, "16IR AG60", 0, "", 0, Rotation::Cw),
+        make(66, Drill, "D25 DRILL", 0, "", 0, Rotation::Cw),
+    };
+    v[3].noseRadius = 0.2; v[3].edgeLength = 20;
+    v[8].diameter = 25; v[8].pointAngle = 140; v[8].noseRadius = 0; v[8].edgeLength = 60;
+    for (Tool& t : v) { t.tile = t.number; t.fitHolder(); }
+    std::ranges::sort(v, {}, &Tool::tile);
+    return v;
+}
+} // namespace
+
 class AppTest : public QObject {
     Q_OBJECT
     Document doc;
@@ -73,7 +103,7 @@ private slots:
         w->resize(1440, 900);
         QTest::qWait(300);
     }
-    void init() { doc.reset(); if (w) for (Palette* p : w->findChildren<Palette*>()) p->close(); boxes.clear(); }
+    void init() { doc.reset(); QVERIFY(doc.state().tools.empty()); doc.edit("tools", [](State& s) { s.tools = testTools(); }); if (w) for (Palette* p : w->findChildren<Palette*>()) p->close(); boxes.clear(); }
     void cleanup() { QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; "))); }
 
     void workgroupsAsPartAndStock() {
@@ -623,6 +653,199 @@ private slots:
         // Seen from the back, the thick end is in front, and the part is 60 long, not the 100 it was before.
         QVERIFY2(std::abs(o.markerA.z) < 1e-3 && std::abs(o.markerB.z + 60) < 1e-3 && std::abs(o.markerB.x - 20) < 1e-3, qPrintable(QString("%1 %2 %3").arg(o.markerA.z).arg(o.markerB.z).arg(o.markerB.x)));
     }
+    // A shaft with a chamfer, cut from outside the shape and past its end.
+    void markersOutsideTheShape() {
+        draw({line(0, 36, -2, 40), line(-2, 40, -30, 40), line(-30, 40, -30, 60)});
+        doc.edit("processes", [](State& s) {
+            s.setup.stockDiameter = 70; s.setup.partLength = 60;
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Contour; a.op.toolId = 1;
+            s.processes = {a};
+        });
+        Viewer* v = w->viewer();
+        v->lookAt(doc.state().plane());
+        v->zoom(0.6);
+        v->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->markers());
+        // The start marker is dragged off the part, along the chamfer; the end point gets a number.
+        const Point u = (Point{0, 18} - Point{-2, 20}) * (1 / distance({0, 18}, {-2, 20})), to = Point{0, 18} + u * 6;
+        const auto at = [&](Point p) { return v->onScreen(gp_Pnt(p.x, 0, p.z)); };
+        QTest::mousePress(v, Qt::LeftButton, {}, at({0, 18}));
+        QTest::mouseMove(v, at(to + Point{0, 0.3}));
+        QTest::mouseRelease(v, Qt::LeftButton, {}, at(to + Point{0, 0.3}));
+        QTest::qWait(50);
+        QVERIFY2(std::abs(w->markers()->beyondA - 6) < 0.6, qPrintable(QString::number(w->markers()->beyondA)));
+        QCOMPARE(w->moveMarker(false, 3), QString());
+        QCOMPARE(w->moveMarker(true, 5), QString());
+        QVERIFY(!w->moveMarker(true, -11).isEmpty()); // the shoulder is only 10 high
+        shot("markorer_utenfor");
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const Operation o = doc.state().operations.back();
+        QCOMPARE(o.beyondA, 3.0);
+        QCOMPARE(o.beyondB, 5.0);
+        const auto& r = w->results().back();
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        double z = -1e9, x = 0;
+        for (const Move& m : r.path.moves) if (m.kind != MoveKind::Rapid) { z = std::max(z, m.to.z); x = std::max(x, m.to.x); }
+        QVERIFY2(z > 2.1 && x > 34.9 && x < 38, qPrintable(QString("%1 %2").arg(z).arg(x)));
+        shot("markorer_utenfor_bane");
+        // It comes back from the operation, also after saving.
+        const QString f = dir.filePath("utenfor.ncam");
+        QCOMPARE(doc.save(f), QString());
+        const auto before = doc.state().operations;
+        QCOMPARE(doc.load(f), QString());
+        QCOMPARE(doc.state().operations, before);
+        w->openOperation(1);
+        QVERIFY(distance(w->markers()->a, o.markerA) < 1e-9 && distance(w->markers()->b, o.markerB) < 1e-9);
+        QVERIFY2(w->markers()->beyondA == 3.0, qPrintable(QString("%1 %2 %3 %4").arg(doc.state().operations[0].beyondA).arg(o.features.size()).arg(w->viewer()->selection().geometry.size()).arg(w->markers()->beyondB)));
+        QCOMPARE(w->markers()->beyondB, 5.0);
+        QVERIFY(!doc.state().processes[0].op.limits.zEnd && !doc.state().processes[0].op.limits.zStart);
+        w->processPalette()->close();
+        QCOMPARE(w->moveMarker(true, -4), QString());
+        QVERIFY(w->doIt(true));
+        QVERIFY(distance(doc.state().operations[0].markerB, {-30, 26}) < 1e-9);
+        QCOMPARE(doc.state().operations[0].beyondB, 0.0);
+
+        // Facing past the centre.
+        w->clearProcesses();
+        draw({line(0, 0, 0, 30), line(0, 30, -20, 30)});
+        doc.edit("face", [](State& s) { ProcessTile a{1, true, true, {}}; a.op.approach = Approach::Face; a.op.process = Process::Contour; s.processes = {a}; });
+        std::vector<int> face;
+        for (const Element& e : doc.state().sketch.items) if (e.kind == Kind::Line) if (const auto g = doc.state().sketch.segments(e.id); !g.empty() && std::min(g[0].a.x, g[0].b.x) < 1e-6) face = doc.state().sketch.connected(e.id).features;
+        v->select(face);
+        QVERIFY(w->markers());
+        QCOMPARE(w->moveMarker(false, 1), QString());
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(doc.state().operations.back().limits.xMin, std::optional(-1.0));
+        double low = 1e9;
+        for (const Move& m : w->results().back().path.moves) low = std::min(low, m.to.x);
+        QVERIFY2(w->results().back().error.empty() && low < -0.9, qPrintable(QString::number(low)));
+    }
+    void entryAndExit() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -40, 60)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 62; s.setup.partLength = 60; });
+        w->placeProcess(Process::Contour, 1);
+        auto* p = w->processPalette();
+        const auto set = [&](const char* name, double v) { p->findChild<QDoubleSpinBox*>(name)->setValue(v); };
+        p->findChild<QCheckBox*>("entry")->setChecked(true);
+        p->findChild<QCheckBox*>("exit")->setChecked(true);
+        set("entryRadius", 6); set("entryAngle", 90); set("entryLine", 8);
+        set("exitRadius", 4); set("exitAngle", 45); set("exitLine", 5);
+        QTest::qWait(100);
+        shot("inngang_utgang");
+        p->close();
+        w->viewer()->select(doc.state().sketch.connected(1).features);
+        w->viewer()->lookAt(doc.state().plane());
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto& r = w->results().back();
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str());
+        shot("inngang_utgang_bane");
+        const QString f = dir.filePath("inngang.EIA");
+        QVERIFY(w->post(f));
+        QFile t(f);
+        QVERIFY(t.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(t.readAll());
+        QVERIFY2(text.contains("G2") && text.count(QRegularExpression("G0?[23](?!\\d)")) >= 2, qPrintable(text));
+        if (const QByteArray keep = qgetenv("NORDCAM_SHOTS"); !keep.isEmpty()) { QFile::remove(keep + "/inngang.EIA"); QFile::copy(f, keep + "/inngang.EIA"); }
+    }
+    // The circles beside the shape choose the side with a click.
+    void offsetCircles() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});
+        doc.edit("processes", [](State& s) {
+            s.setup.stockDiameter = 70; s.setup.stockBore = 30; s.setup.partLength = 60;
+            ProcessTile a{1, true, true, {}}, b{2, true, true, {}};
+            b.op.process = Process::Contour; b.op.toolId = 1;
+            s.processes = {a, b};
+        });
+        Viewer* v = w->viewer();
+        v->lookAt(doc.state().plane());
+        v->select(doc.state().sketch.connected(1).features);
+        w->processList()->select({1});
+        QVERIFY(v->offsetCircle(Offset::Outer) && v->offsetCircle(Offset::Inner) && !v->offsetCircle(Offset::On)); // roughing needs a side
+        w->processList()->select({2});
+        QVERIFY(v->offsetCircle(Offset::On));
+        shot("offsetsirkler");
+        const auto click = [&](Offset o) { QTest::mouseClick(v, Qt::LeftButton, {}, *v->offsetCircle(o)); QTest::qWait(50); };
+        const auto chosen = v->selection().geometry;
+        click(Offset::On);
+        QCOMPARE(v->selection().geometry, chosen); // the shape is still selected
+        QVERIFY(doc.state().processes[1].op.onLine && !doc.state().processes[0].op.onLine);
+        shot("offset_paa");
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto& r = w->results().back();
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QCOMPARE(r.path.notes.size(), 1u);
+        const Tool t = doc.state().tools[1];
+        int on = 0;
+        for (const Move& m : r.path.moves) if (m.kind == MoveKind::Feed && std::abs((m.to - t.tipOffset()).x - 20) < 1e-6 && (m.to - t.tipOffset()).z <= 1e-6) ++on;
+        QVERIFY2(on >= 2, qPrintable(QString::number(on)));
+        // The other side: both processes change, and get inside tools.
+        click(Offset::Inner);
+        for (const ProcessTile& p : doc.state().processes) {
+            QCOMPARE(p.op.approach, Approach::Inside);
+            QVERIFY(p.hasTool && !p.op.onLine && doc.state().tools[static_cast<std::size_t>(p.op.toolId)].inside());
+        }
+        shot("offset_inne");
+        click(Offset::Outer);
+        QCOMPARE(doc.state().processes[0].op.approach, Approach::Outside);
+        // A model has material behind its surface, so it has one side.
+        doc.edit("model", [](State& s) { s.addBody("Bushing", bushing()); });
+        w->selectBody(doc.state().bodies[0].uid);
+        QVERIFY(v->offsetCircle(Offset::Outer) && !v->offsetCircle(Offset::Inner));
+    }
+    void processGroupsInTheChoice() {
+        QSettings().setValue("processGroups", dir.filePath("grupper"));
+        doc.edit("processes", [](State& s) {
+            ProcessTile a{1, true, true, {}}, b{2, true, true, {}};
+            a.op.depthOfCut = 3.5;
+            b.op.process = Process::Contour; b.op.toolId = 1; b.op.feed = 0.11;
+            s.processes = {a, b};
+        });
+        QCOMPARE(w->saveGroup("Grov og slett"), QString());
+        QVERIFY(!w->saveGroup("Grov og slett").isEmpty());
+        QVERIFY(!w->saveGroup("../ute").isEmpty());
+        QCOMPARE(MainWindow::processGroups(), QStringList{"Grov og slett"});
+        // In a part without tools the group brings its own two.
+        doc.reset();
+        w->newProcess(1);
+        auto* b = w->newPalette()->findChild<QToolButton*>("group_Grov og slett");
+        QVERIFY(b);
+        shot("prosessgrupper");
+        QTest::mouseClick(b, Qt::LeftButton);
+        QTRY_COMPARE(doc.state().processes.size(), 2u);
+        QCOMPARE(doc.state().tools.size(), 2u);
+        QCOMPARE(doc.state().processes[0].op.depthOfCut, 3.5);
+        QCOMPARE(doc.state().processes[1].op.feed, 0.11);
+        QVERIFY(!w->newPalette()->isVisible());
+        // Once more, in front of the first: room is made, and the tools are found again.
+        QCOMPARE(w->insertGroup("Grov og slett", 1), QString());
+        QCOMPARE(doc.state().processes.size(), 4u);
+        QCOMPARE(doc.state().processes[3].tile, 4);
+        QCOMPARE(doc.state().tools.size(), 2u);
+        QVERIFY(!w->insertGroup("Grov og slett", 99).isEmpty());
+        QSettings().remove("processGroups");
+    }
+    // A new part has no tools; the first process leads to one.
+    void firstToolFromTheProcess() {
+        doc.reset();
+        w->placeProcess(Process::Drill, 1);
+        QVERIFY(w->newPalette()->isVisible() && !doc.state().processes[0].hasTool);
+        shot("uten_verktoy");
+        QTest::mouseClick(w->newPalette()->findChild<QPushButton*>("newTool"), Qt::LeftButton);
+        QTRY_COMPARE(doc.state().tools.size(), 1u);
+        QCOMPARE(doc.state().tools[0].kind, ToolKind::Drill);
+        QVERIFY(doc.state().tools[0].problem().empty());
+        QVERIFY(w->toolPalette()->isVisible() && !w->processPalette()->isVisible());
+        QVERIFY(doc.state().processes[0].hasTool);
+        w->toolPalette()->close();
+        QTRY_VERIFY(w->processPalette()->isVisible());
+        for (int k = 0; k < 7; ++k) { const Tool t = newTool(static_cast<ToolKind>(k)); QCOMPARE(t.kind, static_cast<ToolKind>(k)); QVERIFY2(t.problem().empty() && !t.name.empty() && t.holderWidth > 0, t.name.c_str()); }
+    }
     // Double-click an empty place, choose the function, choose the tool, and the dialog opens.
     void newProcessStepByStep() {
         TileList* l = w->processList();
@@ -985,12 +1208,13 @@ private slots:
 
     // Every form gives back exactly what it was given, and every palette can be shown.
     void formsAndPalettes() {
-        const auto tools = defaultTools();
+        const auto tools = testTools();
         for (int i = 0; i < 7; ++i) {
             Operation o;
             o.process = static_cast<Process>(i);
             o.css = i != 3 && i != 4;
             o.coolants = {{"high", "30 bar"}, {"low", ""}};
+            if (i == 1) { o.entry = {true, 2.5, 60, 1.5}; o.exit = {true, 0, 45, 3}; }
             const auto f = operationEditor(o, tools, integrexMachine(), 0, [](Side) { return std::optional<Box>{}; });
             Operation back = f.read();
             if (i == 6) back.coolants = o.coolants; // code has none

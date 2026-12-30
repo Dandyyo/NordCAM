@@ -82,4 +82,23 @@ bool chamferCorner(Segment& a, Segment& b, double size, Segment& edge) {
     return true;
 }
 
+Profile leadPath(const Lead& lead, Point at, Point along, bool fromRight, bool exit) {
+    const Point d = along * (1 / std::max(1e-12, length(along))), n = (fromRight ? Point{d.x, -d.z} : Point{-d.x, d.z});
+    const double turn = radians(lead.angle), r = std::max(0.0, lead.radius), way = exit ? 1.0 : -1.0;
+    // Worked out from the cut and outwards.
+    Point corner = at;
+    Profile out;
+    if (r > 1e-6 && turn > 1e-6) {
+        const Point c = at + n * r;
+        corner = c - n * (r * std::cos(turn)) + d * (way * r * std::sin(turn));
+        const bool ccw = !fromRight;
+        out.push_back(exit ? Segment{at, corner, c, ccw} : Segment{corner, at, c, ccw});
+    }
+    if (lead.length > 1e-6) {
+        const Point far = corner + (d * (way * std::cos(turn)) + n * std::sin(turn)) * lead.length;
+        if (exit) out.push_back({corner, far, {}, false}); else out.insert(out.begin(), {far, corner, {}, false});
+    }
+    return out;
+}
+
 } // namespace nc
