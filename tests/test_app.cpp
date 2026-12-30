@@ -1069,6 +1069,13 @@ private slots:
         QTest::qWait(100);
         shot("stikk_prosess");
         QCOMPARE(now().second.peck, 3.0);
+        // What is left for the finish pass counts also when another operation takes it.
+        p->findChild<QComboBox*>("grooveFinish")->setCurrentIndex(3);
+        QVERIFY(p->findChild<QDoubleSpinBox*>("grooveStock")->isVisible());
+        QTest::qWait(100);
+        shot("stikk_prosess_uten_fin");
+        p->findChild<QComboBox*>("grooveFinish")->setCurrentIndex(0);
+        QVERIFY(now().second.finishPass);
         p->close();
         const auto cut = [&](const Profile& shape, Approach a, const Box& groove, const char* name) {
             const std::size_t from = doc.state().sketch.items.size();

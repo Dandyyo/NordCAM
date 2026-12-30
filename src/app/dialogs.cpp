@@ -520,7 +520,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             for (QWidget* x : std::initializer_list<QWidget*>{peckWay, peckFirst}) f1->setRowVisible(x, pecks && peck->value() > 0);
             f1->setRowVisible(retract, pecks && peck->value() > 0 && peckWay->currentIndex() == 0);
             f1->setRowVisible(firstFeed, some);
-            f2->setRowVisible(left_, some && grooveFinish->currentIndex() < 3);
+            f2->setRowVisible(left_, some); // also when another operation does the finishing
             const bool face = approach->currentIndex() == static_cast<int>(Approach::Face);
             begin->setItemText(0, face ? Text::tr("The largest diameter") : Text::tr("The front"));
             begin->setItemText(1, face ? Text::tr("The smallest diameter") : Text::tr("The chuck side"));
