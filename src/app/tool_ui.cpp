@@ -2,6 +2,7 @@
 #include "dialogs.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -30,10 +31,8 @@ struct Text { Q_DECLARE_TR_FUNCTIONS(Dialogs) };
 const QString kDeg = QStringLiteral("°");
 
 QDoubleSpinBox* number(double lo, double hi, const QString& unit = QStringLiteral(" mm"), int decimals = 3) {
-    auto* b = new QDoubleSpinBox;
-    b->setDecimals(decimals);
+    auto* b = unitBox(unit, decimals);
     b->setRange(lo, hi);
-    b->setSuffix(unit);
     b->setButtonSymbols(QAbstractSpinBox::NoButtons);
     b->setKeyboardTracking(false);
     return b;
@@ -53,8 +52,8 @@ QToolButton* choice(const QIcon& icon, const QString& text, const QString& tip, 
 
 // The name a tool gets by itself.
 std::string ownName(const Tool& t) {
-    if (t.kind == ToolKind::Drill) return "D" + num(t.diameter).toStdString() + " DRILL";
-    if (t.groove()) return (t.facing() ? "FACE GROOVE " : "GROOVE ") + num(t.width).toStdString() + " MM R" + num(t.noseRadius).toStdString();
+    if (t.kind == ToolKind::Drill) return "D" + len(t.diameter, t.inch).toStdString() + " DRILL";
+    if (t.groove()) return (t.facing() ? "FACE GROOVE " : "GROOVE ") + len(t.width, t.inch).toStdString() + (t.inch ? " IN R" : " MM R") + len(t.noseRadius, t.inch).toStdString();
     return insertCode(t);
 }
 // A holder that suits the shape, when the present one would put the front edge below the axis.
@@ -166,17 +165,17 @@ protected:
             drawAll(right, shapes, {-h, h, x - h * 1.4, x + h * 1.4}, false);
             const ThreadShape& f = threadShape(t.threadForm);
             notes << (f.lead == f.trail ? num(f.lead * 2) + kDeg : num(f.trail) + kDeg + " / " + num(f.lead) + kDeg);
-            notes << (t.tipFlat > 0 ? Text::tr("flat %1").arg(num(t.tipFlat)) : "R" + num(t.noseRadius));
+            notes << (t.tipFlat > 0 ? Text::tr("flat %1").arg(len(t.tipFlat, t.inch)) : "R" + len(t.noseRadius, t.inch));
             notes << (t.fullProfile ? "P " + num(t.pitchMax) : "P " + num(t.pitchMin) + "–" + num(t.pitchMax));
         } else {
             drawAll(area, shapes, b, true);
-            if (t.kind == ToolKind::Drill) notes << "⌀" + num(t.diameter) << num(t.pointAngle) + kDeg;
-            else if (t.groove()) notes << num(t.width) + " mm" << "R" + num(t.noseRadius);
+            if (t.kind == ToolKind::Drill) notes << "⌀" + len(t.diameter, t.inch) << num(t.pointAngle) + kDeg;
+            else if (t.groove()) notes << len(t.width, t.inch) + (t.inch ? " in" : " mm") << "R" + len(t.noseRadius, t.inch);
             else {
                 notes << "κ " + num(t.leadAngle) + kDeg;
                 if (t.insert != "R") notes << "ε " + num(t.tipAngle) + kDeg;
-                notes << "R" + num(t.noseRadius);
-                if (insertShape(t.insert)) notes << "IC " + num(t.inscribed) << "l " + num(t.edgeLength);
+                notes << "R" + len(t.noseRadius, t.inch);
+                if (insertShape(t.insert)) notes << "IC " + len(t.inscribed, t.inch) << "l " + len(t.edgeLength, t.inch);
             }
         }
         p.setPen(Qt::white);
@@ -217,6 +216,15 @@ Sheet<Tool> toolEditor(const Tool& first) {
         kindRow->addWidget(b);
     }
     outer->addLayout(kindRow);
+    auto* unit = new QComboBox;
+    unit->setObjectName("toolUnit");
+    unit->addItems({Text::tr("Millimetres"), Text::tr("Inches")});
+    unit->setToolTip(Text::tr("What the measures of this tool are shown and typed in. Tools in millimetres and in inches can be used in the same part. The size of the tool does not change."));
+    auto* unitRow = new QHBoxLayout;
+    unitRow->addStretch(1);
+    unitRow->addWidget(new QLabel(Text::tr("Unit of the tool")));
+    unitRow->addWidget(unit);
+    outer->addLayout(unitRow);
     auto* columns = new QHBoxLayout;
     outer->addLayout(columns);
     auto* pages = new QStackedWidget;
@@ -426,7 +434,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     const auto typing = std::make_shared<bool>(false); // leave the code field alone while it is typed in
     const auto show = [=] {
         const Tool& t = *cur;
-        const QList<QObject*> fields{code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, crossing, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount};
+        const QList<QObject*> fields{unit, code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, crossing, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount};
         std::vector<QSignalBlocker> quiet;
         for (QObject* o : fields) quiet.emplace_back(o);
         kinds->button(static_cast<int>(t.groove() ? ToolKind::Groove : t.kind))->setChecked(true);
@@ -435,6 +443,8 @@ Sheet<Tool> toolEditor(const Tool& first) {
         measured->setItemText(1, t.facing() ? Text::tr("Farthest from the centre") : Text::tr("Farthest from the chuck"));
         measured->setCurrentIndex(t.otherCorner);
         crossing->setCurrentIndex(t.crossing);
+        unit->setCurrentIndex(t.inch);
+        showUnits(w, t.inch);
         faceMin->setValue(t.faceMin); faceMax->setValue(t.faceMax);
         gf->setRowVisible(faceMin, t.facing()); gf->setRowVisible(faceMax, t.facing());
         pages->setCurrentIndex(family(t));
@@ -505,6 +515,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     QObject::connect(kinds, &QButtonGroup::idClicked, w, [=](int id) { if (id != static_cast<int>(ToolKind::Groove) || !cur->groove()) setKind(*cur, static_cast<ToolKind>(id)); show(); });
     QObject::connect(sides, &QButtonGroup::idClicked, w, [=](int id) { setKind(*cur, static_cast<ToolKind>(id)); show(); });
     QObject::connect(measured, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.otherCorner = i == 1; }); });
+    QObject::connect(unit, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.inch = i == 1; }); });
     QObject::connect(crossing, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.crossing = i == 1; }); });
     const auto typed = [=](const QString& text) {
         Tool t = *cur;

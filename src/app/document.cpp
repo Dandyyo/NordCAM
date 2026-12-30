@@ -1,4 +1,5 @@
 #include "document.hpp"
+#include "units.hpp"
 #include <TopLoc_Location.hxx>
 #include <gp_Quaternion.hxx>
 #include <numbers>
@@ -24,6 +25,7 @@ nc::Job State::job() const {
     j.name = setup.name.toStdString();
     j.comment = setup.comment.toStdString();
     j.programNumber = setup.programNumber;
+    j.inch = setup.inch;
     j.partLength = setup.partLength;
     j.work.part = part;
     j.work.arcs = partArcs;
@@ -451,14 +453,14 @@ std::optional<Measure> measure(const State& s, const Dimension& d) {
         const Point u = (q - p) * (1 / distance(p, q)), n{-u.x, u.z}, r = d.at - p;
         const double o = r.z * n.z + r.x * n.x;
         span(p, q, p + n * o, q + n * o);
-        m.text = num(distance(p, q));
+        m.text = len(distance(p, q));
         return m;
     }
-    case DimKind::Horizontal: if (!two) return {}; span(p, q, {p.z, d.at.x}, {q.z, d.at.x}); m.text = num(std::abs(p.z - q.z)); return m;
-    case DimKind::Vertical: if (!two) return {}; span(p, q, {d.at.z, p.x}, {d.at.z, q.x}); m.text = num(std::abs(p.x - q.x)); return m;
-    case DimKind::FromOriginH: if (!a || a->feature()) return {}; span({0, 0}, a->p, {0, d.at.x}, {a->p.z, d.at.x}); m.text = num(a->p.z); return m;
-    case DimKind::FromOriginV: if (!a || a->feature()) return {}; span({0, 0}, a->p, {d.at.z, 0}, {d.at.z, a->p.x}); m.text = x + num(a->p.x * k); return m;
-    case DimKind::Point: if (!a || a->feature()) return {}; line(a->p, d.at); arrow(a->p, d.at); m.text = (cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "Z" : "H") + num(a->p.z) + "  " + (cs.v.IsEqual(gp_Dir(1, 0, 0), 1e-9) && cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "X" : "V") + x + num(a->p.x * k); return m;
+    case DimKind::Horizontal: if (!two) return {}; span(p, q, {p.z, d.at.x}, {q.z, d.at.x}); m.text = len(std::abs(p.z - q.z)); return m;
+    case DimKind::Vertical: if (!two) return {}; span(p, q, {d.at.z, p.x}, {d.at.z, q.x}); m.text = len(std::abs(p.x - q.x)); return m;
+    case DimKind::FromOriginH: if (!a || a->feature()) return {}; span({0, 0}, a->p, {0, d.at.x}, {a->p.z, d.at.x}); m.text = len(a->p.z); return m;
+    case DimKind::FromOriginV: if (!a || a->feature()) return {}; span({0, 0}, a->p, {d.at.z, 0}, {d.at.z, a->p.x}); m.text = x + len(a->p.x * k); return m;
+    case DimKind::Point: if (!a || a->feature()) return {}; line(a->p, d.at); arrow(a->p, d.at); m.text = (cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "Z" : "H") + len(a->p.z) + "  " + (cs.v.IsEqual(gp_Dir(1, 0, 0), 1e-9) && cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) ? "X" : "V") + x + len(a->p.x * k); return m;
     case DimKind::Radius: case DimKind::Diameter: {
         if (!a || a->kind != Kind::Circle) return {};
         const double l = std::max(1e-9, distance(d.at, a->p));
@@ -466,7 +468,7 @@ std::optional<Measure> measure(const State& s, const Dimension& d) {
         line(d.kind == DimKind::Radius ? a->p : a->p * 2 - on, l > a->radius ? d.at : on);
         arrow(on, a->p);
         if (d.kind == DimKind::Diameter) arrow(a->p * 2 - on, a->p);
-        m.text = (d.kind == DimKind::Radius ? "R" : "⌀") + num(a->radius * (d.kind == DimKind::Radius ? 1 : 2));
+        m.text = (d.kind == DimKind::Radius ? "R" : "⌀") + len(a->radius * (d.kind == DimKind::Radius ? 1 : 2));
         return m;
     }
     case DimKind::Angle: case DimKind::AngleToH: case DimKind::AngleToV: {

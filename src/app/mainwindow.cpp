@@ -4,6 +4,7 @@
 #include "editor.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <BRep_Tool.hxx>
 #include <QDoubleSpinBox>
 #include <QKeyEvent>
@@ -142,8 +143,10 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(geometry_, &GeometryUi::hint, hint_, &QLabel::setText);
     connect(viewer_, &Viewer::cursorMoved, this, [this](Point p) {
         const State& s = doc_.state();
-        cursor_->setText(s.lathe() ? (s.setup.diameters ? QStringLiteral("Z %1   X ⌀%2") : QStringLiteral("Z %1   X R%2")).arg(p.z, 0, 'f', 3).arg(p.x * s.vScale(), 0, 'f', 3)
-                                   : QStringLiteral("H %1   V %2").arg(p.z, 0, 'f', 3).arg(p.x, 0, 'f', 3));
+        const double u = unitScale();
+        const int places = inches() ? 4 : 3;
+        cursor_->setText(s.lathe() ? (s.setup.diameters ? QStringLiteral("Z %1   X ⌀%2") : QStringLiteral("Z %1   X R%2")).arg(p.z * u, 0, 'f', places).arg(p.x * s.vScale() * u, 0, 'f', places)
+                                   : QStringLiteral("H %1   V %2").arg(p.z * u, 0, 'f', places).arg(p.x * u, 0, 'f', places));
     });
     connect(viewer_, &Viewer::selectionChanged, this, [this] {
         const auto s = viewer_->selection();
@@ -151,9 +154,9 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         QString t = n ? tr("%1 selected").arg(n) : QString();
         if (s.geometry.size() == 1 && s.shapes.empty()) if (const Element* e = doc_.state().sketch.find(s.geometry[0])) {
             const double k = doc_.state().vScale();
-            if (e->kind == Kind::Circle) t += "   R" + num(e->radius);
-            else if (e->kind == Kind::Line) { const auto g = doc_.state().sketch.segments(e->id); t += g.empty() ? "   " + num(std::remainder(e->angle * 180 / std::numbers::pi, 180.0)) + "°" : "   L" + num(distance(g[0].a, g[0].b)); }
-            else if (e->kind == Kind::Point) t += "   " + num(e->p.z) + ", " + num(e->p.x * k);
+            if (e->kind == Kind::Circle) t += "   R" + len(e->radius);
+            else if (e->kind == Kind::Line) { const auto g = doc_.state().sketch.segments(e->id); t += g.empty() ? "   " + num(std::remainder(e->angle * 180 / std::numbers::pi, 180.0)) + "°" : "   L" + len(distance(g[0].a, g[0].b)); }
+            else if (e->kind == Kind::Point) t += "   " + len(e->p.z) + ", " + len(e->p.x * k);
         }
         info_->setText(t);
         updateMarkers();
@@ -165,7 +168,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         if (!shown_) return;
         setMarked(shownSlot_, m);
         QMetaObject::invokeMethod(this, &MainWindow::updateMarkers, Qt::QueuedConnection);
-        for (const double d : {m.beyondA, m.beyondB}) if (d > 0) statusBar()->showMessage(tr("The cut goes %1 mm past the shape.").arg(num(d)), 6000);
+        for (const double d : {m.beyondA, m.beyondB}) if (d > 0) statusBar()->showMessage(tr("The cut goes %1 past the shape.").arg(lenUnit(d)), 6000);
     });
     connect(viewer_, &Viewer::directionClicked, this, &MainWindow::turnDirection, Qt::QueuedConnection);
     connect(viewer_, &Viewer::offsetClicked, this, &MainWindow::chooseOffset, Qt::QueuedConnection);
@@ -546,7 +549,7 @@ void MainWindow::buildPalettes() {
             const Tool& t = s.tools[static_cast<std::size_t>(i)];
             QStringList used;
             for (const Operation& o : s.operations) if (usesTool(o.process) && o.toolId == i) used << QString::number(o.tile);
-            r.push_back({QString::number(t.tile), QString::number(t.number), QString::fromStdString(t.name), toolKindName(t.kind), num(t.noseRadius), QString::fromStdString(t.holder), QString::fromStdString(t.material), used.join(", "), QString::fromStdString(t.comment)});
+            r.push_back({QString::number(t.tile), QString::number(t.number), QString::fromStdString(t.name), toolKindName(t.kind), len(t.noseRadius, t.inch) + (t.inch ? " in" : " mm"), QString::fromStdString(t.holder), QString::fromStdString(t.material), used.join(", "), QString::fromStdString(t.comment)});
         }
         return r;
     };
@@ -555,7 +558,7 @@ void MainWindow::buildPalettes() {
         const State& s = doc_.state();
         const Tool* t = tool && usesTool(o.process) && o.toolId < static_cast<int>(s.tools.size()) ? &s.tools[static_cast<std::size_t>(o.toolId)] : nullptr;
         return QStringList{QString::number(tile), process ? processName(o.process) : QString(), t ? "T" + QString::number(t->number) : QString(), o.side == Side::Sub ? tr("Second") : tr("Main"),
-                           o.css ? num(o.cuttingSpeed) + " m/min" : num(o.rpm) + " rpm", num(o.feed), num(o.depthOfCut), coolantText(machine_, o), QString::fromStdString(o.comment)};
+                           o.css ? speedText(o.cuttingSpeed) : num(o.rpm) + " rpm", inches() ? num(o.feed / 25.4, 5) : num(o.feed), len(o.depthOfCut), coolantText(machine_, o), QString::fromStdString(o.comment)};
     };
     const QStringList columns{tr("Place"), tr("Process"), tr("Tool"), tr("Spindle"), tr("Speed"), tr("Feed"), tr("Depth of cut"), tr("Coolant"), tr("Comment")};
     processManager_ = new Manager(tr("Process manager"), columns, this);
@@ -875,7 +878,7 @@ void MainWindow::print() {
     const QRect page = paint.viewport();
     const int line = paint.fontMetrics().height();
     const Setup& s = doc_.state().setup;
-    paint.drawText(0, line, s.name + "   ⌀" + num(s.stockDiameter) + "   " + s.comment.section('\n', 0, 0));
+    paint.drawText(0, line, s.name + "   ⌀" + lenUnit(s.stockDiameter) + "   " + s.comment.section('\n', 0, 0));
     const QSize size = image.size().scaled(page.width(), page.height() - 2 * line, Qt::KeepAspectRatio);
     paint.drawImage(QRect(QPoint((page.width() - size.width()) / 2, 2 * line), size), image);
 }
@@ -906,6 +909,10 @@ void MainWindow::refresh() {
         if (machineForm_.palette->isVisible()) fill(machineForm_, machineEditor(machine_), machine_, 0);
     }
     doc_.setMachine(machine_);
+    if (doc_.state().setup.inch != inches()) {
+        setInches(doc_.state().setup.inch);
+        for (Palette* p : findChildren<Palette*>()) if (p != tool_.palette) showUnits(p, inches());
+    }
     refreshTiles();
     refreshForms();
     groups_->refresh();
@@ -1064,6 +1071,7 @@ void MainWindow::openTool(int tile) {
         Tool t = newTool(ToolKind::Outside);
         t.number = 1;
         t.tile = tile;
+        t.inch = inches();
         for (const Tool& o : doc_.state().tools) t.number = std::max(t.number, std::min(998, o.number) + 1);
         doc_.edit(tr("New tool"), [&](State& s) { s.tools.push_back(t); });
     }
@@ -1519,7 +1527,7 @@ void MainWindow::chooseTool(Process kind, int tile) {
         auto* i = new QListWidgetItem(toolIcon(*t), QStringLiteral("T%1.%2   %3").arg(t->number).arg(t->suffix, 2, 10, QLatin1Char('0')).arg(QString::fromStdString(t->name)), list);
         i->setData(Qt::UserRole, t->tile);
         i->setSizeHint({0, 42});
-        i->setToolTip(QStringList{toolKindName(t->kind), t->kind == ToolKind::Drill ? "⌀" + num(t->diameter) : "R" + num(t->noseRadius), "B" + num(t->bAxis), QString::fromStdString(t->holder), QString::fromStdString(t->comment)}.filter(QRegularExpression(".")).join("  ·  "));
+        i->setToolTip(QStringList{toolKindName(t->kind), t->kind == ToolKind::Drill ? "⌀" + len(t->diameter, t->inch) : "R" + len(t->noseRadius, t->inch), "B" + num(t->bAxis), QString::fromStdString(t->holder), QString::fromStdString(t->comment)}.filter(QRegularExpression(".")).join("  ·  "));
         if (now >= 0 && t == &tools[static_cast<std::size_t>(now)]) list->setCurrentItem(i);
     }
     l->addWidget(list);

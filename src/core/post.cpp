@@ -99,19 +99,23 @@ std::string missingCoolant(const Machine& m, const Operation& op) {
 // Protected: every Lua API call that can raise an error happens in here.
 int buildJob(lua_State* L) {
     const auto& [job, results] = *static_cast<const std::pair<const Job*, const std::vector<OperationResult>*>*>(lua_touserdata(L, 1));
+    // Lengths, feeds and speeds are given in the unit of the program.
+    const double u = job->inch ? 1 / 25.4 : 1.0;
     lua_newtable(L);
+    set(L, "inch", job->inch);
+    set(L, "scale", u);
     set(L, "name", job->name);
     set(L, "part_comment", job->comment);
     set(L, "number", job->programNumber);
-    set(L, "length", job->partLength);
+    set(L, "length", job->partLength * u);
     set(L, "machine", job->machine.name);
     set(L, "spindles", job->machine.spindles);
-    set(L, "spindle_distance", job->machine.spindleDistance);
+    set(L, "spindle_distance", job->machine.spindleDistance * u);
     lua_newtable(L); // the prelude fills in the normal home position of the post
     set(L, "x_on", job->home.xOn);
     set(L, "z_on", job->home.zOn);
-    set(L, "x", job->home.x);
-    set(L, "z", job->home.z);
+    set(L, "x", job->home.x * u);
+    set(L, "z", job->home.z * u);
     lua_setfield(L, -2, "home");
     lua_newtable(L);
     for (int i = 0; i < 2; ++i) {
@@ -122,8 +126,8 @@ int buildJob(lua_State* L) {
         set(L, "on", on);
         set(L, "name", on ? type->name : std::string());
         set(L, "jaws", std::string(on ? name(c.jaws) : ""));
-        set(L, "jaw_height", c.jawHeight);
-        set(L, "grip", c.grip);
+        set(L, "jaw_height", c.jawHeight * u);
+        set(L, "grip", c.grip * u);
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "chucks");
@@ -161,15 +165,15 @@ int buildJob(lua_State* L) {
         set(L, "coolant_more", more);
         set(L, "coolant_change", change); // for an operation that goes on with the same tool
         set(L, "coolant_off", job->machine.coolantOff);
-        set(L, "speed", static_cast<int>(std::lround(op.cuttingSpeed)));
+        set(L, "speed", static_cast<int>(std::lround(op.cuttingSpeed * (job->inch ? 3.280839895 : 1.0))));
         set(L, "max_rpm", static_cast<int>(std::lround(op.css ? op.maxRpm : op.rpm)));
-        set(L, "feed", op.feed);
-        set(L, "peck", op.peck);
+        set(L, "feed", op.feed * u);
+        set(L, "peck", op.peck * u);
         if (const Tool* t = findTool(*job, op); t && usesTool(op.process)) {
             set(L, "tool", t->number);
             set(L, "suffix", t->suffix);
             set(L, "tool_name", t->name);
-            set(L, "nose_radius", t->noseRadius);
+            set(L, "nose_radius", t->noseRadius * u);
             set(L, "b", sub ? 180.0 - t->bAxis : t->bAxis);
             set(L, "ccw", t->rotation == Rotation::Ccw);
             double rpm = op.rpm;
@@ -181,9 +185,9 @@ int buildJob(lua_State* L) {
         }
         if (op.process == Process::Transfer) {
             lua_newtable(L);
-            set(L, "w", op.transferW.value_or(0));
-            set(L, "press", op.pressDistance);
-            set(L, "feed", op.pressFeed);
+            set(L, "w", op.transferW.value_or(0) * u);
+            set(L, "press", op.pressDistance * u);
+            set(L, "feed", op.pressFeed * u);
             set(L, "thrust", static_cast<int>(std::lround(op.thrust)));
             set(L, "orient", op.orient);
             set(L, "c1", op.mainAngle);
@@ -196,9 +200,9 @@ int buildJob(lua_State* L) {
             lua_newtable(L);
             set(L, "cycle", op.threadCycle);
             const int starts = std::max(1, op.threadStarts);
-            set(L, "pitch", op.pitch * starts); // F is the lead
+            set(L, "pitch", op.pitch * starts * u); // F is the lead
             set(L, "starts", starts);
-            set(L, "distance", op.pitch * zs);  // between the starts
+            set(L, "distance", op.pitch * zs * u);  // between the starts
             // The words come from the path, which knows about shoulders and tapers.
             Point begin{}, end{*op.limits.zEnd, 0}, previous{};
             double out = 0;
@@ -211,18 +215,18 @@ int buildJob(lua_State* L) {
                 previous = m.to;
             }
             begin.z -= (starts - 1) * op.pitch;
-            set(L, "start", zs * begin.z);
+            set(L, "start", zs * begin.z * u);
             const ThreadShape& form = threadShape(op.threadForm);
             const double crest = s * form.taper * out; // the cycle counts to the end of the run-out
             set(L, "angle", op.flankInfeed ? form.cycleAngle : 0);
             set(L, "run_out", static_cast<int>(std::clamp(std::lround(10.0 * out / (op.pitch * starts)), 0L, 99L)));
-            set(L, "taper", -s * form.taper * (begin.z - end.z + out));
-            set(L, "depth", op.threadDepth);
-            set(L, "first", op.firstCut);
-            set(L, "allowance", 2.0 * op.threadAllowance); // diameter value
+            set(L, "taper", -s * form.taper * (begin.z - end.z + out) * u);
+            set(L, "depth", op.threadDepth * u);
+            set(L, "first", op.firstCut * u);
+            set(L, "allowance", 2.0 * op.threadAllowance * u); // diameter value
             set(L, "passes", std::max(1, op.springPasses));
-            set(L, "x", 2.0 * (end.x + crest));
-            set(L, "z", zs * (end.z - out));
+            set(L, "x", 2.0 * (end.x + crest) * u);
+            set(L, "z", zs * (end.z - out) * u);
             lua_setfield(L, -2, "thread");
         }
         lua_createtable(L, static_cast<int>(r.path.moves.size()), 0);
@@ -231,14 +235,14 @@ int buildJob(lua_State* L) {
         for (const Move& m : r.path.moves) {
             lua_createtable(L, 0, 6);
             set(L, "kind", std::string(name(m.kind)));
-            set(L, "x", m.to.x * 2.0);
-            set(L, "z", m.to.z * zs);
-            if (m.feed > 0) set(L, "f", m.feed);
+            set(L, "x", m.to.x * 2.0 * u);
+            set(L, "z", m.to.z * zs * u);
+            if (m.feed > 0) set(L, "f", m.feed * u);
             if (m.center) {
-                set(L, "r", distance(m.to, *m.center));
+                set(L, "r", distance(m.to, *m.center) * u);
                 set(L, "ccw", m.ccw != sub);
-                set(L, "i", m.center->x - at.x);
-                set(L, "k", (m.center->z - at.z) * zs);
+                set(L, "i", (m.center->x - at.x) * u);
+                set(L, "k", (m.center->z - at.z) * zs * u);
             }
             lua_rawseti(L, -2, ++k);
             at = m.to;

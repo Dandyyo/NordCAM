@@ -223,7 +223,6 @@ TEST(Turning, TheOtherWay) {
         rough.reverse = fine.reverse = back;
         j.operations = {rough, fine};
         const auto r = calculate(j);
-        if (getenv("DBG")) for (const auto& o : r) for (const Move& m : o.path.moves) printf("%d %.3f %.3f\n", (int)m.kind, m.to.z, m.to.x);
         for (const auto& o : r) EXPECT_EQ(o.error, "");
         // Nothing of the part is cut, and next to nothing is left on it.
         EXPECT_LT(area(subtract(j.work.part, r[1].stockAfter)), 0.05);
@@ -407,6 +406,48 @@ TEST(Post, FunctionsAndErrors) {
     EXPECT_FALSE(runPost("while true do end", "t", j, r));
     EXPECT_FALSE(runPost("local s = 'x' while true do s = s .. s end", "t", j, r));
     EXPECT_FALSE(runPost("os.execute('true') return {}", "t", j, r));
+}
+// In inches every length and feed is divided by 25.4 and the speeds are in feet; the rest is the same program.
+TEST(Post, InchesAreTheSameProgram) {
+    Job j;
+    Tool t, thread;
+    thread.kind = ToolKind::Thread; thread.number = 2; thread.tile = 2; thread.noseRadius = 0.2;
+    j.tools = {t, thread};
+    j.work = makeWorkpiece({{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-40, 20}, {}, false}, {{-40, 20}, {-45, 25}, Point{-40, 25}, true}, {{-45, 25}, {-60, 25}, {}, false}, {{-60, 25}, {-60, 0}, {}, false}, {{-60, 0}, {0, 0}, {}, false}}}, cylinderStock(60, 60, 0, 1, 20));
+    j.home = {true, true, -100, -254};
+    Operation rough; rough.limits.zEnd = -50;
+    Operation cut = rough; cut.process = Process::Thread; cut.toolId = 1; cut.threadDiameter = 40; cut.limits.zStart = 0; cut.limits.zEnd = -30; cut.css = false; cut.rpm = 500;
+    Operation give; give.process = Process::Transfer; give.transferW = -254;
+    j.operations = {rough, cut, give};
+    const std::string post = read("posts/mazak-integrex-i450hs.lua");
+    const auto r = calculate(j);
+    for (const auto& o : r) ASSERT_EQ(o.error, "");
+    const auto mm = runPost(post, "post", j, r);
+    j.inch = true;
+    const auto in = runPost(post, "post", j, r);
+    ASSERT_TRUE(mm && in) << (mm ? in.error() : mm.error());
+    EXPECT_NE(mm->text.find("G21"), std::string::npos);
+    EXPECT_EQ(in->text.find("G21"), std::string::npos);
+    EXPECT_NE(in->text.find("G20"), std::string::npos);
+    EXPECT_NE(in->text.find("INCHES"), std::string::npos);
+    EXPECT_NE(in->text.find("G0G53W-10."), std::string::npos);
+    // The G96 speed of 200 m/min is 656 ft/min.
+    EXPECT_NE(mm->text.find("G96S200"), std::string::npos);
+    EXPECT_NE(in->text.find("G96S656"), std::string::npos);
+    std::istringstream a(mm->text), b(in->text);
+    std::string p, q;
+    const std::regex word("([XZWRPQF])(-?[0-9]*\\.[0-9]*)");
+    int compared = 0;
+    while (std::getline(a, p) && std::getline(b, q)) {
+        if (p.starts_with("(") || p.find("G10.9") != std::string::npos) continue; // X1. there is "diameter"
+        std::sregex_iterator u(p.begin(), p.end(), word), v(q.begin(), q.end(), word), end;
+        for (; u != end && v != end; ++u, ++v) {
+            EXPECT_EQ((*u)[1], (*v)[1]) << p << q;
+            EXPECT_NEAR(std::stod((*u)[2]) / 25.4, std::stod((*v)[2]), 1.2e-5) << p << q;
+            ++compared;
+        }
+    }
+    EXPECT_GT(compared, 40);
 }
 TEST(Post, ThreadCycle) {
     Job j;

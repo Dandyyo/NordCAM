@@ -6,7 +6,19 @@ namespace { bool inch = false; }
 bool inches() { return inch; }
 void setInches(bool on) { inch = on; }
 QString lengthUnit() { return inch ? QStringLiteral("in") : QStringLiteral("mm"); }
-QString len(double mm) { return inch ? num(mm / 25.4, 4) : num(mm); }
+QString len(double mm, bool in) { return in ? num(mm / 25.4, 4) : num(mm); }
+QString len(double mm) { return len(mm, inch); }
+QString speedText(double metres) { return inch ? num(metres * 3.280839895, 0) + " ft/min" : num(metres) + " m/min"; }
+double typedLength(double shown) { return inch ? shown * 25.4 : shown; }
+QDoubleSpinBox* unitBox(const QString& unit, int decimals) {
+    if (unit == " mm") return new LengthBox(LengthBox::What::Length, {}, decimals);
+    if (unit.startsWith(" mm/")) return new LengthBox(LengthBox::What::Feed, unit.mid(3), decimals);
+    if (unit.startsWith(" m/")) return new LengthBox(LengthBox::What::Speed, unit.mid(2), decimals);
+    auto* b = new QDoubleSpinBox;
+    b->setDecimals(decimals);
+    b->setSuffix(unit);
+    return b;
+}
 QString lenUnit(double mm) { return len(mm) + " " + lengthUnit(); }
 
 LengthBox::LengthBox(What what, const QString& per, int decimals) : what_(what), per_(per), decimals_(decimals), inch_(inches()) { look(); }
@@ -26,7 +38,7 @@ void LengthBox::setInch(bool on) {
 }
 QString LengthBox::textFromValue(double v) const {
     if (!inch_) return QDoubleSpinBox::textFromValue(v);
-    return locale().toString(v * scale(), 'f', what_ == What::Speed ? 0 : decimals_ + 1);
+    return locale().toString(v * scale(), 'f', what_ == What::Speed ? 0 : what_ == What::Feed ? 5 : 4);
 }
 double LengthBox::valueFromText(const QString& text) const {
     if (!inch_) return QDoubleSpinBox::valueFromText(text);

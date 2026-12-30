@@ -3,6 +3,7 @@
 #include "editor.hpp"
 #include "mainwindow.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include "core/turning.hpp"
 #include <QTreeWidget>
 #include <QJsonArray>
@@ -1939,6 +1940,47 @@ private slots:
         for (Palette* p : all) p->close();
     }
 
+    // The unit of the document is what is shown, typed and posted; the part keeps its size. Tools have their own.
+    void millimetresAndInches() {
+        draw({line(0, 50.8, -25.4, 50.8)});
+        w->openSetup();
+        auto* form = w->setupPalette();
+        form->findChild<QComboBox*>("unit")->setCurrentIndex(1);
+        QTest::qWait(50);
+        shot("dokument_tommer");
+        form->close();
+        QVERIFY(doc.state().setup.inch && inches());
+        QCOMPARE(doc.state().setup.stockDiameter, Setup{}.stockDiameter);
+        w->placeProcess(Process::Rough, 1);
+        shot("prosess_tommer");
+        QDoubleSpinBox* depth = nullptr;
+        for (auto* b : w->processPalette()->findChildren<QDoubleSpinBox*>()) if (b->value() == 2.0 && !depth) depth = b;
+        QVERIFY(depth && depth->text().endsWith("in"));
+        const Operation before = doc.state().processes[0].op;
+        w->processPalette()->close();
+        QCOMPARE(doc.state().processes[0].op, before); // looking at it does not round anything
+        LengthBox box;
+        box.setRange(-1000, 1000);
+        QTest::keyClicks(&box, "x"); // not a number
+        box.lineEditForTests()->selectAll();
+        QTest::keyClicks(&box, "0.5");
+        box.interpretText();
+        QCOMPARE(box.value(), 12.7);
+        // A tool in inches beside the ones in millimetres.
+        w->openTool(200);
+        QVERIFY(doc.state().tools.back().inch && !doc.state().tools.front().inch);
+        auto* unit = w->toolPalette()->findChild<QComboBox*>("toolUnit");
+        QCOMPARE(unit->currentIndex(), 1);
+        shot("verktoy_tommer");
+        w->toolPalette()->close();
+        w->openTool(1);
+        unit = w->toolPalette()->findChild<QComboBox*>("toolUnit");
+        QCOMPARE(unit->currentIndex(), 0);
+        w->toolPalette()->close();
+        doc.undo(); // the new tool
+        doc.edit("mm", [](State& s) { s.setup.inch = false; });
+        QVERIFY(!inches());
+    }
     // The eye is the user's own: going into a workgroup and out of it again does not change it.
     void eyesStayAsTheyAreSet() {
         draw({line(0, 40, -30, 40)});

@@ -10,6 +10,7 @@ Postprosessoren gjør operasjonene om til et NC-program. Dette dokumentet forkla
 - [Blokkene, og når de skrives](#blokkene-og-når-de-skrives)
 - [Verdier](#verdier)
 - [Blokker som funksjoner](#blokker-som-funksjoner)
+- [Millimeter og tommer](#millimeter-og-tommer)
 - [Hjemposisjon](#hjemposisjon)
 - [To spindler](#to-spindler)
 - [Overføring mellom spindlene (Utility)](#overføring-mellom-spindlene-utility)
@@ -49,8 +50,9 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 | `name` | Navnet på maskinen |
 | `extension` | Filendelsen, `EIA` |
 | `line_ending` | Linjeskift. `"\r\n"` for Mazak. |
-| `decimals` | Største antall desimaler |
-| `home` | Vanlig hjemposisjon, `x` og `z` i maskinkoordinater. Brukes når dokumentet ikke har en egen. |
+| `decimals` | Største antall desimaler i millimeter |
+| `decimals_inch` | Største antall desimaler i tommer. 5, så matingen blir nøyaktig nok. Ikke prøvd på maskinen. |
+| `home` | Vanlig hjemposisjon, `x` og `z` i maskinkoordinater, alltid i millimeter. Brukes når dokumentet ikke har en egen. |
 | `spindles` | Kodene for hver spindel. Den første er hovedspindelen, den andre er andre spindel. |
 | `titles` | Navnet hver prosess får i programmet |
 | `optional_stop` | Kode for valgfri stopp etter en operasjon. Uten den brukes `M1`. |
@@ -102,6 +104,8 @@ Brukes slik i `program_start` og `program_end`. I de andre blokkene står `job.`
 | `number` | Programnummer |
 | `part_comment` | Kommentaren fra dokumentet, én linje i parentes for hver linje |
 | `length` | Lengden på delen |
+| `inch` | Dokumentet er i tommer |
+| `scale` | Det en millimeter er i enheten til programmet: 1, eller 1/25,4 i tommer |
 | `machine` | Navnet på maskinen i MDD |
 | `spindles` | Antall spindler i MDD, 1 eller 2 |
 | `spindle_distance` | Avstanden mellom spindelnesene i MDD |
@@ -157,10 +161,10 @@ Finnes i alle blokkene.
 | `b` | B-vinkelen. På andre spindel er den 180 minus vinkelen i verktøyet. |
 | `nose_radius` | Neseradius |
 | `css` | Konstant skjærefart er på |
-| `speed` | Skjærefart i m/min |
+| `speed` | Skjærefart i m/min, eller fot/min i tommer |
 | `max_rpm` | Turtallsgrense med konstant skjærefart, ellers turtallet |
 | `rpm` | Turtallet spindelen starter med. Med konstant skjærefart er det regnet ut fra diameteren verktøyet kjører til først. |
-| `feed` | Mating i mm per omdreining |
+| `feed` | Mating per omdreining |
 | `peck` | Lengden på hvert steg, 0 for ingen |
 | `x` `z` | Første punkt. X er **diameter**. |
 | `moves` | Alle bevegelsene, for funksjoner |
@@ -209,8 +213,8 @@ Brukes i `transfer`.
 | `from` | Kodene for spindelen som gir fra seg delen, for eksempel `{from.open}` |
 | `to` | Kodene for spindelen som tar imot |
 | `transfer.w` | W i maskinkoordinater der pressingen starter |
-| `transfer.press` | Lengste vei andre spindel presser, i mm |
-| `transfer.feed` | Matingen under pressing, mm/min |
+| `transfer.press` | Lengste vei andre spindel presser |
+| `transfer.feed` | Matingen under pressing, per minutt |
 | `transfer.thrust` | Presskraft i prosent. 0 betyr at den ikke skrives. |
 | `transfer.orient` | Spindlene skal dreies til en vinkel først |
 | `transfer.c1` `transfer.c2` | C på hovedspindelen, og U på andre spindel |
@@ -269,6 +273,20 @@ end,
 | `api.move` | `api.move(m)` skriver en bevegelse på vanlig måte |
 
 `api` finnes også som `post.api`.
+
+## Millimeter og tommer
+
+Enheten velges under **Dokument → Enhet**. Alle lengder, matinger og hastigheter kommer ferdig omregnet til posten, så malene er de samme for begge. Det eneste malen må gjøre selv, er å skrive riktig kode:
+
+```
+{?inch}G20
+{!inch}G21
+```
+
+- NordCAM regner alltid i millimeter innvendig og deler på 25,4 når programmet skrives.
+- Egen G-kode og egne linjer før og etter en operasjon skrives slik de står. De regnes **ikke** om når enheten byttes.
+- Vanlig hjemposisjon i posten (`home`) står alltid i millimeter.
+- Verktøydata på maskinen må stå i samme enhet som maskinen er satt opp med. **Et program i tommer er ikke prøvd på maskinen. Tørrkjør det først.**
 
 ## Hjemposisjon
 
@@ -337,7 +355,7 @@ Hva som er sikkert, og hva som må prøves:
 | Sted | Verdier |
 |---|---|
 | **MDD** | Navn, antall spindler, avstand, chuckene maskinen har, kjølekodene |
-| **Dokument** | Delnavn, programnummer, kommentar, emne og dellengde for hver spindel, chuck og bakker for hver spindel, hjemposisjon |
+| **Dokument** | Enhet, delnavn, programnummer, kommentar, emne og dellengde for hver spindel, chuck og bakker for hver spindel, hjemposisjon |
 | **Operasjon** | Verktøy, fart, mating, kjøling, spindel, gjenger, overføring, egne linjer og stopp |
 | **Posten** | Alle M- og G-koder bortsett fra kjøling, vanlig hjemposisjon, rekkefølgen i programmet |
 
@@ -347,7 +365,8 @@ Hva som er sikkert, og hva som må prøves:
 |---|---|
 | G0, G1, G2, G3, G32 | Ilgang, rett linje, bue med og mot klokken, gjengekutt |
 | G18 | ZX-planet |
-| G21, G90, G91 | Millimeter, absolutte og inkrementelle mål |
+| G20, G21 | Tommer og millimeter |
+| G90, G91 | Absolutte og inkrementelle mål |
 | G31 | Bevegelse som stopper på signal, brukes til pressing |
 | G40, G49, G69, G80 | Slår av radiuskorreksjon, lengdekorreksjon, koordinatdreining og borsyklus |
 | G53 | Maskinkoordinater, gjelder bare linjen den står på |

@@ -8,6 +8,9 @@ void setInches(bool on);
 [[nodiscard]] inline double unitScale() { return inches() ? 1 / 25.4 : 1; } // shown length per millimetre
 [[nodiscard]] QString lengthUnit();       // "mm" or "in"
 [[nodiscard]] QString len(double mm);     // only the number
+[[nodiscard]] QString len(double mm, bool inch);
+[[nodiscard]] QString speedText(double metres);  // per minute, with the unit
+[[nodiscard]] double typedLength(double shown);  // back to millimetres
 [[nodiscard]] QString lenUnit(double mm); // with the unit
 
 // A field for a length. value() is in millimetres whatever the field shows.
@@ -17,6 +20,7 @@ public:
     explicit LengthBox(What what = What::Length, const QString& per = {}, int decimals = 3);
     void setInch(bool on);
     [[nodiscard]] bool inch() const { return inch_; }
+    [[nodiscard]] QLineEdit* lineEditForTests() const { return lineEdit(); }
     [[nodiscard]] QString textFromValue(double v) const override;
     [[nodiscard]] double valueFromText(const QString& text) const override;
     [[nodiscard]] QValidator::State validate(QString& text, int& at) const override;
@@ -28,4 +32,6 @@ private:
     int decimals_;
     bool inch_;
 };
+// The right kind of field for a unit: " mm", " mm/…" and " m/…" follow the document, and others are plain numbers.
+QDoubleSpinBox* unitBox(const QString& unit, int decimals);
 void showUnits(const QWidget* in, bool inch); // all length fields in a form

@@ -140,6 +140,7 @@ struct Job {
     std::string comment;
     bool comments{true};        // write operation comments
     int programNumber{1};
+    bool inch{false};           // the program is written in inches; everything here is in millimetres
     double partLength{100.0};
     Machine machine;
     std::array<Chucking, 2> chucking; // main and second spindle

@@ -127,6 +127,7 @@ void Viewer::init() {
     Graphic3d_ZLayerSettings flat; // the markers: over everything, in the order they are drawn
     flat.SetEnableDepthTest(false);
     flat.SetEnableDepthWrite(false);
+    flat.SetImmediate(true); // as the two layers it is over
     viewer_->InsertLayerAfter(flatLayer_, flat, Graphic3d_ZLayerId_TopOSD);
     view_ = viewer_->CreateView();
 #ifdef _WIN32

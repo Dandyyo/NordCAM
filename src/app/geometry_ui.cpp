@@ -2,6 +2,7 @@
 #include "cad/solids.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -23,9 +24,8 @@ using namespace nc;
 
 namespace {
 constexpr double kPi = std::numbers::pi;
-QDoubleSpinBox* spin(double v) {
-    auto* b = new QDoubleSpinBox;
-    b->setDecimals(4);
+QDoubleSpinBox* spin(double v, bool length = true) {
+    auto* b = unitBox(length ? QStringLiteral(" mm") : QString(), 4);
     b->setRange(-99999, 99999);
     b->setValue(v);
     b->setButtonSymbols(QAbstractSpinBox::NoButtons);
@@ -76,9 +76,10 @@ void FormPalette::show(const Form& f, const QString& h, const QString& v, double
         connect(r.typed, &QToolButton::toggled, this, [r](bool on) { r.h->setEnabled(on); r.v->setEnabled(on); });
         rows_.push_back(r);
     }
+    static const QSet<QString> plain{"a", "a0", "a1", "angle", "count", "k", "n", "nh", "nv", "pressure", "sides", "teeth"}; // angles, counts and factors
     for (const Field& d : f.fields) {
         QWidget* w = nullptr;
-        if (d.type == Field::Number) w = spin(d.value);
+        if (d.type == Field::Number) w = spin(d.value, !plain.contains(d.key));
         else if (d.type == Field::Check) { auto* c = new QCheckBox(d.label); c->setChecked(d.value != 0); w = c; }
         else if (d.type == Field::Choice) { auto* c = new QComboBox; c->addItems(d.choices); c->setCurrentIndex(static_cast<int>(d.value)); if (!d.text.isEmpty()) c->setCurrentText(d.text); c->setMaxVisibleItems(20); w = c; }
         else { auto* e = new QLineEdit(d.text); e->setMinimumWidth(180); w = e; }
@@ -171,7 +172,7 @@ GeometryUi::GeometryUi(Document& doc, Viewer* viewer, QWidget* owner) : QObject(
     });
     viewer_->measureOf = [this](const Dimension& d) { return measure(doc_.state(), d); };
     viewer_->elementOf = [this](int id) { return doc_.state().sketch.find(id); };
-    viewer_->coordinates = [this](Point p) { return h() + " " + num(p.z) + "   " + (doc_.state().lathe() ? doc_.state().setup.diameters ? QStringLiteral("X ⌀") : QStringLiteral("X R") : QStringLiteral("V ")) + num(p.x * doc_.state().vScale()); };
+    viewer_->coordinates = [this](Point p) { return h() + " " + len(p.z) + "   " + (doc_.state().lathe() ? doc_.state().setup.diameters ? QStringLiteral("X ⌀") : QStringLiteral("X R") : QStringLiteral("V ")) + len(p.x * doc_.state().vScale()); };
     connect(dims_, &Palette::closed, this, &GeometryUi::stopMeasuring);
     connect(dims_, &Palette::escaped, this, &GeometryUi::stopMeasuring);
     connect(viewer_, &Viewer::pointClicked, this, &GeometryUi::click);
@@ -247,8 +248,8 @@ void GeometryUi::showAnswers() {
     const double k = doc_.state().vScale();
     for (std::size_t i = 0; i < answers_.size(); ++i) {
         const Element& e = answers_[i];
-        QString t = QStringLiteral("%1:  %2 %3  %4 %5").arg(i + 1).arg(h(), num(e.p.z), v(), num(e.p.x * k));
-        if (e.kind == Kind::Circle) t += "  R" + num(e.radius);
+        QString t = QStringLiteral("%1:  %2 %3  %4 %5").arg(i + 1).arg(h(), len(e.p.z), v(), len(e.p.x * k));
+        if (e.kind == Kind::Circle) t += "  R" + len(e.radius);
         if (e.kind == Kind::Line) t = QStringLiteral("%1:  %2°").arg(i + 1).arg(num(std::remainder(e.angle * 180 / kPi, 180.0)));
         auto* c = new QCheckBox(t);
         c->setChecked(chosen_[i]);
@@ -1047,7 +1048,7 @@ void ExpertPalette::fill() {
     for (int r = 0; r < table_->rowCount(); ++r) {
         const ExpertRow& e = rows_[static_cast<std::size_t>(r)];
         const auto put = [&](int c, const std::optional<double>& v, bool enabled) {
-            auto* i = new QTableWidgetItem(v ? num(*v, 4) : QString());
+            auto* i = new QTableWidgetItem(v ? c == cAngle ? num(*v, 4) : inches() ? num(*v / 25.4, 6) : num(*v, 4) : QString());
             i->setFlags(enabled ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsSelectable);
             if (!enabled) i->setBackground(theme().window);
             table_->setItem(r, c, i);
@@ -1086,6 +1087,7 @@ void ExpertPalette::edited(int r, int c) {
     bool ok = false;
     double v = t.toDouble(&ok);
     if (!t.isEmpty() && !ok) { fill(); prompt_->setText(tr("Type a number.")); return; }
+    if (c != cAngle) v = typedLength(v);
     if (c == cEpV || c == cLpV) v /= doc_.state().vScale();
     const auto cell = [&e](int k) -> std::optional<double>& { return k == cEpH ? e.epH : k == cEpV ? e.epV : k == cAngle ? e.angle : k == cLength ? e.length : k == cLpH ? e.lpH : e.lpV; };
     if (c < cEpH) return;

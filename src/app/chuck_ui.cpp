@@ -1,6 +1,7 @@
 // Chucks and jaws in the document: the form for both spindles, with a picture of how the work is held.
 #include "dialogs.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -138,11 +139,9 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         const auto held = [state, s, machine, stock, side] { const Chucking& c = (*state)[s]; const Region r = stock ? stock(side) : Region{}; return Shown{hold(c, machine.chuck(c.chuck), r), r}; };
 
         const auto box = [&](const char* name, double lo, double hi, const QString& unit = QStringLiteral(" mm")) {
-            auto* b = new QDoubleSpinBox;
+            auto* b = unitBox(unit, 2);
             b->setObjectName(name);
             b->setRange(lo, hi);
-            b->setDecimals(2);
-            b->setSuffix(unit);
             b->setButtonSymbols(QAbstractSpinBox::NoButtons);
             b->setKeyboardTracking(false);
             return b;
@@ -235,7 +234,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             QString t = table->item(r, column)->text().trimmed();
             t.replace(',', '.');
             bool ok = false;
-            const double v = t.toDouble(&ok);
+            const double shown = t.toDouble(&ok), v = column ? shown : typedLength(shown);
             change([&](Chucking& c) {
                 if (static_cast<int>(c.places.size()) <= r) c.places.resize(static_cast<std::size_t>(r) + 1);
                 JawPlace& p = c.places[static_cast<std::size_t>(r)];
@@ -273,7 +272,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
                 const JawPlace p = r < static_cast<int>(c.places.size()) ? c.places[static_cast<std::size_t>(r)] : JawPlace{};
                 const auto& v = column ? p.angle : p.radius;
                 if (!table->item(r, column)) table->setItem(r, column, new QTableWidgetItem);
-                table->item(r, column)->setText(v ? num(*v) : QString());
+                table->item(r, column)->setText(v ? column ? num(*v) : len(*v) : QString());
             }
             for (QWidget* x : std::initializer_list<QWidget*>{chuck, jaws, grip, closer, further, count, angle, length, width, height, outside, gap, top, each, table}) x->setEnabled(c.on);
             for (const char* name : {"frontOn", "diameterOn", "innerOn"}) page->findChild<QCheckBox*>(name)->setEnabled(c.on);
@@ -282,8 +281,8 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             if (h.on && !h.jaws.empty()) {
                 const auto [least, most] = std::ranges::minmax(h.jaws, {}, &HeldJaw::grip);
                 if (h.workRadius <= 0) t = Text::tr("The jaws do not reach the workpiece.");
-                else if (h.workRadius - least.grip > 0.5) t = Text::tr("The jaws go %1 mm into the workpiece.").arg(num(h.workRadius - least.grip, 1));
-                else if (most.grip - h.workRadius > 0.5) t = Text::tr("There are %1 mm of air between a jaw and the workpiece.").arg(num(most.grip - h.workRadius, 1));
+                else if (h.workRadius - least.grip > 0.5) t = Text::tr("The jaws go %1 into the workpiece.").arg(lenUnit(h.workRadius - least.grip));
+                else if (most.grip - h.workRadius > 0.5) t = Text::tr("There are %1 of air between a jaw and the workpiece.").arg(lenUnit(most.grip - h.workRadius));
                 if (!t.isEmpty()) t = "<span style='color:#d9822b'>" + t + "</span>";
                 else t = Text::tr("The measures are typical ones. Correct them after your own chuck and jaws.");
             } else if (machine.standardChuck(side) == nullptr) t = Text::tr("No chuck is chosen for this spindle in the machine definition (MDD).");

@@ -2,6 +2,7 @@
 #include "editor.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -36,10 +37,8 @@ namespace {
 struct Text { Q_DECLARE_TR_FUNCTIONS(Dialogs) };
 
 QDoubleSpinBox* number(double v, double lo = -10000, double hi = 10000, const QString& unit = QStringLiteral(" mm"), int decimals = 3) {
-    auto* b = new QDoubleSpinBox;
-    b->setDecimals(decimals);
+    auto* b = unitBox(unit, decimals);
     b->setRange(lo, hi);
-    b->setSuffix(unit);
     b->setValue(v);
     b->setButtonSymbols(QAbstractSpinBox::NoButtons);
     b->setAccelerated(true);
@@ -196,7 +195,12 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     gf->addRow(Text::tr("Machine (MDD)"), mdd);
     gf->addRow(Text::tr("Post processor"), post);
     gf->addRow(Text::tr("Material"), material);
-    auto* unit = new QLabel(Text::tr("Millimetres"));
+    auto* unit = new QComboBox;
+    unit->setObjectName("unit");
+    unit->addItems({Text::tr("Millimetres"), Text::tr("Inches")});
+    unit->setCurrentIndex(s.inch);
+    unit->setToolTip(Text::tr("What lengths, feeds and speeds are shown and typed in, and what the program for the machine is written in: G21 or G20. The part keeps its size. A tool has a unit of its own; new ones get this one."));
+    QObject::connect(unit, &QComboBox::currentIndexChanged, w, [w](int i) { showUnits(w, i == 1); });
     gf->addRow(Text::tr("Unit"), unit);
     gl->addLayout(gf, 1);
     auto* fb = new QVBoxLayout;
@@ -256,7 +260,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
         sf->addRow(Text::tr("Stock in front of Z0 (Z+)"), p.face);
         sf->addRow(Text::tr("Part length"), p.len);
         if (info[k].part) { // a typed length counts; the tick goes back to the length of the part
-            p.follow = new QCheckBox(Text::tr("Follows the finished part (%1 mm)").arg(num(info[k].partLength)));
+            p.follow = new QCheckBox(Text::tr("Follows the finished part (%1)").arg(lenUnit(info[k].partLength)));
             p.follow->setObjectName("followPart" + id);
             p.follow->setChecked(!v.ownLength);
             sf->addRow(QString(), p.follow);
@@ -327,6 +331,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     all->addWidget(bottom);
     const auto read = [=] {
         Setup n = s;
+        n.inch = unit->currentIndex() == 1;
         if (!name->text().trimmed().isEmpty()) n.name = name->text().trimmed();
         const auto sizeOf = [](const Page& p, bool own) {
             return SecondStock{p.on && p.on->isChecked(), p.dia->value(), std::min(p.bore->value(), p.dia->value() - 0.1), p.face->value(), p.back->value(), p.len->value(), p.follow ? !p.follow->isChecked() : own};
@@ -819,7 +824,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
         chucks->insertRow(r);
         const auto put = [&](int c, const QString& s) { auto* i = new QTableWidgetItem(s); chucks->setItem(r, c, i); return i; };
         put(0, QString::fromStdString(t.name))->setData(Qt::UserRole, QString::fromStdString(t.id));
-        put(1, num(t.diameter)); put(2, num(t.height)); put(3, num(t.bore));
+        put(1, len(t.diameter)); put(2, len(t.height)); put(3, len(t.bore));
         for (const auto& [c, on] : {std::pair{4, t.main}, {5, t.second}}) {
             auto* i = put(c, QString());
             i->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
@@ -903,7 +908,10 @@ Sheet<Machine> machineEditor(const Machine& m) {
         n.spindleDistance = between->value();
         n.toolChange = change->value();
         for (int r = 0; r < chucks->rowCount(); ++r) {
-            const auto value = [&](int c) { return std::clamp(chucks->item(r, c)->text().trimmed().replace(',', '.').toDouble(), 0.0, 5000.0); };
+            const std::string id = chucks->item(r, 0)->data(Qt::UserRole).toString().toStdString();
+            const auto old = std::ranges::find(m.chucks, id, &ChuckType::id); // an untouched number is not rounded
+            const ChuckType before = old == m.chucks.end() ? ChuckType{} : *old;
+            const auto value = [&](int c) { const double was = c == 1 ? before.diameter : c == 2 ? before.height : before.bore; const QString t = chucks->item(r, c)->text().trimmed().replace(',', '.'); return t == len(was) ? was : std::clamp(typedLength(t.toDouble()), 0.0, 5000.0); };
             const auto ticked = [&](int c) { return chucks->item(r, c)->checkState() == Qt::Checked; };
             n.chucks.push_back({chucks->item(r, 0)->data(Qt::UserRole).toString().toStdString(), chucks->item(r, 0)->text().trimmed().toStdString(), value(1), value(2), value(3), ticked(4), ticked(5)});
         }

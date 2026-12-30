@@ -17,6 +17,7 @@ return {
   extension = "EIA",
   line_ending = "\r\n",
   decimals = 4,
+  decimals_inch = 5,
 
   -- 1 = main spindle, 2 = second spindle
   spindles = {
@@ -26,7 +27,7 @@ return {
       open = "M306", close = "M307" },
   },
 
-  -- The normal home position, in machine coordinates. The document can give another X and Z.
+  -- The normal home position, in machine coordinates and always in millimetres. The document can give another X and Z.
   home = { x = 0, z = 0 },
 
   titles = {
@@ -39,10 +40,13 @@ return {
 O{number}( {title} )
 {?part_comment}{part_comment}
 {?setup}{setup}
-G21G90G40G80G49
+{!inch}G21G90G40G80G49
+{?inch}G20G90G40G80G49
 G69G18
-( OUTPUT IN ABSOLUTE MILLIMETERS )
-G90G40G80G21G18
+{!inch}( OUTPUT IN ABSOLUTE MILLIMETERS )
+{?inch}( OUTPUT IN ABSOLUTE INCHES )
+{!inch}G90G40G80G21G18
+{?inch}G90G40G80G20G18
 G0G53X{home.x}Y0.
 G53Z{home.z}
 ]],
