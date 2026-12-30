@@ -12,6 +12,11 @@ enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transf
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
 enum class Approach { Outside, Inside, Face };
 enum class Side { Main, Sub };
+// How a groove is opened: plunges from one side, from the middle and outwards, every other one with the ribs afterwards,
+// the full width one layer at a time, or a plunge and a cut sideways in every layer. None leaves only the finishing.
+enum class GrooveRough { Side, Centre, Alternate, Layers, Turn, None };
+// From both walls to the middle, all in one cut, or the far corner first and then the rest.
+enum class GrooveFinish { BothWalls, OneCut, CornerFirst };
 
 struct Limits { // the machining markers; radius values
     std::optional<double> zStart, zEnd, xMin, xMax;
@@ -57,6 +62,17 @@ struct Operation {
     double depth{30.0};
     double peck{0.0};
     double cutOffX{0.0};
+    // Groove; depthOfCut is the height of a layer
+    GrooveRough grooveRough{GrooveRough::Side};
+    GrooveFinish grooveFinish{GrooveFinish::BothWalls};
+    double grooveStock{0};      // left for the finish pass of the same operation
+    double stepover{0};         // between plunges; 0 = from the insert
+    bool grooveReverse{false};  // starts at the chuck, or at the centre on a face
+    bool zigzag{true};          // layers: cut both ways
+    bool peckFull{false};       // out of the groove for every peck
+    bool peckFirst{false};      // only the plunges into solid material
+    double peckRetract{0.2};
+    double firstFeed{100};      // percent, for plunges into solid material
     // Code
     std::string code;
     Lead entry, exit;           // contour: the way onto the shape, and off it

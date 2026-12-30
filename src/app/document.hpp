@@ -194,9 +194,11 @@ nc::cad::Result<nc::Profile> modelProfile(const State& s, Uid model, nc::Side si
 nc::cad::Result<nc::Profile> cuttingProfile(const State& s, const nc::Operation& op);
 // Fills in the cutting shape of an operation from its geometry or its model.
 std::string refreshShape(const State& s, nc::Operation& op);
-nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach);
+// Grooves in the front face, where the markers are at the two walls.
+bool faceGroove(const std::vector<nc::Tool>& tools, const nc::Operation& op);
+nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach, bool groove = false);
 // The machining markers of an operation as limits.
-nc::Limits markerLimits(const nc::Profile& line, const nc::Operation& op);
+nc::Limits markerLimits(const nc::Profile& line, const nc::Operation& op, bool groove = false);
 nc::Limits limitsBetween(const nc::Profile& p, const nc::Markers& m, nc::Approach approach);
 inline nc::Markers markersOf(const nc::Operation& o) { return {o.markerA, o.markerB, o.beyondA, o.beyondB}; }
 struct Measure { QString text; std::vector<nc::Segment> lines; }; // lines and arrows in the plane of the dimension
