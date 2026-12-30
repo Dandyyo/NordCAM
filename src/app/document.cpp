@@ -352,6 +352,8 @@ cad::Result<Profile> cuttingProfile(const State& s, const Operation& op) {
     if (op.features.empty() && op.model) return modelProfile(s, op.model, op.side, inside);
     auto p = latheProfile(s, op.features, op.side);
     if (p) p = cuttingLine(std::move(*p), inside);
+    // A closed shape with a hole starts at its back, so that the markers of a groove in the front have the groove between them.
+    if (p && !p->empty() && faceGroove(s.tools, op) && isClosed(*p, 1e-3)) std::ranges::rotate(*p, std::ranges::min_element(*p, {}, [](const Segment& g) { return g.a.z; }));
     return p;
 }
 bool faceGroove(const std::vector<Tool>& tools, const Operation& op) {
@@ -364,7 +366,7 @@ Limits markerLimits(const Profile& line, const Operation& op, bool groove) {
     // Nothing is known about the material in front of a shape that starts behind the front face, so it is left alone.
     if (op.approach != Approach::Face && !l.zStart) if (const auto b = bounds({toPolyline(markedMaterial(line, m), 0.01)}); b && b->zMax < -1e-3) l.zStart = b->zMax;
     if (groove) {
-        if (const auto b = bounds({toPolyline(markedMaterial(line, m), 0.01)})) { l.xMin = std::max(0.0, b->xMin); l.xMax = b->xMax; }
+        if (const auto b = bounds({toPolyline(markedLine(line, m), 0.01)})) { l.xMin = std::max(0.0, b->xMin); l.xMax = b->xMax; }
         return l;
     }
     // The front face of a model with a hole is still faced to the centre when the stock is solid there.
@@ -394,7 +396,11 @@ Markers defaultMarkers(const Profile& shape, Approach approach, bool groove) {
     if (shape.empty()) return {};
     Point end = shape.back().b;
     if (approach == Approach::Face && groove) { // everything between the first and the last point at the front
-        for (const Segment& s : shape) if (std::abs(s.b.z - shape.front().a.z) < 1e-6) end = s.b;
+        const bool closed = isClosed(shape, 1e-3);
+        const double front = closed ? std::ranges::max_element(shape, {}, [](const Segment& s) { return s.a.z; })->a.z : shape.front().a.z;
+        const auto first = closed ? std::ranges::find_if(shape, [&](const Segment& s) { return std::abs(s.a.z - front) < 1e-6; }) : shape.begin();
+        for (const Segment& s : shape) if (std::abs(s.b.z - front) < 1e-6) end = s.b;
+        return {first->a, end, 0, 0};
     } else if (approach == Approach::Face) { // only the front face; the rest of the shape is not faced unless it is asked for
         end = shape.front().a;
         for (const Segment& s : shape) { if (s.center || std::abs(s.b.z - shape.front().a.z) > 1e-6) break; end = s.b; }

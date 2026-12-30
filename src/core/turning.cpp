@@ -248,8 +248,11 @@ private:
     [[nodiscard]] Polyline chain(const Region& r) const {
         const Polyline* outer = nullptr;
         double best = 0;
-        for (const auto& p : r)
+        for (const auto& p : r) {
+            // With a hole in the part, its mirror image across the centre line is a region of its own.
+            if (const auto b = bounds({p}); op_.approach == Approach::Face && b && b->zMax <= 0) continue;
             if (const double a = area({p}); a > best) { best = a; outer = &p; }
+        }
         if (!outer) return {};
         const std::size_t n = outer->size();
         std::size_t right = n, left = n;
@@ -537,7 +540,7 @@ private:
         if (!roughing && forbidden_.empty()) return std::unexpected("Contour needs a part profile.");
         if ((op_.grooveRough == GrooveRough::Layers || op_.grooveRough == GrooveRough::Turn) && op_.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
         const Window rough = grooveWindow(false), fine = grooveWindow(true);
-        if (rough.uStart < rough.uEnd - kSlim) return std::unexpected("The insert is wider than the groove.");
+        if (rough.uStart < rough.uEnd - kSlim) return std::unexpected("The insert is wider than the groove between the limits. Untick the limits in the process to follow the markers.");
         // Everywhere the end of the insert touches the stock.
         Polyline edge = circle(r_);
         for (const Point p : circle(r_)) edge.push_back(p + Point{span(), 0});
