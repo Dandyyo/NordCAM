@@ -44,7 +44,7 @@ public:
         p->setPen(on && (s->state & State_HasFocus) ? now->accent : on && (s->state & State_MouseOver) ? now->dim : now->line);
         p->setBrush(on ? QBrush(now->field) : QBrush(Qt::NoBrush));
         p->drawRoundedRect(QRectF(s->rect).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
-        if (s->buttonSymbols != QAbstractSpinBox::NoButtons) for (const auto [part, step, up] : {std::tuple{SC_SpinBoxUp, QAbstractSpinBox::StepUpEnabled, 1.0}, {SC_SpinBoxDown, QAbstractSpinBox::StepDownEnabled, -1.0}}) {
+        if (s->buttonSymbols != QAbstractSpinBox::NoButtons) for (const auto& [part, step, up] : {std::tuple{SC_SpinBoxUp, QAbstractSpinBox::StepUpEnabled, 1.0}, {SC_SpinBoxDown, QAbstractSpinBox::StepDownEnabled, -1.0}}) {
             const QPointF c = QRectF(subControlRect(CC_SpinBox, s, part, w)).center();
             const bool can = on && s->stepEnabled.testFlag(step), over = s->activeSubControls == part && (s->state & State_MouseOver);
             p->setPen(QPen(!can ? now->line : over ? now->accent : now->icon(), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));

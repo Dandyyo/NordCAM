@@ -392,7 +392,9 @@ void MainWindow::buildSim() {
         speedText_->setText(QString::number(k, 'f', k < 10 ? 1 : 0) + QStringLiteral("×"));
         QSettings().setValue("simSpeed", v);
     });
+    row->addSpacing(6);
     row->addWidget(speed_);
+    row->addSpacing(6);
     row->addWidget(speedText_);
     speed_->setValue(std::max(1, QSettings().value("simSpeed", 48).toInt()));
     row->addStretch(1);

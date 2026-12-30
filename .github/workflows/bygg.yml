@@ -45,6 +45,6 @@ jobs:
       - name: Build
         run: |
           cmake -G Ninja -B build/windows -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH="$(cygpath -m "$CONDA_PREFIX/Library")"
-          cmake --build build/windows
+          cmake --build build/windows -- -k 0 # shows every error at once
       - name: Tests of the core and the models
         run: ctest --test-dir build/windows -j4 -E '^App$' --output-on-failure
