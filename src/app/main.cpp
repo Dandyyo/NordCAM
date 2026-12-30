@@ -1,6 +1,7 @@
 #include "mainwindow.hpp"
 #include "theme.hpp"
 #include <QApplication>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QSettings>
 #include <QTranslator>
@@ -18,6 +19,11 @@ int main(int argc, char** argv) {
     QCoreApplication::setOrganizationName("NordCAM");
     QCoreApplication::setApplicationName("NordCAM");
     QCoreApplication::setApplicationVersion(NORDCAM_VERSION);
+
+    // The smallest sizes have a drawing of their own, without the details that would blur.
+    QIcon logo;
+    for (const int s : {16, 24, 32, 48, 64, 128, 256}) logo.addPixmap(QIcon(s <= 24 ? ":/logo/nordcam-small.svg" : ":/logo/nordcam.svg").pixmap(QSize(s, s), 1.0));
+    QApplication::setWindowIcon(logo);
 
     Document document;
     QTranslator own, qt;

@@ -5,7 +5,8 @@ add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer.hpp m
   palette.cpp palette.hpp geometry_ui.cpp geometry_ui.hpp panels.cpp panels.hpp
   dialogs.cpp chuck_ui.cpp tool_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp)
 # Icons, fonts and the style sheet are built into the program.
-file(GLOB NORDCAM_RESOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/theme.qss ${CMAKE_SOURCE_DIR}/resources/icons/*.svg ${CMAKE_SOURCE_DIR}/resources/fonts/*.ttf)
+file(GLOB NORDCAM_RESOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/theme.qss ${CMAKE_SOURCE_DIR}/resources/icons/*.svg ${CMAKE_SOURCE_DIR}/resources/fonts/*.ttf
+  ${CMAKE_SOURCE_DIR}/resources/logo/nordcam.svg ${CMAKE_SOURCE_DIR}/resources/logo/nordcam-small.svg)
 qt_add_resources(nordcam_app nordcam_resources PREFIX / BASE ${CMAKE_SOURCE_DIR}/resources FILES ${NORDCAM_RESOURCES})
 target_include_directories(nordcam_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_precompile_headers(nordcam_app PRIVATE <QtWidgets> <AIS_InteractiveContext.hxx> <V3d_View.hxx> <functional> <map> <algorithm>)
@@ -17,6 +18,9 @@ endif()
 
 qt_add_executable(nordcam WIN32 main.cpp)
 target_link_libraries(nordcam PRIVATE nordcam_app)
+if(WIN32) # the icon of the program file
+  target_sources(nordcam PRIVATE ${CMAKE_SOURCE_DIR}/resources/logo/nordcam.rc)
+endif()
 target_compile_definitions(nordcam PRIVATE NORDCAM_VERSION="${PROJECT_VERSION}")
 
 # Norwegian; English is the language in the source.
