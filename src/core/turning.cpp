@@ -138,7 +138,10 @@ public:
         return std::move(path_);
     }
 
+    [[nodiscard]] bool twoWalls() const { return twoWalls_; } // a groove with a wall on both sides was finished
+
 private:
+    bool twoWalls_{false};
     const Operation& op_;
     const Tool& tool_;
     Frame frame_;
@@ -852,6 +855,7 @@ private:
             follow(fit(way));
             rapid({at_.z, top});
         };
+        if (first > 0 && last + 1 < line.size()) twoWalls_ = true;
         // Open on one side there is only one wall to cut down along.
         const bool oneCut = op_.grooveFinish == GrooveFinish::OneCut;
         if (oneCut || first == 0 || last + 1 == line.size()) {
@@ -1115,6 +1119,14 @@ std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& too
     if (op.approach == Approach::Inside && !tool.inside()) return std::unexpected("Use an inside tool for inside turning.");
     if (tool.facing() && op.approach != Approach::Face) return std::unexpected("A face grooving tool only works on the front face.");
     if (tool.groove() && !tool.facing() && op.approach == Approach::Face && op.process != Process::Contour) return std::unexpected("Use a face grooving tool for the front face.");
+    // A contour with a grooving insert has two edges to keep clear of the walls, so a groove is finished like one.
+    if (op.process == Process::Contour && tool.groove() && tool.facing() == (op.approach == Approach::Face) && !op.onLine && !op.entry.on && !op.exit.on) {
+        Operation finish = op;
+        finish.process = Process::Groove;
+        finish.grooveRough = GrooveRough::None;
+        Planner planner(finish, tool, work);
+        if (auto path = planner.run(); path && planner.twoWalls()) return path;
+    }
     return Planner(op, tool, work).run();
 }
 
