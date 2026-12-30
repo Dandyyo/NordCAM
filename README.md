@@ -18,6 +18,8 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 5. Velg det som skal dreies: en form, flere former, en hel modell eller flater på modellen. Se [Dreie direkte på en modell](#dreie-direkte-på-en-modell).
    Den grønne streken er det som kjøres. Dra markørene, eller høyreklikk der de skal stå, om bare en del av formen skal kjøres.
 6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
+   Nye operasjoner havner sist. Klikk på streken mellom to operasjoner for å legge dem der i stedet, og en gang til for å slå det av.
+   Bare banene til de valgte operasjonene vises.
 7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
    Holderen vises sammen med skjæret og blir rød der den treffer emnet. Operasjonen blir også merket rød, og posten spør før den skriver programmet.
 8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.

@@ -191,6 +191,15 @@ public:
             if (t->locked) uiIcon("lock").paint(&p, QRect(qRound(r.left()) + 47, qRound(r.top()) + 4, 12, 12));
             if (t->extra) uiIcon("plus").paint(&p, QRect(qRound(r.left()) + 60, qRound(r.top()) + 4, 12, 12));
         }
+        if (const int at = l_->insertAt_) { // a line with an arrow at each end
+            const double y = (at - 1) * h, w = width();
+            p.fillRect(QRectF(2, y - 1.5, w - 4, 3), c.warn);
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.warn);
+            p.drawPolygon(QPolygonF({{0, y - 6}, {8, y}, {0, y + 6}}));
+            p.drawPolygon(QPolygonF({{w, y - 6}, {w - 8, y}, {w, y + 6}}));
+        }
+        if (line_ && line_ != l_->insertAt_) p.fillRect(8, (line_ - 1) * h - 1, width() - 16, 2, c.dim);
         if (gap_) p.fillRect(2, (gap_ - 1) * h - 1, width() - 4, 3, c.warn);
     }
     void mousePressEvent(QMouseEvent* e) override {
@@ -205,6 +214,8 @@ public:
         }
         if (e->button() != Qt::LeftButton) return;
         single_ = 0;
+        onLine_ = e->modifiers() == Qt::NoModifier ? lineAt(from_) : 0;
+        if (onLine_) return l_->setInsertAt(onLine_ == l_->insertAt_ ? 0 : onLine_);
         auto& s = l_->selected_;
         if (e->modifiers() & Qt::ControlModifier) { if (there && !s.insert(n).second) s.erase(n); }
         else if (e->modifiers() & Qt::ShiftModifier) { s.clear(); for (const Tile& t : l_->tiles_) if (t.number >= std::min(n, l_->anchor_) && t.number <= std::max(n, l_->anchor_)) s.insert(t.number); }
@@ -216,7 +227,10 @@ public:
     }
     void mouseMoveEvent(QMouseEvent* e) override {
         const Tile* under = l_->find(at(e->position().toPoint()));
-        setToolTip(under ? under->tip : QString());
+        const int line = e->buttons() ? 0 : lineAt(e->position().toPoint());
+        setToolTip(line ? l_->insertHint_ : under ? under->tip : QString());
+        if (line != line_) { line_ = line; setCursor(line ? Qt::PointingHandCursor : Qt::ArrowCursor); update(); }
+        if (onLine_) return;
         if (const int n = at(e->position().toPoint()); n != hover_) { hover_ = n; update(); }
         if (!(e->buttons() & Qt::LeftButton) || dragging_ || (e->position().toPoint() - from_).manhattanLength() < QApplication::startDragDistance()) return;
         const Tile* t = l_->find(at(from_));
@@ -224,15 +238,17 @@ public:
         dragging_ = true;
         drag(this, l_->kind_, QList<int>(l_->selected_.begin(), l_->selected_.end()), t->icon.pixmap(40, 40));
     }
-    void leaveEvent(QEvent*) override { hover_ = 0; update(); }
+    void leaveEvent(QEvent*) override { hover_ = line_ = 0; update(); }
     void mouseReleaseEvent(QMouseEvent* e) override {
         if (e->button() != Qt::LeftButton || dragging_) return;
+        if (std::exchange(onLine_, 0)) return;
         if (single_ && l_->selected_.size() > 1) { l_->selected_ = {single_}; update(); emit l_->selectionChanged(); }
         emit l_->clicked(at(e->position().toPoint()), e->modifiers());
     }
     void mouseDoubleClickEvent(QMouseEvent* e) override {
         const int n = at(e->position().toPoint());
         const auto m = e->modifiers();
+        if (lineAt(e->position().toPoint())) return;
         // The list may be rebuilt by the answer, so leave this handler first.
         if (e->button() == Qt::LeftButton) QMetaObject::invokeMethod(l_, [l = l_, n, m] { emit l->opened(n, m); }, Qt::QueuedConnection);
     }
@@ -241,6 +257,12 @@ public:
     [[nodiscard]] int gap(QPoint p) const {
         const int n = at(p), y = p.y() - (n - 1) * step(), edge = step() / 6;
         return y < edge && l_->find(n) ? n : y > step() - edge && l_->find(n + 1) ? n + 1 : 0;
+    }
+    // The same line for a click. It is narrower, so that the tiles are still easy to hit.
+    [[nodiscard]] int lineAt(QPoint p) const {
+        if (l_->insertHint_.isEmpty()) return 0;
+        const int n = (p.y() + 4) / step() + 1;
+        return (p.y() + 4) % step() < 8 && l_->find(n) ? n : 0;
     }
     void dragMoveEvent(QDragMoveEvent* e) override { gap_ = gap(e->position().toPoint()); over_ = gap_ ? 0 : at(e->position().toPoint()); update(); e->acceptProposedAction(); l_->ensureVisible(10, e->position().toPoint().y(), 0, 30); }
     void dragLeaveEvent(QDragLeaveEvent*) override { over_ = gap_ = 0; update(); }
@@ -257,7 +279,7 @@ public:
 private:
     TileList* l_;
     QPoint from_;
-    int over_{0}, single_{0}, gap_{0}, hover_{0};
+    int over_{0}, single_{0}, gap_{0}, hover_{0}, line_{0}, onLine_{0};
     bool dragging_{false};
 };
 
@@ -276,8 +298,10 @@ void TileList::layoutTiles() {
 void TileList::setTiles(std::vector<Tile> t) {
     tiles_ = std::move(t);
     std::erase_if(selected_, [this](int n) { return !find(n); });
+    if (!find(insertAt_)) insertAt_ = 0;
     layoutTiles();
 }
+void TileList::setInsertAt(int n) { insertAt_ = find(n) ? n : 0; widget()->update(); }
 void TileList::select(const std::set<int>& t) { selected_ = t; std::erase_if(selected_, [this](int n) { return !find(n); }); widget()->update(); emit selectionChanged(); }
 void TileList::setLarge(bool on) { large_ = on; layoutTiles(); }
 void TileList::reveal(int n) { ensureVisible(10, centre(n).y(), 0, 40); }

@@ -68,6 +68,10 @@ public:
     void setHint(const QString& text) { hint_ = text; } // shown while the list is empty
     void reveal(int number);
     [[nodiscard]] bool droppedBetween() const { return between_; } // the last drop was on the line above the tile
+    // Where new tiles go: before this tile, or 0 for last. With a hint, a click on the line between two tiles sets it.
+    void setInsertHint(const QString& text) { insertHint_ = text; }
+    void setInsertAt(int number);
+    [[nodiscard]] int insertAt() const { return insertAt_; }
     [[nodiscard]] QPoint centre(int number) const; // in canvas coordinates, for tests
     [[nodiscard]] QWidget* canvas() const { return widget(); }
 signals:
@@ -80,8 +84,8 @@ private:
     friend class TileCanvas;
     void layoutTiles();
     [[nodiscard]] const Tile* find(int number) const;
-    QString kind_, hint_;
-    int limit_;
+    QString kind_, hint_, insertHint_;
+    int limit_, insertAt_{0};
     bool large_{true};
     std::vector<Tile> tiles_;
     std::set<int> selected_;

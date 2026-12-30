@@ -4983,8 +4983,8 @@
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="230"/>
-        <source>&lt;b&gt;Operations&lt;/b&gt;&lt;br&gt;Finished toolpaths in the order they are run. Double-click one to get its processes and geometry back.</source>
-        <translation>&lt;b&gt;Operasjoner&lt;/b&gt;&lt;br&gt;Ferdige verktøybaner i den rekkefølgen de kjøres. Dobbeltklikk på en for å få tilbake prosessene og geometrien.</translation>
+        <source>&lt;b&gt;Operations&lt;/b&gt;&lt;br&gt;Finished toolpaths in the order they are run. Double-click one to get its processes and geometry back. Click the line between two of them to put new operations there.</source>
+        <translation>&lt;b&gt;Operasjoner&lt;/b&gt;&lt;br&gt;Ferdige verktøybaner i den rekkefølgen de kjøres. Dobbeltklikk på en for å få tilbake prosessene og geometrien. Klikk på streken mellom to av dem for å legge nye operasjoner der.</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="244"/>
@@ -6625,6 +6625,21 @@
         <location filename="../src/app/mainwindow.cpp" line="1234"/>
         <source>Remove the gaps</source>
         <translation>Fjern hullene</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="1235"/>
+        <source>Click to put new operations here. Click again to put them last.</source>
+        <translation>Klikk for å legge nye operasjoner her. Klikk en gang til for å legge dem sist.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="1235"/>
+        <source>Put new operations before this one</source>
+        <translation>Legg nye operasjoner før denne</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="1235"/>
+        <source>Put new operations last</source>
+        <translation>Legg nye operasjoner sist</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="1235"/>

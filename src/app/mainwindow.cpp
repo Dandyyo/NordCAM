@@ -5,6 +5,8 @@
 #include "icons.hpp"
 #include "theme.hpp"
 #include <BRep_Tool.hxx>
+#include <QDoubleSpinBox>
+#include <QKeyEvent>
 #include <QButtonGroup>
 #include <QActionGroup>
 #include <QApplication>
@@ -227,7 +229,7 @@ void MainWindow::buildColumns() {
     operations_ = new TileList("operation", 999);
     setBalloon(tools_, tr("<b>Tools</b><br>Double-click an empty place to make a tool, or a tool to change it. Drag tools to another place, or to the process list."));
     setBalloon(processes_, tr("<b>Processes</b><br>Double-click an empty place to choose the machining and the tool step by step, or drag a tool and a machining function to the same place. Select the shape, the model or faces on the model, and press Do It."));
-    setBalloon(operations_, tr("<b>Operations</b><br>Finished toolpaths in the order they are run. Double-click one to get its processes and geometry back."));
+    setBalloon(operations_, tr("<b>Operations</b><br>Finished toolpaths in the order they are run. Double-click one to get its processes and geometry back. Click the line between two of them to put new operations there."));
     auto* buttons = new QWidget;
     auto* bl = new QHBoxLayout(buttons);
     bl->setContentsMargins(5, 2, 5, 4);
@@ -262,6 +264,7 @@ void MainWindow::buildColumns() {
     tools_->setHint(tr("Double-click to make a tool"));
     processes_->setHint(tr("Double-click to choose the machining"));
     operations_->setHint(tr("Do It puts the toolpaths here"));
+    operations_->setInsertHint(tr("Click to put new operations here. Click again to put them last."));
     auto* left = new QSplitter(Qt::Vertical);
     left->addWidget(column(tr("Tools"), tools_, newTool));
     left->addWidget(column(tr("Processes"), processes_, newOne, buttons));
@@ -312,7 +315,7 @@ void MainWindow::buildColumns() {
     connect(operations_, &TileList::selectionChanged, this, [this] { updateButtons(); showResults(); });
     connect(operations_, &TileList::dropped, this, [this](const QString& kind, const QList<int>& what, int at) {
         if (kind == "operation") moveTiles('o', {what.begin(), what.end()}, at);
-        if (kind == "process") doIt();
+        if (kind == "process") { if (operations_->droppedBetween()) operations_->setInsertAt(at); doIt(); }
     });
 }
 
@@ -691,6 +694,12 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
             if (!t.isEmpty()) { QToolTip::showText(static_cast<QHelpEvent*>(e)->globalPos(), "<div style='width:260px'>" + t + "</div>", w, {}, 20000); return true; }
         }
     }
+    // The comma of a Norwegian keyboard, and of its number pad, is the decimal point in a number field.
+    if (e->type() == QEvent::KeyPress) if (auto* k = static_cast<QKeyEvent*>(e); k->text() == "," && !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && (qobject_cast<QDoubleSpinBox*>(o) || (o->parent() && qobject_cast<QDoubleSpinBox*>(o->parent())))) {
+        QKeyEvent point(QEvent::KeyPress, Qt::Key_Period, k->modifiers(), ".", k->isAutoRepeat());
+        QApplication::sendEvent(o, &point);
+        return true;
+    }
     // A form is saved when the user goes on to something else.
     if (e->type() == QEvent::WindowDeactivate && (o == tool_.palette || o == process_.palette || o == setup_.palette || o == machineForm_.palette || o == data_)) QMetaObject::invokeMethod(this, &MainWindow::commitForms, Qt::QueuedConnection);
     return QMainWindow::eventFilter(o, e);
@@ -755,6 +764,7 @@ void MainWindow::openPath(const QString& f) {
     if (!f.endsWith(".ncam", Qt::CaseInsensitive)) { importModel(f); return; }
     if (const QString e = doc_.load(f); !e.isEmpty()) return error(e);
     postFile_->clear();
+    operations_->setInsertAt(0);
     viewer_->fitAll();
 }
 bool MainWindow::importModel(const QString& f) {
@@ -1207,10 +1217,12 @@ void MainWindow::operationMenu(int tile, QPoint at) {
         m.addAction(tr("Duplicate"), this, [=, this] {
             doc_.edit(tr("Duplicate"), [&](State& s) { int last = 0; for (const Operation& p : s.operations) last = std::max(last, p.tile); std::vector<Operation> made; for (const Operation& p : s.operations) if (sel.contains(p.tile)) { made.push_back(p); made.back().tile = ++last; made.back().link = 0; } s.operations.insert(s.operations.end(), made.begin(), made.end()); });
         });
+        m.addAction(tr("Put new operations before this one"), this, [=, this] { operations_->setInsertAt(tile); });
         m.addAction(tr("Move to…"), this, [=, this] { ask(tr("Move to"), {{Field::Number, "n", tr("Place"), 1}}, [=, this](const Input& in) { moveTiles('o', sel, std::clamp(static_cast<int>(in["n"]), 1, 900)); return QString(); }); });
         m.addAction(tr("Delete"), this, [=, this] { deleteTiles("operation", QList<int>(sel.begin(), sel.end())); });
         m.addSeparator();
     }
+    if (operations_->insertAt()) m.addAction(tr("Put new operations last"), this, [this] { operations_->setInsertAt(0); });
     m.addAction(tr("Find…"), this, [this] {
         ask(tr("Find operation"), {{Field::Text, "t", tr("Tool number or comment")}}, [this](const Input& in) {
             std::set<int> hit;
@@ -1769,6 +1781,7 @@ bool MainWindow::doIt(bool redo) {
     }
     if (made.empty()) { error(tr("Put a tool and a machining function on the same place in the process list first.")); return false; }
     std::set<int> tiles;
+    int after = 0; // the next ones follow these
     if (redo) {
         const std::set<int> old = operations_->selection();
         std::vector<Operation> before;
@@ -1793,11 +1806,18 @@ bool MainWindow::doIt(bool redo) {
     } else {
         int last = 0;
         for (const Operation& o : n.operations) last = std::max(last, o.tile);
+        if (const int at = operations_->insertAt(); at > 0 && at <= last) {
+            last = at - 1;
+            after = at + static_cast<int>(made.size());
+            int next = after; // tiles after a gap can stay
+            for (Operation& o : n.operations) if (o.tile >= at) { o.tile = std::max(o.tile, next); next = o.tile + 1; }
+        }
         for (Operation& o : made) o.tile = ++last;
     }
     for (Operation& o : made) { tiles.insert(o.tile); o.id = o.tile; n.operations.push_back(o); }
     n.sortOperations();
     doc_.edit(redo ? tr("Redo") : tr("Do It"), [&](State& s) { s = std::move(n); });
+    if (after) operations_->setInsertAt(after);
     operations_->select(tiles);
     if (ownStock) statusBar()->showMessage(tr("The second spindle got a stock of its own. Its measures are in document control."), 12000);
     return true;
@@ -2086,7 +2106,8 @@ void MainWindow::showResults() {
     simAt_ = {};
     std::set<int> chosen;
     for (const int t : operations_->selection()) if (const int i = operationAt(t); i >= 0) chosen.insert(i);
-    viewer_->showPaths(paths_->isChecked() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
+    // Only the paths of the selected operations, so that nothing is in the way when none is.
+    viewer_->showPaths(paths_->isChecked() && !chosen.empty() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
     if (sim_->isVisible()) showPlayback(); else showSetting();
     if (minutes > 0) info_->setText(tr("Cutting time %1 min").arg(minutes, 0, 'f', 1));
 }
