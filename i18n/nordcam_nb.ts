@@ -5165,7 +5165,7 @@
     <message>
         <location filename="../src/app/mainwindow.cpp" line="499"/>
         <source>Main</source>
-        <translation>Main</translation>
+        <translation>Hoved</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="502"/>
