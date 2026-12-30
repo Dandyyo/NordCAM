@@ -64,6 +64,8 @@ public:
     void openSetup();
     void openMachine();                   // the machine definition (MDD)
     void commitForms();
+    [[nodiscard]] nc::Region stockFor(int spindle) const;    // what a spindle takes hold of, seen from it
+    nc::cad::Result<double> transferAt(nc::Side giver);      // suggested W for a transfer
     void setLevel(int level);
     [[nodiscard]] GeometryUi* geometry() const { return geometry_; }
     [[nodiscard]] GroupPanel* groups() const { return groups_; }

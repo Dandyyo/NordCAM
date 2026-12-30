@@ -706,7 +706,7 @@ Profile fitArcs(const Polyline& pts, const std::vector<Segment>& arcs, const std
 }
 
 std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& tool, const Workpiece& work) {
-    if (op.process == Process::Code) return Toolpath{};
+    if (!usesTool(op.process)) return Toolpath{};
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (op.feed <= 0) return std::unexpected("The feed must be positive.");
     if ((op.css && (op.cuttingSpeed <= 0 || op.maxRpm <= 0)) || (!op.css && op.rpm <= 0)) return std::unexpected("The spindle speed must be positive.");

@@ -445,10 +445,73 @@ void Viewer::hideStock() {
     if (!stock_.IsNull()) context_->Remove(stock_, false);
     if (!tool_.IsNull()) context_->Remove(tool_, false);
     if (!holder_.IsNull()) context_->Remove(holder_, false);
+    clear(chucks_);
+    shownChucks_ = {};
     stock_.Nullify();
     tool_.Nullify();
     holder_.Nullify();
     for (const auto& [uid, b] : bodies_) if (!context_->IsDisplayed(b.object)) { context_->Display(b.object, AIS_Shaded, 0, false); activate(b.object); }
+    view_->Redraw();
+}
+void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool section, int hit) {
+    const ShownChucks next{held, length, section, hit};
+    if (next == shownChucks_) return; // the same through a whole operation
+    shownChucks_ = next;
+    clear(chucks_);
+    const auto add = [&](const Handle(Poly_Triangulation)& m, const Quantity_Color& c) {
+        if (m.IsNull()) return;
+        Handle(Primitives) o = new Primitives;
+        o->mesh = m;
+        o->meshColor = c;
+        context_->Display(o, 0, -1, false);
+        chucks_.push_back(o);
+    };
+    for (int i = 0; i < 2; ++i) {
+        const Held& h = held[static_cast<std::size_t>(i)];
+        if (!h.on) continue;
+        const auto world = [&](Region r) { return i == 0 ? r : Workpiece{{}, {}, std::move(r)}.flipped(length).stock; };
+        const Quantity_Color body = hit == i ? rgb(200, 70, 60) : rgb(112, 122, 132), jaw = hit == i ? rgb(220, 60, 50) : rgb(196, 160, 90);
+        add(cad::revolvedMesh(world(h.body()), section ? 90 : 0, section ? 270 : 360), body);
+        for (const HeldJaw& j : h.jaws) {
+            if (section && std::cos(radians(j.angle)) > 0.2) continue; // the half that is open
+            const Region pieces = world(h.jaw(j, false));
+            if (h.segments) {
+                const double off = std::asin(std::min(1.0, h.gap / 2 / std::max(1.0, j.grip))) * 180 / std::numbers::pi;
+                if (j.left + j.right > 2 * off + 0.1) add(cad::revolvedMesh(pieces, j.angle - j.left + off, j.left + j.right - 2 * off), jaw);
+                continue;
+            }
+            // A block with the outline of the jaw on both sides.
+            const double a = radians(j.angle), half = h.jawWidth / 2;
+            std::vector<std::pair<gp_Pnt, gp_Dir>> nodes;
+            std::vector<std::array<int, 3>> tris;
+            const auto at = [&](Point p, double t) { return gp_Pnt(p.x * std::cos(a) - t * std::sin(a), p.x * std::sin(a) + t * std::cos(a), p.z); };
+            for (const Polyline& p : pieces) {
+                const int n = static_cast<int>(p.size());
+                if (n < 3) continue;
+                for (const double t : {half, -half}) {
+                    const int base = static_cast<int>(nodes.size()) + 1;
+                    const double s = t > 0 ? 1 : -1;
+                    for (const Point q : p) nodes.emplace_back(at(q, t), gp_Dir(-s * std::sin(a), s * std::cos(a), 0));
+                    for (int k = 1; k + 1 < n; ++k) tris.push_back({base, base + k, base + k + 1});
+                }
+                for (int k = 0; k < n; ++k) {
+                    const Point u = p[static_cast<std::size_t>(k)], v = p[static_cast<std::size_t>((k + 1) % n)];
+                    if (distance(u, v) < 1e-7) continue;
+                    const Point out{(v.x - u.x) / distance(u, v), -(v.z - u.z) / distance(u, v)}; // the outline goes counter-clockwise
+                    const gp_Dir d(out.x * std::cos(a), out.x * std::sin(a), out.z);
+                    const int base = static_cast<int>(nodes.size()) + 1;
+                    for (const auto& [q, t] : {std::pair{u, half}, {v, half}, {v, -half}, {u, -half}}) nodes.emplace_back(at(q, t), d);
+                    tris.push_back({base, base + 1, base + 2});
+                    tris.push_back({base, base + 2, base + 3});
+                }
+            }
+            if (tris.empty()) continue;
+            Handle(Poly_Triangulation) m = new Poly_Triangulation(static_cast<int>(nodes.size()), static_cast<int>(tris.size()), false, true);
+            for (std::size_t k = 0; k < nodes.size(); ++k) { m->SetNode(static_cast<int>(k) + 1, nodes[k].first); m->SetNormal(static_cast<int>(k) + 1, nodes[k].second); }
+            for (std::size_t k = 0; k < tris.size(); ++k) m->SetTriangle(static_cast<int>(k) + 1, Poly_Triangle(tris[k][0], tris[k][1], tris[k][2]));
+            add(m, jaw);
+        }
+    }
     view_->Redraw();
 }
 void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length, bool holderHit) {

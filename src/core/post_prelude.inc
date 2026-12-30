@@ -111,15 +111,36 @@ return function(post, job)
     if line:match("%S") then lines[#lines + 1] = "( " .. clean(line) .. " )" end
   end
   job.part_comment = table.concat(lines, "\n")
+  -- An axis that is off goes to the normal home position of the post.
+  local normal, home = post.home or {}, job.home
+  home.normal_x, home.normal_z = (normal.x or 0) + 0.0, (normal.z or 0) + 0.0 -- never written as whole numbers
+  if not home.x_on then home.x = home.normal_x end
+  if not home.z_on then home.z = home.normal_z end
+  job.setup = {}
+  for i, c in ipairs(job.chucks) do
+    local label = post.spindles and post.spindles[i] and post.spindles[i].label or ("SPINDLE " .. i)
+    if c.on then job.setup[#job.setup + 1] = "( " .. clean(label .. ": " .. c.name:gsub('"', " INCH") .. " CHUCK, " .. c.jaws) .. " )" end
+  end
+  job.setup = table.concat(job.setup, "\n")
+  local toolless = { code = true, transfer = true }
   local real = {}
   for _, op in ipairs(ops) do
     op.job = job
+    op.home = home
     op.comment = clean(op.comment)
     op.tool_name = clean(op.tool_name)
     op.spindle = post.spindles and post.spindles[op.sub and 2 or 1] or {}
     op.turn = op.ccw and op.spindle.ccw or op.spindle.cw
     op.title = (post.titles or {})[op.process] or op.process:upper()
-    if op.process ~= "code" then real[#real + 1] = op end
+    if op.transfer then
+      op.from = op.spindle
+      op.to = post.spindles and post.spindles[op.sub and 1 or 2] or {}
+      if post.transfer == nil then error("the post processor has no transfer block", 0) end
+      for _, s in ipairs({op.from, op.to}) do
+        if (s.open or "") == "" or (s.close or "") == "" then error("the codes that open and close the chuck are missing for " .. (s.label or "a spindle"), 0) end
+      end
+    end
+    if not toolless[op.process] then real[#real + 1] = op end
   end
   for i, op in ipairs(real) do
     local before = real[i - 1]
@@ -145,8 +166,8 @@ return function(post, job)
   end
   for _, op in ipairs(ops) do
     raw(op.text_before)
-    if op.process == "code" then
-      emit("code", op)
+    if toolless[op.process] then
+      emit(op.process, op)
       state.last = {}
     else
       local first = op.moves[1] or { x = 0, z = 0 }

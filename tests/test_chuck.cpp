@@ -1,0 +1,262 @@
+// Chucks and jaws, two spindles, the home position and the transfer between the spindles.
+#include "core/post.hpp"
+#include "core/turning.hpp"
+#include <gtest/gtest.h>
+#include <fstream>
+#include <regex>
+#include <set>
+#include <sstream>
+
+using namespace nc;
+
+namespace {
+std::string read(const std::string& name) {
+    std::ifstream f(std::string(SOURCE_DIR) + "/" + name, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+// A 100 mm long part, turned from 60 to 50 on the front end; 30 mm of stock behind it is for the jaws.
+Job job(double zEnd = -60) {
+    Job j;
+    j.machine = integrexMachine();
+    j.partLength = 100;
+    j.work.stock = cylinderStock(100, 60, 0, 0, 30);
+    j.work.part = cylinderStock(100, 50, 0, 0, 0);
+    Tool t;
+    applyInsertCode(t, "CNMG 120408");
+    t.fitHolder();
+    j.tools = {t};
+    Operation o;
+    o.process = Process::Contour;
+    o.tile = 1;
+    o.limits.zEnd = zEnd;
+    j.operations = {o};
+    for (std::size_t i = 0; i < 2; ++i) {
+        Chucking& c = j.chucking[i];
+        const ChuckType* type = j.machine.standardChuck(static_cast<int>(i));
+        c.on = true;
+        c.chuck = type->id;
+        c.fitJaws(type->diameter);
+    }
+    return j;
+}
+Operation transfer(Side from, double w) {
+    Operation o;
+    o.process = Process::Transfer;
+    o.side = from;
+    o.transferW = w;
+    return o;
+}
+std::string program(const Job& j) {
+    const auto out = runPost(read("posts/mazak-integrex-i450hs.lua"), "mazak", j, calculate(j));
+    EXPECT_TRUE(out) << (out ? "" : out.error());
+    return out ? std::regex_replace(out->text, std::regex("\r"), "") : "";
+}
+std::vector<std::string> all(const std::string& text, const std::string& pattern) { // the first group of every match
+    const std::regex r(pattern);
+    std::vector<std::string> out;
+    for (std::sregex_iterator i(text.begin(), text.end(), r), end; i != end; ++i) out.push_back((*i)[1]);
+    return out;
+}
+bool has(const OperationResult& r, const std::string& problem) { return std::ranges::find(r.problems, problem) != r.problems.end(); }
+} // namespace
+
+TEST(Machine, IntegrexHasTwoSpindlesAndChucksFrom8To15) {
+    const Machine m = integrexMachine();
+    EXPECT_EQ(m.spindles, 2);
+    EXPECT_DOUBLE_EQ(m.spindleDistance, 1500);
+    ASSERT_EQ(m.chucks.size(), 4u);
+    EXPECT_EQ(m.chucks.front().id, "8");
+    EXPECT_EQ(m.chucks.back().id, "15");
+    EXPECT_EQ(m.standardChuck(0)->id, "12");
+    EXPECT_EQ(m.standardChuck(1)->id, "10");
+}
+TEST(Chuck, StandsOnTheWork) {
+    const Job j = job();
+    const Held h = hold(j.chucking[0], j.machine.chuck("12"), j.work.stock);
+    ASSERT_TRUE(h.on);
+    EXPECT_DOUBLE_EQ(h.front, -110); // 20 mm of the stock is in the jaws
+    EXPECT_DOUBLE_EQ(h.back(), -110 - 50 - 110);
+    ASSERT_EQ(h.jaws.size(), 3u);
+    EXPECT_NEAR(h.jaws[0].grip, 30, 1e-6);
+    EXPECT_NEAR(h.jaws[0].inner, 15, 1e-6);
+    EXPECT_NEAR(h.jaws[0].outer, 145, 1e-6);
+    // The corners of a jaw reach further out than its end.
+    const auto b = bounds(h.swept());
+    ASSERT_TRUE(b);
+    EXPECT_NEAR(b->xMax, 152, 1e-3); // the 12" body
+    EXPECT_NEAR(bounds(h.jaw(h.jaws[0], true))->xMax, std::hypot(145, 25), 1e-3);
+}
+TEST(Chuck, OwnPlacesAndSegments) {
+    Job j = job();
+    Chucking& c = j.chucking[0];
+    c.front = -95;
+    c.diameter = 58;
+    c.each = true;
+    c.places = {{40.0, {}}, {{}, 100.0}};
+    Held h = hold(c, j.machine.chuck(c.chuck), j.work.stock);
+    EXPECT_DOUBLE_EQ(h.front, -95);
+    EXPECT_DOUBLE_EQ(h.jaws[0].grip, 40); // further out than the work, so there is no step
+    EXPECT_DOUBLE_EQ(h.jaws[1].grip, 29);
+    EXPECT_DOUBLE_EQ(h.jaws[1].angle, 100);
+    EXPECT_DOUBLE_EQ(h.jaws[2].angle, 240);
+    c = {};
+    c.on = true;
+    c.jaws = JawKind::Segment;
+    c.fitJaws(304);
+    c.count = 6;
+    c.topRadius = 5;
+    h = hold(c, j.machine.chuck("12"), j.work.stock);
+    EXPECT_DOUBLE_EQ(h.jaws[0].left, 30);
+    EXPECT_DOUBLE_EQ(h.jaws[0].right, 30);
+    EXPECT_NEAR(bounds(h.jaw(h.jaws[0], true))->xMax, 152, 1e-6);
+    // The edge at the front is rounded.
+    const auto front = bounds(intersect(h.jaw(h.jaws[0], true), rectangle({h.front - 0.01, h.front, 0, 1000})));
+    ASSERT_TRUE(front);
+    EXPECT_NEAR(front->xMax, 147, 0.5);
+}
+TEST(Chuck, ToolInTheJawsIsReported) {
+    const std::string insert = "The tool hits the chuck or the jaws.", holder = "The tool holder hits the chuck or the jaws.";
+    auto r = calculate(job(-60));
+    ASSERT_TRUE(r[0].error.empty()) << r[0].error;
+    EXPECT_FALSE(has(r[0], insert) || has(r[0], holder));
+    Job j = job(-100);
+    j.chucking[0].front = -95; // the shape ends 5 mm behind the front of the jaws
+    EXPECT_TRUE(has(calculate(j)[0], insert));
+    j.chucking[0].on = false;
+    r = calculate(j);
+    EXPECT_FALSE(has(r[0], insert) || has(r[0], holder));
+    j = job();
+    j.chucking[0].chuck = "gone";
+    EXPECT_TRUE(has(calculate(j)[0], "The chuck is not in the machine definition (MDD)."));
+}
+TEST(Chuck, TheOtherSpindleIsAtItsDistance) {
+    Job j = job();
+    const auto r = calculate(j);
+    const Held &a = r[0].held[0], &b = r[0].held[1];
+    ASSERT_TRUE(a.on && b.on);
+    EXPECT_NEAR(-(b.back() + j.partLength) - a.back(), 1500, 1e-6);
+    j.machine.spindleDistance = 400;
+    EXPECT_TRUE(has(calculate(j)[0], "The workpiece does not fit between the spindles."));
+}
+TEST(Transfer, PositionFollowsTheChucks) {
+    Job j = job();
+    // Main: nose at -270. Second: the front end goes 20 mm in, so its nose is at -20 + 42 + 100 = 122.
+    const auto w = transferPosition(j, j.work.stock, Side::Main);
+    ASSERT_TRUE(w) << w.error();
+    EXPECT_NEAR(*w, 122 + 270 - 1500 + kTransferClearance, 1e-6);
+    j.chucking[1].on = false;
+    EXPECT_FALSE(transferPosition(j, j.work.stock, Side::Main));
+    j = job();
+    j.chucking[0].front = -10; // nothing is left for the second spindle
+    EXPECT_FALSE(transferPosition(j, j.work.stock, Side::Main));
+}
+TEST(Transfer, ProgramBothWays) {
+    Job j = job();
+    Operation back = j.operations[0];
+    back.side = Side::Sub;
+    back.limits.zEnd = -20;
+    Operation home = transfer(Side::Sub, -1100);
+    home.orient = true;
+    home.mainAngle = 30;
+    home.secondAngle = -15;
+    home.thrust = 70;
+    home.pressDistance = 12;
+    j.operations = {j.operations[0], transfer(Side::Main, -1100.5), back, home};
+    const auto r = calculate(j);
+    for (const auto& x : r) { EXPECT_TRUE(x.error.empty()) << x.error; EXPECT_FALSE(has(x, "The part is not in this spindle here.")); }
+    const std::string t = program(j);
+    EXPECT_NE(t.find("( MAIN SPINDLE TO 2ND SPINDLE )\nG90G94G97G40G80\nG0G53X0.Y0.\nG53Z0.\nM902\nM302\nM306\nM540\nG0G53W-1100.5\nM508\nG91G31W-2.F50.\nG90\n"
+                     "M202\nM509\nM541\nM307\nM206\nM302\nG0G53W0.\nM1\n"), std::string::npos) << t;
+    EXPECT_NE(t.find("( 2ND SPINDLE TO MAIN SPINDLE )\nG90G94G97G40G80\nG0G53X0.Y0.\nG53Z0.\nM902\nM302\nM200\nG0C30.\nM300\nG110C2\nG0C-15.\nG111\nM206\nM540\nG0G53W-1100.\n"
+                     "#3030=70\nM508\nG91G31W-12.F50.\nG90\nM302\nM509\nM541\nM207\nM306\nM202\nG0G53W0.\nM1\n"), std::string::npos) << t;
+    EXPECT_NE(t.find("( MAIN SPINDLE: 12 INCH CHUCK, SOFT JAWS )\n( 2ND SPINDLE: 10 INCH CHUCK, SOFT JAWS )\n"), std::string::npos) << t;
+    // The spindle stops before the chuck opens.
+    EXPECT_LT(t.find("M205"), t.find("M306"));
+}
+TEST(Transfer, MistakesAreCaught) {
+    Job j = job();
+    Operation o = transfer(Side::Main, -900);
+    o.transferW.reset();
+    j.operations.push_back(o);
+    EXPECT_FALSE(calculate(j)[1].error.empty());
+    j.operations[1].transferW = 50;
+    EXPECT_FALSE(calculate(j)[1].error.empty());
+    j.operations[1].transferW = -1600; // further than the machine is long
+    EXPECT_FALSE(calculate(j)[1].error.empty());
+    j.operations[1].transferW = -1100;
+    j.operations.push_back(j.operations[0]); // still on the main spindle
+    EXPECT_TRUE(has(calculate(j)[2], "The part is not in this spindle here."));
+    j.machine.spindles = 1;
+    EXPECT_EQ(calculate(j)[1].error, "The machine has only one spindle (MDD).");
+    // A post without the code for one of the chucks must not write a transfer.
+    j = job();
+    j.operations = {transfer(Side::Sub, -900)};
+    const std::string post = std::regex_replace(read("posts/mazak-integrex-i450hs.lua"), std::regex("close = \"M207\""), "close = \"\"");
+    const auto out = runPost(post, "mazak", j, calculate(j));
+    ASSERT_FALSE(out);
+    EXPECT_NE(out.error().find("MAIN SPINDLE"), std::string::npos) << out.error();
+}
+TEST(Post, HomePositionIsChosenPerAxis) {
+    Job j = job();
+    j.home = {false, false, -150, -300}; // the values are kept while they are off
+    EXPECT_EQ(program(j).find("X-150"), std::string::npos);
+    j.home.xOn = true;
+    std::string t = program(j);
+    EXPECT_NE(t.find("\nG0G53X-150.Y0.\nG53Z0.\n"), std::string::npos) << t;
+    j.home.xOn = false;
+    j.home.zOn = true;
+    t = program(j);
+    EXPECT_NE(t.find("\nG0G53X0.Y0.\nG53Z-300.\n"), std::string::npos) << t;
+    j.home.xOn = true;
+    t = program(j);
+    std::size_t count = 0;
+    for (std::size_t at = t.find("X-150.Y0.\nG53Z-300.\n"); at != std::string::npos; at = t.find("X-150.Y0.\nG53Z-300.\n", at + 1)) ++count;
+    EXPECT_EQ(count, 2u) << t; // at the start, and after the tool
+    // The second spindle needs the whole way free, whatever the home position is.
+    j.operations = {transfer(Side::Main, -900)};
+    EXPECT_NE(program(j).find("G40G80\nG0G53X0.Y0.\nG53Z0.\nM902"), std::string::npos);
+}
+// docs/postprosessor.md is the manual of the post. Whatever a post can use has to be in it.
+TEST(Post, EverythingIsInTheManual) {
+    const std::string manual = read("docs/postprosessor.md"), post = read("posts/mazak-integrex-i450hs.lua"), prelude = read("src/core/post_prelude.inc");
+    ASSERT_FALSE(manual.empty());
+    std::set<std::string> names;
+    // Every value that is given to the post, found by asking for it from inside.
+    Job j = job();
+    Operation thread = j.operations[0];
+    thread.process = Process::Thread;
+    thread.toolId = 1;
+    thread.limits = {0.0, -20.0, {}, {}};
+    Tool t;
+    applyInsertCode(t, "16ER AG60");
+    t.kind = ToolKind::Thread;
+    j.tools.push_back(t);
+    j.operations = {j.operations[0], thread, transfer(Side::Main, -900)};
+    std::vector<OperationResult> r = calculate(j);
+    for (auto& x : r) x.error.clear();
+    r[0].path.moves.push_back({MoveKind::Arc, {-5, 30}, Point{-5, 25}, true, 0.1});
+    const std::string probe = R"(local seen = {}
+        local function walk(t, path) for k, v in pairs(t) do
+          if type(k) == 'string' and not (path == '' and k == 'job') and k ~= 'job' and k ~= 'operations' then
+            seen[path .. k] = true
+            if type(v) == 'table' and k ~= 'moves' and k ~= 'spindle' and k ~= 'from' and k ~= 'to' and k ~= 'chucks' then walk(v, path .. k .. '.') end
+          end end end
+        local function op(o) walk(o, '') for _, m in ipairs(o.moves) do walk(m, 'move.') end for _, c in ipairs(o.job.chucks) do walk(c, 'chuck.') end return '' end
+        return { tool_change = op, same_tool = op, transfer = op, spindles = {{open='a',close='b'},{open='a',close='b'}},
+          program_end = function(job) walk(job, '') local l = {} for k in pairs(seen) do l[#l+1] = k end return table.concat(l, '\n') end })";
+    const auto out = runPost(probe, "probe", j, r);
+    ASSERT_TRUE(out) << out.error();
+    std::istringstream lines(out->text);
+    for (std::string l; std::getline(lines, l);) if (std::regex_match(l, std::regex("[a-z_0-9.]+"))) names.insert(l);
+    EXPECT_GT(names.size(), 60u);
+    // The blocks and settings of the post, and the functions of the api.
+    for (const std::string& n : all(post, "\n  ([a-z_]+) = ")) names.insert(n);
+    for (const std::string& n : all(prelude, "post\\.([a-z_]+)")) names.insert(n);
+    for (const std::string& n : all(prelude, "\n(?:function )?M\\.([a-z_]+)")) names.insert("api." + n);
+    for (const std::string& n : all(post, "[ {]([a-z]+) = \"[MGR]\\d+")) names.insert("spindle." + n);
+    for (const std::string& n : names) EXPECT_NE(manual.find("`" + n + "`"), std::string::npos) << n << " is not in docs/postprosessor.md";
+    // Every M and G code of the post is explained too.
+    for (const std::string& code : all(post, "(?:^|[^A-Z0-9a-z])?((?:M|G)\\d+(?:\\.\\d)?)")) EXPECT_NE(manual.find(code), std::string::npos) << code << " is not in docs/postprosessor.md";
+}
