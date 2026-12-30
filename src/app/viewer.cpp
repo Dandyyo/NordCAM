@@ -784,6 +784,8 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
     }
 }
 void Viewer::mouseMoveEvent(QMouseEvent* e) {
+    // A late move from before the button was pressed must not take over what is being dragged.
+    if (drag_ != Drag::None && !(e->buttons() & Qt::LeftButton)) return;
     const QPoint p = pixel(e->position());
     const bool pan = (e->buttons() & Qt::RightButton) || ((e->buttons() & Qt::MiddleButton) && (e->modifiers() & Qt::ShiftModifier));
     const auto here = inPlane(p, drawing_, plane_);
