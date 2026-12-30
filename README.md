@@ -52,6 +52,8 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - **Plan**: skriv minste og største diameter for første stikk, slik de står i katalogen. Operasjonen blir merket rød når første stikk i fullt materiale ligger utenfor. Med 0 kontrolleres det ikke.
 - **Målt hjørne** er hjørnet som er målt inn på maskinen. Det er merket med en ring i bildet.
 - **Grovstikking**: stikk fra én side, fra midten og utover, annethvert stikk med ribbene etterpå, lag for lag, eller stikk og drei sidelengs i hvert lag. De tre første kan ha sponbryting med kort tilbaketrekk eller helt ut.
+- **Igjen til finkjøring** gjelder også når finkjøringen er en egen operasjon. Er det ikke plass til skjæret med det som skal stå igjen, stikkes sporet til ferdig mål.
+- **Bare finkjøring** følger formen mellom markørene, også der en tidligere operasjon har tatt alt.
 - **Finkjøring**: fra begge vegger mot midten, alt i ett kutt, eller ett hjørne først og så resten. Med **Ingen, bare finkjøring** kan et annet stål ta finkjøringen i en egen prosess.
 - På plan starter kjøringen på største diameter. **Start ved** snur retningen.
 - Marker sporet på modellen eller i geometrien. Er bare sporet tegnet, blir materialet ved siden av stående.

@@ -240,3 +240,57 @@ TEST(Groove, FaceGrooveInTheProgram) {
     EXPECT_NE(out->text.find("X40."), std::string::npos) << out->text; // the inner corner, as a diameter
     EXPECT_NE(out->text.find("G1Z-8.F.1"), std::string::npos) << out->text;
 }
+TEST(Groove, FinishAloneFollowsTheShape) {
+    // The groove may be roughed with something left, roughed to size, or finished already.
+    for (const Approach a : {Approach::Outside, Approach::Inside, Approach::Face})
+        for (int before = 0; before < 3; ++before)
+            for (int finish = 0; finish < 3; ++finish) {
+                SCOPED_TRACE(testing::Message() << "approach " << int(a) << " before " << before << " finish " << finish);
+                Job j;
+                j.work = piece(a);
+                j.tools = {blade(kindFor(a), 3, 0.2)};
+                Operation o = grooving(a), f = o;
+                o.finishPass = before == 2;
+                o.grooveStock = before == 1 ? 0 : 0.1;
+                f.grooveRough = GrooveRough::None;
+                f.grooveFinish = static_cast<GrooveFinish>(finish);
+                j.operations = {o, f};
+                const auto r = calculate(j);
+                for (const auto& x : r) { ASSERT_EQ(x.error, ""); for (const auto& p : x.problems) ADD_FAILURE() << p; }
+                // What the roughing leaves is there for the next operation as well.
+                if (before == 0) { EXPECT_LT(area(intersect(subtract(j.work.stock, r[0].stockAfter), inflate(j.work.part, 0.08))), 0.02); }
+                EXPECT_LT(area(subtract(intersect(r[1].stockAfter, window(a)), j.work.part)), 0.1);
+                double length = 0;
+                for (std::size_t i = 1; i < r[1].path.moves.size(); ++i) if (r[1].path.moves[i].kind != MoveKind::Rapid) length += distance(r[1].path.moves[i].to, r[1].path.moves[i - 1].to);
+                EXPECT_GT(length, 25); // both walls and the bottom
+            }
+}
+TEST(Groove, FinishAloneInANarrowGroove) {
+    for (const double chamfer : {0.0, 0.5})
+        for (const double radius : {0.0, 0.2, 1.5})
+            for (const double width : {2.9, 3.0, 3.1})
+                for (const bool rough : {false, true}) {
+                    SCOPED_TRACE(testing::Message() << "chamfer " << chamfer << " radius " << radius << " width " << width << " rough " << rough);
+                    const double b = -20 - width, c = chamfer;
+                    std::vector<Segment> s{line(0, 0, 0, 60), line(0, 60, -20 + c, 60)};
+                    if (c > 0) s.push_back(line(-20 + c, 60, -20, 60 - 2 * c));
+                    s.push_back(line(-20, 60 - 2 * c, -20, 50)); s.push_back(line(-20, 50, b, 50)); s.push_back(line(b, 50, b, 60 - 2 * c));
+                    if (c > 0) s.push_back(line(b, 60 - 2 * c, b - c, 60));
+                    s.push_back(line(b - c, 60, -40, 60)); s.push_back(line(-40, 60, -40, 0)); s.push_back(line(-40, 0, 0, 0));
+                    Job j;
+                    j.work = makeWorkpiece({s}, cylinderStock(40, 60, 0, 0, 0));
+                    j.tools = {blade(ToolKind::Groove, 3, radius)};
+                    Operation o = grooving(Approach::Outside);
+                    if (!rough) o.grooveRough = GrooveRough::None;
+                    o.grooveStock = 0.1;
+                    o.limits.zStart = -20 + c; o.limits.zEnd = b - c; o.endByMarker = true;
+                    j.operations = {o};
+                    const auto r = calculate(j);
+                    double low = 1e9;
+                    for (const Move& m : r[0].path.moves) if (m.kind == MoveKind::Feed) low = std::min(low, m.to.x);
+                    if (width < 3) { EXPECT_GT(low, 27); continue; }
+                    ASSERT_EQ(r[0].error, "");
+                    for (const auto& p : r[0].problems) ADD_FAILURE() << p;
+                    EXPECT_NEAR(low, 25, 1e-4);
+                }
+}
