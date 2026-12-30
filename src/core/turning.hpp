@@ -16,4 +16,9 @@ std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& too
 Profile fitArcs(const Polyline& points, const std::vector<Segment>& arcs, const std::vector<Point>& corners,
                 const std::vector<double>& cornerRadii, double tolerance);
 
+// The lines a turning tool follows on a finished part, from the front face backwards: the outside with
+// the front face, and the hole when the part has one. The face at the back is left out.
+struct TurnLines { Profile outside, inside; };
+TurnLines turnLines(const Region& part, const std::vector<Segment>& arcs);
+
 } // namespace nc

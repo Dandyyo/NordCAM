@@ -377,6 +377,18 @@ private:
         add(MoveKind::Feed, free(at_, diagonal, solid) ? diagonal : at_ + Point{0, d}, exitFeed());
     }
 
+    // An end marker at the foot of a shoulder ends the cut there; the shoulder is not cut as well.
+    void stopAtMarker(Polyline& line) const {
+        const Point end = frame_.map(op_.markerB);
+        const auto [us, vs] = axisStock();
+        const double top = end.x + r_ + extra() + vs + 1e-3, near = end.z + r_ + extra() + us + 0.01;
+        std::size_t last = line.size();
+        while (last > 0 && line[last - 1].x > top && line[last - 1].z < near) --last;
+        if (last == 0 || last == line.size()) return;
+        const Point a = line[last - 1], b = line[last];
+        line.resize(last);
+        if (const Point q = lerp(a, b, std::clamp((top - 1e-3 - a.x) / (b.x - a.x), 0.0, 1.0)); a.x < top - 1e-3 && distance(a, q) > 1e-3) line.push_back(q);
+    }
     std::expected<void, Error> contour() {
         if (forbidden_.empty()) return std::unexpected("Contour needs a part profile.");
         Window w = centreWindow();
@@ -392,7 +404,8 @@ private:
             w.vMin = corner;
         }
         if (op_.limits.zEnd == std::nullopt && op_.approach != Approach::Face) w.uEnd = pb.zMin;
-        const Polyline line = clip(chain(forbidden_), w);
+        Polyline line = clip(chain(forbidden_), w);
+        if (op_.endByMarker && op_.approach != Approach::Face) stopAtMarker(line);
         if (line.size() < 2) return std::unexpected("The machining limits leave no contour to cut.");
         rapid(safe_);
         lead(line.front(), forbidden_);
@@ -605,6 +618,33 @@ Workpiece Workpiece::flipped(double length) const {
     Workpiece w{region(part), arcs, region(stock)};
     for (Segment& s : w.arcs) { s.a = turn(s.a); s.b = turn(s.b); s.center = turn(*s.center); s.ccw = !s.ccw; }
     return w;
+}
+
+TurnLines turnLines(const Region& part, const std::vector<Segment>& arcs) {
+    constexpr double eps = 1e-3;
+    const Polyline* body = nullptr;
+    for (const Polyline& p : part) if (p.size() > 2 && (!body || area({p}) > area({*body}))) body = &p;
+    if (!body) return {};
+    const Box b = *bounds({*body});
+    const std::size_t n = body->size();
+    // The front and the back are divided where they are nearest to the centre.
+    const auto innermost = [&](double z) {
+        std::size_t best = n;
+        for (std::size_t i = 0; i < n; ++i) if (std::abs((*body)[i].z - z) < eps && (best == n || (*body)[i].x < (*body)[best].x)) best = i;
+        return best;
+    };
+    const std::size_t front = innermost(b.zMax), back = innermost(b.zMin);
+    const auto walk = [&](std::size_t step) {
+        Polyline out;
+        for (std::size_t i = front;; i = (i + step) % n) { out.push_back((*body)[i]); if (i == back) return out; }
+    };
+    Polyline outside = walk(1), inside = walk(n - 1);
+    double twice = 0;
+    for (std::size_t i = 0; i < n; ++i) { const Point p = (*body)[i], q = (*body)[(i + 1) % n]; twice += p.z * q.x - p.x * q.z; }
+    if (twice < 0) std::swap(outside, inside);
+    while (outside.size() > 2 && outside[outside.size() - 2].z < b.zMin + eps) outside.pop_back();
+    if (const auto axis = std::ranges::find_if(inside, [](Point p) { return p.x < eps; }); axis != inside.end()) inside.erase(axis + 1, inside.end());
+    return {fitArcs(outside, arcs, {}, {}, 0.0025), inside.size() > 1 ? fitArcs(inside, arcs, {}, {}, 0.0025) : Profile{}};
 }
 
 Profile fitArcs(const Polyline& pts, const std::vector<Segment>& arcs, const std::vector<Point>& corners,

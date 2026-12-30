@@ -15,6 +15,7 @@
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
@@ -513,6 +514,29 @@ Result<TurnEnvelope> turningEnvelope(const TopoDS_Shape& s, int sections) {
     // Slivers between sections are thinner than any tool can follow.
     std::erase_if(out.part, [](const Polyline& p) { return std::abs(area({p})) < 1e-3; });
     return out;
+}
+
+Touched touched(const TopoDS_Shape& picked) {
+    Touched out;
+    const auto add = [&out](const gp_Pnt& p) { out.points.push_back({p.Z(), std::hypot(p.X(), p.Y())}); };
+    TopTools_IndexedMapOfShape vertices;
+    TopExp::MapShapes(picked, TopAbs_VERTEX, vertices);
+    for (int i = 1; i <= vertices.Extent(); ++i) add(BRep_Tool::Pnt(TopoDS::Vertex(vertices(i))));
+    if (picked.ShapeType() != TopAbs_FACE) return out;
+    const TopoDS_Face face = TopoDS::Face(picked);
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() != GeomAbs_Plane) return out;
+    const gp_Pln plane = surface.Plane();
+    out.flat = plane.Axis().Direction().IsParallel(gp_Dir(0, 0, 1), 1e-4);
+    // A disc has no corner in its middle.
+    const gp_Pnt middle(0, 0, plane.Location().Z());
+    if (out.flat && BRepClass_FaceClassifier(face, middle, 1e-6).State() == TopAbs_IN) add(middle);
+    return out;
+}
+int corners(const TopoDS_Shape& s) {
+    TopTools_IndexedMapOfShape vertices;
+    TopExp::MapShapes(s, TopAbs_VERTEX, vertices);
+    return vertices.Extent();
 }
 
 Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDeg, double sweepDeg, const std::vector<ThreadCut>& cuts) {

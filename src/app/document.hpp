@@ -142,9 +142,18 @@ struct Outline { nc::Region region; std::vector<nc::Segment> arcs; };
 nc::cad::Result<Outline> groupOutline(const State& s, int group);
 // A connected shape in the lathe plane, seen from one spindle.
 nc::cad::Result<nc::Profile> latheProfile(const State& s, const std::vector<int>& features, nc::Side side);
-// Fills in the cutting shape of an operation from its geometry.
+// The turned outline of a model. It takes time for a detailed model, so the last ones are remembered.
+std::shared_ptr<const nc::cad::Result<nc::cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape);
+bool turnedModelReady(const TopoDS_Shape& shape);
+// The line on a model that an outside or inside tool follows, seen from one spindle.
+nc::cad::Result<nc::Profile> modelProfile(const State& s, Uid model, nc::Side side, bool inside);
+// The line an operation cuts along, from its geometry or its model.
+nc::cad::Result<nc::Profile> cuttingProfile(const State& s, const nc::Operation& op);
+// Fills in the cutting shape of an operation from its geometry or its model.
 std::string refreshShape(const State& s, nc::Operation& op);
 std::pair<nc::Point, nc::Point> defaultMarkers(const nc::Profile& shape, nc::Approach approach);
+// The machining markers of an operation as limits.
+nc::Limits markerLimits(const nc::Profile& line, const nc::Operation& op);
 nc::Limits limitsBetween(const nc::Profile& p, nc::Point a, nc::Point b, nc::Approach approach);
 struct Measure { QString text; std::vector<nc::Segment> lines; }; // lines and arrows in the plane of the dimension
 std::optional<Measure> measure(const State& s, const Dimension& d);

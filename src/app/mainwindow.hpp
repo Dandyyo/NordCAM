@@ -52,7 +52,10 @@ public:
     void selectGroup(int number);         // makes it current and selects all its geometry
 
     void placeTool(int toolTile, int processTile);              // drop a tool on the process list
-    void placeProcess(nc::Process p, int processTile);          // drop a machining function on it
+    void placeProcess(nc::Process p, int processTile, int toolTile = 0); // drop a machining function on it; without a tool it finds one
+    void newProcess(int processTile);     // step by step: the function, the tool, and then its dialog
+    void makeRoom(int processTile, int count); // moves processes down, for a drop between two tiles
+    void placeMarker(bool end, nc::Point at);  // start or end marker, on the shape that has them
     bool doIt(bool redo = false);
     void clearProcesses();
     void openOperation(int tile);         // the operation and its companions, back as processes
@@ -76,6 +79,7 @@ public:
     [[nodiscard]] const nc::Machine& machine() const { return machine_; }
     [[nodiscard]] Palette* postPalette() const { return post_; }
     [[nodiscard]] Palette* camPalette() const { return cam_; }
+    [[nodiscard]] Palette* newPalette() const { return new_; }
     [[nodiscard]] double played() const { return played_; }
     [[nodiscard]] Palette* simPalette() const { return sim_; }
 
@@ -132,7 +136,18 @@ private:
     [[nodiscard]] int processAt(int tile) const;
     [[nodiscard]] int operationAt(int tile) const;
     [[nodiscard]] int suitableTool(nc::Process p) const;
-    [[nodiscard]] std::vector<int> cutFeatures() const; // the one connected shape that is selected
+    // What a process is applied to: a connected shape, or a model with the faces that were picked on it.
+    struct Cut {
+        std::vector<int> features;
+        Uid model{0};
+        std::vector<TopoDS_Shape> faces;
+        [[nodiscard]] bool same(const Cut& o) const;
+    };
+    struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; std::pair<nc::Point, nc::Point> at; };
+    [[nodiscard]] std::vector<Cut> cuts() const;
+    [[nodiscard]] nc::cad::Result<Marked> mark(const State& s, const Cut& cut, const nc::Operation& o) const; // keeps markers that were moved
+    void setMarked(nc::Approach which, nc::Point a, nc::Point b);
+    void chooseTool(nc::Process p, int processTile);
     [[nodiscard]] QString postDir() const;
     [[nodiscard]] QString defaultsFile() const;
     QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {});
@@ -145,7 +160,8 @@ private:
     CsPanel* systems_;
     BodyBag* bag_;
     TileList *tools_, *processes_, *operations_;
-    Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_;
+    Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_, *new_;
+    QWidget* choices_{nullptr};         // the step shown in new_
     Manager *groupManager_, *toolManager_, *processManager_, *operationManager_;
     Open<nc::Tool> tool_;
     Open<nc::Operation> process_;
@@ -171,11 +187,9 @@ private:
     QTimer timer_;
     bool balloons_{false}, committing_{false}, calculated_{false}, loading_{false};
 
-    std::array<std::pair<nc::Point, nc::Point>, 2> markers_; // on markerShape_, in the frame of its spindle; [1] is for facing
-    bool markerFace_{false};
-    nc::Profile markerShape_;
-    nc::Side markerSide_{nc::Side::Main};
-    std::vector<int> markerFeatures_;
+    // The markers of each approach, in the frame of their spindle; facing has its own, so that turning does not move them.
+    std::array<std::optional<Marked>, 3> marked_;
+    std::optional<nc::Approach> shown_; // the markers in the workspace
 
     QFutureWatcher<std::vector<nc::OperationResult>> watcher_;
     std::vector<nc::OperationResult> results_;

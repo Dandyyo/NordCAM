@@ -7,6 +7,9 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <TopExp_Explorer.hxx>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTableWidget>
@@ -17,6 +20,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QTranslator>
 
 using namespace nc;
@@ -504,6 +508,183 @@ private slots:
         QCOMPARE(doc.state().operations.size(), 2u);
         QVERIFY2(std::abs(lowest(0)) < 1e-3, qPrintable(QString::number(lowest(0))));
         QVERIFY(lowest(1) < -50);
+    }
+    // A model with a bore, a groove and an undercut-free outside: no geometry is drawn.
+    static TopoDS_Shape bushing() {
+        const Profile p{line(0, 20, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -40, 70), line(-40, 70, -40, 60), line(-40, 60, -45, 60), line(-45, 60, -45, 70),
+                        line(-45, 70, -60, 70), line(-60, 70, -60, 20), line(-60, 20, 0, 20)};
+        return *cad::revolve({p});
+    }
+    static TopoDS_Shape faceAt(const TopoDS_Shape& s, double z, double r) { // the face with this point in the half section
+        for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+            const auto t = cad::touched(e.Current());
+            double z0 = 1e9, z1 = -1e9, r0 = 1e9, r1 = -1e9;
+            for (const Point p : t.points) { z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); r0 = std::min(r0, p.x); r1 = std::max(r1, p.x); }
+            if (z > z0 - 1e-6 && z < z1 + 1e-6 && r > r0 - 1e-6 && r < r1 + 1e-6) return e.Current();
+        }
+        return {};
+    }
+    void turningDirectlyOnAModel() {
+        doc.edit("model", [](State& s) { s.setup.stockDiameter = 75; s.setup.stockBore = 18; s.addBody("Bushing", bushing()); });
+        const Uid uid = doc.state().bodies[0].uid;
+        w->viewer()->setPickMode(PickMode::Bodies);
+        w->viewer()->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
+        w->placeProcess(Process::Rough, 1);
+        w->processPalette()->close();
+        doc.edit("face", [](State& s) { s.processes[0].op.approach = Approach::Face; });
+        w->placeProcess(Process::Rough, 2);
+        w->placeProcess(Process::Contour, 3);
+        w->placeTool(17, 4);
+        w->placeProcess(Process::Contour, 4); // the boring bar takes the hole
+        w->processPalette()->close();
+        w->selectBody(uid);
+        w->processList()->select({2});
+        shot("modell_markorer");
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(doc.state().sketch.items.size(), 0u);
+        QCOMPARE(doc.state().partFrom, Source::Model);
+        QCOMPARE(doc.state().operations.size(), 4u);
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        const auto reach = [&](std::size_t i) { Box b{1e9, -1e9, 1e9, -1e9}; for (const Move& m : w->results()[i].path.moves) if (m.kind != MoveKind::Rapid) b = {std::min(b.zMin, m.to.z), std::max(b.zMax, m.to.z), std::min(b.xMin, m.to.x), std::max(b.xMax, m.to.x)}; return b; };
+        for (const Operation& o : doc.state().operations) QCOMPARE(o.model, uid);
+        QVERIFY2(std::abs(reach(0).zMin - 0.2) < 1e-3, qPrintable(QString::number(reach(0).zMin))); // facing leaves its finish stock
+        QVERIFY2(reach(2).xMin < 20 && reach(2).xMax > 34.9, qPrintable(QString("%1 %2").arg(reach(2).xMin).arg(reach(2).xMax))); // the outside
+        QVERIFY2(reach(3).xMin > 7.0 && reach(3).xMax < 11.5, qPrintable(QString("%1 %2").arg(reach(3).xMin).arg(reach(3).xMax))); // the hole
+        shot("modell_do_it");
+
+        // Only the picked faces: the thin end, for the outside tool.
+        w->clearProcesses();
+        w->placeProcess(Process::Contour, 1);
+        w->processPalette()->close();
+        w->viewer()->setPickMode(PickMode::Faces);
+        w->viewer()->setView(gp_Dir(0, 1, 0), gp_Dir(1, 0, 0));
+        QTest::qWait(200);
+        QTest::mouseClick(w->viewer(), Qt::LeftButton, Qt::NoModifier, w->viewer()->onScreen(gp_Pnt(0, 20, -15)));
+        QCOMPARE(w->viewer()->selection().shapes.size(), 1u);
+        shot("modell_flate");
+        QVERIFY(w->doIt());
+        const Operation picked = doc.state().operations.back();
+        QVERIFY2(std::abs(picked.markerA.z) < 1e-3 && std::abs(picked.markerB.z + 30) < 1e-3, qPrintable(QString("%1 %2").arg(picked.markerA.z).arg(picked.markerB.z)));
+        QCOMPARE(*picked.limits.zEnd, picked.markerB.z);
+        w->waitForPaths();
+        QVERIFY2(w->results().back().error.empty(), w->results().back().error.c_str());
+        QVERIFY2(reach(4).zMin > -30.01 && w->results()[4].path.moves.size() > 4, qPrintable(QString::number(reach(4).zMin)));
+
+        // A right click on the surface of the model sets the marker there.
+        const auto fromMenu = [&](const gp_Pnt& at, const QString& action) {
+            bool found = false;
+            QTimer::singleShot(400, w.get(), [&] {
+                auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!m) return;
+                shot("marker_meny");
+                for (QAction* a : m->actions()) if (a->text() == action) { found = true; a->trigger(); }
+                m->close();
+            });
+            QTest::mouseClick(w->viewer(), Qt::RightButton, Qt::NoModifier, w->viewer()->onScreen(at));
+            return found;
+        };
+        w->clearProcesses();
+        w->placeProcess(Process::Contour, 1);
+        w->processPalette()->close();
+        QVERIFY(fromMenu(gp_Pnt(0, 20, -12), MainWindow::tr("End marker here")));
+        QVERIFY(w->viewer()->markerPlace() && std::abs(w->viewer()->markerPlace()->z + 12) < 0.3 && std::abs(w->viewer()->markerPlace()->x - 20) < 1e-3);
+
+        // The end marker is moved; then everything comes back from the operation, also after saving.
+        w->placeMarker(true, {-20, 20});
+        QVERIFY(w->doIt());
+        QVERIFY(std::abs(*doc.state().operations.back().limits.zEnd + 20) < 1e-6);
+        const QString f = dir.filePath("modell.ncam");
+        QCOMPARE(doc.save(f), QString());
+        const auto before = doc.state().operations;
+        QCOMPARE(doc.load(f), QString());
+        QCOMPARE(doc.state().operations, before);
+        w->clearProcesses();
+        w->openOperation(6);
+        QCOMPARE(w->viewer()->selection().bodies, std::vector<Uid>{uid});
+        QVERIFY(!doc.state().processes[0].op.limits.zEnd); // it follows the marker again
+        w->processPalette()->close();
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations.size(), 6u);
+        QVERIFY(std::abs(*doc.state().operations.back().limits.zEnd + 20) < 1e-6);
+        w->openOperation(1); // four processes from one Do It
+        QCOMPARE(doc.state().processes.size(), 4u);
+        w->processPalette()->close();
+        w->viewer()->setPickMode(PickMode::Bodies);
+    }
+    void secondSpindleOnAModel() {
+        doc.edit("model", [](State& s) { s.setup.stockDiameter = 75; s.addBody("Bushing", bushing()); });
+        w->placeProcess(Process::Contour, 1);
+        w->processPalette()->close();
+        doc.edit("side", [](State& s) { s.processes[0].op.side = Side::Sub; });
+        w->selectBody(doc.state().bodies[0].uid);
+        QVERIFY(w->doIt());
+        const Operation o = doc.state().operations[0];
+        // Seen from the back, the thick end is in front, and the part is 60 long, not the 100 it was before.
+        QVERIFY2(std::abs(o.markerA.z) < 1e-3 && std::abs(o.markerB.z + 60) < 1e-3 && std::abs(o.markerB.x - 20) < 1e-3, qPrintable(QString("%1 %2 %3").arg(o.markerA.z).arg(o.markerB.z).arg(o.markerB.x)));
+    }
+    // Double-click an empty place, choose the function, choose the tool, and the dialog opens.
+    void newProcessStepByStep() {
+        TileList* l = w->processList();
+        QTest::mouseDClick(l->canvas(), Qt::LeftButton, Qt::NoModifier, l->centre(1));
+        QTRY_VERIFY(w->newPalette()->isVisible());
+        shot("ny_prosess_1");
+        QTest::mouseClick(w->newPalette()->findChild<QToolButton*>("type0"), Qt::LeftButton);
+        QTRY_VERIFY(w->newPalette()->findChild<QListWidget*>("tools"));
+        auto* tools = w->newPalette()->findChild<QListWidget*>("tools");
+        for (int i = 0; i < tools->count(); ++i) QVERIFY(toolFits(Process::Rough, doc.state().tools[static_cast<std::size_t>(std::ranges::find(doc.state().tools, tools->item(i)->data(Qt::UserRole).toInt(), &Tool::tile) - doc.state().tools.begin())]));
+        shot("ny_prosess_2");
+        QListWidgetItem* t7 = nullptr;
+        for (int i = 0; i < tools->count(); ++i) if (tools->item(i)->data(Qt::UserRole).toInt() == 7) t7 = tools->item(i);
+        QVERIFY(t7);
+        QTest::mouseClick(tools->viewport(), Qt::LeftButton, Qt::NoModifier, tools->visualItemRect(t7).center());
+        QTRY_VERIFY(w->processPalette()->isVisible());
+        QVERIFY(!w->newPalette()->isVisible());
+        QCOMPARE(doc.state().processes.size(), 1u);
+        QCOMPARE(doc.state().tools[static_cast<std::size_t>(doc.state().processes[0].op.toolId)].number, 7);
+        w->processPalette()->close();
+        // A tool that is already there is only asked what it should do.
+        w->placeTool(20, 2);
+        w->newProcess(2);
+        QVERIFY(!w->newPalette()->findChild<QToolButton*>("type0", Qt::FindChildrenRecursively)->isEnabled() || !w->newPalette()->findChildren<QToolButton*>("type0").last()->isEnabled());
+        QTest::mouseClick(w->newPalette()->findChildren<QToolButton*>("type3").last(), Qt::LeftButton);
+        QTRY_COMPARE(doc.state().processes[1].op.process, Process::Thread);
+        QCOMPARE(doc.state().tools[static_cast<std::size_t>(doc.state().processes[1].op.toolId)].number, 20);
+        w->processPalette()->close();
+        // Room between two tiles; what lies after a gap stays.
+        w->makeRoom(2, 1);
+        QCOMPARE(doc.state().processes[0].tile, 1);
+        QCOMPARE(doc.state().processes[1].tile, 3);
+    }
+    void severalShapesInOneDoIt() {
+        draw({line(0, 30, -20, 30)});
+        draw({line(-25, 50, -45, 50)});
+        doc.edit("processes", [](State& s) {
+            s.setup.stockDiameter = 60; s.setup.partLength = 60;
+            ProcessTile a{1, true, true, {}}, b{2, true, true, {}};
+            b.op.process = Process::Contour; b.op.toolId = 1;
+            s.processes = {a, b};
+        });
+        std::vector<int> all;
+        for (const Element& e : doc.state().sketch.items) if (e.feature()) all.push_back(e.id);
+        w->viewer()->select(all);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(doc.state().operations.size(), 4u);
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        QCOMPARE(doc.state().operations[1].process, Process::Rough); // one tool does both shapes first
+        QVERIFY(doc.state().operations[0].features != doc.state().operations[1].features);
+        QCOMPARE(doc.state().operations[1].limits.zStart, std::optional(-25.0)); // what is in front of the second shape is left alone
+        for (const Move& m : w->results()[1].path.moves) QVERIFY(m.kind == MoveKind::Rapid || m.to.x > 24.9);
+        shot("flere_former");
+        w->clearProcesses();
+        w->openOperation(3);
+        QCOMPARE(doc.state().processes.size(), 2u);
+        QCOMPARE(w->viewer()->selection().geometry.size(), 2u);
+        QCOMPARE(w->operationList()->selection().size(), 4u);
+        w->processPalette()->close();
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations.size(), 4u);
     }
     // The whole dialog with real clicks: every kind, shape and holder gives a tool that works.
     void toolDialog() {

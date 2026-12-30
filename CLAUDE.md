@@ -17,6 +17,12 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Brukeren er m
 - `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`.
 - `posts/` – postprosessorene. Forklaringen står øverst i Mazak-posten.
 - `docs/cam-forskningsrapport.md` – forskningen bak valgene.
+- `docs/arbeidsmate.md` – hvordan CAM legger operasjoner på geometri og modeller, og hvor det finnes i koden.
+
+## Kilder
+Slå opp her før arbeidsmåten endres:
+- (privat)
+- (privat)
 
 ## Grunnregler i koden
 - Punkter er `Point{z, x}` der x er **radius**. Z0 er den ferdige fronten, og delen ligger i negativ Z.

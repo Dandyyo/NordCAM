@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <algorithm>
+#include <deque>
 #include <map>
 #include <tuple>
 
@@ -90,10 +91,10 @@ std::string State::refreshPart() {
     } else if (partFrom == Source::Model) {
         const Body* b = body(partId);
         if (!b) return "The model is gone.";
-        auto e = cad::turningEnvelope(b->shape, 24);
-        if (!e) return e.error();
-        part = std::move(e->part);
-        partArcs = std::move(e->arcs);
+        const auto e = turnedModel(b->shape);
+        if (!*e) return e->error();
+        part = (*e)->part;
+        partArcs = (*e)->arcs;
     }
     if (const auto b = bounds(part)) setup.partLength = std::max(0.1, b->zMax - b->zMin);
     return {};
@@ -107,9 +108,9 @@ std::string State::refreshStock() {
     } else if (stockFrom == Source::Model) {
         const Body* b = body(stockId);
         if (!b) return "The model is gone.";
-        auto e = cad::turningEnvelope(b->shape, 24);
-        if (!e) return e.error();
-        stock = std::move(e->part);
+        const auto e = turnedModel(b->shape);
+        if (!*e) return e->error();
+        stock = (*e)->part;
     }
     return {};
 }
@@ -117,7 +118,7 @@ void State::refresh() {
     // While an outline is being redrawn it may be open; keep the last good one.
     if (partFrom == Source::Workgroup && groupOutline(*this, partId)) refreshPart();
     if (stockFrom == Source::Workgroup && groupOutline(*this, stockId)) refreshStock();
-    for (Operation& o : operations) if (!o.features.empty()) refreshShape(*this, o);
+    for (Operation& o : operations) if (!o.features.empty() || o.model) refreshShape(*this, o);
     std::erase_if(dimensions, [this](const Dimension& d) { return !group(d.group) || std::ranges::any_of(d.on, [this](int id) { return id && !sketch.find(id); }); });
 }
 
@@ -195,6 +196,7 @@ cad::Result<Outline> groupOutline(const State& s, int group) {
     if (area(out.region) < 1e-3) return std::unexpected("The outline has no area.");
     return out;
 }
+namespace { std::deque<std::pair<TopoDS_Shape, std::shared_ptr<const cad::Result<cad::TurnEnvelope>>>> turnedModels; } // newest first
 cad::Result<Profile> latheProfile(const State& s, const std::vector<int>& features, Side side) {
     if (features.empty()) return std::unexpected("Select the shape to machine.");
     const OrderedShape shape = s.sketch.connected(features.front());
@@ -213,8 +215,42 @@ cad::Result<Profile> latheProfile(const State& s, const std::vector<int>& featur
     if (out.empty()) return std::unexpected("The shape is not connected. Connect its features first.");
     return out;
 }
+std::shared_ptr<const cad::Result<cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape) {
+    for (const auto& [known, e] : turnedModels) if (known.IsEqual(shape)) return e;
+    turnedModels.emplace_front(shape, std::make_shared<const cad::Result<cad::TurnEnvelope>>(cad::turningEnvelope(shape, 24)));
+    if (turnedModels.size() > 8) turnedModels.pop_back();
+    return turnedModels.front().second;
+}
+bool turnedModelReady(const TopoDS_Shape& shape) { return std::ranges::any_of(turnedModels, [&](const auto& m) { return m.first.IsEqual(shape); }); }
+cad::Result<Profile> modelProfile(const State& s, Uid model, Side side, bool inside) {
+    const Body* b = s.body(model);
+    if (!b) return std::unexpected("The model is gone.");
+    const auto e = turnedModel(b->shape);
+    if (!*e) return std::unexpected(e->error());
+    Workpiece w{(*e)->part, (*e)->arcs, {}};
+    if (const auto box = bounds(w.part); box && std::abs(box->zMax) > 0.01) return std::unexpected("The front face of the part must be at Z0. Use Align to spindle, or move the model.");
+    if (side == Side::Sub) w = w.flipped(s.setup.partLength);
+    TurnLines l = turnLines(w.part, w.arcs);
+    if (inside && l.inside.empty()) return std::unexpected("The model has no hole to turn from this side.");
+    return std::move(inside ? l.inside : l.outside);
+}
+cad::Result<Profile> cuttingProfile(const State& s, const Operation& op) {
+    const bool inside = op.approach == Approach::Inside;
+    if (op.features.empty() && op.model) return modelProfile(s, op.model, op.side, inside);
+    auto p = latheProfile(s, op.features, op.side);
+    if (p) p = cuttingLine(std::move(*p), inside);
+    return p;
+}
+Limits markerLimits(const Profile& line, const Operation& op) {
+    Limits l = limitsBetween(line, op.markerA, op.markerB, op.approach);
+    // Nothing is known about the material in front of a shape that starts behind the front face, so it is left alone.
+    if (op.approach != Approach::Face && !l.zStart) if (const auto b = bounds({toPolyline(line, 0.01)}); b && b->zMax < -1e-3) l.zStart = b->zMax;
+    // The front face of a model with a hole is still faced to the centre when the stock is solid there.
+    if (op.model && op.approach == Approach::Face && !line.empty() && distance(op.markerA, line.front().a) < 1e-6) l.xMin.reset();
+    return l;
+}
 std::string refreshShape(const State& s, Operation& op) {
-    const auto p = latheProfile(s, op.features, op.side);
+    const auto p = op.features.empty() && op.model ? cuttingProfile(s, op) : latheProfile(s, op.features, op.side);
     if (!p) return p.error();
     Region stock = s.job().work.stock;
     if (op.side == Side::Sub) stock = Workpiece{{}, {}, stock}.flipped(s.setup.partLength).stock;
@@ -416,7 +452,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("pitch", o.pitch); f("threadDepth", o.threadDepth); f("firstCut", o.firstCut); f("allowance", o.threadAllowance);
     f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f.range("threadForm", o.threadForm, kThreadForms);
     f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX); f("code", o.code);
-    f("tile", o.tile); f("link", o.link); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
+    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
 }
 template <class V> void fields(V&& f, Element& e) {

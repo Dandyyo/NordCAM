@@ -151,6 +151,7 @@ public:
             if (t->locked) uiIcon("lock").paint(&p, QRect(r.left() + 36, r.top() + 1, 12, 12));
             if (t->extra) { p.setPen(QColor("#1f5d96")); p.drawText(r.left() + 50, r.top() + 11, "+"); }
         }
+        if (gap_) p.fillRect(2, (gap_ - 1) * h - 1, width() - 4, 3, QColor("#e08a00"));
     }
     void mousePressEvent(QMouseEvent* e) override {
         const int n = at(e->position().toPoint());
@@ -194,13 +195,19 @@ public:
         if (e->button() == Qt::LeftButton) QMetaObject::invokeMethod(l_, [l = l_, n, m] { emit l->opened(n, m); }, Qt::QueuedConnection);
     }
     void dragEnterEvent(QDragEnterEvent* e) override { if (e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }
-    void dragMoveEvent(QDragMoveEvent* e) override { over_ = at(e->position().toPoint()); update(); e->acceptProposedAction(); l_->ensureVisible(10, e->position().toPoint().y(), 0, 30); }
-    void dragLeaveEvent(QDragLeaveEvent*) override { over_ = 0; update(); }
+    // A drop on the line between two tiles makes room there.
+    [[nodiscard]] int gap(QPoint p) const {
+        const int n = at(p), y = p.y() - (n - 1) * step(), near = step() / 6;
+        return y < near && l_->find(n) ? n : y > step() - near && l_->find(n + 1) ? n + 1 : 0;
+    }
+    void dragMoveEvent(QDragMoveEvent* e) override { gap_ = gap(e->position().toPoint()); over_ = gap_ ? 0 : at(e->position().toPoint()); update(); e->acceptProposedAction(); l_->ensureVisible(10, e->position().toPoint().y(), 0, 30); }
+    void dragLeaveEvent(QDragLeaveEvent*) override { over_ = gap_ = 0; update(); }
     void dropEvent(QDropEvent* e) override {
         const auto [kind, what] = read(e->mimeData());
-        const int n = at(e->position().toPoint());
+        const int before = gap(e->position().toPoint()), n = before ? before : at(e->position().toPoint());
         const auto m = e->modifiers();
-        over_ = 0;
+        l_->between_ = before > 0;
+        over_ = gap_ = 0;
         update();
         e->acceptProposedAction();
         QMetaObject::invokeMethod(l_, [l = l_, kind, what, n, m] { emit l->dropped(kind, what, n, m); }, Qt::QueuedConnection);
@@ -208,7 +215,7 @@ public:
 private:
     TileList* l_;
     QPoint from_;
-    int over_{0}, single_{0};
+    int over_{0}, single_{0}, gap_{0};
     bool dragging_{false};
 };
 

@@ -411,6 +411,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         if (!b) { hint->setText(Text::tr("Select faces, edges or geometry in the model first.")); return; }
         z0.set(b->zMax);
         z1.set(b->zMin);
+        if (op.process == Process::Drill && b->zMax - b->zMin > 0.1) hole->setValue(b->zMax - b->zMin);
         if (shaped && b->xMax - b->xMin > 1e-6) { x0.set(b->xMin); x1.set(b->xMax); }
     });
 
