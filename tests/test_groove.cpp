@@ -294,3 +294,24 @@ TEST(Groove, FinishAloneInANarrowGroove) {
                     EXPECT_NEAR(low, 25, 1e-4);
                 }
 }
+TEST(Groove, ContourWithAGroovingInsert) {
+    // 3 wide with R0.3 in the bottom, and an insert of 2 mm with R0.2.
+    const auto arc = [](Point a, Point b, Point c) { Segment s{a, b, c, false}; const Point u = a - c, v = b - c; s.ccw = u.z * v.x - u.x * v.z > 0; return s; };
+    Job j;
+    j.work = makeWorkpiece({{line(0, 0, 0, 60), line(0, 60, -20, 60), line(-20, 60, -20, 54.6), arc({-20, 27.3}, {-20.3, 27}, {-20.3, 27.3}), line(-20.3, 54, -22.7, 54), arc({-22.7, 27}, {-23, 27.3}, {-22.7, 27.3}), line(-23, 54.6, -23, 60), line(-23, 60, -40, 60), line(-40, 60, -40, 0), line(-40, 0, 0, 0)}}, cylinderStock(40, 60, 0, 0, 0));
+    j.tools = {blade(ToolKind::Groove, 2, 0.2)};
+    Operation o = grooving(Approach::Outside);
+    o.limits.zStart = -20; o.limits.zEnd = -23; o.endByMarker = true;
+    o.markerA = {-20, 30}; o.markerB = {-23, 30};
+    o.finishPass = false; o.grooveStock = 0.1;
+    for (const Process p : {Process::Groove, Process::Contour}) {
+        Operation f = o;
+        f.process = p; f.grooveRough = GrooveRough::None;
+        j.operations = {o, f};
+        const auto r = calculate(j);
+        for (const auto& x : r) { ASSERT_EQ(x.error, ""); for (const auto& q : x.problems) ADD_FAILURE() << q; }
+        const auto left = [&](const Region& stock) { return area(subtract(intersect(stock, rectangle({-23, -20, 0, 30})), j.work.part)); };
+        EXPECT_GT(left(r[0].stockAfter), 0.8);
+        EXPECT_LT(left(r[1].stockAfter), 0.01);
+    }
+}
