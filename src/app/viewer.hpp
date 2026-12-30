@@ -23,7 +23,8 @@ public:
     void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
     void showStock(const nc::Region& stock, const std::vector<nc::ThreadCut>& threads, bool section, bool translucent);
     void hideStock();
-    void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength);
+    // The holder turns red where it is inside the stock.
+    void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength, bool holderHit = false);
     void setPickMode(PickMode m);
     [[nodiscard]] PickMode pickMode() const { return mode_; }
     void setBodiesVisible(bool on) { bodiesVisible_ = on; }
@@ -117,7 +118,7 @@ private:
     std::map<const Standard_Transient*, int> bodyIndex_, geoIndex_;
     std::vector<int> picked_;           // geometry in click order
     std::vector<nc::Element> answers_;
-    Object stock_, tool_, axes_;
+    Object stock_, tool_, holder_, axes_;
     Handle(AIS_RubberBand) band_;
     nc::cad::Plane plane_;
     std::vector<nc::Point> snaps_;

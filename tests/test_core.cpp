@@ -462,3 +462,121 @@ TEST(Thread, CycleStartsClearOfTheMaterial) {
     j = threadJob("22ER 4 TR", 30, 4, ThreadForm::Trapezoidal);
     EXPECT_NE(text(j).find("G276P010030"), std::string::npos);
 }
+
+// ---- Holders ---------------------------------------------------------------------------
+namespace {
+const std::string kHolderHit = "The tool holder hits the workpiece.";
+bool holderReported(const std::vector<OperationResult>& r) { return std::ranges::any_of(r, [](const auto& o) { return std::ranges::find(o.problems, kHolderHit) != o.problems.end(); }); }
+Region holderAt(const Tool& t) { // relative to the tip
+    Region r = t.holderShape();
+    for (auto& p : r) for (Point& q : p) q = q - t.tipOffset();
+    return unite(r, {});
+}
+}
+TEST(Holder, LiesWhereTheStandardSaysIt) {
+    Tool t; applyInsertCode(t, "CNMG 120408"); t.style = "L"; t.leadAngle = 95;
+    EXPECT_TRUE(t.holderShape().empty()); // unknown measures are not checked
+    t.bAxis = 90;
+    t.fitHolder(); // PCLNL 2525: 25 mm shank, 32 mm from the tip to the far side
+    auto b = bounds(intersect(holderAt(t), rectangle({-500, 500, 50, 100})));
+    ASSERT_TRUE(b);
+    EXPECT_NEAR(b->zMin, 7, 1e-6);
+    EXPECT_NEAR(b->zMax, 32, 1e-6);
+    t.bAxis = 0; // along the spindle, outside the work
+    t.fitHolder();
+    b = bounds(intersect(holderAt(t), rectangle({50, 100, -500, 500})));
+    ASSERT_TRUE(b);
+    EXPECT_NEAR(b->xMin, 7, 1e-6);
+    EXPECT_NEAR(b->xMax, 32, 1e-6);
+    Tool bar; bar.kind = ToolKind::Inside; applyInsertCode(bar, "DCMT 11T304"); bar.leadAngle = 93; bar.fitHolder();
+    b = bounds(intersect(holderAt(bar), rectangle({50, 80, -500, 500}))); // 25 mm bar, 17 mm from the tip to the middle
+    ASSERT_TRUE(b);
+    EXPECT_NEAR(b->xMax, -4.5, 1e-6);
+    EXPECT_NEAR(b->xMin, -29.5, 1e-6);
+    // Nothing of the holder is ever in front of the cutting edges.
+    for (const InsertShape& s : insertShapes()) for (const double axis : {0.0, 45.0, 90.0}) {
+        Tool u; applyInsertCode(u, std::string(1, s.letter) + "NMG " + insertSizes(s.letter)[4 % insertSizes(s.letter).size()].code + "0408");
+        u.leadAngle = s.letter == 'R' ? 45 : std::min(95.0, 180 - u.tipAngle);
+        u.bAxis = axis; u.fitHolder();
+        const Region h = holderAt(u);
+        ASSERT_FALSE(h.empty()) << s.letter;
+        const Box w = *bounds(h);
+        EXPECT_GT(w.xMin, u.leadAngle + u.tipAngle > 179 ? -1e-3 : 0) << s.letter << axis;
+    }
+}
+TEST(Holder, NormalWorkGivesNoAlarm) {
+    for (const double axis : {0.0, 45.0, 90.0}) {
+        Job j = shaftJob();
+        applyInsertCode(j.tools[1], "VNMG 160404"); // the length of the insert decides how deep the holder can follow
+        j.tools[1].style = "J";
+        for (Tool& t : j.tools) { t.bAxis = axis; t.fitHolder(); }
+        SCOPED_TRACE(axis);
+        expectClean(calculate(j));
+    }
+    for (const char* code : {"16ER 1.5 ISO", "16IR 1.5 ISO"}) {
+        const bool in = code[2] == 'I';
+        Job j = threadJob(code, 60, 1.5, ThreadForm::Metric, in ? 58.376 : 0);
+        j.tools[0].fitHolder();
+        SCOPED_TRACE(code);
+        expectClean(calculate(j));
+    }
+}
+TEST(Holder, BarTooThickForTheHoleIsReported) {
+    const auto bore = [](double hole, double bar) {
+        Job j;
+        j.work.stock = cylinderStock(60, 100, hole, 0, 0);
+        Tool t; t.kind = ToolKind::Inside; applyInsertCode(t, "DCMT 11T304"); t.leadAngle = 93; t.style = "J"; t.fitHolder();
+        t.holderWidth = bar;
+        j.tools = {t};
+        Operation o; o.approach = Approach::Inside; o.limits.zEnd = -50; o.limits.xMax = hole / 2 + 2; o.depthOfCut = 1;
+        j.operations = {o};
+        const auto r = calculate(j);
+        EXPECT_EQ(r[0].error, "");
+        return holderReported(r);
+    };
+    EXPECT_FALSE(bore(40, 25));
+    EXPECT_TRUE(bore(24, 25));  // it meets the other side of the hole
+    EXPECT_FALSE(bore(32, 20)); // 17 + 10 mm behind the tip
+}
+TEST(Holder, ReachIsChecked) {
+    // Parting: a blade that reaches 20 mm cannot part a 65 mm bar, but it can part a 30 mm one.
+    const auto part = [](double dia, double reach) {
+        Job j;
+        j.work.stock = cylinderStock(50, dia, 0, 0, 40);
+        Tool t; t.kind = ToolKind::Groove; t.width = 3; t.noseRadius = 0.2; t.edgeLength = reach; t.bAxis = 90; t.fitHolder();
+        j.tools = {t};
+        Operation o; o.process = Process::CutOff; o.limits.zEnd = -50; o.feed = 0.1;
+        j.operations = {o};
+        return holderReported(calculate(j));
+    };
+    EXPECT_FALSE(part(30, 20));
+    EXPECT_TRUE(part(65, 20));
+    EXPECT_FALSE(part(65, 35));
+    const auto drill = [](double depth) {
+        Job j;
+        j.work.stock = cylinderStock(100, 80, 0, 0, 0);
+        Tool t; t.kind = ToolKind::Drill; t.diameter = 20; t.edgeLength = 60; t.noseRadius = 0; t.fitHolder();
+        j.tools = {t};
+        Operation o; o.process = Process::Drill; o.depth = depth; o.css = false;
+        j.operations = {o};
+        return holderReported(calculate(j));
+    };
+    EXPECT_FALSE(drill(50));
+    EXPECT_TRUE(drill(70));
+}
+TEST(Holder, MountHitsAHighCollar) {
+    Job j;
+    j.work = makeWorkpiece({{line(0, 0, 0, 40), line(0, 40, -40, 40), line(-40, 40, -40, 120), line(-40, 120, -60, 120), line(-60, 120, -60, 0), line(-60, 0, 0, 0)}}, {});
+    j.work.stock = unite(rectangle({-60, -40, 0, 60}), rectangle({-41, 0, 0, 22}));
+    Tool t; applyInsertCode(t, "CNMG 120408"); t.style = "L"; t.leadAngle = 95; t.bAxis = 90; t.fitHolder(); t.holderLength = 45;
+    j.tools = {t};
+    Operation o; o.process = Process::Contour; o.limits.zEnd = -40; o.limits.xMax = 25;
+    j.operations = {o};
+    EXPECT_FALSE(holderReported(calculate(j)));
+    j.tools[0].holderLength = 30;
+    j.tools[0].mountDiameter = 100;
+    EXPECT_TRUE(holderReported(calculate(j)));
+    j.operations[0].side = Side::Main;
+    EXPECT_TRUE(holderHits(j.tools[0], {-39, 21}, j.work.stock));
+    EXPECT_FALSE(holderHits(j.tools[0], {20, 21}, j.work.stock));
+}

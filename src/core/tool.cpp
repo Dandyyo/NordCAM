@@ -1,4 +1,5 @@
 #include "core/tool.hpp"
+#include <string_view>
 
 namespace nc {
 
@@ -56,6 +57,88 @@ Polyline Tool::body() const {
     // A triangle that lies along the side of the insert, less the tooth. The nose centre is `noseRadius` above the tip.
     const double side = inside() ? -1.0 : 1.0, h = toothHeight - noseRadius;
     return convexHull({{-edgeOffset, side * h}, {edgeOffset, side * h}, {-edgeOffset, side * edgeLength}, {edgeLength * 0.866 - edgeOffset, side * edgeLength / 2.0}});
+}
+
+Region Tool::holderShape() const {
+    if (holderWidth <= 0 || holderLength <= 0) return {};
+    constexpr double kMount = 200.0, kInset = 1.0; // length of the mount; how far the seat lies inside the cutting edges
+    const double half = holderWidth / 2.0, side = inside() ? -1.0 : 1.0;
+    const bool drill = kind == ToolKind::Drill;
+    // B0 points along the spindle, B90 across it. A drill is always on the centre line.
+    const double b = drill ? 0.0 : radians(bAxis);
+    const Point axis{std::cos(b), std::sin(b)};
+    const double flip = !inside() && bAxis < 45.0 ? -1.0 : 1.0; // sideways is away from the work
+    const Point across = Point{axis.x, -axis.z} * flip;
+    const Point middle = tipOffset() + across * (drill ? 0.0 : holderOffset);
+    const auto box = [&](double from, double to, double h) {
+        return convexHull({middle + axis * from + across * h, middle + axis * from - across * h, middle + axis * to + across * h, middle + axis * to - across * h});
+    };
+    Region out;
+    const auto clipped = [&](const Polyline& piece, const Polyline& window) {
+        for (Polyline& p : intersect({piece}, {window})) if (p.size() > 2) out.push_back(convexHull(std::move(p)));
+    };
+    double start = drill ? edgeLength : 0.0, length = holderLength;
+    if (drill) length += edgeLength;
+    if (groove()) {
+        // Outside, the blade is free as far as it reaches. A bar is behind the insert, and as thick as it is.
+        if (inside()) out.push_back(box(0.5, length, half));
+        else clipped(box(0.0, length, half), rectangle({-1e4, 1e4, edgeLength, 1e4})[0]);
+    } else if (drill) {
+        out.push_back(box(start, length, half));
+    } else {
+        // Next to the insert the holder stays between the two edges; behind it, it has its full width.
+        double first = 180.0 - leadAngle, second = first - tipAngle;
+        Point corner{};
+        if (threading()) {
+            first = 90.0;
+            second = 30.0;
+            corner = {-edgeOffset, side * std::max(0.0, toothHeight - noseRadius)};
+        } else if (insert == "R") {
+            const double towards = side * bAxis;
+            first = towards + 30.0;
+            second = towards - 30.0;
+        }
+        const Point u{std::cos(radians(first)), side * std::sin(radians(first))}, v{std::cos(radians(second)), side * std::sin(radians(second))};
+        const double open = std::sin(radians((first - second) / 2.0));
+        const Point bisector = (u + v) * (1.0 / nc::length(u + v));
+        const double back = threading() ? kInset : insert == "R" ? 0.0 : kInset - noseRadius;
+        const Point apex = corner + bisector * (back / open);
+        for (const Region& r : {Region{shape()}, Region{body()}})
+            for (const Polyline& p : r) for (const Point q : p) { const Point d = q - tipOffset(); start = std::max(start, d.z * axis.z + d.x * axis.x); }
+        // A slanted shank narrows towards the insert, so that its corners stay above the work.
+        if (const double slant = std::min(std::abs(std::remainder(bAxis, 180.0)), std::abs(std::remainder(bAxis - 90.0, 180.0))); slant > 20.0) start = std::max(start, half / std::tan(radians(slant - 5.0)));
+        start = std::min(start, length);
+        clipped(box(0.0, start, half), convexHull({apex, apex + u * 1000.0, apex + v * 1000.0}));
+        if (length > start) out.push_back(box(start, length, half));
+    }
+    if (mountDiameter > 0) out.push_back(box(length, length + kMount, mountDiameter / 2.0));
+    return out;
+}
+
+void Tool::fitHolder() {
+    struct Size { double width, f, length; }; // f: from the tip to the far side of a shank, or to the middle of a bar
+    mountDiameter = 0;
+    if (kind == ToolKind::Drill) {
+        holderWidth = diameter <= 20.0 ? 50.0 : diameter + 30.0;
+        holderOffset = 0;
+        holderLength = 60;
+        return;
+    }
+    const double size = groove() ? 9.525 : inscribed;
+    if (inside()) {
+        const Size s = size < 7.0 ? Size{16, 11, 64} : size < 12.0 ? Size{25, 17, 100} : size < 15.0 ? Size{32, 22, 128} : Size{40, 27, 160};
+        holderWidth = s.width;
+        holderOffset = s.f;
+        holderLength = s.length;
+        return;
+    }
+    const Size s = size < 9.0 ? Size{20, 25, 125} : size < 15.0 ? Size{25, 32, 150} : Size{32, 40, 170};
+    holderWidth = s.width;
+    holderLength = s.length;
+    const bool neutral = bAxis >= 45.0 && !threading() && !groove() && (insert == "R" || (!style.empty() && std::string_view("DEMNV").contains(style[0])));
+    if (std::abs(bAxis - 45.0) <= 20.0 || neutral) holderOffset = 0;
+    else if (groove()) holderOffset = s.width / 2.0 + (bAxis < 45.0 ? edgeLength : 0.0);
+    else holderOffset = s.f - s.width / 2.0;
 }
 
 Region Tool::outline() const {
@@ -119,6 +202,7 @@ Polyline Tool::shape(double extra) const {
 
 std::string Tool::problem() const {
     if (number < 1 || number > 999) return "Tool number must be between 1 and 999.";
+    if (holderWidth < 0 || holderLength < 0 || mountDiameter < 0) return "The holder measures cannot be negative.";
     if (kind == ToolKind::Drill) return diameter > 0 && pointAngle > 10 && pointAngle <= 179 ? "" : "The drill diameter or point angle is not valid.";
     if (noseRadius < 0) return "The nose radius cannot be negative.";
     if (groove() && width < 2.0 * noseRadius - 1e-9) return "The nose radius cannot be more than half the groove width.";

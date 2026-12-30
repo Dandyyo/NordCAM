@@ -329,7 +329,7 @@ std::vector<Tool> defaultTools() {
     };
     v[3].noseRadius = 0.2; v[3].edgeLength = 20;
     v[8].diameter = 25; v[8].pointAngle = 140; v[8].noseRadius = 0; v[8].edgeLength = 60;
-    for (Tool& t : v) t.tile = t.number;
+    for (Tool& t : v) { t.tile = t.number; t.fitHolder(); }
     std::ranges::sort(v, {}, &Tool::tile);
     return v;
 }
@@ -405,6 +405,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f("insert", t.insert); f("type", t.insertType); f("style", t.style); f("ic", t.inscribed); f("thickness", t.thickness); f("clearance", t.clearanceAngle);
     f.range("form", t.threadForm, kThreadForms); f("full", t.fullProfile); f("pitchMin", t.pitchMin); f("pitchMax", t.pitchMax);
     f("flat", t.tipFlat); f("tooth", t.toothHeight); f("side", t.edgeOffset);
+    f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter);
 }
 template <class V> void fields(V&& f, Operation& o) {
     f("id", o.id); f.range("process", o.process, 7); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);

@@ -38,6 +38,11 @@ struct Tool {
     double tipFlat{0};          // width of a flat tip
     double toothHeight{0};      // 0 = no body behind the tooth is known
     double edgeOffset{0};       // from the middle of the tooth to the side of the insert
+    // The holder in the lathe plane: a shank or bar along the B axis, and what it is mounted in.
+    double holderWidth{0};      // shank width or bar diameter; 0 = not known, and then not checked
+    double holderOffset{0};     // from the tip to the centre line, away from the work
+    double holderLength{0};     // from the tip to the mount; drills: from the end of the drill
+    double mountDiameter{0};    // 0 = not known
     friend bool operator==(const Tool&, const Tool&) = default;
 
     [[nodiscard]] bool inside() const {
@@ -49,6 +54,9 @@ struct Tool {
     // The insert behind the tooth of a threading tool, around the nose centre; empty when unknown.
     [[nodiscard]] Polyline body() const;
     [[nodiscard]] Region outline() const;      // everything there is to draw of the insert
+    // Convex pieces of the holder around the nose centre; empty when the measures are unknown.
+    [[nodiscard]] Region holderShape() const;
+    void fitHolder();                          // typical measures for this kind, insert and B axis
     // Programmed tip relative to the nose centre.
     [[nodiscard]] Point tipOffset() const;
     // Convex cutting shape around the nose centre, grown by `extra`.
