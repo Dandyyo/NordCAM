@@ -213,7 +213,7 @@ Brukes i `transfer`.
 | `transfer.feed` | Matingen under pressing, mm/min |
 | `transfer.thrust` | Presskraft i prosent. 0 betyr at den ikke skrives. |
 | `transfer.orient` | Spindlene skal dreies til en vinkel først |
-| `transfer.c1` `transfer.c2` | C på hovedspindelen og på andre spindel |
+| `transfer.c1` `transfer.c2` | C på hovedspindelen, og U på andre spindel |
 
 ### Bevegelser
 
@@ -278,19 +278,20 @@ end,
 
 Antall spindler og avstanden mellom dem står i MDD. For Integrex i-450H S er det to spindler med 1500 mm mellom.
 
-Alt på andre spindel er programmert med Z0 på den ferdige bakenden av delen. Z peker motsatt vei, så posten bytter fortegn på Z og snur G2 og G3. B blir 180 minus vinkelen i verktøyet. Turtall og grense får `R2` i stedet for `R1`.
+Alt på andre spindel er programmert med Z0 på den ferdige fronten der: bakenden av en del som kom fra hovedspindelen, eller fronten av en del med eget emne. Z peker motsatt vei, så posten bytter fortegn på Z og snur G2 og G3. B blir 180 minus vinkelen i verktøyet. Turtall og grense får `R2` i stedet for `R1`.
 
 Har maskinen én spindel i MDD, stopper posten når en operasjon ligger på andre spindel.
 
 ## Overføring mellom spindlene (Utility)
 
-Prosessen **Utility** flytter delen fra hovedspindelen til andre spindel, eller tilbake. Begge spindlene står stille.
+Prosessen **Utility** flytter delen fra hovedspindelen til andre spindel, eller tilbake. Begge spindlene står stille. Hele delen følger med, også det som er igjen av emnet, og er emnet for operasjonene på den andre spindelen.
 
 | Linje | Hva som skjer |
 |---|---|
 | `G0G53X0.Y0.` `G53Z0.` | Verktøyet går hele veien hjem |
-| `M902` `M302` | Andre spindel velges, i dreiemodus |
-| `M200` `G0C…` `M300` `G110C2` `G0C…` `G111` | Bare når vinkel er valgt: begge spindlene dreies til sin C |
+| `M901` (tilbake: `M902`) | Spindelen som har delen, er den valgte |
+| `M302` | Andre spindel i dreiemodus |
+| `M200` `G0C…` `M300` `G0U…` | Bare når vinkel er valgt: hovedspindelen dreies til sin C, og andre spindel til sin U. U er navnet på C-aksen til andre spindel. |
 | `M306` (tilbake: `M206`) | Chucken som tar imot, åpner |
 | `M540` | Overføringsmodus på |
 | `G0G53W…` | Andre spindel kjører til der pressingen starter |
@@ -302,6 +303,7 @@ Prosessen **Utility** flytter delen fra hovedspindelen til andre spindel, eller 
 | `M509` `M541` | Pressing av, overføringsmodus av |
 | `M307` (tilbake: `M207`) | Chucken som tar imot, lukker |
 | `M206` (tilbake: `M306`) | Chucken som gir fra seg, åpner |
+| `M902` (tilbake: `M901`) | Spindelen som tok imot, har nå delen og velges |
 | `M302` (tilbake: `M202`) | Spindelen som tok imot, i dreiemodus |
 | `G0G53W0.` | Andre spindel går hjem |
 | `M1` | Valgfri stopp |
@@ -310,7 +312,9 @@ Prosessen **Utility** flytter delen fra hovedspindelen til andre spindel, eller 
 
 Hva som er sikkert, og hva som må prøves:
 
-- Rekkefølgen til andre spindel er den samme som i eksemplene i Mazaks programmeringsmanual for SmoothAi (side 13-174 og 18-4).
+- **Valget av spindel er annerledes enn i manualen.** Eksempelet på side 18-4 velger `M902` før delen flyttes fra hovedspindelen. Posten skriver `M901` først og `M902` når delen er kommet over, slik brukeren kjører maskinen. Eksempelet på side 13-174 har ingen av dem.
+- `G0U…` for andre spindel står i manualen, sammen med `M300`.
+- Resten av rekkefølgen til andre spindel er den samme som i eksemplene i Mazaks programmeringsmanual for SmoothAi (side 13-174 og 18-4).
 - Manualen for SmoothAi har ikke et eksempel den andre veien, og den nevner ikke `M207`. Begge deler er tatt fra Mazaks manual for Integrex e-serien. **Sjekk `M207` mot M-kodelisten til maskinen.**
 - Manualen skriver W i arbeidskoordinater i eksemplene. Posten bruker `G53`, som manualen viser for W på side 14-15, så posisjonen ikke avhenger av nullpunktet.
 - Overføring mens spindlene roterer sammen er ikke laget. Det gjelder også avstikk med delen i begge chuckene.
@@ -320,7 +324,7 @@ Hva som er sikkert, og hva som må prøves:
 | Sted | Verdier |
 |---|---|
 | **MDD** | Navn, antall spindler, avstand, chuckene maskinen har, kjølekodene |
-| **Dokument** | Delnavn, programnummer, kommentar, chuck og bakker for hver spindel, hjemposisjon |
+| **Dokument** | Delnavn, programnummer, kommentar, emne og dellengde for hver spindel, chuck og bakker for hver spindel, hjemposisjon |
 | **Operasjon** | Verktøy, fart, mating, kjøling, spindel, gjenger, overføring, egne linjer og stopp |
 | **Posten** | Alle M- og G-koder bortsett fra kjøling, vanlig hjemposisjon, rekkefølgen i programmet |
 
@@ -339,14 +343,14 @@ Hva som er sikkert, og hva som må prøves:
 | G94, G95 | Mating per minutt og per omdreining |
 | G96, G97 | Konstant skjærefart på og av |
 | G10.9 | X som diameter (X1.) |
-| G110, G111 | Velger C-aksen til andre spindel, og avslutter |
 | G276 | Gjengesyklus. Går tilbake til X-en der den startet. |
 | H | Verktøydata for lengden, samme nummer som verktøyet |
 | M0, M1 | Programstopp og valgfri stopp |
 | M6, T | Verktøyskift. `T001.01T7M6` skifter til 1 og gjør klar 7. |
 | M30 | Slutt på programmet |
 | M107, M108 | Låser og løsner B-aksen |
-| M200, M300 | C-aksen på hoved- og andre spindel |
+| M200, M300 | C-aksen på hovedspindelen og U-aksen på andre spindel |
+| U | C-aksen til andre spindel |
 | M202 til M205 | Hovedspindel: dreiemodus, med klokken, mot klokken, stopp |
 | M302 til M305 | Andre spindel: det samme |
 | M203, M204, M303, M304 | Starter spindelen med og mot klokken |
@@ -367,5 +371,6 @@ Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
 | `the post processor has no transfer block` | Posten er eldre enn Utility. Kopier blokken `transfer`, og `open` og `close` for spindlene, fra Mazak-posten. |
 | `the codes that open and close the chuck are missing for …` | Fyll inn `open` og `close` for spindelen i `spindles` |
 | Maskinen har bare én spindel (MDD) | Flytt operasjonen til hovedspindelen, eller rett antallet i MDD |
+| Det står alt en del i spindelen som tar imot | Slå av det egne emnet til spindelen i dokumentet, eller overfør delen som står der, først |
 | Kjølingen finnes ikke i maskindefinisjonen (MDD) | Velg en annen kjøling i prosessen, eller legg den inn i MDD |
 | `the post processor ran for too long` | En funksjon i posten går i ring |

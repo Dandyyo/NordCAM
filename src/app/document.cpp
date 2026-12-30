@@ -1,4 +1,7 @@
 #include "document.hpp"
+#include <TopLoc_Location.hxx>
+#include <gp_Quaternion.hxx>
+#include <numbers>
 #include "core/turning.hpp"
 #include <QDir>
 #include <QFileInfo>
@@ -25,6 +28,13 @@ nc::Job State::job() const {
     j.work.part = part;
     j.work.arcs = partArcs;
     j.work.stock = !stock.empty() ? stock : cylinderStock(setup.partLength, setup.stockDiameter, setup.stockBore, setup.faceAllowance, setup.backAllowance);
+    j.second.part = second.part;
+    j.second.arcs = second.partArcs;
+    const SecondStock& own = setup.second;
+    j.secondLength = own.length;
+    if (!second.stock.empty()) j.second.stock = second.stock;
+    else if (own.on) j.second.stock = cylinderStock(own.length, own.diameter, own.bore, own.face, own.back);
+    if (machine) j.machine = *machine;
     j.home = setup.home;
     j.chucking = setup.chucking;
     j.tools = tools;
@@ -41,10 +51,16 @@ const Body* State::body(Uid uid) const {
     const auto i = std::ranges::find(bodies, uid, &Body::uid);
     return i == bodies.end() ? nullptr : &*i;
 }
+namespace {
+void forget(Work& w, Source from, int id) {
+    if (w.partFrom == from && w.partId == id) { w.partFrom = Source::None; w.part.clear(); w.partArcs.clear(); }
+    if (w.stockFrom == from && w.stockId == id) { w.stockFrom = Source::Cylinder; w.stock.clear(); }
+}
+} // namespace
 void State::removeBody(Uid uid) {
     std::erase_if(bodies, [uid](const Body& b) { return b.uid == uid; });
-    if (partFrom == Source::Model && partId == uid) { partFrom = Source::None; part.clear(); partArcs.clear(); }
-    if (stockFrom == Source::Model && stockId == uid) { stockFrom = Source::Cylinder; stock.clear(); }
+    forget(*this, Source::Model, uid);
+    forget(second, Source::Model, uid);
 }
 const Workgroup* State::group(int n) const { const auto i = std::ranges::find(groups, n, &Workgroup::number); return i == groups.end() ? nullptr : &*i; }
 Workgroup* State::group(int n) { const auto i = std::ranges::find(groups, n, &Workgroup::number); return i == groups.end() ? nullptr : &*i; }
@@ -63,10 +79,58 @@ void State::removeGroup(int n) {
     sketch.erase(ids);
     std::erase_if(groups, [n](const Workgroup& g) { return g.number == n; });
     if (activeGroup == n) activeGroup = groups.front().number;
-    if (partFrom == Source::Workgroup && partId == n) { partFrom = Source::None; part.clear(); partArcs.clear(); }
-    if (stockFrom == Source::Workgroup && stockId == n) { stockFrom = Source::Cylinder; stock.clear(); }
+    forget(*this, Source::Workgroup, n);
+    forget(second, Source::Workgroup, n);
 }
-bool State::lathe() const { const Cs& p = plane(); return p.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) && p.v.IsEqual(gp_Dir(1, 0, 0), 1e-9); }
+bool Cs::lathe() const { return h.IsEqual(gp_Dir(0, 0, second ? -1 : 1), 1e-9) && v.IsEqual(gp_Dir(1, 0, 0), 1e-9); }
+bool State::lathe() const { return plane().lathe(); }
+std::vector<Cs> standardPlanes(double secondZ) {
+    std::vector<Cs> out;
+    // The second spindle looks the other way: Z and Y are turned, and X is the same.
+    for (const bool second : {false, true}) {
+        const double k = second ? -1 : 1;
+        const gp_Dir x(1, 0, 0), y(0, k, 0), z(0, 0, k);
+        for (const auto& [name, h, v] : {std::tuple{"ZX", z, x}, {"XY", x, y}, {"YZ", y, z}}) {
+            Cs c;
+            c.name = std::string(second ? "Sub " : "Main ") + name;
+            c.origin = gp_Pnt(0, 0, second ? secondZ : 0);
+            c.h = h;
+            c.v = v;
+            c.second = second;
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+gp_Trsf State::spindleFrame(bool atSecond) const {
+    gp_Trsf t;
+    if (!atSecond) return t;
+    t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), std::numbers::pi);
+    t.SetTranslationPart(gp_Vec(0, 0, secondZ));
+    return t;
+}
+Region State::stockSeen(Side side) const {
+    const Job j = job();
+    if (side == Side::Main) return j.work.stock;
+    return !j.second.stock.empty() ? j.second.stock : seenFromOther(j.work.stock, setup.partLength);
+}
+bool State::shapeAtSecond(const std::vector<int>& features, Uid model) const {
+    if (!features.empty()) { const Element* e = sketch.find(features.front()); return e && planeOf(*e).second; }
+    const Body* b = body(model);
+    return b && b->second;
+}
+void State::placeSecond() {
+    if (!machine) return;
+    if (machine->spindles < 2 && plane().second) activePlane = 0;
+    const double z = secondOrigin(job()), move = z - secondZ;
+    if (std::abs(move) < 1e-9) return;
+    const gp_Vec by(0, 0, move);
+    gp_Trsf t;
+    t.SetTranslation(by);
+    for (Cs& p : planes) if (p.second) p.origin.Translate(by);
+    for (Body& b : bodies) if (b.second) b.shape.Move(TopLoc_Location(t));
+    secondZ = z;
+}
 Sketch& State::pen() { sketch.group = activeGroup; sketch.plane = activePlane; sketch.depth = 0; return sketch; }
 std::vector<int> State::addExtracted(const cad::Extracted& e) {
     std::vector<int> out;
@@ -84,42 +148,60 @@ void State::removeTool(int index) {
     for (ProcessTile& p : processes) { if (p.op.toolId == index) p.hasTool = false; if (p.op.toolId > index) --p.op.toolId; }
     std::erase_if(processes, [](const ProcessTile& p) { return !p.hasTool && !p.hasProcess; });
 }
-std::string State::refreshPart() {
-    if (partFrom == Source::Workgroup) {
-        auto o = groupOutline(*this, partId);
+std::string State::refreshPart(bool atSecond) {
+    Work& w = work(atSecond);
+    if (w.partFrom == Source::Workgroup) {
+        auto o = groupOutline(*this, w.partId);
         if (!o) return o.error();
-        part = std::move(o->region);
-        partArcs = std::move(o->arcs);
-    } else if (partFrom == Source::Model) {
-        const Body* b = body(partId);
+        w.part = std::move(o->region);
+        w.partArcs = std::move(o->arcs);
+    } else if (w.partFrom == Source::Model) {
+        const Body* b = body(w.partId);
         if (!b) return "The model is gone.";
-        const auto e = turnedModel(b->shape);
-        if (!*e) return e->error();
-        part = (*e)->part;
-        partArcs = (*e)->arcs;
+        auto m = seatedModel(*this, *b);
+        if (!m) return m.error();
+        w.part = std::move(m->part);
+        w.partArcs = std::move(m->arcs);
     }
-    if (const auto b = bounds(part)) setup.partLength = std::max(0.1, b->zMax - b->zMin);
+    followLength(atSecond);
     return {};
 }
-std::string State::refreshStock() {
-    stock.clear();
-    if (stockFrom == Source::Workgroup) {
-        auto o = groupOutline(*this, stockId);
+void State::followLength(bool atSecond) {
+    if (atSecond ? setup.second.ownLength : setup.ownLength) return;
+    if (const auto b = bounds(work(atSecond).part)) (atSecond ? setup.second.length : setup.partLength) = std::max(0.1, b->zMax - b->zMin);
+}
+std::string State::refreshStock(bool atSecond) {
+    Work& w = work(atSecond);
+    w.stock.clear();
+    if (w.stockFrom == Source::Workgroup) {
+        auto o = groupOutline(*this, w.stockId);
         if (!o) return o.error();
-        stock = std::move(o->region);
-    } else if (stockFrom == Source::Model) {
-        const Body* b = body(stockId);
+        w.stock = std::move(o->region);
+    } else if (w.stockFrom == Source::Model) {
+        const Body* b = body(w.stockId);
         if (!b) return "The model is gone.";
-        const auto e = turnedModel(b->shape);
-        if (!*e) return e->error();
-        stock = (*e)->part;
+        auto m = seatedModel(*this, *b);
+        if (!m) return m.error();
+        w.stock = std::move(m->part);
     }
     return {};
+}
+std::string State::refreshModel(Uid uid) {
+    std::string e;
+    for (const bool k : {false, true}) {
+        if (e.empty() && work(k).partFrom == Source::Model && work(k).partId == uid) e = refreshPart(k);
+        if (e.empty() && work(k).stockFrom == Source::Model && work(k).stockId == uid) e = refreshStock(k);
+    }
+    return e;
 }
 void State::refresh() {
     // While an outline is being redrawn it may be open; keep the last good one.
-    if (partFrom == Source::Workgroup && groupOutline(*this, partId)) refreshPart();
-    if (stockFrom == Source::Workgroup && groupOutline(*this, stockId)) refreshStock();
+    for (const bool k : {false, true}) {
+        if (work(k).partFrom == Source::Workgroup && groupOutline(*this, work(k).partId)) refreshPart(k);
+        followLength(k);
+        if (work(k).stockFrom == Source::Workgroup && groupOutline(*this, work(k).stockId)) refreshStock(k);
+    }
+    placeSecond();
     for (Operation& o : operations) if (!o.features.empty() || o.model) refreshShape(*this, o);
     std::erase_if(dimensions, [this](const Dimension& d) { return !group(d.group) || std::ranges::any_of(d.on, [this](int id) { return id && !sketch.find(id); }); });
 }
@@ -137,25 +219,30 @@ std::optional<Segment> toLathe(const cad::Plane& p, const Segment& g) {
     if (p.h.Z() * p.v.X() - p.h.X() * p.v.Z() < 0) m.ccw = !m.ccw;
     return flat ? std::optional(m) : std::nullopt;
 }
+// The same segment seen from the other spindle.
+Segment turned(const Segment& g, double length) {
+    const auto flip = [length](Point p) { return Point{-(p.z + length), p.x}; };
+    return {flip(g.a), flip(g.b), g.center ? std::optional(flip(*g.center)) : std::nullopt, !g.ccw};
+}
 } // namespace
 std::vector<int> State::transformGeometry(const std::vector<int>& selected, const gp_Trsf& t, bool copy) {
     std::vector<int> ids = sketch.withPoints(selected);
     if (copy) ids = sketch.copy(ids);
     std::map<int, std::vector<int>> byPlane;
     for (const int id : ids) if (const Element* e = sketch.find(id)) byPlane[e->plane].push_back(id);
-    for (const auto& [index, part] : byPlane) {
+    for (const auto& [index, moved] : byPlane) {
         const cad::Plane from = planes[static_cast<std::size_t>(index)];
         cad::Plane to = from;
         to.origin.Transform(t);
         to.h.Transform(t);
         to.v.Transform(t);
         const bool flat = std::abs(gp_Vec(from.origin, to.origin).Dot(gp_Vec(from.normal()))) < 1e-7 && to.normal().IsParallel(from.normal(), 1e-9);
-        if (flat) { sketch.apply(part, [&](Point p) { return from.local(to.at(p)); }); continue; }
+        if (flat) { sketch.apply(moved, [&](Point p) { return from.local(to.at(p)); }); continue; }
         const auto known = std::ranges::find_if(planes, [&](const cad::Plane& p) { return samePlane(p, to); });
         const int plane = static_cast<int>(known - planes.begin());
         if (known == planes.end()) { Cs c; static_cast<cad::Plane&>(c) = to; c.name = from.name + "'"; planes.push_back(c); }
-        sketch.detach(part);
-        for (const int id : part) sketch.find(id)->plane = plane;
+        sketch.detach(moved);
+        for (const int id : moved) sketch.find(id)->plane = plane;
     }
     return ids;
 }
@@ -173,16 +260,19 @@ std::vector<Profile> closedToAxis(std::vector<Profile> loops) {
 }
 cad::Result<Outline> groupOutline(const State& s, int group) {
     std::vector<Segment> segs;
+    Outline out;
     for (const Element& e : s.sketch.items) {
         if (e.group != group || !e.feature()) continue;
+        const bool second = s.planeOf(e).second;
+        if (!segs.empty() && second != out.second) return std::unexpected("The workgroup has geometry at both spindles.");
+        out.second = second;
         for (const Segment& g : s.sketch.segments(e.id)) {
             const auto m = toLathe(s.planeOf(e), g);
             if (!m) return std::unexpected("The outline must lie in the lathe plane (ZX).");
-            segs.push_back(*m);
+            segs.push_back(second ? turned(*m, s.turnLength(true)) : *m);
         }
     }
     if (segs.empty()) return std::unexpected("The workgroup has no connected lines or arcs.");
-    Outline out;
     for (const Segment& g : segs) if (g.center) out.arcs.push_back(g);
     for (const Profile& loop : closedToAxis(chain(segs, 1e-3))) {
         Polyline line = toPolyline(loop, 0.001);
@@ -205,13 +295,12 @@ cad::Result<Profile> latheProfile(const State& s, const std::vector<int>& featur
     for (const int f : features) if (std::ranges::find(shape.features, f) == shape.features.end()) return std::unexpected("Select one connected shape.");
     Profile out;
     const Element* e = s.sketch.find(features.front());
+    const bool second = s.planeOf(*e).second;
+    if (second && side == Side::Main) return std::unexpected("The shape is at the second spindle. Choose that spindle in the process.");
     for (const Segment& g : shape.profile()) {
         auto m = toLathe(s.planeOf(*e), g);
         if (!m) return std::unexpected("The outline must lie in the lathe plane (ZX).");
-        if (side == Side::Sub) {
-            const auto flip = [&](Point p) { return Point{-(p.z + s.setup.partLength), p.x}; };
-            m = Segment{flip(m->a), flip(m->b), m->center ? std::optional(flip(*m->center)) : std::nullopt, !m->ccw};
-        }
+        if (side == Side::Sub) m = turned(*m, s.turnLength(second));
         out.push_back(*m);
     }
     if (out.empty()) return std::unexpected("The shape is not connected. Connect its features first.");
@@ -219,19 +308,41 @@ cad::Result<Profile> latheProfile(const State& s, const std::vector<int>& featur
 }
 std::shared_ptr<const cad::Result<cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape) {
     for (const auto& [known, e] : turnedModels) if (known.IsEqual(shape)) return e;
+    // A model that has only moved along the spindle, as those at the second spindle do, keeps its outline.
+    for (const auto& [known, e] : turnedModels) {
+        if (!known.IsPartner(shape) || known.Orientation() != shape.Orientation() || !*e) continue;
+        const gp_Trsf t = shape.Location().Transformation() * known.Location().Transformation().Inverted();
+        const gp_XYZ d = t.TranslationPart();
+        if (t.Form() > gp_Translation && !t.GetRotation().IsEqual(gp_Quaternion())) continue;
+        if (std::hypot(d.X(), d.Y()) > 1e-9 || std::abs(t.ScaleFactor() - 1) > 1e-12) continue;
+        cad::TurnEnvelope moved = **e;
+        const Point by{d.Z(), 0};
+        for (auto& p : moved.part) for (Point& q : p) q = q + by;
+        for (Segment& g : moved.arcs) { g.a = g.a + by; g.b = g.b + by; if (g.center) g.center = *g.center + by; }
+        turnedModels.emplace_front(shape, std::make_shared<const cad::Result<cad::TurnEnvelope>>(std::move(moved)));
+        if (turnedModels.size() > 8) turnedModels.pop_back();
+        return turnedModels.front().second;
+    }
     turnedModels.emplace_front(shape, std::make_shared<const cad::Result<cad::TurnEnvelope>>(cad::turningEnvelope(shape, 24)));
     if (turnedModels.size() > 8) turnedModels.pop_back();
     return turnedModels.front().second;
 }
 bool turnedModelReady(const TopoDS_Shape& shape) { return std::ranges::any_of(turnedModels, [&](const auto& m) { return m.first.IsEqual(shape); }); }
+cad::Result<Workpiece> seatedModel(const State& s, const Body& b) {
+    const auto e = turnedModel(b.shape);
+    if (!*e) return std::unexpected(e->error());
+    Workpiece w{(*e)->part, (*e)->arcs, {}};
+    return b.second ? w.flipped(s.turnLength(true)) : w;
+}
 cad::Result<Profile> modelProfile(const State& s, Uid model, Side side, bool inside) {
     const Body* b = s.body(model);
     if (!b) return std::unexpected("The model is gone.");
-    const auto e = turnedModel(b->shape);
-    if (!*e) return std::unexpected(e->error());
-    Workpiece w{(*e)->part, (*e)->arcs, {}};
+    if (b->second && side == Side::Main) return std::unexpected("The shape is at the second spindle. Choose that spindle in the process.");
+    auto seated = seatedModel(s, *b);
+    if (!seated) return std::unexpected(seated.error());
+    Workpiece w = std::move(*seated);
     if (const auto box = bounds(w.part); box && std::abs(box->zMax) > 0.01) return std::unexpected("The front face of the part must be at Z0. Use Align to spindle, or move the model.");
-    if (side == Side::Sub) w = w.flipped(s.setup.partLength);
+    if (side == Side::Sub && !b->second) w = w.flipped(s.setup.partLength);
     TurnLines l = turnLines(w.part, w.arcs);
     if (inside && l.inside.empty()) return std::unexpected("The model has no hole to turn from this side.");
     return std::move(inside ? l.inside : l.outside);
@@ -255,8 +366,7 @@ Limits markerLimits(const Profile& line, const Operation& op) {
 std::string refreshShape(const State& s, Operation& op) {
     const auto p = op.features.empty() && op.model ? cuttingProfile(s, op) : latheProfile(s, op.features, op.side);
     if (!p) return p.error();
-    Region stock = s.job().work.stock;
-    if (op.side == Side::Sub) stock = Workpiece{{}, {}, stock}.flipped(s.setup.partLength).stock;
+    const Region stock = s.stockSeen(op.side);
     Profile outline = *p;
     op.line.clear();
     if (op.beyondA > 0 || op.beyondB > 0 || op.onLine) {
@@ -293,7 +403,7 @@ Limits limitsBetween(const Profile& whole, const Markers& m, Approach approach) 
 std::optional<Measure> measure(const State& s, const Dimension& d) {
     const Element *a = s.sketch.find(d.on[0]), *b = s.sketch.find(d.on[1]);
     const Cs& cs = s.planes[static_cast<std::size_t>(d.plane)];
-    const bool dia = s.setup.diameters && cs.h.IsEqual(gp_Dir(0, 0, 1), 1e-9) && cs.v.IsEqual(gp_Dir(1, 0, 0), 1e-9);
+    const bool dia = s.setup.diameters && cs.lathe();
     const double k = dia ? 2 : 1;
     const QString x = dia ? QStringLiteral("⌀") : QString();
     Measure m;
@@ -359,6 +469,8 @@ Document::Document(QObject* parent) : QObject(parent) { reset(); }
 
 void Document::reset() {
     auto s = std::make_shared<State>();
+    s->machine = machine_;
+    s->placeSecond();
     history_ = {s};
     names_ = {QString()};
     at_ = 0;
@@ -376,8 +488,21 @@ void Document::push(const QString& what, std::shared_ptr<const State> next) {
     at_ = history_.size() - 1;
     emit changed();
 }
-void Document::undo() { if (canUndo()) { --at_; emit changed(); } }
-void Document::redo() { if (canRedo()) { ++at_; emit changed(); } }
+void Document::undo() { if (canUndo()) { --at_; fitMachine(); emit changed(); } }
+void Document::redo() { if (canRedo()) { ++at_; fitMachine(); emit changed(); } }
+void Document::setMachine(const Machine& m) {
+    if (machine_ && *machine_ == m) return;
+    machine_ = std::make_shared<const Machine>(m);
+    fitMachine();
+}
+void Document::fitMachine() {
+    if (state().machine == machine_) return;
+    auto s = std::make_shared<State>(state());
+    s->machine = machine_;
+    s->placeSecond();
+    if (saved_ == history_[at_]) saved_ = s;
+    history_[at_] = std::move(s);
+}
 
 namespace {
 QJsonArray json(Point p) { return {p.z, p.x}; }
@@ -550,14 +675,14 @@ QString Document::save(const QString& file) {
     root["chucking"] = chucking;
     QJsonArray bodies, geometry, planes, arcs, tools, operations, processes, groups, dimensions;
     for (const Body& b : s.bodies)
-        bodies.append(QJsonObject{{"uid", b.uid}, {"name", b.name}, {"visible", b.visible}, {"shape", QString::fromLatin1(qCompress(QByteArray::fromStdString(cad::toText(b.shape))).toBase64())}});
+        bodies.append(QJsonObject{{"uid", b.uid}, {"name", b.name}, {"visible", b.visible}, {"second", b.second}, {"shape", QString::fromLatin1(qCompress(QByteArray::fromStdString(cad::toText(b.shape))).toBase64())}});
     for (Element& e : s.sketch.items) {
         Writer w;
         fields(w, e);
         if (!e.curve.empty()) { QJsonArray c; for (const Point p : e.curve) c.append(json(p)); w.o["curve"] = c; }
         geometry.append(w.o);
     }
-    for (const Cs& p : s.planes) planes.append(QJsonObject{{"name", QString::fromStdString(p.name)}, {"category", p.category}, {"origin", json(p.origin.XYZ())}, {"h", json(p.h.XYZ())}, {"v", json(p.v.XYZ())}});
+    for (const Cs& p : s.planes) planes.append(QJsonObject{{"name", QString::fromStdString(p.name)}, {"category", p.category}, {"second", p.second}, {"origin", json(p.origin.XYZ())}, {"h", json(p.h.XYZ())}, {"v", json(p.v.XYZ())}});
     for (const Segment& a : s.partArcs) arcs.append(json(a));
     for (Tool& t : s.tools) { Writer w; fields(w, t); tools.append(w.o); }
     for (const Operation& o : s.operations) operations.append(json(o));
@@ -570,6 +695,13 @@ QString Document::save(const QString& file) {
     root["groups"] = groups; root["dimensions"] = dimensions; root["activeGroup"] = s.activeGroup; root["stock"] = json(s.stock); root["nextUid"] = s.nextUid;
     root["partFrom"] = static_cast<int>(s.partFrom); root["partId"] = s.partId;
     root["stockFrom"] = static_cast<int>(s.stockFrom); root["stockId"] = s.stockId;
+    root["standardPlanes"] = true; root["secondZ"] = s.secondZ; root["ownLength"] = s.setup.ownLength;
+    const SecondStock& own = s.setup.second;
+    QJsonArray secondArcs;
+    for (const Segment& a : s.second.partArcs) secondArcs.append(json(a));
+    root["second"] = QJsonObject{{"on", own.on}, {"diameter", own.diameter}, {"bore", own.bore}, {"face", own.face}, {"back", own.back}, {"length", own.length}, {"ownLength", own.ownLength},
+        {"partFrom", static_cast<int>(s.second.partFrom)}, {"partId", s.second.partId}, {"stockFrom", static_cast<int>(s.second.stockFrom)}, {"stockId", s.second.stockId},
+        {"part", json(s.second.part)}, {"arcs", secondArcs}, {"stock", json(s.second.stock)}};
     QSaveFile f(file); // the old file survives if anything goes wrong
     if (!f.open(QIODevice::WriteOnly)) return f.errorString();
     f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
@@ -624,8 +756,8 @@ QString Document::load(const QString& file) {
     auto s = std::make_shared<State>();
     const QJsonObject u = root["setup"].toObject();
     s->setup = {u["name"].toString(), u["number"].toInt(1), u["stockDiameter"].toDouble(100), u["stockBore"].toDouble(), u["face"].toDouble(),
-                u["back"].toDouble(), u["length"].toDouble(100), u["post"].toString(), u["comment"].toString(), u["material"].toInt(), u["diameters"].toBool(true),
-                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}};
+                u["back"].toDouble(), u["length"].toDouble(100), u["ownLength"].toBool(), u["post"].toString(), u["comment"].toString(), u["material"].toInt(), u["diameters"].toBool(true),
+                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}, {}};
     { const QJsonObject home = root["home"].toObject(); fields(Reader{home}, s->setup.home); }
     const QJsonArray chucking = root["chucking"].toArray();
     for (std::size_t i = 0; i < s->setup.chucking.size(); ++i) {
@@ -639,7 +771,7 @@ QString Document::load(const QString& file) {
         const QJsonObject o = v.toObject();
         auto shape = cad::fromText(qUncompress(QByteArray::fromBase64(o["shape"].toString().toLatin1())).toStdString());
         if (!shape) return coreText(shape.error());
-        s->bodies.push_back({o["uid"].toInt(), o["name"].toString(), *shape, o["visible"].toBool(true)});
+        s->bodies.push_back({o["uid"].toInt(), o["name"].toString(), *shape, o["visible"].toBool(true), o["second"].toBool()});
     }
     s->planes.clear();
     for (const auto v : root["planes"].toArray()) {
@@ -647,7 +779,7 @@ QString Document::load(const QString& file) {
         const gp_XYZ h = xyz(o["h"]), n = xyz(o["v"]);
         if (h.Modulus() < 1e-6 || n.Modulus() < 1e-6 || h.Crossed(n).Modulus() < 1e-6) return tr("The file has an invalid coordinate system.");
         Cs c;
-        c.name = o["name"].toString().toStdString(); c.origin = gp_Pnt(xyz(o["origin"])); c.h = gp_Dir(h); c.v = gp_Dir(n); c.category = o["category"].toString();
+        c.name = o["name"].toString().toStdString(); c.origin = gp_Pnt(xyz(o["origin"])); c.h = gp_Dir(h); c.v = gp_Dir(n); c.category = o["category"].toString(); c.second = o["second"].toBool();
         s->planes.push_back(c);
     }
     if (s->planes.empty()) s->planes.emplace_back();
@@ -712,6 +844,31 @@ QString Document::load(const QString& file) {
     }
     s->sortOperations();
     for (const auto v : root["processes"].toArray()) { const QJsonObject o = v.toObject(); s->processes.push_back({o["tile"].toInt(1), o["process"].toBool(), o["tool"].toBool(), operation(o["op"].toObject())}); }
+    s->setup.ownLength = root["ownLength"].toBool();
+    const QJsonObject two = root["second"].toObject();
+    if (!two.isEmpty()) {
+        s->setup.second = {two["on"].toBool(), two["diameter"].toDouble(100), two["bore"].toDouble(), two["face"].toDouble(2), two["back"].toDouble(30), two["length"].toDouble(100), two["ownLength"].toBool()};
+        Work& w = s->second;
+        w.partFrom = static_cast<Source>(std::clamp(two["partFrom"].toInt(), 0, 3));
+        w.stockFrom = static_cast<Source>(std::clamp(two["stockFrom"].toInt(1), 0, 3));
+        w.partId = two["partId"].toInt();
+        w.stockId = two["stockId"].toInt();
+        w.part = region(two["part"]);
+        w.stock = region(two["stock"]);
+        for (const auto v : two["arcs"].toArray()) { const Segment a = segment(v.toObject()); if (a.center) w.partArcs.push_back(a); }
+    }
+    s->secondZ = root["secondZ"].toDouble(s->secondZ);
+    if (!root["standardPlanes"].toBool() || planes < kStandardPlanes) { // an older file has only the lathe plane, and then its own
+        const auto to = [](int p) { return p == 0 ? 0 : p + kStandardPlanes - 1; };
+        std::vector<Cs> all = standardPlanes(s->secondZ);
+        all.insert(all.end(), s->planes.begin() + 1, s->planes.end());
+        s->planes = std::move(all);
+        for (Element& e : s->sketch.items) e.plane = to(e.plane);
+        for (Dimension& d : s->dimensions) d.plane = to(d.plane);
+        s->activePlane = to(s->activePlane);
+    }
+    s->machine = machine_;
+    s->placeSecond();
     history_ = {s};
     names_ = {QString()};
     at_ = 0;

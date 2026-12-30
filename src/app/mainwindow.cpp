@@ -163,10 +163,13 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         while (left > 0 && played_ < slider_->maximum()) {
             const auto [i, n] = locate(played_ + 1e-9);
             const Toolpath& path = results_[i].path;
+            const Operation& op = job_.operations[i];
             const auto k = static_cast<std::size_t>(n);
-            if (k >= path.moves.size()) { played_ = std::floor(played_) + 1; continue; }
+            const bool transfer = op.process == Process::Transfer;
+            if (k >= steps(i)) { played_ = std::floor(played_) + 1; continue; }
             const double done = n - static_cast<double>(k);
-            const double time = k == 0 ? 0.0 : moveMinutes(job_.operations[i], path.moves[k - 1].to, path.moves[k]);
+            // The rapid speed of W is a guess.
+            const double time = transfer ? std::abs(op.transferW.value_or(0)) / 30000 : k == 0 ? 0.0 : moveMinutes(job_.operations[i], path.moves[k - 1].to, path.moves[k]);
             const double rest = time * (1.0 - done);
             if (rest <= left) { left -= rest; played_ = std::floor(played_ + 1e-9) + 1; } else { played_ += left / time; left = 0; }
         }
@@ -341,7 +344,7 @@ void MainWindow::buildSim() {
     button("step", tr("One move"), tr("Runs one single move."), [this] { setPlayback(slider_->value() + 1); });
     button("next_op", tr("Next operation"), tr("Runs to the end of this operation."), [this] {
         int n = 0;
-        for (const auto& r : results_) { n += static_cast<int>(r.path.moves.size()); if (n > slider_->value()) break; }
+        for (std::size_t i = 0; i < results_.size(); ++i) { n += static_cast<int>(steps(i)); if (n > slider_->value()) break; }
         setPlayback(n);
     });
     button("to_end", tr("To the end"), tr("Shows the finished workpiece."), [this] { setPlayback(slider_->maximum()); });
@@ -377,7 +380,7 @@ void MainWindow::buildSim() {
     sim_->body()->addWidget(slider_);
     simText_ = new QLabel;
     sim_->body()->addWidget(simText_);
-    connect(sim_, &Palette::closed, this, [this] { playButton_->setChecked(false); shownStock_.clear(); viewer_->hideStock(); });
+    connect(sim_, &Palette::closed, this, [this] { playButton_->setChecked(false); shownStock_.clear(); viewer_->hideStock(); showSetting(); });
 }
 
 void MainWindow::buildPost() {
@@ -717,6 +720,8 @@ bool MainWindow::importModel(const QString& f) {
     const Wait wait;
     auto s = cad::importFile(std::filesystem::path(f.toStdU16String()));
     if (!s) { error(s.error()); return false; }
+    if (const State& n = doc_.state(); n.plane().second) s = cad::transform(*s, n.spindleFrame(true)); // seen from the spindle that is worked on
+    if (!s) { error(coreText(s.error())); return false; }
     doc_.edit(tr("Import model"), [&](State& n) { n.addBody(QFileInfo(f).completeBaseName(), *s); });
     viewer_->fitAll();
     return true;
@@ -724,7 +729,11 @@ bool MainWindow::importModel(const QString& f) {
 bool MainWindow::exportModel(const QString& f) {
     const auto ids = solids_->selectedBodies();
     if (ids.size() != 1) { error(tr("Select one model first.")); return false; }
-    if (const auto r = cad::exportFile(doc_.state().body(ids[0])->shape, std::filesystem::path(f.toStdU16String())); !r) { error(r.error()); return false; }
+    const State& s = doc_.state();
+    const Body& b = *s.body(ids[0]);
+    const auto out = b.second ? cad::transform(b.shape, s.spindleFrame(true).Inverted()) : cad::Result<TopoDS_Shape>(b.shape);
+    if (!out) { error(coreText(out.error())); return false; }
+    if (const auto r = cad::exportFile(*out, std::filesystem::path(f.toStdU16String())); !r) { error(r.error()); return false; }
     statusBar()->showMessage(tr("Saved %1").arg(f), 5000);
     return true;
 }
@@ -755,6 +764,7 @@ void MainWindow::refresh() {
     setWindowModified(doc_.modified());
     setWindowTitle((doc_.path.isEmpty() ? tr("New part") : QFileInfo(doc_.path).fileName()) + "[*] – NordCAM");
     if (machinePost_ != doc_.state().setup.post) { machinePost_ = doc_.state().setup.post; machine_ = loadMachine(machinePost_); }
+    doc_.setMachine(machine_);
     refreshTiles();
     refreshForms();
     groups_->refresh();
@@ -762,6 +772,7 @@ void MainWindow::refresh() {
     bag_->refresh();
     for (Manager* m : {groupManager_, toolManager_, processManager_, operationManager_}) m->refresh();
     viewer_->show(doc_.state());
+    showSetting();
     updateMarkers();
     recalculate();
 }
@@ -829,7 +840,32 @@ void MainWindow::openSetup() {
     const FileButtons files{later([this] { newPart(); }), later([this] { openFile(); }), later([this] { if (confirmDiscard()) doc_.begin(defaultsFile()); }),
                             later([this] { save(false); }), later([this] { save(true); }), later([this] { saveCopy(); }), later([this] { openMachine(); })};
     const Setup& s = doc_.state().setup;
-    fill(setup_, setupEditor(s, QDir(postDir()).entryList({"*.lua"}, QDir::Files), files, machine_, [this](int spindle) { return stockFor(spindle); }), s, 0);
+    std::array<StockInfo, 2> info;
+    for (const bool k : {false, true}) {
+        const State& now = doc_.state();
+        const Work& work = now.work(k);
+        StockInfo& i = info[k ? 1 : 0];
+        if (work.stockFrom == Source::Model) { if (const Body* b = now.body(work.stockId)) i.stock = tr("the model \"%1\"").arg(b->name); }
+        else if (work.stockFrom == Source::Workgroup) i.stock = tr("workgroup %1").arg(work.stockId);
+        const auto box = bounds(work.part);
+        i.part = box.has_value();
+        if (box) i.partLength = box->zMax - box->zMin;
+        i.useNumbers = later([this, k] {
+            commitForms();
+            doc_.edit(tr("Stock"), [k](State& n) { n.work(k).stockFrom = Source::Cylinder; n.work(k).stock.clear(); });
+            openSetup();
+        });
+    }
+    // Opened again, it shows the same page.
+    std::vector<int> pages;
+    bool second = doc_.state().plane().second;
+    if (setup_.sheet.widget) {
+        for (const auto* t : setup_.sheet.widget->findChildren<QTabWidget*>()) pages.push_back(t->currentIndex());
+        if (const auto* b = setup_.sheet.widget->findChild<QRadioButton*>("stockSpindle1")) second = b->isChecked();
+    }
+    fill(setup_, setupEditor(s, QDir(postDir()).entryList({"*.lua"}, QDir::Files), files, machine_, [this](int spindle) { return stockFor(spindle); }, info), s, 0);
+    if (const auto t = setup_.sheet.widget->findChildren<QTabWidget*>(); t.size() == static_cast<qsizetype>(pages.size())) for (std::size_t i = 0; i < pages.size(); ++i) t[static_cast<qsizetype>(i)]->setCurrentIndex(pages[i]);
+    if (auto* b = setup_.sheet.widget->findChild<QRadioButton*>("stockSpindle1"); b && second) b->setChecked(true);
     // What the form gives back untouched is what later changes are compared with.
     setup_.shown = setup_.sheet.read();
     setup_.palette->open();
@@ -839,20 +875,28 @@ Region MainWindow::stockFor(int spindle) const {
     // What the first operation on the second spindle gets, when it is known.
     const Job job = doc_.state().job();
     if (spindle == 0) return job.work.stock;
-    for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i)
-        if (job_.operations[i].side == Side::Sub && job_.partLength == job.partLength) return results_[i].before.stock;
-    Workpiece w;
-    w.stock = !results_.empty() && !results_.back().stockAfter.empty() && job_.partLength == job.partLength ? results_.back().stockAfter : job.work.part.empty() ? job.work.stock : job.work.part;
-    return w.flipped(job.partLength).stock;
+    if (!job.second.stock.empty()) return job.second.stock;
+    if (const Region r = arrived(); !r.empty()) return r;
+    return !results_.empty() && !results_.back().stocks[0].empty() && job_.partLength == job.partLength ? seenFromOther(results_.back().stocks[0], job.partLength) : secondStock(job);
+}
+// The part as it comes to the second spindle; nothing when it never does.
+Region MainWindow::arrived() const {
+    if (job_.partLength != doc_.state().setup.partLength) return {};
+    for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) {
+        if (job_.operations[i].process == Process::Transfer && job_.operations[i].side == Side::Main) return results_[i].stocks[1];
+        if (job_.operations[i].side == Side::Sub && job_.operations[i].process != Process::Code) return results_[i].before.stock;
+    }
+    return {};
 }
 cad::Result<double> MainWindow::transferAt(Side giver) {
     waitForPaths();
-    Region stock = job_.work.stock; // as it is after the operations that are there
-    if (!results_.empty() && results_.size() == job_.operations.size()) {
-        stock = results_.back().stockAfter;
-        if (job_.operations.back().side == Side::Sub) stock = Workpiece{{}, {}, stock}.flipped(job_.partLength).stock;
-    }
-    return transferPosition(job_, stock, giver);
+    // As it is after the operations that are there; when the giver has nothing yet, the part of the other one.
+    std::array<Region, 2> stocks{job_.work.stock, job_.second.stock};
+    std::array<double, 2> lengths{job_.partLength, job_.secondLength};
+    if (!results_.empty()) { stocks = results_.back().stocks; lengths = results_.back().lengths; }
+    const std::size_t from = giver == Side::Sub ? 1 : 0, other = 1 - from;
+    if (stocks[from].empty()) { stocks[from] = seenFromOther(stocks[other], lengths[other]); lengths[from] = lengths[other]; }
+    return transferPosition(job_, stocks[from], giver, lengths[from]);
 }
 void MainWindow::openMachine() {
     commitForms();
@@ -898,7 +942,6 @@ void MainWindow::commitForms() {
         Setup n = setup_.sheet.read();
         if (!(n == setup_.shown)) {
             setup_.shown = n;
-            if (doc_.state().partFrom != Source::None) n.partLength = doc_.state().setup.partLength; // it follows the part
             doc_.edit(tr("Document control"), [&](State& s) { s.setup = n; });
         }
     }
@@ -918,6 +961,7 @@ void MainWindow::commitForms() {
         const Machine n = machineForm_.sheet.read();
         if (!(n == machineForm_.shown)) {
             machineForm_.shown = machine_ = n;
+            doc_.setMachine(n);
             changed = true;
             if (const QString e = saveMachine(machinePost_, n); !e.isEmpty()) QMetaObject::invokeMethod(this, [this, e] { error(e); }, Qt::QueuedConnection);
         }
@@ -925,6 +969,7 @@ void MainWindow::commitForms() {
     if (data_->isVisible() && saveData_) saveData_();
     committing_ = false;
     if (changed) { // the chucks and spindles decide what is checked and what the document offers
+        refresh();
         recalculate();
         if (setup_.palette->isVisible()) QMetaObject::invokeMethod(this, [this] { if (setup_.palette->isVisible()) openSetup(); }, Qt::QueuedConnection);
     }
@@ -935,9 +980,7 @@ void MainWindow::refreshForms() {
     const State& s = doc_.state();
     const auto close = [this](Palette* p) { committing_ = true; p->close(); committing_ = false; };
     if (setup_.palette->isVisible()) {
-        Setup now = s.setup;
-        now.partLength = setup_.shown.partLength;
-        if (!(now == setup_.shown)) { close(setup_.palette); openSetup(); }
+        if (!(s.setup == setup_.shown)) { close(setup_.palette); openSetup(); }
     }
     if (tool_.palette->isVisible()) { const int i = toolAt(tool_.tile); if (i < 0 || !(s.tools[static_cast<std::size_t>(i)] == tool_.shown)) close(tool_.palette); }
     if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); }
@@ -1192,7 +1235,7 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         Operation o;
         o.process = kind;
         o.toolId = p.op.toolId;
-        o.side = p.op.side;
+        o.side = s.plane().second ? Side::Sub : p.op.side;
         o.clearance = s.setup.clearance;
         suggest(o, s.setup.material);
         for (const CoolantType& c : machine_.coolants) if (c.standard) o.coolants.push_back({c.id, c.standardLevel});
@@ -1468,10 +1511,12 @@ cad::Result<MainWindow::Marked> MainWindow::mark(const State& s, const Cut& cut,
     Operation o = process;
     o.features = cut.features;
     o.model = cut.model;
+    const bool second = s.shapeAtSecond(cut.features, cut.model);
+    if (second) o.side = Side::Sub; // what is drawn there is cut there
     auto line = cuttingProfile(s, o);
     if (!line) return std::unexpected(line.error());
     if (line->empty()) return std::unexpected("Select the shape to machine.");
-    Marked m{cut, o.side, std::move(*line), {}};
+    Marked m{cut, o.side, std::move(*line), {}, second};
     if (const auto& was = marked_[static_cast<std::size_t>(o.approach)]; was && was->side == m.side && was->cut.same(cut)) {
         m.at = {nearest(m.line, was->at.a).p, nearest(m.line, was->at.b).p, was->at.beyondA, was->at.beyondB};
         return m;
@@ -1486,7 +1531,7 @@ cad::Result<MainWindow::Marked> MainWindow::mark(const State& s, const Cut& cut,
         if (o.approach == Approach::Face && !t.flat) continue;
         asked = true;
         for (Point p : t.points) {
-            if (o.side == Side::Sub) p.z = -(p.z + s.setup.partLength);
+            if (o.side == Side::Sub) p.z = -(p.z + s.turnLength(second));
             const OnProfile on = nearest(m.line, p);
             if (distance(on.p, p) > 0.05) continue;
             if (!first || place(on) < place(*first)) first = on;
@@ -1591,7 +1636,7 @@ void MainWindow::updateMarkers() {
         if (in || both) offset.can.push_back(Offset::Inner);
         offset.now = p->op.onLine ? Offset::On : in ? Offset::Inner : Offset::Outer;
     }
-    viewer_->setMarkers(m.line, m.at, m.side == Side::Sub, s.setup.partLength, offset);
+    viewer_->setMarkers(m.line, m.at, m.side == Side::Sub, s.turnLength(m.second), offset);
 }
 bool MainWindow::doIt(bool redo) {
     commitForms();
@@ -1601,14 +1646,30 @@ bool MainWindow::doIt(bool redo) {
     const auto sel = viewer_->selection();
     if (!sel.geometry.empty() && shapes.empty() && std::ranges::any_of(n.processes, [](const ProcessTile& p) { return p.hasProcess && cutsShape(p.op.process); })) { error(tr("Select a connected shape. Connect its features first.")); return false; }
     const Wait wait;
-    if (shapes.size() == 1 && shapes[0].model && !(n.partFrom == Source::Model && n.partId == shapes[0].model)) {
-        n.partFrom = Source::Model;
-        n.partId = shapes[0].model;
-        if (const auto e = n.refreshPart(); !e.empty()) { error(e); return false; }
+    if (const bool k = shapes.size() == 1 && n.shapeAtSecond({}, shapes[0].model); shapes.size() == 1 && shapes[0].model && !(n.work(k).partFrom == Source::Model && n.work(k).partId == shapes[0].model)) {
+        n.work(k).partFrom = Source::Model;
+        n.work(k).partId = shapes[0].model;
+        if (const auto e = n.refreshPart(k); !e.empty()) { error(e); return false; }
         // The second spindle measures from the back of the part, which may have moved.
         const double moved = doc_.state().setup.partLength - n.setup.partLength;
-        for (auto& m : marked_) if (m && m->side == Side::Sub) { m->at.a.z += moved; m->at.b.z += moved; }
+        for (auto& m : marked_) if (m && m->side == Side::Sub && !m->second) { m->at.a.z += moved; m->at.b.z += moved; }
     }
+    // Work that is drawn at the second spindle is on its own, unless the part comes from the main spindle.
+    const auto transfer = [](const Operation& o) { return o.process == Process::Transfer; };
+    bool ownStock = false;
+    if (!n.setup.second.on && n.second.stock.empty() && std::ranges::none_of(n.operations, transfer) && std::ranges::none_of(n.processes, transfer, &ProcessTile::op))
+        for (const Cut& c : shapes) if (n.shapeAtSecond(c.features, c.model)) {
+            Operation look;
+            look.features = c.features;
+            look.model = c.model;
+            look.side = Side::Sub;
+            const auto line = cuttingProfile(n, look);
+            const auto box = line ? bounds({toPolyline(*line, 0.05)}) : std::nullopt;
+            SecondStock& own = n.setup.second;
+            if (!own.on) own = {true, n.setup.stockDiameter, 0, n.setup.faceAllowance, n.setup.backAllowance, n.second.part.empty() ? 0.1 : own.length, own.ownLength};
+            if (box) { own.diameter = std::max(own.diameter, std::ceil(2 * box->xMax)); if (n.second.part.empty()) own.length = std::max(own.length, -box->zMin); }
+            ownStock = true;
+        }
     std::vector<Operation> made;
     int link = 0;
     for (const Operation& o : n.operations) link = std::max(link, o.link);
@@ -1618,7 +1679,7 @@ bool MainWindow::doIt(bool redo) {
         if (!p.hasProcess || (!p.hasTool && usesTool(p.op.process))) continue;
         ++step;
         const bool follows = cutsShape(p.op.process) || p.op.process == Process::Thread;
-        if (cutsShape(p.op.process) && shapes.empty() && n.part.empty()) { error(tr("Select the shape to machine, or choose a finished part first.")); return false; }
+        if (cutsShape(p.op.process) && shapes.empty() && n.part.empty() && (p.op.side == Side::Main || n.second.part.empty())) { error(tr("Select the shape to machine, or choose a finished part first.")); return false; }
         // With several shapes the same tool does all of them before the next process.
         for (std::size_t k = 0; k < (follows ? std::max<std::size_t>(1, shapes.size()) : 1); ++k) {
             Operation o = p.op;
@@ -1635,6 +1696,7 @@ bool MainWindow::doIt(bool redo) {
                 const auto m = mark(n, shapes[k], o);
                 if (!m) { error(m.error()); return false; }
                 std::tie(o.markerA, o.markerB, o.beyondA, o.beyondB) = std::tie(m->at.a, m->at.b, m->at.beyondA, m->at.beyondB);
+                o.side = m->side;
                 o.features = shapes[k].features;
                 o.model = shapes[k].model;
                 if (cutsShape(o.process)) {
@@ -1687,6 +1749,7 @@ bool MainWindow::doIt(bool redo) {
     n.sortOperations();
     doc_.edit(redo ? tr("Redo") : tr("Do It"), [&](State& s) { s = std::move(n); });
     operations_->select(tiles);
+    if (ownStock) statusBar()->showMessage(tr("The second spindle got a stock of its own. Its measures are in document control."), 12000);
     return true;
 }
 void MainWindow::clearProcesses() {
@@ -1725,7 +1788,7 @@ void MainWindow::openOperation(int tile) {
             if (o.process == Process::Thread) if (const auto b = threadSpan(markedLine(*line, markersOf(o)), o)) { l.zStart = b->zMax; l.zEnd = b->zMin; }
             same(p.op.limits.zStart, l.zStart); same(p.op.limits.zEnd, l.zEnd); same(p.op.limits.xMin, l.xMin);
             auto& m = marked_[static_cast<std::size_t>(o.approach)];
-            if (!m || o.tile == tile) m = Marked{cut, o.side, *line, markersOf(o)};
+            if (!m || o.tile == tile) m = Marked{cut, o.side, *line, markersOf(o), s.shapeAtSecond(cut.features, cut.model)};
         }
         p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear();
         p.op.model = p.op.step = 0;
@@ -1757,18 +1820,16 @@ void MainWindow::operationToGeometry(int tile) {
     std::vector<Profile> cuts(1);
     Point at;
     bool first = true;
-    const double l = doc_.state().setup.partLength;
-    const auto world = [&](Point p) { return o.side == Side::Sub ? Point{-(p.z + l), p.x} : p; };
     for (const Move& m : results_[static_cast<std::size_t>(i)].path.moves) {
-        const Point to = world(m.to);
+        const Point& to = m.to;
         if (m.kind == MoveKind::Rapid || first) { if (!cuts.back().empty()) cuts.emplace_back(); }
-        else if (distance(at, to) > 1e-6) cuts.back().push_back({at, to, m.center ? std::optional(world(*m.center)) : std::nullopt, o.side == Side::Sub ? !m.ccw : m.ccw});
+        else if (distance(at, to) > 1e-6) cuts.back().push_back({at, to, m.center, m.ccw});
         at = to;
         first = false;
     }
     doc_.edit(tr("Toolpath to geometry"), [&](State& s) {
         s.addGroup(tr("Toolpath %1").arg(tile));
-        s.activePlane = 0;
+        s.activePlane = o.side == Side::Sub ? kSecondPlane : 0;
         for (const Profile& p : cuts) if (!p.empty()) s.pen().shape(p, false);
     });
 }
@@ -1803,13 +1864,14 @@ void MainWindow::workspaceMenu(QPoint at) {
     } else if (!sel.bodies.empty()) {
         m.addAction(uiIcon("part"), tr("Use as finished part"), this, &MainWindow::usePart);
         m.addAction(uiIcon("stock"), tr("Use as stock"), this, &MainWindow::useStock);
+        if (machine_.spindles > 1) m.addAction(tr("Copy to the other spindle"), this, [this, ids = sel.bodies] { copyToOther(ids); });
         m.addAction(tr("Turned outline to geometry"), this, [this] { takeGeometry(Take::Spun); });
         if (!sel.shapes.empty()) m.addAction(tr("Selection to geometry"), this, [this] { takeGeometry(Take::Picked); });
         m.addAction(tr("Put in the bag"), this, [=, this] { doc_.edit(tr("Put in the bag"), [&](State& s) { for (Body& b : s.bodies) if (std::ranges::find(sel.bodies, b.uid) != sel.bodies.end()) b.visible = false; }); });
         m.addAction(tr("Export model…"), this, [this] { if (const QString f = askFile(true, tr("Export model"), "STEP (*.step);;STL (*.stl);;BREP (*.brep)", doc_.state().setup.name + ".step"); !f.isEmpty()) exportModel(f); });
         m.addAction(tr("Properties…"), this, &MainWindow::properties);
     } else {
-        m.addAction(tr("Show everything"), viewer_, &Viewer::fitAll);
+        m.addAction(tr("Show everything"), viewer_, &Viewer::fitBoth);
         m.addAction(tr("Straight at the coordinate system"), this, [this] { viewer_->lookAt(doc_.state().plane()); });
         m.addAction(tr("Document control…"), this, &MainWindow::openSetup);
     }
@@ -1872,6 +1934,23 @@ std::pair<Source, int> MainWindow::source() const {
     if (const auto only = solids_->selectedBodies(); only.size() == 1) return {Source::Model, only[0]};
     return {Source::None, 0};
 }
+bool MainWindow::sourceAtSecond(Source from, int id) const {
+    const State& s = doc_.state();
+    if (from == Source::Model) return s.shapeAtSecond({}, id);
+    const auto e = std::ranges::find_if(s.sketch.items, [id](const Element& x) { return x.group == id && x.feature(); });
+    return e != s.sketch.items.end() && s.planeOf(*e).second;
+}
+// The part moves along the spindle axis, exactly as Utility does it.
+void MainWindow::copyToOther(const std::vector<Uid>& ids) {
+    doc_.edit(tr("Copy to the other spindle"), [&](State& s) {
+        for (const Uid id : ids) {
+            const Body b = *s.body(id);
+            gp_Trsf t;
+            t.SetTranslation(gp_Vec(0, 0, b.second ? -(s.secondZ + s.setup.second.length) : s.secondZ + s.setup.partLength));
+            if (const auto r = cad::transform(b.shape, t)) s.addBody(b.name, *r, !b.second);
+        }
+    });
+}
 void MainWindow::applyState(const QString& what, State n, const std::string& e) {
     if (!e.empty()) return error(e);
     doc_.edit(what, [&](State& s) { s = std::move(n); });
@@ -1879,10 +1958,13 @@ void MainWindow::applyState(const QString& what, State n, const std::string& e) 
 bool MainWindow::usePart() {
     const Wait wait;
     State n = doc_.state();
-    std::tie(n.partFrom, n.partId) = source();
-    if (n.partFrom == Source::None) { error(tr("Select one model or one workgroup first.")); return false; }
-    std::string e = n.refreshPart();
-    const auto b = bounds(n.part);
+    const auto [from, id] = source();
+    if (from == Source::None) { error(tr("Select one model or one workgroup first.")); return false; }
+    const bool second = sourceAtSecond(from, id);
+    n.work(second).partFrom = from;
+    n.work(second).partId = id;
+    std::string e = n.refreshPart(second);
+    const auto b = bounds(n.work(second).part);
     if (e.empty() && b && std::abs(b->zMax) > 0.01) e = "The front face of the part must be at Z0. Use Align to spindle, or move the model.";
     applyState(tr("Use as finished part"), std::move(n), e);
     viewer_->fitAll();
@@ -1891,33 +1973,37 @@ bool MainWindow::usePart() {
 bool MainWindow::useStock() {
     const Wait wait;
     State n = doc_.state();
-    std::tie(n.stockFrom, n.stockId) = source();
-    if (n.stockFrom == Source::None) { error(tr("Select one model or one workgroup first.")); return false; }
-    const std::string e = n.refreshStock();
-    if (n.stockFrom == Source::Workgroup && e.empty()) n.group(n.stockId)->stock = true;
+    const auto [from, id] = source();
+    if (from == Source::None) { error(tr("Select one model or one workgroup first.")); return false; }
+    const bool second = sourceAtSecond(from, id);
+    n.work(second).stockFrom = from;
+    n.work(second).stockId = id;
+    const std::string e = n.refreshStock(second);
+    if (from == Source::Workgroup && e.empty()) n.group(id)->stock = true;
     applyState(tr("Use as stock"), std::move(n), e);
     return e.empty();
 }
 std::optional<Box> MainWindow::limitsFromSelection(Side side) const {
     const auto sel = viewer_->selection();
     std::optional<Box> b;
-    const auto add = [&b](const gp_Pnt& p) {
-        const double x = std::hypot(p.X(), p.Y());
-        if (!b) b = Box{p.Z(), p.Z(), x, x};
-        *b = {std::min(b->zMin, p.Z()), std::max(b->zMax, p.Z()), std::min(b->xMin, x), std::max(b->xMax, x)};
-    };
-    for (const auto& s : sel.shapes) {
-        TopTools_IndexedMapOfShape v;
-        TopExp::MapShapes(s, TopAbs_VERTEX, v);
-        for (int i = 1; i <= v.Extent(); ++i) add(BRep_Tool::Pnt(TopoDS::Vertex(v(i))));
-    }
     const State& s = doc_.state();
+    const auto add = [&](const gp_Pnt& p, bool second) {
+        const double x = std::hypot(p.X(), p.Y()), z = side == Side::Sub ? -(p.Z() + s.turnLength(second)) : p.Z();
+        if (!b) b = Box{z, z, x, x};
+        *b = {std::min(b->zMin, z), std::max(b->zMax, z), std::min(b->xMin, x), std::max(b->xMax, x)};
+    };
+    const bool atSecond = !sel.bodies.empty() && s.shapeAtSecond({}, sel.bodies[0]);
+    for (const auto& shape : sel.shapes) {
+        TopTools_IndexedMapOfShape v;
+        TopExp::MapShapes(shape, TopAbs_VERTEX, v);
+        for (int i = 1; i <= v.Extent(); ++i) add(BRep_Tool::Pnt(TopoDS::Vertex(v(i))), atSecond);
+    }
     for (const int id : sel.geometry) {
         const Element& e = *s.sketch.find(id);
-        if (!e.feature()) add(s.planeOf(e).at(e.p));
-        for (const Segment& g : s.sketch.segments(id)) { add(s.planeOf(e).at(g.a)); add(s.planeOf(e).at(g.b)); }
+        const Cs& cs = s.planeOf(e);
+        if (!e.feature()) add(cs.at(e.p), cs.second);
+        for (const Segment& g : s.sketch.segments(id)) { add(cs.at(g.a), cs.second); add(cs.at(g.b), cs.second); }
     }
-    if (b && side == Side::Sub) { const double l = s.setup.partLength; b = Box{-(b->zMax + l), -(b->zMin + l), b->xMin, b->xMax}; }
     return b;
 }
 
@@ -1951,26 +2037,31 @@ void MainWindow::showResults() {
     std::set<int> chosen;
     for (const int t : operations_->selection()) if (const int i = operationAt(t); i >= 0) chosen.insert(i);
     viewer_->showPaths(paths_->isChecked() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
-    if (sim_->isVisible()) showPlayback();
+    if (sim_->isVisible()) showPlayback(); else showSetting();
     if (minutes > 0) info_->setText(tr("Cutting time %1 min").arg(minutes, 0, 'f', 1));
 }
 int MainWindow::playbackLength() const {
     std::size_t n = 0;
-    for (const auto& r : results_) n += r.path.moves.size();
+    for (std::size_t i = 0; i < results_.size(); ++i) n += steps(i);
     return static_cast<int>(n);
+}
+// A transfer is shown in two steps: the second spindle goes in, and home again.
+std::size_t MainWindow::steps(std::size_t i) const {
+    if (i < job_.operations.size() && job_.operations[i].process == Process::Transfer) return results_[i].error.empty() ? 2 : 0;
+    return results_[i].path.moves.size();
 }
 double MainWindow::playSpeed() const { return 0.2 * std::pow(2500.0, speed_->value() / 100.0); } // 0.2 to 500 times
 std::pair<std::size_t, double> MainWindow::locate(double position) const {
     double left = std::max(0.0, position);
     std::size_t last = 0;
     for (std::size_t i = 0; i < results_.size(); ++i) {
-        const auto n = static_cast<double>(results_[i].path.moves.size());
+        const auto n = static_cast<double>(steps(i));
         if (n == 0) continue;
         if (left <= n) return {i, left};
         left -= n;
         last = i;
     }
-    return {last, results_.empty() ? 0.0 : static_cast<double>(results_[last].path.moves.size())};
+    return {last, results_.empty() ? 0.0 : static_cast<double>(steps(last))};
 }
 void MainWindow::setPlayback(int position) {
     if (!sim_->isVisible()) sim_->open();
@@ -1978,22 +2069,68 @@ void MainWindow::setPlayback(int position) {
     played_ = slider_->value();
     showPlayback();
 }
+// The chucks, and what is in them, while nothing is simulated.
+void MainWindow::showSetting() {
+    if (sim_->isVisible()) return;
+    Job job = doc_.state().job();
+    job.machine = machine_;
+    std::array<Held, 2> held;
+    std::array<Region, 2> stocks{job.work.stock, {}};
+    if (job.chucking[0].on) held[0] = chuckOn(job, 0, job.work.stock);
+    if (machine_.spindles > 1) {
+        held[1] = chuckOn(job, 1, stockFor(1));
+        stocks[1] = !job.second.stock.empty() ? job.second.stock : arrived();
+    }
+    viewer_->showChucks(held, doc_.state().turnLength(true), false, -1, true);
+    viewer_->showStockOutlines(stocks, doc_.state().turnLength(true));
+}
 void MainWindow::showPlayback() {
-    const double length = job_.partLength;
+    const State& s = doc_.state();
+    const double home = s.turnLength(true); // where the second spindle is
+    std::array<Region, 2> stocks{job_.work.stock, job_.second.stock};
+    std::array<Threads, 2> threads;
+    std::array<Held, 2> held;
+    const auto show = [&](double length, int hit) {
+        if (!job_.chucking[0].on) held[0] = {};
+        if (machine_.spindles < 2) held[1] = {};
+        for (std::size_t k = 0; k < 2; ++k) if (!threads[k].cuts.empty()) stocks[k] = threads[k].solid;
+        viewer_->showStock(stocks, {threads[0].cuts, threads[1].cuts}, length, cut_->isChecked(), glass_->isChecked());
+        viewer_->showChucks(held, length, cut_->isChecked(), hit);
+    };
     if (playbackLength() == 0) {
-        const Chucking& c = job_.chucking[0];
-        viewer_->showChucks({hold(c, job_.machine.chuck(c.chuck), job_.work.stock), Held{}}, length, cut_->isChecked());
+        for (const int k : {0, 1}) held[static_cast<std::size_t>(k)] = chuckOn(job_, k, stockFor(k));
         shownStock_ = job_.work.stock;
         shownThreads_ = {};
         shownSub_ = false;
         simText_->setText(tr("There are no toolpaths yet; this is the stock."));
-        viewer_->showStock(shownStock_, {}, cut_->isChecked(), glass_->isChecked());
+        show(home, -1);
+        viewer_->showTool(nullptr, {}, false, 0);
         return;
     }
     const auto [i, n] = locate(played_);
     if (i >= job_.operations.size()) return;
     const Operation& op = job_.operations[i];
     const OperationResult& r = results_[i];
+    const std::size_t side = op.side == Side::Sub ? 1 : 0, other = 1 - side;
+    held = r.held;
+    if (op.process == Process::Transfer) {
+        const double length = r.lengths[other], in = n <= 1 ? n : 2 - n;
+        const bool over = n > 1;
+        held[other] = chuckOn(job_, static_cast<int>(other), seenFromOther(r.before.stock, length));
+        stocks = r.stocks;
+        threads = r.threads;
+        if (!over) { stocks[side] = r.before.stock; threads[side] = r.threadsBefore; stocks[other].clear(); threads[other] = {}; }
+        shownSub_ = (over ? other : side) == 1;
+        shownStock_ = over ? r.stocks[other] : r.before.stock;
+        shownThreads_ = over ? r.threads[other] : r.threadsBefore;
+        show(home + (length - home) * in, -1);
+        viewer_->showTool(nullptr, {}, false, 0);
+        viewer_->lookAtSpindle(shownSub_);
+        QString t = QStringLiteral("%1. %2").arg(op.tile).arg(processName(op.process));
+        for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
+        simText_->setText(t);
+        return;
+    }
     const Tool* tool = findTool(job_, op);
     if (!tool) return;
     // Whole moves are kept, so that playing on does not cut everything again.
@@ -2006,15 +2143,15 @@ void MainWindow::showPlayback() {
     shownStock_ = simAt_.stock;
     shownThreads_ = simAt_.threads;
     if (n > whole) { Simulation now = simulate(op, *tool, r.path, {}, simAt_.stock, simAt_.threads, whole, n); shownStock_ = std::move(now.stock); shownThreads_ = std::move(now.threads); }
-    shownSub_ = op.side == Side::Sub;
-    const Threads world = shownSub_ ? shownThreads_.flipped(length) : shownThreads_;
-    Workpiece w;
-    w.stock = shownStock_;
-    viewer_->showStock(!world.cuts.empty() ? world.solid : shownSub_ ? w.flipped(length).stock : shownStock_, world.cuts, cut_->isChecked(), glass_->isChecked());
+    shownSub_ = side == 1;
+    stocks[side] = shownStock_;
+    threads[side] = shownThreads_;
+    stocks[other] = r.stocks[other];
+    threads[other] = r.threads[other];
     const Point tip = positionAt(r.path, n);
-    const int spindle = shownSub_ ? 1 : 0;
-    viewer_->showChucks(r.held, length, cut_->isChecked(), r.held[static_cast<std::size_t>(spindle)].on && chuckHits(*tool, tip, r.held[static_cast<std::size_t>(spindle)].swept()) ? spindle : -1);
-    viewer_->showTool(tool, tip, shownSub_, length, holderHits(*tool, tip, shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid));
+    show(home, r.held[side].on && chuckHits(*tool, tip, r.held[side].swept()) ? static_cast<int>(side) : -1);
+    viewer_->showTool(tool, tip, shownSub_, home, holderHits(*tool, tip, shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid));
+    viewer_->lookAtSpindle(shownSub_);
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
     for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
     for (const auto& p : r.path.notes) t += "   <span style='color:#d9a441'>" + coreText(p) + "</span>";
@@ -2028,10 +2165,11 @@ bool MainWindow::stockToModel() {
     const Wait wait;
     Workpiece w;
     w.stock = shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid; // a model gets the plain cylinder, not rings
-    if (shownSub_) w = w.flipped(job_.partLength);
+    // Everything is seen from the spindle that has it.
+    const Workpiece design = !shownSub_ ? job_.work : job_.second.part.empty() ? job_.work.flipped(job_.partLength) : job_.second;
     // Turn the many small steps back into lines and exact arcs.
     std::vector<Point> corners;
-    for (const Polyline& p : job_.work.part) corners.insert(corners.end(), p.begin(), p.end());
+    for (const Polyline& p : design.part) corners.insert(corners.end(), p.begin(), p.end());
     std::vector<double> radii;
     for (const Tool& t : job_.tools) if (t.noseRadius > 0 && std::ranges::find(radii, t.noseRadius) == radii.end()) radii.push_back(t.noseRadius);
     if (corners.size() > 2000) corners.clear();
@@ -2039,7 +2177,7 @@ bool MainWindow::stockToModel() {
     for (Polyline p : w.stock) {
         if (p.size() < 3 || std::abs(area({p})) < 1e-3) continue;
         p.push_back(p.front());
-        loops.push_back(fitArcs(p, job_.work.arcs, corners, radii, 0.0025));
+        loops.push_back(fitArcs(p, design.arcs, corners, radii, 0.0025));
     }
     // Separate pieces, as after a cut-off, become separate models.
     std::vector<std::vector<Profile>> pieces;
@@ -2052,11 +2190,11 @@ bool MainWindow::stockToModel() {
     }
     std::vector<TopoDS_Shape> made;
     for (const auto& piece : pieces) {
-        auto s = cad::revolve(piece);
+        auto s = cad::revolve(piece, 360.0, doc_.state().planes[shownSub_ ? kSecondPlane : 0]);
         if (!s) { error(s.error()); return false; }
         made.push_back(*s);
     }
-    doc_.edit(tr("Make model"), [&](State& s) { for (const auto& m : made) s.addBody(tr("Simulated stock"), m); });
+    doc_.edit(tr("Make model"), [&](State& s) { for (const auto& m : made) s.addBody(tr("Simulated stock"), m, shownSub_); });
     sim_->close(); // the models are hidden while the simulation is shown
     return !made.empty();
 }

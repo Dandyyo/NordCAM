@@ -25,10 +25,13 @@ public:
 
     void show(const State& s);
     void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
-    void showStock(const nc::Region& stock, const std::vector<nc::ThreadCut>& threads, bool section, bool translucent);
+    // Stocks and chucks are each seen from their own spindle. `length` tells where the second one is: a point there is at Z = -(z + length).
+    void showStock(const std::array<nc::Region, 2>& stocks, const std::array<std::vector<nc::ThreadCut>, 2>& threads, double length, bool section, bool translucent);
     void hideStock();
-    // Both chucks, each from its own spindle; the active one turns red when the tool is inside it.
-    void showChucks(const std::array<nc::Held, 2>& held, double partLength, bool section, int hit = -1);
+    // The active chuck turns red when the tool is inside it. Outside the simulation they can be seen through.
+    void showChucks(const std::array<nc::Held, 2>& held, double length, bool section, int hit = -1, bool translucent = false);
+    void showStockOutlines(const std::array<nc::Region, 2>& stocks, double length); // thin lines, outside the simulation
+    void lookAtSpindle(bool second); // the view follows along when the work changes spindle
     // The holder turns red where it is inside the stock.
     void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength, bool holderHit = false);
     void setPickMode(PickMode m);
@@ -37,7 +40,10 @@ public:
     void setLabels(bool on) { labels_ = on; }
     void setView(const gp_Dir& eye, const gp_Dir& up);
     void lookAt(const nc::cad::Plane& p);
-    void fitAll();
+    void fitAll();                       // what is at the spindle that is worked on
+    void fitBoth();
+    [[nodiscard]] bool atSecond() const { return atSecond_; }
+    [[nodiscard]] std::size_t chuckParts() const { return chucks_.size(); } // for tests
     void zoom(double factor);
     void setDrawing(bool on);            // clicks give points in the active plane
     [[nodiscard]] bool drawing() const { return drawing_; }
@@ -128,9 +134,15 @@ private:
     std::map<const Standard_Transient*, int> bodyIndex_, geoIndex_;
     std::vector<int> picked_;           // geometry in click order
     std::vector<nc::Element> answers_;
-    Object stock_, tool_, holder_, axes_;
+    Object tool_, holder_;
+    std::array<Object, 2> stock_;
+    struct ShownStock { nc::Region stock; std::vector<nc::ThreadCut> threads; double length{0}; bool section{false}, translucent{false}; friend bool operator==(const ShownStock&, const ShownStock&) = default; };
+    std::array<ShownStock, 2> shownStock_;
+    std::vector<Object> axes_, outlines_;
+    bool simulating_{false}, atSecond_{false}, workAtSecond_{false};
+    double secondZ_{0};
     std::vector<Object> chucks_;
-    struct ShownChucks { std::array<nc::Held, 2> held; double length{0}; bool section{false}; int hit{-1}; friend bool operator==(const ShownChucks&, const ShownChucks&) = default; } shownChucks_;
+    struct ShownChucks { std::array<nc::Held, 2> held; double length{0}; bool section{false}; int hit{-1}; bool translucent{false}; friend bool operator==(const ShownChucks&, const ShownChucks&) = default; } shownChucks_;
     Handle(AIS_RubberBand) band_;
     nc::cad::Plane plane_;
     std::vector<nc::Point> snaps_;

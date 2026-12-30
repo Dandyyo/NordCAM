@@ -36,7 +36,9 @@ QString coolantText(const nc::Machine& m, const nc::Operation& op);
 struct FileButtons { std::function<void()> create, open, close, save, saveAs, saveCopy, machine; };
 // The stock as a spindle sees it when it takes hold; 0 is the main spindle.
 using StockOf = std::function<nc::Region(int spindle)>;
-Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const nc::Machine& machine = nc::integrexMachine(), const StockOf& stock = {});
+// Where the stock and the length on a spindle come from, when it is not the numbers.
+struct StockInfo { QString stock; bool part{false}; double partLength{0}; std::function<void()> useNumbers; };
+Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const nc::Machine& machine = nc::integrexMachine(), const StockOf& stock = {}, const std::array<StockInfo, 2>& info = {});
 Sheet<std::array<nc::Chucking, 2>> chuckEditor(const std::array<nc::Chucking, 2>& c, const nc::Machine& machine, const StockOf& stock);
 QString jawName(nc::JawKind k);
 

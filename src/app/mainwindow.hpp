@@ -115,6 +115,11 @@ private:
     void recalculate(bool force = false);
     void showResults();
     void showPlayback();
+    void showSetting();
+    [[nodiscard]] nc::Region arrived() const;
+    [[nodiscard]] std::size_t steps(std::size_t operation) const;
+    [[nodiscard]] bool sourceAtSecond(Source from, int id) const;
+    void copyToOther(const std::vector<Uid>& bodies);
     void updateMarkers();
     void updateButtons();
     void workspaceMenu(QPoint at);
@@ -153,7 +158,7 @@ private:
         std::vector<TopoDS_Shape> faces;
         [[nodiscard]] bool same(const Cut& o) const;
     };
-    struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; };
+    struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; bool second{false}; }; // `second`: drawn at the second spindle
     [[nodiscard]] std::vector<Cut> cuts() const;
     [[nodiscard]] nc::cad::Result<Marked> mark(const State& s, const Cut& cut, const nc::Operation& o) const; // keeps markers that were moved
     void setMarked(nc::Approach which, const nc::Markers& m);

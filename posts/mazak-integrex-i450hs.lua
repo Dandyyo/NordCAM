@@ -99,6 +99,7 @@ M1
 
   -- Moves the part to the other spindle, both standing still. The order is the one in the manual (13-174 and 18-4),
   -- with the two spindles swapped for the way back. The tool goes all the way home first.
+  -- The spindle that has the part is the selected one. The C axis of the second spindle is called U.
   --   M540/M541 transfer mode on/off    M508/M509 pressing on/off    #3030 thrust in percent
   transfer = [[
 
@@ -108,14 +109,12 @@ M1
 G90G94G97G40G80
 G0G53X{home.normal_x}Y0.
 G53Z{home.normal_z}
-M902
+{from.select}
 M302
 {?transfer.orient}M200
 {?transfer.orient}G0C{transfer.c1}
 {?transfer.orient}M300
-{?transfer.orient}G110C2
-{?transfer.orient}G0C{transfer.c2}
-{?transfer.orient}G111
+{?transfer.orient}G0U{transfer.c2}
 {to.open}
 M540
 G0G53W{transfer.w}
@@ -128,6 +127,7 @@ M509
 M541
 {to.close}
 {from.open}
+{to.select}
 {to.turning}
 G0G53W0.
 M1

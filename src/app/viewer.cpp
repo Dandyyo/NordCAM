@@ -170,15 +170,23 @@ void Viewer::show(const State& s) {
     geoIndex_.clear();
     snaps_.clear();
     plane_ = s.plane();
-    if (!axes_.IsNull()) context_->Remove(axes_, false);
-    Handle(AIS_Trihedron) axes = new AIS_Trihedron(new Geom_Axis2Placement(gp_Ax2(plane_.origin, plane_.normal(), plane_.h)));
-    axes->SetSize(20);
-    axes->SetLabel(Prs3d_DatumParts_XAxis, s.lathe() ? "Z" : "H");
-    axes->SetLabel(Prs3d_DatumParts_YAxis, s.lathe() ? "X" : "V");
-    axes->SetLabel(Prs3d_DatumParts_ZAxis, "D");
-    for (const auto part : {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) axes->SetTextColor(part, rgb(235, 235, 235));
-    context_->Display(axes, 0, -1, false);
-    axes_ = axes;
+    clear(axes_);
+    const auto axes = [this](const cad::Plane& p, double size, const Quantity_Color& c, bool lathe) {
+        Handle(AIS_Trihedron) a = new AIS_Trihedron(new Geom_Axis2Placement(gp_Ax2(p.origin, p.normal(), p.h)));
+        a->SetSize(size);
+        a->SetLabel(Prs3d_DatumParts_XAxis, lathe ? "Z" : "H");
+        a->SetLabel(Prs3d_DatumParts_YAxis, lathe ? "X" : "V");
+        a->SetLabel(Prs3d_DatumParts_ZAxis, "D");
+        for (const auto part : {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) a->SetTextColor(part, c);
+        context_->Display(a, 0, -1, false);
+        axes_.push_back(a);
+    };
+    axes(plane_, 20, rgb(235, 235, 235), s.lathe());
+    // Z0 of the spindle that is not worked on.
+    if (const Cs& other = s.planes[s.plane().second ? 0 : kSecondPlane]; !s.machine || s.machine->spindles > 1) axes(other, 12, rgb(150, 165, 180), true);
+    secondZ_ = s.secondZ;
+    workAtSecond_ = s.plane().second;
+    if (!simulating_) lookAtSpindle(workAtSecond_);
     // Unchanged models stay as they are, with whatever is selected on them.
     static const std::array palette{rgb(150, 165, 180), rgb(190, 160, 120), rgb(130, 170, 140), rgb(165, 145, 180)};
     std::erase_if(bodies_, [&](const auto& item) {
@@ -196,7 +204,7 @@ void Viewer::show(const State& s) {
         a->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(rgb(20, 28, 36), Aspect_TOL_SOLID, 1.0));
         bodyIndex_[a.get()] = b.uid;
         bodies_[b.uid] = {b.shape, a};
-        if (stock_.IsNull()) { context_->Display(a, AIS_Shaded, 0, false); activate(a); }
+        if (!simulating_) { context_->Display(a, AIS_Shaded, 0, false); activate(a); }
     }
     double reach = 300;
     for (const Element& e : s.sketch.items) reach = std::max({reach, std::abs(e.p.z) * 8, std::abs(e.p.x) * 8, e.radius * 8});
@@ -430,7 +438,7 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
         const auto& moves = results[i].path.moves;
         if (moves.empty() || (!only.empty() && !only.contains(static_cast<int>(i)))) continue;
         const bool sub = s.operations[i].side == Side::Sub;
-        const auto world = [&](Point p) { return gp_Pnt(p.x, 0, sub ? -(p.z + s.setup.partLength) : p.z); };
+        const auto world = [&](Point p) { return gp_Pnt(p.x, 0, sub ? s.secondZ - p.z : p.z); };
         Handle(Primitives) o = new Primitives;
         Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0};
         Point at = moves.front().to;
@@ -449,32 +457,72 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
     view_->Redraw();
 }
 
-void Viewer::showStock(const Region& stock, const std::vector<ThreadCut>& threads, bool cut, bool translucent) {
-    if (!stock_.IsNull()) context_->Remove(stock_, false);
-    stock_.Nullify();
-    Handle(Primitives) o = new Primitives;
-    // Open towards the viewer in the lathe plane, so the inside can be seen.
-    o->mesh = cad::revolvedMesh(stock, cut ? 90 : 0, cut ? 270 : 360, threads);
-    o->meshColor = rgb(176, 184, 190);
-    o->transparency = translucent ? 0.6f : 0.0f;
-    if (!o->mesh.IsNull()) { context_->Display(o, 0, -1, false); stock_ = o; }
+void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std::vector<ThreadCut>, 2>& threads, double length, bool cut, bool translucent) {
+    simulating_ = true;
+    clear(outlines_);
+    for (std::size_t i = 0; i < 2; ++i) {
+        ShownStock next{stocks[i], threads[i], i ? length : 0, cut, translucent};
+        if (next == shownStock_[i]) continue; // the one that waits stays as it is
+        shownStock_[i] = std::move(next);
+        if (!stock_[i].IsNull()) context_->Remove(stock_[i], false);
+        stock_[i].Nullify();
+        if (stocks[i].empty()) continue;
+        Handle(Primitives) o = new Primitives;
+        // Open towards the viewer in the lathe plane, so the inside can be seen.
+        if (i == 0) o->mesh = cad::revolvedMesh(stocks[i], cut ? 90 : 0, cut ? 270 : 360, threads[i]);
+        else {
+            std::vector<ThreadCut> turned;
+            for (const ThreadCut& t : threads[i]) turned.push_back(t.flipped(length));
+            o->mesh = cad::revolvedMesh(seenFromOther(stocks[i], length), cut ? 90 : 0, cut ? 270 : 360, turned);
+        }
+        o->meshColor = rgb(176, 184, 190);
+        o->transparency = translucent ? 0.6f : 0.0f;
+        if (!o->mesh.IsNull()) { context_->Display(o, 0, -1, false); stock_[i] = o; }
+    }
     for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) context_->Erase(b.object, false); // they would hide the stock
+    // showTool draws the picture; twice would be half as fast.
+}
+void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double length) {
+    clear(outlines_);
+    if (simulating_) return;
+    Handle(Primitives) o = new Primitives;
+    Primitives::Lines l{{}, rgb(170, 185, 200), Aspect_TOL_DASH, 1.0};
+    for (std::size_t i = 0; i < 2; ++i) for (const Polyline& p : i ? seenFromOther(stocks[i], length) : stocks[i]) for (std::size_t k = 0; k < p.size(); ++k) {
+        const Point a = p[k], b = p[(k + 1) % p.size()];
+        for (const double side : {1.0, -1.0}) { l.points.emplace_back(side * a.x, 0, a.z); l.points.emplace_back(side * b.x, 0, b.z); }
+    }
+    if (!l.points.empty()) {
+        o->lines = {std::move(l)};
+        context_->Display(o, 0, -1, false);
+        outlines_.push_back(o);
+    }
+    view_->Redraw();
+}
+void Viewer::lookAtSpindle(bool second) {
+    if (second == atSecond_) return;
+    atSecond_ = second;
+    gp_Trsf t;
+    t.SetTranslation(gp_Vec(0, 0, second ? secondZ_ : -secondZ_));
+    view_->Camera()->Transform(t);
+    view_->ZFitAll();
     view_->Redraw();
 }
 void Viewer::hideStock() {
-    if (!stock_.IsNull()) context_->Remove(stock_, false);
+    simulating_ = false;
+    for (Object& o : stock_) { if (!o.IsNull()) context_->Remove(o, false); o.Nullify(); }
+    shownStock_ = {};
     if (!tool_.IsNull()) context_->Remove(tool_, false);
     if (!holder_.IsNull()) context_->Remove(holder_, false);
     clear(chucks_);
     shownChucks_ = {};
-    stock_.Nullify();
     tool_.Nullify();
     holder_.Nullify();
     for (const auto& [uid, b] : bodies_) if (!context_->IsDisplayed(b.object)) { context_->Display(b.object, AIS_Shaded, 0, false); activate(b.object); }
+    lookAtSpindle(workAtSecond_);
     view_->Redraw();
 }
-void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool section, int hit) {
-    const ShownChucks next{held, length, section, hit};
+void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool section, int hit, bool translucent) {
+    const ShownChucks next{held, length, section, hit, translucent};
     if (next == shownChucks_) return; // the same through a whole operation
     shownChucks_ = next;
     clear(chucks_);
@@ -483,12 +531,13 @@ void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool sec
         Handle(Primitives) o = new Primitives;
         o->mesh = m;
         o->meshColor = c;
+        o->transparency = translucent ? 0.72f : 0.0f;
         context_->Display(o, 0, -1, false);
         chucks_.push_back(o);
     };
     for (int i = 0; i < 2; ++i) {
         const Held& h = held[static_cast<std::size_t>(i)];
-        if (!h.on) continue;
+        if (!h.on && h.diameter <= 0) continue;
         const auto world = [&](Region r) { return i == 0 ? r : Workpiece{{}, {}, std::move(r)}.flipped(length).stock; };
         const Quantity_Color body = hit == i ? rgb(200, 70, 60) : rgb(112, 122, 132), jaw = hit == i ? rgb(220, 60, 50) : rgb(196, 160, 90);
         add(cad::revolvedMesh(world(h.body()), section ? 90 : 0, section ? 270 : 360), body);
@@ -539,7 +588,7 @@ void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length, bool
         if (!o->IsNull()) context_->Remove(*o, false);
         o->Nullify();
     }
-    if (!tool) return;
+    if (!tool) { view_->Redraw(); return; }
     // Plates, each drawn as a fan on both sides. The top of the insert is in the lathe plane.
     const auto plates = [&](const Region& shapes, double top, double thick, const Quantity_Color& colour) {
         struct Corner { gp_Pnt p; gp_Dir n; };
@@ -589,6 +638,25 @@ void Viewer::setView(const gp_Dir& eye, const gp_Dir& up) {
 }
 void Viewer::lookAt(const cad::Plane& p) { setView(p.normal(), p.v); }
 void Viewer::fitAll() {
+    Bnd_Box all;
+    const auto add = [&](const Object& o) {
+        if (o.IsNull() || o->IsInfinite() || !context_->IsDisplayed(o)) return;
+        Bnd_Box b;
+        o->BoundingBox(b);
+        if (b.IsVoid() || b.IsOpen()) return;
+        if (((b.CornerMin().Z() + b.CornerMax().Z()) / 2 > secondZ_ / 2) == atSecond_) all.Add(b);
+    };
+    for (const auto& [uid, b] : bodies_) add(b.object);
+    for (const auto* list : {&geometry_, &paths_, &dimensions_}) for (const Object& o : *list) add(o);
+    for (const Object& o : stock_) add(o);
+    if (!outlines_.empty()) if (const auto o = Handle(Primitives)::DownCast(outlines_[0]); !o.IsNull())
+        for (const gp_Pnt& p : o->lines[0].points) if ((p.Z() > secondZ_ / 2) == atSecond_) all.Add(p);
+    if (simulating_) for (const Object& o : chucks_) add(o);
+    if (all.IsVoid()) view_->FitAll(0.08, false); else { all.Enlarge(1.0); view_->FitAll(all, 0.08, false); }
+    view_->ZFitAll();
+    if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
+}
+void Viewer::fitBoth() {
     view_->FitAll(0.08, false);
     view_->ZFitAll();
     if (markerShape_.empty()) view_->Redraw(); else drawMarkers();

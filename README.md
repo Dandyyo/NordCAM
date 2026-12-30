@@ -49,9 +49,14 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 
 ### To spindler, chuck og bakker
 
+- Med to spindler i MDD vises begge hele tiden, med avstanden mellom dem. **Koordinater** har alltid seks faste systemer: ZX, XY og YZ for **Main** og for **Sub**. De kan ikke endres eller slettes; egne systemer kommer etter dem.
+- Velg et **Sub**-system for å jobbe ved motspindelen. Det du tegner, importerer og modellerer der, har Z0 på fronten i motspindelen, og Do It legger operasjonene på motspindelen.
+- Motspindelen kan ha **eget emne** (Dokument → Arbeidsområde → Motspindel). Da er den uavhengig av hovedspindelen. Uten eget emne får den delen derfra. Lager du operasjoner på en form ved motspindelen uten Utility, slås eget emne på av seg selv.
+- **Dellengde** følger den ferdige delen til du skriver en egen lengde. Kryss av for **Følger den ferdige delen** for å gå tilbake.
+- Høyreklikk på en modell og velg **Kopier til den andre spindelen** for å ha den begge steder.
 - **Chuck og bakker** i dokumentet har én side for hver spindel: hvilken chuck som står på, typen bakker (myke, harde, høye, segment eller egne mål), hvor langt emnet går inn, og om hver bakke skal plasseres for seg. Bildet følger tallene.
-- Med **Vis og kontroller chucken** på vises chucken i simuleringen, og en operasjon blir rød når skjæret eller holderen treffer chuck eller bakker.
-- **Utility** overfører delen fra hovedspindel til motspindel, eller tilbake. Den trenger ikke noe verktøy. Operasjonene etterpå velger spindelen delen står i; feil spindel gir en feilmelding. **Foreslå fra chuckene** regner ut W-posisjonen fra målene i dokumentet og MDD.
+- Med **Vis og kontroller chucken** på vises chucken hele tiden, gjennomsiktig utenfor simuleringen, og en operasjon blir rød når skjæret eller holderen treffer chuck eller bakker.
+- **Utility** overfører delen fra hovedspindel til motspindel, eller tilbake. Den trenger ikke noe verktøy. Hele delen følger med og er emnet på den andre spindelen. Operasjonene etterpå velger spindelen delen står i; feil spindel gir en feilmelding. **Foreslå fra chuckene** regner ut W-posisjonen fra målene i dokumentet og MDD.
 - **Hjemposisjon** skrur egen X og egen Z på hver for seg. Av gir den vanlige hjemposisjonen til maskinen.
 
 ### Geometri

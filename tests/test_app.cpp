@@ -3,6 +3,10 @@
 #include "editor.hpp"
 #include "mainwindow.hpp"
 #include "core/turning.hpp"
+#include <QTreeWidget>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonDocument>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
@@ -219,7 +223,7 @@ private slots:
         v = {};
         v.offset = {-5, 5, 0};
         w->moveSelection(v);
-        QCOMPARE(doc.state().planes.size(), 1u);
+        QCOMPARE(doc.state().planes.size(), 6u);
         const auto shape = [&] { return doc.state().sketch.shapes(1).front(); };
         // A shape may be listed from either end; find the end that was drawn first.
         const auto last = [&](Point start) { const auto s = shape(); return distance(s.front().a, start) < 1e-6 ? s.back().b : s.front().a; };
@@ -231,9 +235,9 @@ private slots:
         v.angle[1] = 30;
         w->selectGroup(1);
         w->moveSelection(v);
-        QCOMPARE(doc.state().planes.size(), 2u);
+        QCOMPARE(doc.state().planes.size(), 7u);
         const State& s = doc.state();
-        const gp_Pnt p1 = s.planes[1].at(last({-5, 15}));
+        const gp_Pnt p1 = s.planes[6].at(last({-5, 15}));
         // Turned 30 degrees around X, then 12 along Y; H, V, D is right-handed.
         gp_Trsf t;
         t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), radians(30));
@@ -252,7 +256,7 @@ private slots:
         w->selectGroup(1);
         QVERIFY(w->usePart());
         w->newGroup({});
-        doc.edit("across", [](State& s) { Cs c; c.name = "XY"; c.origin = gp_Pnt(0, 0, -10); c.h = gp_Dir(1, 0, 0); c.v = gp_Dir(0, 1, 0); s.planes.push_back(c); s.activePlane = 1; });
+        doc.edit("across", [](State& s) { Cs c; c.name = "XY"; c.origin = gp_Pnt(0, 0, -10); c.h = gp_Dir(1, 0, 0); c.v = gp_Dir(0, 1, 0); s.planes.push_back(c); s.activePlane = 6; });
         w->selectBody(doc.state().bodies[0].uid);
         w->takeGeometry(Take::Section);
         double r = 0;
@@ -1229,6 +1233,14 @@ private slots:
         doc.edit("back", [](State& s) { Operation o = s.operations[0]; o.tile = 3; o.side = Side::Sub; o.process = Process::Rough; o.approach = Approach::Face; o.limits.zEnd = 0; s.operations.push_back(o); });
         w->waitForPaths();
         QVERIFY2(w->results()[2].error.empty(), w->results()[2].error.c_str());
+        // A transfer is two steps, and the whole part is in the second spindle after it.
+        const int moves = static_cast<int>(w->results()[0].path.moves.size());
+        w->setPlayback(moves + 1);
+        w->viewer()->fitAll();
+        shot("overforing_mote");
+        QVERIFY(w->results()[1].stocks[0].empty() && std::abs(area(w->results()[1].stocks[1]) - area(w->results()[0].stocks[0])) < 1e-6);
+        w->setPlayback(moves + 2);
+        QVERIFY(w->viewer()->atSecond());
         w->setPlayback(w->playbackLength() - 4);
         w->viewer()->fitAll();
         shot("andre_spindel");
@@ -1334,6 +1346,159 @@ private slots:
         QCOMPARE(s.operations[0].coolants, (std::vector<CoolantUse>{{"high", "10 bar"}}));
         QVERIFY(s.operations[1].coolants.empty());
         QVERIFY(s.tools[0].tile > 0);
+        // The six standard systems are there, and its own come after them.
+        QCOMPARE(s.planes.size(), 6u);
+        doc.edit("own", [](State& n) { Cs c; c.name = "Own"; c.origin = gp_Pnt(5, 0, 0); n.planes.push_back(c); n.activePlane = 6; n.pen().shape({line(0, 30, -10, 30)}); });
+        const QString now = dir.filePath("v2.ncam");
+        QCOMPARE(doc.save(now), QString());
+        const State before = doc.state();
+        QCOMPARE(doc.load(now), QString());
+        QCOMPARE(doc.state().planes.size(), 7u);
+        QCOMPARE(doc.state().activePlane, 6);
+        QCOMPARE(doc.state().sketch.items.back().plane, 6);
+        // As it was saved before the standard systems came.
+        QFile g(now);
+        QVERIFY(g.open(QIODevice::ReadOnly));
+        QJsonObject o = QJsonDocument::fromJson(g.readAll()).object();
+        g.close();
+        QJsonArray planes{o["planes"].toArray()[0], o["planes"].toArray()[6]}, items;
+        for (const auto v : o["geometry"].toArray()) { QJsonObject e = v.toObject(); if (e["plane"].toInt() == 6) e["plane"] = 1; items.append(e); }
+        o["planes"] = planes; o["geometry"] = items; o["activePlane"] = 1;
+        o.remove("standardPlanes"); o.remove("secondZ"); o.remove("second");
+        QVERIFY(g.open(QIODevice::WriteOnly));
+        g.write(QJsonDocument(o).toJson());
+        g.close();
+        QCOMPARE(doc.load(now), QString());
+        QCOMPARE(doc.state().planes.size(), 7u);
+        QCOMPARE(doc.state().planes[6].name, std::string("Own"));
+        QCOMPARE(doc.state().activePlane, 6);
+        QCOMPARE(doc.state().sketch.items.size(), before.sketch.items.size());
+        QCOMPARE(doc.state().sketch.items.front().plane, 0);
+        QCOMPARE(doc.state().sketch.items.back().plane, 6);
+    }
+
+    // The second spindle is there all the time, and has its own stock, drawing, models and operations.
+    void secondSpindleOnItsOwn() {
+        QFile::remove(machineFile(doc.state().setup.post));
+        doc.edit("start", [](State& s) {
+            s.setup.stockDiameter = 120; s.setup.partLength = 100;
+            for (const int i : {0, 1}) { Chucking& c = s.setup.chucking[static_cast<std::size_t>(i)]; const ChuckType* t = s.machine->standardChuck(i); c.on = true; c.chuck = t->id; c.fitJaws(t->diameter); }
+        });
+        w->viewer()->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
+        QVERIFY(w->viewer()->chuckParts() >= 8); // both, without a simulation
+        w->viewer()->fitBoth();
+        w->systems()->open();
+        QCOMPARE(w->systems()->findChild<QTreeWidget*>()->topLevelItemCount(), 6 + 2); // and the two to make new ones
+        shot("begge_spindler");
+        w->systems()->close();
+        draw({line(0, 90, -40, 90), line(-40, 90, -40, 110)});
+        const double home = doc.state().secondZ;
+        QVERIFY(home > 1000);
+        doc.edit("cs", [](State& s) { s.activePlane = kSecondPlane; });
+        QVERIFY(w->viewer()->atSecond());
+        w->newGroup("Motspindel");
+        draw({line(0, 50, -30, 50), line(-30, 50, -30, 70), line(-30, 70, -60, 70)});
+        w->selectGroup(2);
+        QVERIFY(w->usePart());
+        QCOMPARE(doc.state().setup.second.length, 60.0);
+        QCOMPARE(doc.state().setup.partLength, 100.0); // the main spindle has its own
+        // A drawing at the second spindle is machined there, on its own stock.
+        w->selectGroup(2);
+        w->placeTool(1, 1);
+        w->placeProcess(Process::Rough, 1);
+        QVERIFY(w->doIt());
+        QVERIFY(doc.state().setup.second.on);
+        QCOMPARE(doc.state().operations.size(), 1u);
+        QVERIFY(doc.state().operations[0].side == Side::Sub);
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        for (const auto& r : w->results()[0].problems) QVERIFY2(r != "The part is not in this spindle here.", r.c_str());
+        QVERIFY(std::abs(area(w->results()[0].stocks[0]) - 60 * 132) < 1); // the main one is untouched
+        if (w->processPalette()->isVisible()) w->processPalette()->close();
+        w->viewer()->clearSelection();
+        w->viewer()->fitAll();
+        shot("motspindel_tegnet");
+        w->setPlayback(w->playbackLength());
+        w->viewer()->fitAll();
+        shot("motspindel_ferdig");
+        w->simPalette()->close();
+        // A model there has its front at Z0 of the second spindle, and can be the finished part.
+        doc.edit("model", [](State& s) { s.addBody("Aksel", *cad::transform(*cad::cylinder(50, 60, -60), s.spindleFrame(true))); });
+        const Body b = doc.state().bodies.back();
+        QVERIFY(b.second);
+        w->selectBody(b.uid);
+        QVERIFY(w->usePart());
+        QVERIFY(std::abs(bounds(doc.state().second.part)->zMax) < 1e-3 && std::abs(bounds(doc.state().second.part)->zMin + 60) < 1e-3);
+        // Longer stock on the main spindle moves its nose, and everything at the second one follows.
+        doc.edit("longer", [](State& s) { s.setup.backAllowance += 50; });
+        QVERIFY(std::abs(doc.state().secondZ - (home - 50)) < 60 && doc.state().secondZ < home - 1);
+        QVERIFY(std::abs(bounds(seatedModel(doc.state(), doc.state().bodies.back())->part)->zMax) < 1e-3);
+        doc.undo();
+        QVERIFY(std::abs(doc.state().secondZ - home) < 60);
+        doc.edit("cs", [](State& s) { s.activePlane = 0; });
+        QVERIFY(!w->viewer()->atSecond());
+        const QString file = dir.filePath("to.ncam");
+        const State before = doc.state();
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().setup, before.setup);
+        QVERIFY(doc.state().bodies.back().second && std::abs(doc.state().secondZ - before.secondZ) < 1e-6);
+        QCOMPARE(area(doc.state().second.part), area(before.second.part));
+        // With one spindle in the MDD it is gone.
+        Machine one = *doc.state().machine;
+        one.spindles = 1;
+        doc.edit("cs", [](State& s) { s.activePlane = kSecondPlane; });
+        doc.setMachine(one);
+        QCOMPARE(doc.state().activePlane, 0);
+        one.spindles = 2;
+        doc.setMachine(one);
+    }
+
+    // Every number in the document takes effect, also the part length when there is a finished part.
+    void documentFieldsTakeEffect() {
+        doc.edit("part", [](State& s) { s.addBody("Aksel", *cad::cylinder(50, 80, -80)); });
+        w->selectBody(doc.state().bodies[0].uid);
+        QVERIFY(w->usePart());
+        QCOMPARE(doc.state().setup.partLength, 80.0);
+        const auto form = [&](const char* name) { return w->setupPalette()->findChild<QDoubleSpinBox*>(name); };
+        const auto tick = [&](const char* name) { return w->setupPalette()->findChild<QCheckBox*>(name); };
+        w->openSetup();
+        QVERIFY(tick("followPart0")->isChecked());
+        form("partLength0")->setValue(95);
+        QVERIFY(!tick("followPart0")->isChecked());
+        shot("dellengde");
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().setup.partLength, 95.0);
+        doc.edit("other", [](State& s) { s.setup.stockDiameter = 90; }); // it stays
+        QCOMPARE(doc.state().setup.partLength, 95.0);
+        QVERIFY(std::abs(bounds(doc.state().job().work.stock)->zMin + 95 + doc.state().setup.backAllowance) < 1e-9);
+        w->openSetup();
+        QVERIFY(!tick("followPart0")->isChecked());
+        tick("followPart0")->setChecked(true);
+        QCOMPARE(form("partLength0")->value(), 80.0);
+        for (const auto& [name, v] : {std::pair{"stockDiameter0", 88.0}, {"stockBore0", 12.0}, {"stockFace0", 3.0}, {"stockBack0", 41.0}}) form(name)->setValue(v);
+        w->setupPalette()->findChild<QRadioButton*>("stockSpindle1")->setChecked(true);
+        QVERIFY(!form("stockDiameter1")->isEnabled());
+        tick("ownStock")->setChecked(true);
+        for (const auto& [name, v] : {std::pair{"stockDiameter1", 77.0}, {"stockBore1", 11.0}, {"stockFace1", 4.0}, {"stockBack1", 25.0}, {"partLength1", 66.0}}) form(name)->setValue(v);
+        shot("motspindel_emne");
+        w->setupPalette()->close();
+        const Setup& s = doc.state().setup;
+        QCOMPARE(s.partLength, 80.0);
+        QVERIFY(s.stockDiameter == 88 && s.stockBore == 12 && s.faceAllowance == 3 && s.backAllowance == 41 && !s.ownLength);
+        QCOMPARE(s.second, (SecondStock{true, 77, 11, 4, 25, 66, false}));
+        // The measures do nothing while the stock is a model; the form says so, and gives them back.
+        w->selectBody(doc.state().bodies[0].uid);
+        QVERIFY(w->useStock());
+        w->openSetup();
+        QVERIFY(!form("stockDiameter0")->isEnabled() && form("partLength0")->isEnabled());
+        shot("emne_fra_modell");
+        w->setupPalette()->findChild<QPushButton*>("useNumbers0")->click();
+        QTest::qWait(50);
+        QVERIFY(form("stockDiameter0")->isEnabled());
+        w->setupPalette()->close();
+        QVERIFY(doc.state().stockFrom == Source::Cylinder);
+        QCOMPARE(bounds(doc.state().job().work.stock)->xMax, 44.0);
     }
 
     // Every form gives back exactly what it was given, and every palette can be shown.

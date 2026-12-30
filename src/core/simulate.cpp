@@ -276,60 +276,97 @@ bool chuckHits(const Tool& tool, Point tip, const Region& chuck) {
     return h.insert || h.holder;
 }
 
+Region seenFromOther(const Region& stock, double length) { return Workpiece{{}, {}, stock}.flipped(length).stock; }
 namespace {
-Region seenFrom(int spindle, const Region& stock, double length) { return spindle == 0 ? stock : Workpiece{{}, {}, stock}.flipped(length).stock; }
 Held holdIn(const Job& job, int spindle, const Region& stock) {
     const Chucking& c = job.chucking[static_cast<std::size_t>(spindle)];
-    return hold(c, job.machine.chuck(c.chuck), seenFrom(spindle, stock, job.partLength));
+    return hold(c, job.machine.chuck(c.chuck), stock);
+}
+// Z of the spindle nose, also when the chuck is not chosen yet.
+double noseBehind(const Job& job, int spindle, const Region& stock) {
+    Chucking c = job.chucking[static_cast<std::size_t>(spindle)];
+    const ChuckType* type = job.machine.chuck(c.chuck);
+    if (!type) type = job.machine.standardChuck(spindle);
+    c.on = true;
+    return hold(c, type, stock).back();
 }
 bool chucksMeet(const Held& a, const Held& b, double length) { return a.on && b.on && -(b.front + length) < a.front; }
 } // namespace
-std::expected<double, std::string> transferPosition(const Job& job, const Region& stock, Side giver) {
+Held chuckOn(const Job& job, int spindle, const Region& stock) {
+    Held h = holdIn(job, spindle, stock);
+    if (h.on) return h;
+    h.diameter = 200; // a plain disc; the real nose is not known
+    h.height = 25;
+    h.bore = 60;
+    h.front = noseBehind(job, spindle, stock) + h.height;
+    return h;
+}
+Region secondStock(const Job& job) {
+    if (!job.second.stock.empty()) return job.second.stock;
+    return seenFromOther(job.work.part.empty() ? job.work.stock : job.work.part, job.partLength);
+}
+double secondOrigin(const Job& job) { return noseBehind(job, 0, job.work.stock) + job.machine.spindleDistance + noseBehind(job, 1, secondStock(job)); }
+std::expected<double, std::string> transferPosition(const Job& job, const Region& stock, Side giver, double length) {
     const int from = giver == Side::Main ? 0 : 1;
     for (const Chucking& c : job.chucking) if (!c.on || !job.machine.chuck(c.chuck)) return std::unexpected("Choose a chuck for both spindles in the document first.");
-    const Held a = holdIn(job, from, stock), b = holdIn(job, 1 - from, stock);
+    const Held a = holdIn(job, from, stock), b = holdIn(job, 1 - from, seenFromOther(stock, length));
     if (!a.on || !b.on) return std::unexpected("There is no stock left to machine.");
-    if (chucksMeet(a, b, job.partLength)) return std::unexpected("There is no room for both chucks on the workpiece.");
+    if (chucksMeet(a, b, length)) return std::unexpected("There is no room for both chucks on the workpiece.");
     // The two noses are this far apart when both hold the part.
-    const double apart = -(b.back() + job.partLength) - a.back();
+    const double apart = -(b.back() + length) - a.back();
     return apart - job.machine.spindleDistance + kTransferClearance;
 }
 
 std::vector<OperationResult> calculate(const Job& job) {
     std::vector<OperationResult> out;
-    Region stock = job.work.stock; // main spindle frame
-    Threads threads;
-    const Workpiece subBase = job.work.flipped(job.partLength);
-    // The spindle that has the part is only known when the program moves it.
-    const auto transfer = std::ranges::find(job.operations, Process::Transfer, &Operation::process);
-    std::optional<Side> in;
-    if (transfer != job.operations.end()) in = transfer->side;
+    // What is on each spindle, seen from there.
+    struct Place { Workpiece base; Region stock; Threads threads; double length; };
+    std::array<Place, 2> at{Place{job.work, job.work.stock, {}, job.partLength}, Place{job.second, job.second.stock, {}, job.secondLength}};
     std::array<std::optional<Held>, 2> held;
     std::array<Region, 2> chuck;
-    const auto grab = [&](std::size_t s) { held[s] = holdIn(job, static_cast<int>(s), stock); chuck[s] = held[s]->swept(); };
+    const std::array<Region, 2> expected{job.work.stock, secondStock(job)};
+    const auto grab = [&](std::size_t s) {
+        const bool empty = at[s].stock.empty();
+        held[s] = chuckOn(job, static_cast<int>(s), empty ? expected[s] : at[s].stock);
+        if (empty) held[s]->front += noseBehind(job, static_cast<int>(s), expected[s]) - held[s]->back();
+        chuck[s] = held[s]->swept();
+    };
+    // The whole part goes over, as it is at that moment.
+    const auto move = [&](std::size_t from) {
+        Place &a = at[from], &b = at[1 - from];
+        b.stock = seenFromOther(a.stock, a.length);
+        b.threads = a.threads.flipped(a.length);
+        if (b.base.part.empty()) { const Workpiece w = a.base.flipped(a.length); b.base.part = w.part; b.base.arcs = w.arcs; }
+        b.length = a.length;
+        a.stock.clear();
+        a.threads = {};
+        held = {};
+    };
+    // Without a transfer in the program, and without a stock of its own on the second spindle, the part is moved by hand.
+    const bool transfers = std::ranges::find(job.operations, Process::Transfer, &Operation::process) != job.operations.end();
     for (const Operation& op : job.operations) {
         OperationResult r;
         const std::size_t side = op.side == Side::Sub ? 1 : 0, other = 1 - side;
-        Workpiece w = op.side == Side::Sub ? subBase : job.work;
-        w.stock = seenFrom(static_cast<int>(side), stock, job.partLength);
+        const bool works = op.process != Process::Code, single = job.machine.spindles < 2;
+        if (works && at[side].stock.empty() && !at[other].stock.empty()) {
+            if (transfers) r.problems.emplace_back("The part is not in this spindle here.");
+            move(other);
+        }
+        Place& here = at[side];
+        Workpiece w = here.base;
+        w.stock = here.stock;
         if (!op.shape.empty()) { w.part = op.shape; w.arcs = op.shapeArcs; }
         const Tool* tool = findTool(job, op);
         r.before = w;
         r.stockAfter = w.stock;
-        r.threadsBefore = r.threadsAfter = op.side == Side::Sub ? threads.flipped(job.partLength) : threads;
-        const bool first = !held[side];
-        if (first) grab(side);
-        const Held& now = *held[side];
-        r.held[side] = now;
-        if (now.on && job.machine.spindles > 1) { // the other chuck waits in its home position
-            const double nose = -(now.back() + job.machine.spindleDistance + job.partLength);
-            Held idle = held[other] ? *held[other] : holdIn(job, static_cast<int>(other), job.work.part.empty() ? stock : job.work.part);
-            idle.front += nose - idle.back();
-            if (first) if (const auto b = bounds(w.stock); b && b->zMax > now.back() + job.machine.spindleDistance - (idle.on ? idle.jawHeight + idle.height : 0))
-                r.problems.emplace_back("The workpiece does not fit between the spindles.");
-            r.held[other] = idle;
+        r.threadsBefore = r.threadsAfter = here.threads;
+        for (const std::size_t s : {side, other}) if (!held[s]) grab(s);
+        r.held = {*held[0], *held[1]};
+        if (out.empty() && !single) { // the ends that point at each other
+            const auto reach = [&](std::size_t s) { const auto b = bounds(at[s].stock); return std::max(b ? b->zMax : -1e9, held[s]->front); };
+            if (reach(0) + reach(1) > secondOrigin(job)) r.problems.emplace_back("The workpiece does not fit between the spindles.");
         }
-        if (job.machine.spindles < 2 && (op.side == Side::Sub || op.process == Process::Transfer)) {
+        if (single && (op.side == Side::Sub || op.process == Process::Transfer)) {
             r.error = "The machine has only one spindle (MDD).";
         } else if (op.process == Process::Code) {
             // Free text; nothing to calculate.
@@ -337,10 +374,9 @@ std::vector<OperationResult> calculate(const Job& job) {
             if (!op.transferW) r.error = "Give the W position for the transfer.";
             else if (*op.transferW >= 0 || -*op.transferW > job.machine.spindleDistance) r.error = "The W position for the transfer must be negative, and not longer than the distance between the spindles (MDD).";
             else if (op.pressDistance <= 0 || op.pressFeed <= 0) r.error = "The pressing distance and feed must be positive.";
-            if (*in != op.side) r.problems.emplace_back("The part is not in this spindle here.");
-            if (chucksMeet(now, holdIn(job, static_cast<int>(other), stock), job.partLength)) r.problems.emplace_back("There is no room for both chucks on the workpiece.");
-            in = op.side == Side::Main ? Side::Sub : Side::Main;
-            held[other].reset(); // it takes hold of the part as it is now
+            if (!at[other].stock.empty()) r.error = "There is already a part in the spindle that receives. Turn off its own stock in the document.";
+            if (chucksMeet(*held[side], holdIn(job, static_cast<int>(other), seenFromOther(here.stock, here.length)), here.length)) r.problems.emplace_back("There is no room for both chucks on the workpiece.");
+            move(side);
         } else if (!tool) {
             r.error = "Choose a tool.";
         } else if (auto path = makeToolpath(op, *tool, w)) {
@@ -351,22 +387,21 @@ std::vector<OperationResult> calculate(const Job& job) {
             Simulation s = simulate(op, *tool, r.path, on ? Region{} : w.part, w.stock, r.threadsBefore);
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
-            if (in && *in != op.side) r.problems.emplace_back("The part is not in this spindle here.");
             if (job.chucking[side].on && !job.machine.chuck(job.chucking[side].chuck)) r.problems.emplace_back("The chuck is not in the machine definition (MDD).");
             const ChuckHit hit = chuckHit(*tool, r.path, chuck[side]);
             if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");
             if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.");
             r.cuttingTime = s.cuttingTime;
             // A cut that goes past its shape may meet another part of the finished part.
-            if (const Region& whole = op.side == Side::Sub ? subBase.part : job.work.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty())
+            if (const Region& whole = here.base.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty())
                 if (area(intersect(subtract(w.stock, s.stock), inflate(whole, -0.02))) > 0.02) r.problems.emplace_back("Past the end of the shape the tool cuts into the finished part.");
             // Parting off leaves only the piece on the spindle side.
             r.stockAfter = std::move(s.stock);
         } else {
             r.error = path.error();
         }
-        stock = seenFrom(static_cast<int>(side), r.stockAfter, job.partLength);
-        threads = op.side == Side::Sub ? r.threadsAfter.flipped(job.partLength) : r.threadsAfter;
+        if (op.process != Process::Transfer) { here.stock = r.stockAfter; here.threads = r.threadsAfter; }
+        for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; }
         out.push_back(std::move(r));
     }
     return out;
