@@ -386,6 +386,37 @@ private slots:
         w->waitForPaths();
         QVERIFY(w->results()[0].path.moves.size() < before);
 
+        // New operations go to the line that was clicked between two tiles, and the next ones after them.
+        auto* list = w->operationList();
+        const QPoint line = (list->centre(1) + list->centre(2)) / 2;
+        QTest::mouseClick(list->canvas(), Qt::LeftButton, {}, line);
+        QCOMPARE(list->insertAt(), 2);
+        QTest::qWait(50);
+        shot("legg_inn_her");
+        const int first = doc.state().operations[0].id, link = doc.state().operations[0].link;
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.size(), 4u);
+        QCOMPARE(doc.state().operations[0].id, first);
+        QCOMPARE(doc.state().operations[0].link, link);
+        QVERIFY(doc.state().operations[1].link != link && doc.state().operations[2].link != link);
+        QCOMPARE(doc.state().operations[3].link, link);
+        for (int i = 0; i < 4; ++i) QCOMPARE(doc.state().operations[static_cast<std::size_t>(i)].tile, i + 1);
+        QCOMPARE(list->insertAt(), 4);
+        w->waitForPaths();
+        shot("lagt_inn");
+        QTest::mouseClick(list->canvas(), Qt::LeftButton, {}, (list->centre(3) + list->centre(4)) / 2); // again: last
+        QCOMPARE(list->insertAt(), 0);
+        doc.undo();
+        QCOMPARE(doc.state().operations.size(), 2u);
+        // Only the selected operations show their paths.
+        w->waitForPaths();
+        list->select({1});
+        QCOMPARE(w->viewer()->shownPaths(), 1u);
+        list->select({});
+        QCOMPARE(w->viewer()->shownPaths(), 0u);
+        shot("ingen_baner");
+        list->select({1, 2});
+
         // Tiles: moving pushes the others down, and the trash removes.
         emit w->operationList()->dropped("operation", {2}, 1, Qt::NoModifier);
         QCOMPARE(doc.state().operations[0].process, Process::Contour);
@@ -1141,6 +1172,26 @@ private slots:
         w->openOperation(2);
         for (const ProcessTile& t : doc.state().processes) QVERIFY(!t.op.limits.xMin && !t.op.limits.xMax && !t.op.limits.zEnd);
         w->processPalette()->close();
+    }
+    void commaIsADecimalPoint() {
+        w->placeTool(1, 1);
+        w->placeProcess(Process::Rough, 1);
+        QTest::qWait(100);
+        auto* p = w->processPalette();
+        for (auto* box : p->findChildren<QDoubleSpinBox*>()) if (box->isVisible() && box->isEnabled() && box->decimals() == 3 && box->maximum() > 2) {
+            for (const auto pad : {Qt::KeyboardModifiers(Qt::KeypadModifier), Qt::KeyboardModifiers()}) {
+                box->setFocus();
+                box->selectAll();
+                QTest::keyClick(box, Qt::Key_1);
+                QTest::keyClick(box, Qt::Key_Comma, pad);
+                QTest::keyClick(box, Qt::Key_5);
+                box->interpretText();
+                QCOMPARE(box->value(), 1.5);
+            }
+            p->close();
+            return;
+        }
+        QFAIL("no number field");
     }
     void faceGrooveInARing() {
         // A hole through the part, and a groove on the front with room for the insert.
