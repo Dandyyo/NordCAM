@@ -407,6 +407,35 @@ TEST(Post, FunctionsAndErrors) {
     EXPECT_FALSE(runPost("local s = 'x' while true do s = s .. s end", "t", j, r));
     EXPECT_FALSE(runPost("os.execute('true') return {}", "t", j, r));
 }
+// No rapid move goes through what is still there, also not with an edge that leans over the stock in front of the nose.
+TEST(Turning, RapidMovesKeepClearOfTheStock) {
+    const std::vector<Profile> steps{{line(0, 0, 0, 30), line(0, 30, -12, 30), line(-12, 30, -12, 44), line(-12, 44, -20, 36), line(-20, 36, -34, 36), line(-34, 36, -34, 60), line(-34, 60, -60, 60), line(-60, 60, -60, 0), line(-60, 0, 0, 0)}};
+    for (const double lead : {45.0, 75.0, 93.0, 107.5}) for (const bool reverse : {false, true}) for (const Approach a : {Approach::Outside, Approach::Face}) for (const double depth : {1.0, 4.0}) {
+        Job j;
+        Tool t; applyInsertCode(t, "DNMG 150608"); t.leadAngle = lead;
+        j.tools = {t};
+        j.work = makeWorkpiece(steps, cylinderStock(60, 70, 0, 2, 20));
+        Operation rough; rough.approach = a; rough.reverse = reverse; rough.depthOfCut = depth; rough.finishStock = 0.3; rough.undercuts = true; rough.limits.zEnd = -30;
+        Operation cut = rough; cut.process = Process::Contour; cut.finishStock = 0;
+        j.operations = {rough, cut};
+        for (const auto& r : calculate(j)) for (const auto& p : r.problems) EXPECT_TRUE(p.find("Rapid") == std::string::npos && p.find("finished part") == std::string::npos) << p << " " << lead << " " << reverse << " " << depth << " " << static_cast<int>(a);
+    }
+}
+// An arc of more than half a circle cannot be written with R, so it becomes several.
+TEST(Turning, LongArcsAreDivided) {
+    Job j;
+    j.tools = {Tool{}};
+    j.work = makeWorkpiece({}, cylinderStock(60, 70, 0, 2, 20));
+    Operation o; o.process = Process::Contour; o.onLine = true;
+    o.line = {{{-10, 20}, {-20, 10}, Point{-20, 20}, true}};
+    o.shape = {{{-10, 0}, {-10, 20}, {-20, 10}}};
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    int arcs = 0;
+    for (const Move& m : r[0].path.moves) arcs += m.kind == MoveKind::Arc;
+    EXPECT_EQ(arcs, 3);
+}
 // In inches every length and feed is divided by 25.4 and the speeds are in feet; the rest is the same program.
 TEST(Post, InchesAreTheSameProgram) {
     Job j;

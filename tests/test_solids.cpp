@@ -238,7 +238,7 @@ TEST(Lead, ContourUsesItsOwnEntryAndExit) {
     EXPECT_TRUE(r->warnings.empty());
     std::vector<Move> cut;
     for (const Move& m : r->moves) if (m.kind != MoveKind::Rapid) cut.push_back(m);
-    ASSERT_EQ(cut.size(), 4u); // line, arc, the cylinder, line
+    ASSERT_EQ(cut.size(), 5u); // line, arc, the cylinder, line, and out through the stock that is left there
     const auto centre = [&](const Move& m) { return m.to - t.tipOffset(); };
     EXPECT_EQ(cut[1].kind, MoveKind::Arc);
     EXPECT_NEAR(distance(centre(cut[1]), {0, 20.8}), 0, 0.003); // where the nose touches the corner

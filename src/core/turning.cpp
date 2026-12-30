@@ -118,10 +118,13 @@ public:
             forbidden_ = blocked(tool_, extra());
         }
         limitTip();
-        const Region window = rectangle({window_.uEnd, kFar, -kFar, kFar});
+        // Also what the insert reaches in front of its nose at the end of the cut: a shoulder there is higher than the rest.
+        double ahead = r_, below = r_;
+        for (const Point p : frame_.map(tool_.shape())) { ahead = std::max(ahead, -p.z); below = std::max(below, -p.x); }
+        const Region window = rectangle({window_.uEnd - ahead, kFar, -kFar, kFar});
         const auto sb = bounds(intersect(stock_, window));
         if (!sb) return std::unexpected("The stock is outside the machining limits.");
-        safe_ = {sb->zMax + op_.clearance + r_, sb->xMax + op_.clearance + r_};
+        safe_ = {sb->zMax + op_.clearance + ahead, sb->xMax + op_.clearance + below};
         if (op_.approach == Approach::Inside && sb->xMax > -tool_.noseRadius)
             return std::unexpected("Inside turning needs a hole. Drill the stock first.");
         if (op_.limits.zStart && op_.approach != Approach::Face && tool_.groove()) safe_.z = std::min(safe_.z, *op_.limits.zStart);
@@ -152,6 +155,10 @@ private:
     double r_{}, floor_{-kFar};
     double standOff_{0}; // how far a leaning edge stays from a shoulder
     bool cutting_{false};
+    Region left_;           // the stock after the moves that are counted
+    Polyline insert_;
+    std::size_t counted_{0};
+    Point last_{};
     Toolpath path_;
 
     // The end Z is where the tip of the insert stops; the window is for the nose centre, one radius above it.
@@ -246,10 +253,59 @@ private:
         at_ = to;
         cutting_ = true;
     }
-    void rapid(Point p) { add(MoveKind::Rapid, p, 0); }
+    // A rapid move stops before anything that is still there, also what only the side of the insert would meet, and the
+    // rest of the way is cut at the feed.
+    void rapid(Point p) {
+        if (!cutting_ || distance(at_, p) < 5e-5) return add(MoveKind::Rapid, p, 0);
+        settle();
+        if (!meets(at_, p)) return add(MoveKind::Rapid, p, 0);
+        double clear = 0, hit = 1;
+        while ((hit - clear) * distance(at_, p) > 0.05) { const double t = (clear + hit) / 2; (meets(at_, lerp(at_, p, t)) ? hit : clear) = t; }
+        const double stop = clear - op_.clearance / distance(at_, p);
+        if (stop > 0) add(MoveKind::Rapid, lerp(at_, p, stop), 0);
+        // Free again before the end, it goes on as a rapid move.
+        const Point from = at_;
+        double last = clear, free = 1;
+        if (!meets(p, p)) {
+            while ((free - last) * distance(from, p) > 0.05) { const double t = (last + free) / 2; (meets(lerp(from, p, t), p) ? last : free) = t; }
+            free += op_.clearance / distance(from, p);
+        }
+        if (free < 1) add(MoveKind::Feed, lerp(from, p, free), op_.feed);
+        add(free < 1 ? MoveKind::Rapid : MoveKind::Feed, p, free < 1 ? 0 : op_.feed);
+        const std::string text = "A part of the way in or out goes through stock, so it is cut at the feed.";
+        if (std::ranges::find(path_.notes, text) == path_.notes.end()) path_.notes.push_back(text);
+    }
+    // Takes away what the moves until now have cut.
+    void settle() {
+        if (counted_ == 0) { left_ = stock_; insert_ = convexHull(frame_.map(tool_.shape())); }
+        Region cut;
+        for (; counted_ < path_.moves.size(); ++counted_) {
+            const Move& m = path_.moves[counted_];
+            const Point to = frame_.map(m.to) - tip_;
+            if (counted_ > 0 && m.kind != MoveKind::Rapid) {
+                Polyline line{last_};
+                appendPoints(Segment{last_, to, m.center ? std::optional(frame_.map(*m.center) - tip_) : std::nullopt, frame_.mirrors() ? !m.ccw : m.ccw}, 0.005, line);
+                for (Polyline& piece : sweepAlong(line, insert_)) cut.push_back(std::move(piece));
+            }
+            last_ = to;
+        }
+        if (!cut.empty()) left_ = subtract(left_, unite(cut, {}));
+    }
+    [[nodiscard]] bool meets(Point a, Point b) const { // the skin of a cut that was just made does not count
+        const Region hit = intersect(left_, sweepAlong({a, b}, insert_));
+        return !hit.empty() && area(inflate(hit, -0.01)) > 0.004;
+    }
     void feed(Point p) { add(MoveKind::Feed, p, op_.feed); }
     void follow(const Profile& profile) {
-        for (const Segment& s : profile) add(s.center ? MoveKind::Arc : MoveKind::Feed, s.b, op_.feed, s.center, s.ccw);
+        for (const Segment& s : profile) {
+            // Half a circle and more cannot be written with a radius, so it is divided.
+            if (s.center) if (const Polyline line = toPolyline({s}, 0.01); line.size() > 4) {
+                double turn = 0;
+                for (std::size_t i = 1; i < line.size(); ++i) turn += 2 * std::asin(std::min(1.0, distance(line[i - 1], line[i]) / (2 * s.radius())));
+                if (turn > radians(170)) for (const std::size_t i : {line.size() / 3, line.size() * 2 / 3}) add(MoveKind::Arc, *s.center + (line[i] - *s.center) * (s.radius() / distance(line[i], *s.center)), op_.feed, s.center, s.ccw);
+            }
+            add(s.center ? MoveKind::Arc : MoveKind::Feed, s.b, op_.feed, s.center, s.ccw);
+        }
     }
     void retreat() {
         rapid({at_.z, std::max(at_.x, safe_.x)});
@@ -378,12 +434,17 @@ private:
         // Nose contact starts one radius above the stock surface.
         const int n = std::max(1, static_cast<int>(std::ceil(depth / op_.depthOfCut - 1e-9)));
         double previous = b.xMax;
+        const auto lean = leaning(tool_);
+        double reach = 0;
+        for (const Point p : frame_.map(tool_.shape())) reach = std::max(reach, -p.z - r_);
         for (int k = 1; k <= n; ++k) {
             const double v = b.xMax - depth * k / n;
             const auto spans = scan(cut, v + 1e-4);
             if (spans.empty()) continue;
             if (!pocket) {
-                const Point start{spans.back().second + op_.clearance, v};
+                // An edge that leans forward is in front of the nose higher up, so it starts further out.
+                const double ahead = lean ? std::min(reach, (b.xMax - v) * std::abs(lean->z) / lean->x) : 0.0;
+                const Point start{spans.back().second + op_.clearance + ahead, v};
                 const Point end{spans.front().first, v};
                 if (op_.reverse) {
                     backwards({spans.back().second + op_.pullOff, v}, end, previous + op_.pullOff, b.xMax + op_.clearance);
