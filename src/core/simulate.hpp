@@ -35,6 +35,8 @@ struct Simulation {
 // `from` and `to` choose the moves for playback; a fraction stops inside a move.
 Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path, const Region& part, const Region& stock,
                     const Threads& threads = {}, double from = 0, double to = 1e12);
+// The holder at one place against the stock as it is there.
+bool holderHits(const Tool& tool, Point tip, const Region& stock);
 Point positionAt(const Toolpath& path, double moves);
 double moveMinutes(const Operation& op, Point from, const Move& m);
 

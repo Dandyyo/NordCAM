@@ -2,6 +2,8 @@
 #include <QtGlobal>
 
 [[maybe_unused]] static const char* const texts[] = {
+    QT_TRANSLATE_NOOP("Core", "The tool holder hits the workpiece."),
+    QT_TRANSLATE_NOOP("Core", "The holder measures cannot be negative."),
     QT_TRANSLATE_NOOP("Core", "The thread does not touch the workpiece. Check the diameter."),
     QT_TRANSLATE_NOOP("Core", "The threading insert hits the workpiece beside the tooth."),
     QT_TRANSLATE_NOOP("Core", "The thread is deeper than the tooth of the insert."),

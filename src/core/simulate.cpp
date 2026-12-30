@@ -119,6 +119,33 @@ Point positionAt(const Toolpath& path, double moves) {
     return shortened(at, path.moves[n], moves - whole).to;
 }
 
+namespace {
+// Where the pieces of a holder pass through the stock. The stock is one half; the other is reached across the centre line.
+Region holderOverlap(const Region& pieces, const Polyline& line, const Region& stock) {
+    Region out;
+    for (const Polyline& piece : pieces)
+        for (const double side : {1.0, -1.0}) {
+            Polyline shape = piece, path = line;
+            for (Point& p : shape) p.x *= side;
+            for (Point& p : path) p.x *= side;
+            shape = convexHull(std::move(shape));
+            if (side < 0) {
+                double top = -1e9, reach = -1e9;
+                for (const Point p : path) top = std::max(top, p.x);
+                for (const Point p : shape) reach = std::max(reach, p.x);
+                if (top + reach <= 0) continue;
+            }
+            for (Polyline& p : intersect(stock, sweepAlong(path, shape))) out.push_back(std::move(p));
+        }
+    return out;
+}
+// Skin left by the discretisation is not a collision.
+bool solidHit(const Region& hit) { return !hit.empty() && area(inflate(unite(hit, {}), -0.01)) > 0.005; }
+} // namespace
+bool holderHits(const Tool& tool, Point tip, const Region& stock) {
+    return solidHit(holderOverlap(tool.holderShape(), {tip - tool.tipOffset()}, stock));
+}
+
 Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path, const Region& part, const Region& stockIn,
                     const Threads& threadsIn, double from, double to) {
     Simulation out;
@@ -126,12 +153,13 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
     out.threads = threadsIn;
     if (path.moves.empty()) return out;
     const Polyline shape = tool.shape(), body = tool.body();
+    const Region holder = to > 1e11 ? tool.holderShape() : Region{}; // playback has no use for the check
     const Point toCentre = tool.tipOffset() * -1.0;
     const Region safePart = part.empty() || tool.threading() ? Region{} : inflate(part, -0.004);
     const auto start = static_cast<std::size_t>(std::max(0.0, from));
     Point at = positionAt(path, from);
     Region gouge;
-    bool rapidHit = false, bodyHit = false, cutThread = false;
+    bool rapidHit = false, bodyHit = false, holderHit = false, cutThread = false;
     Region pending;
     const auto solid = [&]() -> const Region& { return out.threads.cuts.empty() ? out.stock : out.threads.solid; };
     const auto flush = [&] {
@@ -200,6 +228,15 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
         if (!body.empty() && moved && n > 0 && !bodyHit && area(inflate(intersect(solid(), sweepAlong(line, body)), -0.01)) > 0.005) {
             bodyHit = true;
             out.problems.emplace_back("The threading insert hits the workpiece beside the tooth.");
+        }
+        if (!holder.empty() && !holderHit) {
+            Region hit = holderOverlap(holder, line, solid());
+            // The holder comes after the insert, so what is cut in this move is gone.
+            if (!hit.empty() && !pending.empty()) hit = subtract(unite(hit, {}), unite(pending, {}));
+            if (solidHit(hit)) {
+                holderHit = true;
+                out.problems.emplace_back("The tool holder hits the workpiece.");
+            }
         }
         out.cuttingTime += moveMinutes(op, at, m);
         at = m.to;

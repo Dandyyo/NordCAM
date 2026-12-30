@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QTableWidget>
 #include <clocale>
 #include <QProcess>
@@ -566,6 +567,25 @@ private slots:
         w->commitForms();
         QCOMPARE(tool(50).kind, ToolKind::Drill);
         shot("verktoy_bor");
+        // The holder follows the tool until it is typed, and is saved with the part.
+        click("kind_0");
+        w->commitForms();
+        QCOMPARE(tool(50).holderWidth, 25.0);
+        QCOMPARE(tool(50).holderOffset, 19.5);
+        auto* shank = p->findChild<QDoubleSpinBox*>("shank");
+        shank->setValue(32);
+        click("shape_D");
+        w->commitForms();
+        QCOMPARE(tool(50).holderWidth, 32.0);
+        QVERIFY(p->findChild<QLabel*>("holderHint")->text().isEmpty());
+        shank->setValue(0);
+        w->commitForms();
+        QVERIFY(tool(50).holderShape().empty());
+        QVERIFY(!p->findChild<QLabel*>("holderHint")->text().isEmpty());
+        QTest::mouseClick(p->findChild<QPushButton*>("typicalHolder"), Qt::LeftButton);
+        w->commitForms();
+        QCOMPARE(tool(50).holderWidth, 25.0);
+        shot("verktoy_holder");
         // Everything survives a save.
         const Tool before = tool(20);
         const QString f = dir.filePath("verktoy.ncam");
@@ -649,6 +669,25 @@ private slots:
         for (int i = 0; i < 10; ++i) w->setPlayback(w->playbackLength() - (i % 2));
         qInfo("%lld ms per picture", t.elapsed() / 10);
         QVERIFY(t.elapsed() / 10 < 150);
+    }
+    void holderCollisionIsShown() {
+        draw({line(0, 65, -50, 65)});
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 65; s.setup.partLength = 50;
+            Operation o; o.process = Process::CutOff; o.tile = 1; o.feed = 0.1; o.limits.zEnd = -50;
+            for (int i = 0; i < static_cast<int>(s.tools.size()); ++i) if (s.tools[static_cast<std::size_t>(i)].kind == ToolKind::Groove) { o.toolId = i; s.tools[static_cast<std::size_t>(i)].bAxis = 90; s.tools[static_cast<std::size_t>(i)].fitHolder(); }
+            s.operations = {o};
+        });
+        w->waitForPaths();
+        const auto reported = [&] { return std::ranges::find(w->results()[0].problems, "The tool holder hits the workpiece.") != w->results()[0].problems.end(); };
+        QVERIFY(reported()); // the blade reaches 20 mm, and the bar needs 32.5
+        w->setPlayback(w->playbackLength() - 1);
+        shot("holder_kolliderer");
+        doc.edit("reach", [](State& s) { for (Tool& t : s.tools) if (t.kind == ToolKind::Groove) t.edgeLength = 35; });
+        w->waitForPaths();
+        QVERIFY(!reported());
+        w->setPlayback(w->playbackLength() - 1);
+        shot("holder_fri");
     }
     void coolantFromTheMachineDefinition() {
         const auto programText = [&] { const QString f = dir.filePath("kjoling.EIA"); if (!w->post(f)) return QString(); QFile r(f); return r.open(QIODevice::ReadOnly) ? QString::fromUtf8(r.readAll()).remove('\r') : QString(); };

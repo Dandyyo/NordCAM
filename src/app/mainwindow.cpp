@@ -840,6 +840,7 @@ void MainWindow::openTool(int tile) {
         applyInsertCode(t, "CNMG 120408");
         t.name = insertCode(t);
         t.bAxis = 0;
+        t.fitHolder();
         t.rotation = Rotation::Cw;
         t.number = 1;
         t.tile = tile;
@@ -1605,10 +1606,12 @@ void MainWindow::showPlayback() {
     Workpiece w;
     w.stock = shownStock_;
     viewer_->showStock(!world.cuts.empty() ? world.solid : shownSub_ ? w.flipped(length).stock : shownStock_, world.cuts, cut_->isChecked(), glass_->isChecked());
-    viewer_->showTool(tool, positionAt(r.path, n), shownSub_, length);
+    const Point tip = positionAt(r.path, n);
+    viewer_->showTool(tool, tip, shownSub_, length, holderHits(*tool, tip, shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid));
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
     for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
     for (const auto& p : r.path.notes) t += "   <span style='color:#d9a441'>" + coreText(p) + "</span>";
+    if (tool->holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";
     simText_->setText(t);
 }
 bool MainWindow::stockToModel() {

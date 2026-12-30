@@ -442,42 +442,50 @@ void Viewer::showStock(const Region& stock, const std::vector<ThreadCut>& thread
 void Viewer::hideStock() {
     if (!stock_.IsNull()) context_->Remove(stock_, false);
     if (!tool_.IsNull()) context_->Remove(tool_, false);
+    if (!holder_.IsNull()) context_->Remove(holder_, false);
     stock_.Nullify();
     tool_.Nullify();
+    holder_.Nullify();
     for (const auto& [uid, b] : bodies_) if (!context_->IsDisplayed(b.object)) { context_->Display(b.object, AIS_Shaded, 0, false); activate(b.object); }
     view_->Redraw();
 }
-void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length) {
-    if (!tool_.IsNull()) context_->Remove(tool_, false);
-    tool_.Nullify();
-    if (!tool) return;
-    // Plates, 5 mm thick, each drawn as a fan on both sides.
-    struct Corner { gp_Pnt p; gp_Dir n; };
-    std::vector<Corner> nodes;
-    std::vector<std::array<int, 3>> tris;
-    const double half = tool->kind == ToolKind::Drill ? 0.05 : 2.5;
-    for (Polyline shape : tool->outline()) {
-        for (Point& p : shape) {
-            p = p + tip - tool->tipOffset();
-            if (sub) p.z = -(p.z + length);
-        }
-        const int n = static_cast<int>(shape.size()), base = static_cast<int>(nodes.size());
-        if (n < 3) continue;
-        for (int side = 0; side < 2; ++side) for (const Point p : shape) nodes.push_back({gp_Pnt(p.x, side ? -2 * half : 0.0, p.z), gp_Dir(0, side ? -1 : 1, 0)});
-        for (int i = 1; i < n - 1; ++i) { tris.push_back({base + 1, base + i + 1, base + i + 2}); tris.push_back({base + n + 1, base + n + i + 1, base + n + i + 2}); }
-        for (int i = 0; i < n; ++i) { const int j = (i + 1) % n; tris.push_back({base + i + 1, base + j + 1, base + n + i + 1}); tris.push_back({base + j + 1, base + n + j + 1, base + n + i + 1}); }
+void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length, bool holderHit) {
+    for (auto* o : {&tool_, &holder_}) {
+        if (!o->IsNull()) context_->Remove(*o, false);
+        o->Nullify();
     }
-    if (!tris.empty()) {
+    if (!tool) return;
+    // Plates, each drawn as a fan on both sides. The top of the insert is in the lathe plane.
+    const auto plates = [&](const Region& shapes, double top, double thick, const Quantity_Color& colour) {
+        struct Corner { gp_Pnt p; gp_Dir n; };
+        std::vector<Corner> nodes;
+        std::vector<std::array<int, 3>> tris;
+        for (Polyline shape : shapes) {
+            for (Point& p : shape) {
+                p = p + tip - tool->tipOffset();
+                if (sub) p.z = -(p.z + length);
+            }
+            const int n = static_cast<int>(shape.size()), base = static_cast<int>(nodes.size());
+            if (n < 3) continue;
+            for (int side = 0; side < 2; ++side) for (const Point p : shape) nodes.push_back({gp_Pnt(p.x, side ? top - thick : top, p.z), gp_Dir(0, side ? -1 : 1, 0)});
+            for (int i = 1; i < n - 1; ++i) { tris.push_back({base + 1, base + i + 1, base + i + 2}); tris.push_back({base + n + 1, base + n + i + 1, base + n + i + 2}); }
+            for (int i = 0; i < n; ++i) { const int j = (i + 1) % n; tris.push_back({base + i + 1, base + j + 1, base + n + i + 1}); tris.push_back({base + j + 1, base + n + j + 1, base + n + i + 1}); }
+        }
+        Handle(Primitives) o;
+        if (tris.empty()) return o;
         Handle(Poly_Triangulation) m = new Poly_Triangulation(static_cast<int>(nodes.size()), static_cast<int>(tris.size()), false, true);
         for (std::size_t i = 0; i < nodes.size(); ++i) { m->SetNode(static_cast<int>(i) + 1, nodes[i].p); m->SetNormal(static_cast<int>(i) + 1, nodes[i].n); }
         for (std::size_t i = 0; i < tris.size(); ++i) m->SetTriangle(static_cast<int>(i) + 1, Poly_Triangle(tris[i][0], tris[i][1], tris[i][2]));
-        Handle(Primitives) o = new Primitives;
+        o = new Primitives;
         o->mesh = m;
-        o->meshColor = rgb(235, 185, 40);
+        o->meshColor = colour;
         o->SetZLayer(Graphic3d_ZLayerId_Top);
         context_->Display(o, 0, -1, false);
-        tool_ = o;
-    }
+        return o;
+    };
+    // The holder is thicker and a little lower than the insert, so that both can be seen.
+    holder_ = plates(tool->holderShape(), -0.5, 6.0, holderHit ? rgb(220, 60, 50) : rgb(120, 132, 146));
+    tool_ = plates(tool->outline(), 0.0, tool->kind == ToolKind::Drill ? 0.1 : 5.0, rgb(235, 185, 40));
     view_->Redraw();
 }
 

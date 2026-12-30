@@ -15,6 +15,7 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 5. Velg formen, og sett start- og sluttmarkør om bare en del av den skal kjøres.
 6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
 7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
+   Holderen vises sammen med skjæret og blir rød der den treffer emnet. Operasjonen blir også merket rød, og posten spør før den skriver programmet.
 8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.
 
 **Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
@@ -65,7 +66,8 @@ Windows bruker vcpkg og `--preset windows`. **Det er ikke prøvd ennå.**
 
 ## Begrensninger
 
-- Verktøyholdere kontrolleres ikke for kollisjon. Skjæret og bearbeidingen kontrolleres mot emne og ferdig del.
+- Holderen kontrolleres i dreieplanet mot emnet slik det er i øyeblikket, med målene i verktøydialogen. Målene som fylles inn av seg selv, er typiske standardmål; sjekk dem mot holderen. Verktøy uten mål kontrolleres ikke, og det står da i simuleringen.
+- Chuck, bakker, fresehode, motspindel og kjøringen til og fra verktøyskift kontrolleres ikke for kollisjon.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
 - Fresing er ikke laget ennå. Det er heller ikke tommer, flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.

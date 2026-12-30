@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -19,6 +20,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <memory>
+#include <tuple>
 
 using namespace nc;
 
@@ -67,11 +69,16 @@ char usualStyle(char shape) {
 void setStyle(Tool& t, char letter) {
     for (const HolderStyle& h : holderStyles()) if (h.letter == letter) { t.style = std::string(1, letter); t.leadAngle = leadAngleOf(h, t.tipAngle); }
 }
+bool typicalHolder(const Tool& t) {
+    Tool u = t;
+    u.fitHolder();
+    return u == t;
+}
 int family(const Tool& t) { return t.kind == ToolKind::Drill ? 3 : t.groove() ? 2 : t.threading() ? 1 : 0; }
 void setKind(Tool& t, ToolKind kind) {
     const int before = family(t);
     const std::string old = ownName(t);
-    const bool mine = t.name.empty() || t.name == old;
+    const bool mine = t.name.empty() || t.name == old, typical = typicalHolder(t);
     t.kind = kind;
     const int now = family(t);
     if (now != before) {
@@ -82,6 +89,7 @@ void setKind(Tool& t, ToolKind kind) {
         if (now == 2) { t.width = 3; t.noseRadius = 0.2; t.edgeLength = 20; }
         if (now == 3) { t.noseRadius = 0; t.edgeLength = 60; }
     } else if (now == 1 && t.toothHeight > 0) fitThreadInsert(t);
+    if (typical || (now != before && t.holderWidth > 0)) t.fitHolder(); // a shank is no use for another kind
     if (now != before || mine) if (const std::string n = ownName(t); !n.empty()) t.name = n;
 }
 
@@ -113,7 +121,13 @@ protected:
             else if (t.groove()) { p.drawRect(QRectF(at({-far, 0}), at({far, side * -far})).normalized()); p.drawRect(QRectF(at({-far, side * t.edgeLength * 0.55}), at({-t.noseRadius, side * -far})).normalized()); p.drawRect(QRectF(at({t.width - t.noseRadius, side * t.edgeLength * 0.55}), at({far, side * -far})).normalized()); }
             else if (t.threading()) p.drawRect(QRectF(at({-far, side * (t.toothHeight > 0 ? t.toothHeight * 0.8 : 1.0) - side * t.noseRadius}), at({far, side * -far})).normalized());
             else { p.drawRect(QRectF(at({-far, tip.x}), at({far, side * -far})).normalized()); p.drawRect(QRectF(at({-far, side * t.inscribed * 0.3}), at({tip.z, side * -far})).normalized()); }
-            if (holder) { // only a hint of the shank, behind the insert
+            if (const Region body = t.holderShape(); holder && !body.empty()) {
+                QPainterPath whole;
+                for (const Polyline& s : body) { QPolygonF poly; for (const Point q : s) poly << at(q); QPainterPath one; one.addPolygon(poly); one.closeSubpath(); whole = whole.united(one); }
+                p.setBrush(steel);
+                p.setPen(QPen(edge, 1.5));
+                p.drawPath(whole);
+            } else if (holder) { // only a hint of the shank, behind the insert
                 const Box s = *bounds(shapes);
                 const double zc = (s.zMin + s.zMax) / 2, xc = (s.xMin + s.xMax) / 2, w = std::max(s.zMax - s.zMin, s.xMax - s.xMin);
                 p.setBrush(steel);
@@ -338,6 +352,24 @@ Sheet<Tool> toolEditor(const Tool& first) {
     common->addRow(Text::tr("B axis, main spindle"), quick(b, {0, 45, 90}));
     common->addRow(Text::tr("Spindle direction"), turn);
     common->addRow(Text::tr("Holder"), holder);
+    auto* shank = number(0, 500), *shankOffset = number(-500, 500), *shankLength = number(0, 1000), *mount = number(0, 500);
+    shank->setObjectName("shank");
+    shankOffset->setObjectName("shankOffset");
+    shankLength->setObjectName("shankLength");
+    mount->setObjectName("mount");
+    shank->setToolTip(Text::tr("The width of the shank, or the diameter of a bar or chuck. 0 = not known, and then the holder is not checked."));
+    shankOffset->setToolTip(Text::tr("From the tip to the centre line of the holder, away from the work."));
+    shankLength->setToolTip(Text::tr("How far the holder reaches out of its mount. For drills, from the end of the drill."));
+    mount->setToolTip(Text::tr("The diameter of what the holder is mounted in, behind the reach. 0 = not known."));
+    auto* fit = new QPushButton(Text::tr("Typical"));
+    fit->setObjectName("typicalHolder");
+    fit->setToolTip(Text::tr("Fills in common standard measures for this tool. Check them against the holder you use."));
+    auto* holderHint = new QLabel;
+    holderHint->setObjectName("holderHint");
+    holderHint->setWordWrap(true);
+    common->addRow(Text::tr("Width and centre offset"), rowWidget({shank, shankOffset}));
+    common->addRow(Text::tr("Reach and mount diameter"), rowWidget({shankLength, mount}));
+    common->addRow(fit, holderHint);
     common->addRow(Text::tr("Tool material"), material);
     common->addRow(Text::tr("Comment"), comment);
 
@@ -345,7 +377,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     const auto typing = std::make_shared<bool>(false); // leave the code field alone while it is typed in
     const auto show = [=] {
         const Tool& t = *cur;
-        const QList<QObject*> fields{code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, diameter, point, length, name, kinds, shapes, styles};
+        const QList<QObject*> fields{code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount};
         std::vector<QSignalBlocker> quiet;
         for (QObject* o : fields) quiet.emplace_back(o);
         kinds->button(static_cast<int>(t.kind))->setChecked(true);
@@ -394,6 +426,9 @@ Sheet<Tool> toolEditor(const Tool& first) {
         round->setChecked(std::abs(t.noseRadius * 2 - t.width) < 1e-6);
         corner->setEnabled(!round->isChecked());
         diameter->setValue(t.diameter); point->setValue(t.pointAngle); length->setValue(t.edgeLength);
+        shank->setValue(t.holderWidth); shankOffset->setValue(t.holderOffset); shankLength->setValue(t.holderLength); mount->setValue(t.mountDiameter);
+        shankOffset->setEnabled(t.kind != ToolKind::Drill);
+        holderHint->setText(t.holderShape().empty() ? Text::tr("No measures: the holder is not checked.") : typicalHolder(t) ? Text::tr("Typical measures. Check them against your holder.") : QString());
         const std::string p = t.problem();
         const bool faceOnly = p.empty() && family(t) == 0 && t.insert != "R" && t.leadAngle + t.tipAngle > 180.5;
         problem->setStyleSheet(p.empty() ? "color:#d08a00" : "color:#e05a4e");
@@ -404,7 +439,10 @@ Sheet<Tool> toolEditor(const Tool& first) {
     const auto change = [=](const auto& what) {
         const bool mine = cur->name.empty() || cur->name == ownName(*cur) || insertShape(cur->insert) == nullptr;
         const std::string before = ownName(*cur);
+        const Tool old = *cur;
         what(*cur);
+        const bool typed = std::tie(cur->holderWidth, cur->holderOffset, cur->holderLength, cur->mountDiameter) != std::tie(old.holderWidth, old.holderOffset, old.holderLength, old.mountDiameter);
+        if (!typed && typicalHolder(old)) cur->fitHolder(); // it follows the tool until it is given by hand
         if (const std::string now = ownName(*cur); mine && !now.empty() && now != before) cur->name = now;
         show();
     };
@@ -421,6 +459,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
         if (family(t) == 0 && t.insert != "R" && t.leadAngle + t.tipAngle > 180.5) setStyle(t, usualStyle(t.insert[0]));
         else if (!t.style.empty()) setStyle(t, t.style[0]);
         t.name = ownName(t);
+        if (typicalHolder(*cur)) t.fitHolder();
         *cur = t;
         *typing = true;
         show();
@@ -487,11 +526,18 @@ Sheet<Tool> toolEditor(const Tool& first) {
     edit(diameter, [](Tool& t, double v) { t.diameter = v; });
     edit(point, [](Tool& t, double v) { t.pointAngle = v; });
     edit(length, [](Tool& t, double v) { t.edgeLength = v; });
+    edit(shank, [](Tool& t, double v) { t.holderWidth = v; });
+    edit(shankOffset, [](Tool& t, double v) { t.holderOffset = v; });
+    edit(shankLength, [](Tool& t, double v) { t.holderLength = v; });
+    edit(mount, [](Tool& t, double v) { t.mountDiameter = v; });
+    edit(b, [](Tool& t, double v) { t.bAxis = v; });
+    QObject::connect(fit, &QPushButton::clicked, w, [=] { change([](Tool& t) { t.fitHolder(); }); });
     QObject::connect(name, &QLineEdit::textEdited, w, [=](const QString& s) { cur->name = s.toStdString(); });
     show();
 
     const auto read = [=] {
         for (auto* box : pages->currentWidget()->findChildren<QDoubleSpinBox*>()) if (box->hasFocus()) box->interpretText();
+        for (auto* box : {shank, shankOffset, shankLength, mount, b}) if (box->hasFocus()) box->interpretText();
         Tool t = *cur;
         t.number = no->value(); t.suffix = suffix->value(); t.bAxis = b->value(); t.rotation = static_cast<Rotation>(turn->currentIndex());
         t.holder = holder->text().toStdString(); t.material = material->text().toStdString(); t.comment = comment->text().toStdString();
