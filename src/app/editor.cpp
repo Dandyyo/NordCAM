@@ -1,4 +1,5 @@
 #include "editor.hpp"
+#include "theme.hpp"
 #include <QAction>
 #include <QCloseEvent>
 #include <QCoreApplication>
@@ -29,17 +30,20 @@ class Highlighter : public QSyntaxHighlighter {
 public:
     Highlighter(QTextDocument* d, bool lua) : QSyntaxHighlighter(d) {
         const auto rule = [this](const char* re, QColor c, bool bold = false) { QTextCharFormat f; f.setForeground(c); if (bold) f.setFontWeight(QFont::Bold); rules_.append({QRegularExpression(re), f}); };
+        // Words, codes, numbers, comments and what is less important.
+        const bool dark = theme().dark;
+        const QColor word = dark ? "#6cb6ff" : "#0046aa", code = dark ? "#e58bd0" : "#a01e6e", number = dark ? "#f0b36a" : "#a05a00", comment = dark ? "#7fcf96" : "#007d3c", quiet = theme().dim;
         if (lua) {
-            rule(R"(\b(return|function|end|local|if|then|else|elseif|for|in|do|while|not|and|or|nil|true|false)\b)", QColor(0, 70, 170), true);
-            rule(R"(\{[^{}]*\})", QColor(160, 70, 0), true);
-            rule(R"("[^"]*")", QColor(0, 120, 60));
-            rule(R"(--.*$)", QColor(120, 120, 120));
+            rule(R"(\b(return|function|end|local|if|then|else|elseif|for|in|do|while|not|and|or|nil|true|false)\b)", word, true);
+            rule(R"(\{[^{}]*\})", code, true);
+            rule(R"("[^"]*")", comment);
+            rule(R"(--.*$)", quiet);
         } else {
-            rule(R"(G\d+(\.\d+)?)", QColor(0, 70, 170), true);
-            rule(R"(M\d+)", QColor(160, 30, 110), true);
-            rule(R"([TSF]\d*\.?\d+)", QColor(160, 90, 0));
-            rule(R"(^N\d+)", QColor(120, 120, 120));
-            rule(R"(\([^)]*\))", QColor(0, 125, 60));
+            rule(R"(G\d+(\.\d+)?)", word, true);
+            rule(R"(M\d+)", code, true);
+            rule(R"([TSF]\d*\.?\d+)", number);
+            rule(R"(^N\d+)", quiet);
+            rule(R"(\([^)]*\))", comment);
         }
     }
     void highlightBlock(const QString& text) override {
@@ -88,7 +92,7 @@ private:
 Editor::Editor(const QString& file, bool lua, QWidget* parent) : QMainWindow(parent), file_(file), text_(new NumberedEdit) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QFileInfo(file).fileName() + "[*]");
-    text_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    text_->setFont(codeFont());
     text_->setLineWrapMode(QPlainTextEdit::NoWrap);
     new Highlighter(text_->document(), lua);
     setCentralWidget(text_);

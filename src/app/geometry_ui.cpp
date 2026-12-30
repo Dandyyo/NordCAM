@@ -1,6 +1,7 @@
 #include "geometry_ui.hpp"
 #include "cad/solids.hpp"
 #include "icons.hpp"
+#include "theme.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -42,7 +43,7 @@ Point polar(Point c, double deg, double r) { return c + Point{r * std::cos(radia
 FormPalette::FormPalette(QWidget* owner) : Palette(QString(), owner) {
     setObjectName("palette");
     problem_ = new QLabel;
-    problem_->setStyleSheet("color:#b3261e");
+    setLook(problem_, "problem");
     problem_->setWordWrap(true);
     problem_->hide();
     place({450, 240});
@@ -157,7 +158,7 @@ GeometryUi::GeometryUi(Document& doc, Viewer* viewer, QWidget* owner) : QObject(
     form_ = new FormPalette(owner);
     expert_ = new ExpertPalette(doc, viewer, owner);
     main_->place({450, 96});
-    dims_->place({780, 170});
+    dims_->place({820, 190});
     ask_->place({700, 210});
     build();
     connect(form_, &FormPalette::finished, this, &GeometryUi::back);
@@ -316,7 +317,7 @@ void GeometryUi::openForm(const Form& f) {
 }
 void GeometryUi::sub(const QString& name, const QString& title, const std::vector<Tool>& tools) {
     auto* p = new Palette(title, owner_);
-    p->place({450, 170});
+    p->place({450, 196});
     auto* row = new QHBoxLayout;
     for (const Tool& t : tools) {
         auto* b = iconButton(uiIcon(t.name), t.label, t.balloon);
@@ -1041,7 +1042,7 @@ void ExpertPalette::pick(int r, int answer) { rows_[static_cast<std::size_t>(r)]
 void ExpertPalette::fill() {
     filling_ = true;
     const double k = doc_.state().vScale();
-    static const std::array<const char*, 6> icons{"line", "f_side", "f_fillet", "redo", "undo", "s_rectangle"};
+    static const std::array<const char*, 6> icons{"line", "f_side", "f_fillet", "arc_cw", "arc_ccw", "s_rectangle"};
     const int row = table_->currentRow(), column = table_->currentColumn();
     table_->setRowCount(static_cast<int>(rows_.size()));
     for (int r = 0; r < table_->rowCount(); ++r) {
@@ -1049,7 +1050,7 @@ void ExpertPalette::fill() {
         const auto put = [&](int c, const std::optional<double>& v, bool enabled) {
             auto* i = new QTableWidgetItem(v ? num(*v, 4) : QString());
             i->setFlags(enabled ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsSelectable);
-            if (!enabled) i->setBackground(QPalette().color(QPalette::AlternateBase).darker(QPalette().color(QPalette::Window).lightness() < 128 ? 60 : 112));
+            if (!enabled) i->setBackground(theme().window);
             table_->setItem(r, c, i);
         };
         const bool line = e.type == RowType::Line, arc = e.type == RowType::Cw || e.type == RowType::Ccw;
@@ -1125,7 +1126,7 @@ void ExpertPalette::solve() {
     filling_ = true;
     for (int i = 0; i < table_->rowCount(); ++i) {
         const auto st = r.status[static_cast<std::size_t>(i)];
-        table_->item(i, cRef)->setBackground(st == RowStatus::Done ? QColor("#ffe14d") : st == RowStatus::Floating ? QColor("#9fd0f5") : QColor("#3c4650"));
+        table_->item(i, cRef)->setBackground(st == RowStatus::Done ? QColor("#7fd49a") : st == RowStatus::Floating ? QColor("#9fd0f5") : QColor("#3c4650"));
         table_->item(i, cRef)->setForeground(st == RowStatus::Incomplete ? Qt::white : Qt::black);
     }
     filling_ = false;

@@ -1,0 +1,109 @@
+/* The look of the program. Words with @ are colours from src/app/theme.cpp;
+   @theme becomes "dark" or "light". Looks are set with setLook() in the code. */
+QMainWindow, QSplitter { background: @window; }
+QDialog, QMessageBox { background: @panel; }
+QToolTip { background: @raised; color: @text; border: 1px solid @line; padding: 5px; }
+
+QLabel[look="heading"] { font-weight: 600; }
+QLabel[look="dim"] { color: @dim; }
+QLabel[look="problem"] { color: @error; }
+QLabel[look="warning"] { color: @warn; }
+QLabel[look="note"] { background: @field; color: @text; border: 1px solid @line; border-radius: 6px; padding: 8px; }
+
+QMenuBar { background: @window; padding: 2px 4px; }
+QMenuBar::item { background: transparent; padding: 4px 9px; border-radius: 5px; }
+QMenuBar::item:selected { background: @hover; }
+QMenu { background: @raised; border: 1px solid @line; padding: 5px; }
+QMenu::item { padding: 5px 26px 5px 10px; border-radius: 5px; }
+QMenu::item:selected { background: @accent; color: white; }
+QMenu::item:disabled { color: @dim; background: transparent; }
+QMenu::separator { height: 1px; background: @line; margin: 5px 8px; }
+QMenu::icon { padding-left: 6px; }
+QMenu::right-arrow { image: url(:/icons/chevron-right-@theme.svg); width: 14px; height: 14px; }
+
+QToolBar { background: @window; border: none; border-bottom: 1px solid @line; padding: 2px 6px; spacing: 2px; }
+QToolBar::separator { background: @line; width: 1px; margin: 8px 6px; }
+QToolBar QToolButton { padding: 3px 7px; }
+QStatusBar { background: @window; border-top: 1px solid @line; }
+QStatusBar::item { border: none; }
+
+QToolButton { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px; }
+QToolButton[autoRaise="false"] { background: @raised; border-color: @line; padding: 3px 6px; }
+QToolButton:hover { background: @hover; }
+QToolButton:pressed { background: @line; }
+QToolButton:checked { background: @soft; border-color: @accent; }
+QToolButton:disabled { color: @dim; }
+QToolButton[popupMode="1"] { padding-right: 20px; }
+QToolButton::menu-button { border: none; width: 16px; }
+QToolButton::menu-arrow { image: url(:/icons/chevron-down-@theme.svg); width: 12px; height: 12px; }
+QToolButton::menu-indicator { image: none; }
+
+QPushButton { background: @raised; border: 1px solid @line; border-radius: 6px; padding: 4px 12px; }
+QPushButton:hover { background: @hover; }
+QPushButton:pressed { background: @line; }
+QPushButton:focus, QPushButton:default { border-color: @accent; }
+QPushButton:checked { background: @soft; border-color: @accent; }
+QPushButton:disabled { color: @dim; background: transparent; }
+QPushButton[look="go"], QPushButton[look="again"] { color: white; font-weight: 600; border: none; padding: 5px 6px; }
+QPushButton[look="go"] { background: @go; }
+QPushButton[look="again"] { background: #b86a10; }
+QPushButton[look="go"]:hover { background: #30a058; }
+QPushButton[look="again"]:hover { background: #d07c1a; }
+QPushButton[look="quiet"] { font-weight: 600; padding: 4px 5px; }
+QPushButton[look="go"]:disabled, QPushButton[look="again"]:disabled { background: @raised; color: @dim; }
+
+QLineEdit, QComboBox, QPlainTextEdit, QTextEdit { background: @field; border: 1px solid @line; border-radius: 5px; selection-background-color: @accent; selection-color: white; }
+QLineEdit, QComboBox { padding: 3px 6px; }
+/* Number boxes are drawn in theme.cpp: Qt hides the text of a box without buttons when it gets rules here. */
+
+QLineEdit:hover, QComboBox:hover { border-color: @dim; }
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: @accent; }
+QLineEdit:disabled, QComboBox:disabled { background: transparent; color: @dim; }
+QAbstractItemView QLineEdit, QAbstractItemView QComboBox { border-radius: 0; padding: 0 3px; }
+QComboBox::drop-down { border: none; width: 20px; }
+QComboBox::down-arrow { image: url(:/icons/chevron-down-@theme.svg); width: 14px; height: 14px; }
+QComboBox QAbstractItemView { background: @raised; border: 1px solid @line; selection-background-color: @accent; }
+QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:hover, QAbstractSpinBox QLineEdit:focus, QAbstractSpinBox QLineEdit:disabled { border: none; padding: 0; background: transparent; }
+
+QCheckBox, QRadioButton { spacing: 7px; }
+QCheckBox::indicator, QRadioButton::indicator { width: 14px; height: 14px; border: 1px solid @dim; background: @field; }
+QCheckBox::indicator { border-radius: 4px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: @accent; }
+QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(:/icons/check-white.svg); }
+QRadioButton::indicator:checked { background: @accent; border: 4px solid @field; width: 8px; height: 8px; }
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { border-color: @line; background: transparent; }
+
+QTabWidget::pane { border: 1px solid @line; border-radius: 6px; top: -1px; }
+QTabBar::tab { color: @dim; padding: 6px 12px; border: none; border-bottom: 2px solid transparent; }
+QTabBar::tab:hover { color: @text; }
+QTabBar::tab:selected { color: @text; border-bottom-color: @accent; }
+QGroupBox { border: 1px solid @line; border-radius: 6px; margin-top: 9px; padding-top: 6px; }
+QGroupBox::title { subcontrol-origin: margin; left: 9px; padding: 0 4px; color: @dim; }
+
+QTreeView, QTableView, QListView { background: @field; border: 1px solid @line; border-radius: 6px; gridline-color: @line; outline: none; }
+QTreeView::item, QListView::item { padding: 2px; }
+QTreeView::item:hover, QListView::item:hover { background: @hover; }
+QTreeView::item:selected, QListView::item:selected, QTableView::item:selected { background: @soft; color: @text; }
+QHeaderView { background: transparent; }
+QHeaderView::section { background: @raised; color: @dim; border: none; border-right: 1px solid @line; border-bottom: 1px solid @line; padding: 4px 6px; }
+QTableCornerButton::section { background: @raised; border: none; }
+
+QScrollArea { background: transparent; border: none; }
+QScrollBar { background: transparent; border: none; }
+QScrollBar:vertical { width: 10px; }
+QScrollBar:horizontal { height: 10px; }
+QScrollBar::handle { background: @line; border-radius: 3px; margin: 2px; }
+QScrollBar::handle:hover { background: @dim; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+QSlider { min-height: 20px; }
+QSlider::groove:horizontal { height: 4px; background: @line; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
+QSlider::handle:horizontal { background: @text; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
+QSlider::handle:horizontal:hover { background: @accent; }
+QSplitter::handle { background: @window; }
+QSplitter::handle:hover { background: @accent; }

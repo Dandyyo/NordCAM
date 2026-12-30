@@ -1,5 +1,6 @@
 // Chucks and jaws in the document: the form for both spindles, with a picture of how the work is held.
 #include "dialogs.hpp"
+#include "theme.hpp"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -58,7 +59,7 @@ public:
             draw(h.jaws.front(), 1);
             if (h.jaws.size() > 1) draw(*std::ranges::min_element(h.jaws, {}, [&](const HeldJaw& j) { return std::abs(std::abs(std::remainder(j.angle - h.jaws.front().angle, 360.0)) - 180); }), -1);
         }
-        p.setPen(QPen(QColor("#c0392b"), 1.5));
+        p.setPen(QPen(theme().error, 1.5));
         const double z0 = left - back * k;
         if (z0 > 0 && z0 < width()) { p.drawLine(QPointF(z0, 4), QPointF(z0, half - 4)); p.drawText(QPointF(std::min(z0 + 3, width() - 20.0), 14), "Z0"); }
         // End view, from the side of the tool. The angles go from X+, which is up.

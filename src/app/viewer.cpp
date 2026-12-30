@@ -1,4 +1,5 @@
 #include "viewer.hpp"
+#include "theme.hpp"
 #include <AIS_Trihedron.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Aspect_DisplayConnection.hxx>
@@ -8,6 +9,7 @@
 #include <Graphic3d_ArrayOfTriangles.hxx>
 #include <OpenGl_GraphicDriver.hxx>
 #include <PrsMgr_PresentationManager.hxx>
+#include <Prs3d_DatumAspect.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <Prs3d_PointAspect.hxx>
 #include <Prs3d_ShadingAspect.hxx>
@@ -117,7 +119,7 @@ void Viewer::init() {
 #endif
     view_->SetWindow(window);
     if (!window->IsMapped()) window->Map();
-    view_->SetBgGradientColors(rgb(20, 48, 88), rgb(44, 92, 140), Aspect_GFM_VER);
+    setSky();
     view_->ChangeRenderingParams().NbMsaaSamples = 4;
     view_->ChangeRenderingParams().RenderResolutionScale = 1.0f;
     context_ = new AIS_InteractiveContext(viewer_);
@@ -131,12 +133,20 @@ void Viewer::init() {
     cube->SetSize(46);
     cube->SetFixedAnimationLoop(false);
     cube->SetDrawAxes(true);
+    cube->SetBoxColor(rgb(178, 188, 198));
+    cube->SetTextColor(rgb(24, 30, 36));
+    if (!cube->Attributes()->HasOwnDatumAspect()) cube->Attributes()->SetDatumAspect(new Prs3d_DatumAspect());
+    for (const auto part : {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) cube->Attributes()->DatumAspect()->TextAspect(part)->SetColor(rgb(225, 232, 238));
     cube->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_TriedronPers, Aspect_TOTP_RIGHT_UPPER, Graphic3d_Vec2i(80, 80)));
     context_->Display(cube, false);
     band_ = new AIS_RubberBand(rgb(255, 255, 255), Aspect_TOL_DASH, 1.0);
     setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
 }
 
+void Viewer::setSky() {
+    const auto c = [](const QColor& q) { return rgb(q.red(), q.green(), q.blue()); };
+    view_->SetBgGradientColors(c(theme().sky), c(theme().ground), Aspect_GFM_VER);
+}
 QPoint Viewer::pixel(const gp_Pnt& p) const { int x = 0, y = 0; view_->Convert(p.X(), p.Y(), p.Z(), x, y); return {x, y}; }
 QPoint Viewer::onScreen(const gp_Pnt& p) const { const QPoint q = pixel(p); const double r = devicePixelRatioF(); return {qRound(q.x() / r), qRound(q.y() / r)}; }
 QPoint Viewer::pixel(QPointF p) const { const double r = devicePixelRatioF(); return {qRound(p.x() * r), qRound(p.y() * r)}; }
@@ -294,7 +304,7 @@ void Viewer::showDimension(const Dimension& d, const Measure& m, const cad::Plan
     const Object t = label(m.text, p.at(d.at), c, 18);
     // On a patch of background, so that the line does not run through the number.
     Handle(AIS_TextLabel)::DownCast(t)->SetDisplayType(Aspect_TODT_SUBTITLE);
-    Handle(AIS_TextLabel)::DownCast(t)->SetColorSubTitle(onWhite_ ? rgb(255, 255, 255) : rgb(32, 70, 114));
+    Handle(AIS_TextLabel)::DownCast(t)->SetColorSubTitle(onWhite_ ? rgb(255, 255, 255) : rgb(theme().sky.red(), theme().sky.green(), theme().sky.blue()));
     Handle(AIS_TextLabel)::DownCast(t)->SetHJustification(Graphic3d_HTA_CENTER);
     Handle(AIS_TextLabel)::DownCast(t)->SetVJustification(Graphic3d_VTA_CENTER);
     context_->Redisplay(t, false);
@@ -734,7 +744,7 @@ bool Viewer::saveImage(const QString& file, bool onWhite) {
     if (onWhite) { view_->SetBgGradientColors(rgb(255, 255, 255), rgb(255, 255, 255), Aspect_GFM_NONE); view_->SetBackgroundColor(rgb(255, 255, 255)); }
     view_->Redraw();
     const bool ok = view_->Dump(file.toUtf8().constData());
-    if (onWhite) { view_->SetBgGradientColors(rgb(20, 48, 88), rgb(44, 92, 140), Aspect_GFM_VER); onWhite_ = false; colourDimensions(); view_->Redraw(); }
+    if (onWhite) { setSky(); onWhite_ = false; colourDimensions(); view_->Redraw(); }
     return ok;
 }
 

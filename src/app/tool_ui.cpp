@@ -1,6 +1,7 @@
 // The tool dialog: pick the kind, the insert and the holder from the standard geometries.
 #include "dialogs.hpp"
 #include "icons.hpp"
+#include "theme.hpp"
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -101,7 +102,9 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.fillRect(rect(), QColor(27, 58, 97));
+        p.setPen(Qt::NoPen);
+        p.setBrush(theme().sky);
+        p.drawRoundedRect(rect(), 8, 8);
         const Tool& t = *tool_;
         if (!t.problem().empty()) return;
         const QRectF area = QRectF(rect()).adjusted(14, 14, -14, -34);
@@ -440,7 +443,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
         holderHint->setText(t.holderShape().empty() ? Text::tr("No measures: the holder is not checked.") : typicalHolder(t) ? Text::tr("Typical measures. Check them against your holder.") : QString());
         const std::string p = t.problem();
         const bool faceOnly = p.empty() && family(t) == 0 && t.insert != "R" && t.leadAngle + t.tipAngle > 180.5;
-        problem->setStyleSheet(p.empty() ? "color:#d08a00" : "color:#e05a4e");
+        setLook(problem, p.empty() ? "warning" : "problem");
         problem->setText(!p.empty() ? coreText(p) : faceOnly ? Text::tr("The front edge leans below the axis with this insert and holder. The tool is only for facing.") : QString());
         preview->update();
     };

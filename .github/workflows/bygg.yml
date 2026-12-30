@@ -1,0 +1,50 @@
+# Builds and tests every pull request on Linux and Windows. The private parts are not on GitHub, so their test is skipped.
+name: Bygg og test
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bygg-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri
+      - run: tools/oppsett.sh
+      - name: Build
+        run: source ~/.nordcam-miljo/aktiver && cmake --preset release && cmake --build --preset release
+      - name: Tests of the core and the models
+        run: source ~/.nordcam-miljo/aktiver && ctest --test-dir build/release -j4 -E '^App$' --output-on-failure
+      - name: Window tests
+        run: source ~/.nordcam-miljo/aktiver && tools/vindustest.sh -j 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: bilder, path: build/bilder, retention-days: 7, if-no-files-found: ignore}
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run: {shell: 'bash -el {0}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: mamba-org/setup-micromamba@v2
+        with: {environment-file: tools/miljo.yml, cache-environment: true}
+      - name: Clipper2
+        run: |
+          curl -fsSL https://github.com/AngusJohnson/Clipper2/archive/refs/tags/Clipper2_2.0.1.tar.gz | tar xz
+          cmake -G Ninja -S Clipper2-Clipper2_2.0.1/CPP -B clipper -DCMAKE_BUILD_TYPE=Release -DCLIPPER2_TESTS=OFF -DCLIPPER2_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$CONDA_PREFIX/Library")"
+          cmake --build clipper --target install
+      - name: Build
+        run: |
+          cmake -G Ninja -B build/windows -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH="$(cygpath -m "$CONDA_PREFIX/Library")"
+          cmake --build build/windows
+      - name: Tests of the core and the models
+        run: ctest --test-dir build/windows -j4 -E '^App$' --output-on-failure

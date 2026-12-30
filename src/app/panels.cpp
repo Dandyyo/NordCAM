@@ -1,4 +1,5 @@
 #include "panels.hpp"
+#include "theme.hpp"
 #include "cad/solids.hpp"
 #include "icons.hpp"
 #include <BRep_Tool.hxx>
@@ -57,7 +58,7 @@ const QString kEye = QStringLiteral("👁");
 
 // ---- Workgroups ---------------------------------------------------------------
 GroupPanel::GroupPanel(Document& doc, GeometryUi* geometry, QWidget* owner) : Palette(tr("Workgroups"), owner, true), doc_(doc), geometry_(geometry) {
-    place({172, 96});
+    place({188, 96});
     list_ = list({tr("No."), "", tr("Comment"), tr("Type")}, {48, 28, 0, 60});
     body()->addWidget(list_);
     connect(list_, &QTreeWidget::customContextMenuRequested, this, [this](QPoint p) { menu(list_->viewport()->mapToGlobal(p)); });
@@ -107,8 +108,8 @@ void GroupPanel::refresh() {
         i->setData(0, kNumber, g.number);
         const auto n = std::ranges::count_if(s.sketch.items, [&](const Element& e) { return e.group == g.number; });
         i->setToolTip(2, tr("%1 elements").arg(n));
-        if (g.number == s.activeGroup) for (int c = 0; c < 4; ++c) { i->setBackground(c, QColor("#2f7dc4")); i->setForeground(c, Qt::white); }
-        else if (!g.visible) for (int c = 0; c < 4; ++c) i->setForeground(c, QColor("#8a97a3"));
+        if (g.number == s.activeGroup) for (int c = 0; c < 4; ++c) { i->setBackground(c, theme().accent); i->setForeground(c, Qt::white); }
+        else if (!g.visible) for (int c = 0; c < 4; ++c) i->setForeground(c, theme().dim);
         if (std::ranges::find(keep, g.number) != keep.end()) i->setSelected(true);
     }
     action(list_, tr("New workgroup"), -2);
@@ -352,11 +353,11 @@ void GroupPanel::run(const QString& c) {
 
 // ---- Coordinate systems ---------------------------------------------------------
 CsPanel::CsPanel(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget* owner) : Palette(tr("Coordinate systems"), owner, true), doc_(doc), viewer_(viewer), geometry_(geometry) {
-    place({172, 330});
+    place({188, 350});
     list_ = list({tr("No."), tr("Name"), tr("Spindle"), tr("Offset")}, {36, 0, 62, 72});
     body()->addWidget(list_);
     tools_ = new Palette(tr("Coordinate system"), owner);
-    tools_->place({172, 575});
+    tools_->place({188, 600});
     auto* row = new QHBoxLayout;
     const std::vector<std::array<QString, 3>> buttons{
         {"cs_xz", tr("Lathe plane ZX"), tr("Sets the current coordinate system to the lathe plane.")}, {"cs_xy", tr("End face XY"), tr("Sets the current coordinate system to the front face.")}, {"cs_yz", tr("From the side ZY"), tr("Sets the current coordinate system to the plane seen from above.")},
@@ -400,7 +401,7 @@ void CsPanel::refresh() {
         const QStringList text{QString::number(k + 1), name, p.second ? tr("Sub") : tr("Main"), p.second ? "G55" : "G54"};
         auto* i = p.category.isEmpty() ? new QTreeWidgetItem(list_, text) : new QTreeWidgetItem(parents[p.category], text);
         i->setData(0, kNumber, k);
-        if (k == s.activePlane) for (int c = 0; c < 4; ++c) { i->setBackground(c, QColor("#2f7dc4")); i->setForeground(c, Qt::white); }
+        if (k == s.activePlane) for (int c = 0; c < 4; ++c) { i->setBackground(c, theme().accent); i->setForeground(c, Qt::white); }
     }
     action(list_, tr("New CS"), -2);
     action(list_, tr("New category"), -3);
@@ -524,7 +525,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
     advanced_ = new Palette(tr("Advanced"), owner);
     sheets_ = new Palette(tr("Sheets"), owner);
     main_->place({560, 96});
-    for (auto* p : {create_, advanced_, sheets_}) { p->place({560, 166}); connect(p, &Palette::escaped, p, &QWidget::close); }
+    for (auto* p : {create_, advanced_, sheets_}) { p->place({560, 196}); connect(p, &Palette::escaped, p, &QWidget::close); }
     connect(main_, &Palette::closed, this, [this] { for (auto* p : {create_, advanced_, sheets_}) p->close(); });
     const auto open = [this](Palette* p) { for (auto* o : {create_, advanced_, sheets_}) if (o != p) o->close(); p->open(); };
     const auto form = [this](Form f) { f.stays = false; geometry_->openForm(f); };

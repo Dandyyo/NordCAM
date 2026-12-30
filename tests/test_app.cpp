@@ -2,6 +2,7 @@
 // Needs a display; run it with xvfb-run to keep it off the desktop.
 #include "editor.hpp"
 #include "mainwindow.hpp"
+#include "theme.hpp"
 #include "core/turning.hpp"
 #include <QTreeWidget>
 #include <QJsonArray>
@@ -28,6 +29,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QToolBar>
+#include <QToolButton>
 #include <QTranslator>
 
 using namespace nc;
@@ -95,7 +98,7 @@ private slots:
         QLocale::setDefault(QLocale::c());
         QVERIFY(nb.load(NORDCAM_QM));
         qApp->installTranslator(&nb);
-        QApplication::setStyle("Fusion");
+        applyTheme(*qApp, qEnvironmentVariable("NORDCAM_THEME", "dark"));
         w = std::make_unique<MainWindow>(doc);
         w->show();
         QVERIFY(QTest::qWaitForWindowExposed(w.get()));
@@ -1328,6 +1331,40 @@ private slots:
         QVERIFY(distance(s[0].back().b, {-40, 20}) < 1e-6 || distance(s[0].front().a, {-40, 20}) < 1e-6);
     }
 
+    void coloursIconsAndPlaces() {
+        QVERIFY(QFile::exists(":/theme.qss"));
+        QCOMPARE(QApplication::font().family(), QString("Inter"));
+        // Every button in the command bar has a picture.
+        for (const QAction* a : w->findChild<QToolBar*>()->actions()) {
+            if (a->isSeparator()) continue;
+            const QImage i = a->icon().pixmap(26, 26).toImage();
+            bool ink = false;
+            for (int y = 0; y < i.height() && !ink; ++y) for (int x = 0; x < i.width() && !ink; ++x) ink = i.pixelColor(x, y).alpha() > 0;
+            QVERIFY2(ink, qPrintable(a->text()));
+        }
+        const QString before = theme().dark ? "dark" : "light";
+        applyTheme(*qApp, theme().dark ? "light" : "dark");
+        QVERIFY(QApplication::palette().color(QPalette::Window) == theme().panel);
+        applyTheme(*qApp, before);
+        // The button over the tool list uses the first free place.
+        w->findChild<QToolButton*>("addTool")->click();
+        QVERIFY(w->toolPalette()->isVisible());
+        QVERIFY(std::ranges::any_of(doc.state().tools, [](const Tool& t) { return t.tile == 2; }));
+        // A palette that is moved opens there the next time.
+        Palette* p = w->toolPalette();
+        const QPoint was = p->pos(), by(35, 20);
+        QTest::mousePress(p, Qt::LeftButton, {}, {40, 12});
+        QMouseEvent move(QEvent::MouseMove, QPointF(40, 12) + by, p->mapToGlobal(QPointF(40, 12) + by), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(p, &move);
+        QTest::mouseRelease(p, Qt::LeftButton, {}, {40, 12});
+        QCOMPARE(p->pos(), was + by);
+        const QString key = "palettes/" + nb.translate("MainWindow", "Tool");
+        QCOMPARE(QSettings().value(key).toPoint(), p->pos() - w->mapToGlobal(QPoint()));
+        QSettings().remove(key);
+        p->place({188, 96});
+        p->move(was);
+        p->close();
+    }
     void olderFilesOpen() {
         QFile f(dir.filePath("v1.ncam"));
         QVERIFY(f.open(QIODevice::WriteOnly));
