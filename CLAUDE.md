@@ -18,6 +18,7 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Arbeidsmåten
 - `posts/` – postprosessorene.
 - `resources/` – temaet, ikonene og skriftene som bygges inn i programmet.
 - `tools/` – skript for oppsett og vindustester.
+- `docs/brukerveiledning.md` – hvordan programmet brukes, på norsk. Oppdater den når noe virker annerledes. `README.md` er oversikten, på engelsk.
 - `docs/grensesnitt.md` – farger, ikoner og utseende. Les den før vinduet endres.
 - `docs/postprosessor.md` – alle funksjoner, verdier og koder i posten. Oppdater den i samme endring som posten; en test sier fra når noe mangler.
 - `docs/cam-forskningsrapport.md` – forskningen bak valgene.
