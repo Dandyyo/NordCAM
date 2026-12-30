@@ -760,7 +760,10 @@ void Viewer::detect(QPoint p) {
     context_->MoveTo(p.x(), p.y(), view_, false);
     if (mode_ == PickMode::Edges || mode_ == PickMode::Points) return;
     int first = -1, i = 0;
-    for (context_->InitDetected(); context_->MoreDetected() && first < 0; context_->NextDetected(), ++i) if (geoIndex_.contains(context_->DetectedCurrentObject().get())) first = i;
+    for (context_->InitDetected(); context_->MoreDetected() && first < 0; context_->NextDetected(), ++i) {
+        const Handle(SelectMgr_EntityOwner) owner = context_->DetectedCurrentOwner();
+        if (const Handle(AIS_InteractiveObject) o = owner.IsNull() ? nullptr : Handle(AIS_InteractiveObject)::DownCast(owner->Selectable()); geoIndex_.contains(o.get())) first = i;
+    }
     for (; first > 0; --first) context_->HilightNextDetected(view_, false);
 }
 void Viewer::mousePressEvent(QMouseEvent* e) {
