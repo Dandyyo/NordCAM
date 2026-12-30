@@ -1,5 +1,7 @@
 -- Mazak Integrex i-450H S, EIA/ISO.
 --
+-- Every value and block is explained in docs/postprosessor.md. Update it together with this file.
+--
 -- HOW TO EDIT
 --   Text between [[ ]] is written to the program as it stands.
 --   {name}       a value           {tool:3}   padded with zeros: 007
@@ -18,24 +20,31 @@ return {
 
   -- 1 = main spindle, 2 = second spindle
   spindles = {
-    { label = "MAIN SPINDLE", select = "M901", wcs = "G54", turning = "M202", cw = "M203", ccw = "M204", stop = "M205", r = "R1" },
-    { label = "2ND SPINDLE",  select = "M902", wcs = "G55", turning = "M302", cw = "M303", ccw = "M304", stop = "M305", r = "R2" },
+    { label = "MAIN SPINDLE", select = "M901", wcs = "G54", turning = "M202", cw = "M203", ccw = "M204", stop = "M205", r = "R1",
+      open = "M206", close = "M207" },
+    { label = "2ND SPINDLE",  select = "M902", wcs = "G55", turning = "M302", cw = "M303", ccw = "M304", stop = "M305", r = "R2",
+      open = "M306", close = "M307" },
   },
+
+  -- The normal home position, in machine coordinates. The document can give another X and Z.
+  home = { x = 0, z = 0 },
 
   titles = {
     rough = "TURN ROUGH", contour = "TURN CONTOUR", groove = "TURN GROOVE",
     thread = "TURN THREAD", drill = "TURN HOLES", cutoff = "TURN CUT OFF",
+    transfer = "TRANSFER",
   },
 
   program_start = [[
 O{number}( {title} )
 {?part_comment}{part_comment}
+{?setup}{setup}
 G21G90G40G80G49
 G69G18
 ( OUTPUT IN ABSOLUTE MILLIMETERS )
 G90G40G80G21G18
-G0G53X0.Y0.
-G53Z0.
+G0G53X{home.x}Y0.
+G53Z{home.z}
 ]],
 
   tool_change = [[
@@ -82,9 +91,45 @@ M250
   tool_end = [[
 G97
 {?stop_spindle}{spindle.stop}
-{G0}G53X0.Y0.
-G53Z0.
+{G0}G53X{home.x}Y0.
+G53Z{home.z}
 {coolant_off}
+M1
+]],
+
+  -- Moves the part to the other spindle, both standing still. The order is the one in the manual (13-174 and 18-4),
+  -- with the two spindles swapped for the way back. The tool goes all the way home first.
+  --   M540/M541 transfer mode on/off    M508/M509 pressing on/off    #3030 thrust in percent
+  transfer = [[
+
+( OPERATION {index}: {title} )
+{?comment}( {comment} )
+( {from.label} TO {to.label} )
+G90G94G97G40G80
+G0G53X{home.normal_x}Y0.
+G53Z{home.normal_z}
+M902
+M302
+{?transfer.orient}M200
+{?transfer.orient}G0C{transfer.c1}
+{?transfer.orient}M300
+{?transfer.orient}G110C2
+{?transfer.orient}G0C{transfer.c2}
+{?transfer.orient}G111
+{to.open}
+M540
+G0G53W{transfer.w}
+{?transfer.thrust}#3030={transfer.thrust}
+M508
+G91G31W-{transfer.press}F{transfer.feed}
+G90
+{from.turning}
+M509
+M541
+{to.close}
+{from.open}
+{to.turning}
+G0G53W0.
 M1
 ]],
 

@@ -14,8 +14,9 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Arbeidsmåten
 ## Mapper
 - `src/core/` – geometri, verktøy, verktøybaner, simulering og post. Uten Qt og Open CASCADE.
 - `src/cad/` – modeller, STEP/STL og 3D-nett (Open CASCADE).
-- `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`.
-- `posts/` – postprosessorene. Forklaringen står øverst i Mazak-posten.
+- `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`, bakkedialogen `chuck_ui.cpp`.
+- `posts/` – postprosessorene.
+- `docs/postprosessor.md` – alle funksjoner, verdier og koder i posten. Oppdater den i samme endring som posten; en test sier fra når noe mangler.
 - `docs/cam-forskningsrapport.md` – forskningen bak valgene.
 - `docs/gibbscam-arbeidsmate.md` – hvordan GibbsCAM legger operasjoner på geometri og modeller, og hvor det finnes i koden.
 

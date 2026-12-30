@@ -12,6 +12,9 @@
 #include <TopExp_Explorer.hxx>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QSpinBox>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <clocale>
 #include <QProcess>
@@ -1145,6 +1148,132 @@ private slots:
         QFile::remove(machineFile(doc.state().setup.post));
     }
 
+    void chucksHomeAndTransfer() {
+        const QString mdd = machineFile(doc.state().setup.post);
+        QFile::remove(mdd);
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 100; s.setup.stockDiameter = 120; s.setup.faceAllowance = 0; s.setup.backAllowance = 35;
+            s.tools = testTools();
+            s.part = cylinderStock(100, 110, 0, 0, 0);
+            Operation o; o.process = Process::Contour; o.tile = 1; o.limits.zEnd = -60;
+            s.operations = {o};
+        });
+        w->openSetup();
+        auto* tabs = w->setupPalette()->findChild<QTabWidget*>("setupTabs");
+        QVERIFY(tabs);
+        tabs->setCurrentIndex(1);
+        auto* page = tabs->findChild<QWidget*>("chuckPage0");
+        QVERIFY(page && tabs->findChild<QWidget*>("chuckPage1"));
+        page->findChild<QCheckBox*>("on")->setChecked(true);
+        auto* chuck = page->findChild<QComboBox*>("chuck");
+        QCOMPARE(chuck->currentText(), QString("12\"")); // the first one the MDD has for this spindle
+        QCOMPARE(chuck->count(), 2);
+        QCOMPARE(page->findChild<QDoubleSpinBox*>("front")->value(), -115.0);
+        QCOMPARE(page->findChild<QDoubleSpinBox*>("diameter")->value(), 120.0);
+        shot("chuck");
+        page->findChild<QPushButton*>("further")->click();
+        QVERIFY(page->findChild<QCheckBox*>("innerOn")->isChecked());
+        QCOMPARE(page->findChild<QDoubleSpinBox*>("inner")->value(), 46.0);
+        page->findChild<QCheckBox*>("innerOn")->setChecked(false);
+        tabs->findChild<QRadioButton*>("spindle1")->setChecked(true);
+        auto* second = tabs->findChild<QWidget*>("chuckPage1");
+        second->findChild<QCheckBox*>("on")->setChecked(true);
+        auto* jaws = second->findChild<QComboBox*>("jaws");
+        jaws->setCurrentIndex(4);
+        emit jaws->activated(4);
+        second->findChild<QSpinBox*>("count")->setValue(6);
+        second->findChild<QCheckBox*>("each")->setChecked(true);
+        shot("chuck_segment");
+        second->findChild<QCheckBox*>("each")->setChecked(false);
+        tabs->setCurrentIndex(2);
+        auto* home = tabs->findChild<QCheckBox*>("homeZOn");
+        QVERIFY(home);
+        home->setChecked(true);
+        tabs->findChild<QDoubleSpinBox*>("homeZ")->setValue(-300);
+        shot("hjemposisjon");
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().setup.chucking[1].jaws, JawKind::Segment);
+        QCOMPARE(doc.state().setup.chucking[1].chuck, std::string("10"));
+        QVERIFY(doc.state().setup.home.zOn && !doc.state().setup.home.xOn);
+
+        // The chuck is in the simulation, and red where the tool goes into it.
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].problems.empty(), w->results()[0].problems.empty() ? "" : w->results()[0].problems[0].c_str());
+        w->setPlayback(w->playbackLength() / 2);
+        w->viewer()->fitAll();
+        shot("chuck_simulering");
+        doc.edit("jaws", [](State& s) { s.setup.chucking[0].front = -50; });
+        w->waitForPaths();
+        QVERIFY(std::ranges::find(w->results()[0].problems, "The tool hits the chuck or the jaws.") != w->results()[0].problems.end());
+        w->setPlayback(3);
+        shot("chuck_treff");
+        w->simPalette()->close();
+        doc.edit("jaws", [](State& s) { s.setup.chucking[0].front.reset(); });
+
+        // The utility gives the part to the second spindle; W is suggested from the chucks.
+        w->newProcess(1);
+        shot("ny_prosess_utility");
+        w->newPalette()->close();
+        w->placeProcess(Process::Transfer, 1);
+        auto* form = w->processPalette();
+        QVERIFY(form->isVisible());
+        form->findChild<QPushButton*>("suggest")->click();
+        auto* at = form->findChild<QDoubleSpinBox*>("transferW");
+        // Noses: 115 + 50 + 110 behind Z0 on the main spindle, and -20 + 50 + 100 in front of it on the second.
+        QCOMPARE(at->value(), 275.0 + 130 - 1500 + 10);
+        shot("overforing");
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.size(), 2u);
+        QVERIFY(doc.state().operations[1].process == Process::Transfer);
+        doc.edit("back", [](State& s) { Operation o = s.operations[0]; o.tile = 3; o.side = Side::Sub; o.process = Process::Rough; o.approach = Approach::Face; o.limits.zEnd = 0; s.operations.push_back(o); });
+        w->waitForPaths();
+        QVERIFY2(w->results()[2].error.empty(), w->results()[2].error.c_str());
+        w->setPlayback(w->playbackLength() - 4);
+        w->viewer()->fitAll();
+        shot("andre_spindel");
+        w->simPalette()->close();
+        doc.edit("quiet", [](State& s) { for (Chucking& c : s.setup.chucking) c.grip = 5; });
+        w->waitForPaths();
+        for (const auto& r : w->results()) for (const auto& p : r.problems) QFAIL(p.c_str());
+        const QString nc = dir.filePath("overforing.EIA");
+        QVERIFY(w->post(nc));
+        QFile f(nc);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(f.readAll()).remove('\r');
+        QVERIFY2(text.contains("M306\nM540\nG0G53W-1085.\nM508\n") && text.contains("G53X0.Y0.\nG53Z-300.\n"), qPrintable(text));
+
+        // Everything comes back from the file.
+        const State before = doc.state();
+        const QString file = dir.filePath("chuck.ncam");
+        QCOMPARE(doc.save(file), QString());
+        doc.reset();
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().setup, before.setup);
+        QVERIFY(doc.state().operations == before.operations);
+
+        // The MDD decides how many spindles there are.
+        w->openMachine();
+        shot("mdd_spindler");
+        w->machinePalette()->findChild<QTabWidget*>("machineTabs")->setCurrentIndex(1);
+        shot("mdd_chucker");
+        w->machinePalette()->findChild<QTableWidget*>("chucks")->item(3, 5)->setCheckState(Qt::Checked);
+        w->machinePalette()->findChild<QComboBox*>("spindles")->setCurrentIndex(0);
+        w->machinePalette()->close();
+        QCOMPARE(loadMachine(doc.state().setup.post), w->machine());
+        QCOMPARE(w->machine().spindles, 1);
+        w->waitForPaths();
+        QCOMPARE(w->results()[1].error, std::string("The machine has only one spindle (MDD)."));
+        w->openSetup();
+        QVERIFY(!w->setupPalette()->findChild<QWidget*>("chuckPage1"));
+        w->setupPalette()->close();
+        QFile::remove(mdd);
+        w->openMachine(); // back to two for the other tests
+        w->machinePalette()->findChild<QComboBox*>("spindles")->setCurrentIndex(1);
+        w->machinePalette()->close();
+        QFile::remove(mdd);
+    }
+
     void linesAndStopsAroundAnOperation() {
         doc.edit("part", [](State& s) {
             s.pen().shape({line(0, 40, -60, 40)});
@@ -1210,7 +1339,7 @@ private slots:
     // Every form gives back exactly what it was given, and every palette can be shown.
     void formsAndPalettes() {
         const auto tools = testTools();
-        for (int i = 0; i < 7; ++i) {
+        for (int i = 0; i < 8; ++i) {
             Operation o;
             o.process = static_cast<Process>(i);
             o.css = i != 3 && i != 4;
@@ -1218,12 +1347,22 @@ private slots:
             if (i == 1) { o.entry = {true, 2.5, 60, 1.5}; o.exit = {true, 0, 45, 3}; }
             const auto f = operationEditor(o, tools, integrexMachine(), 0, [](Side) { return std::optional<Box>{}; });
             Operation back = f.read();
-            if (i == 6) back.coolants = o.coolants; // code has none
+            if (i >= 6) back.coolants = o.coolants; // code has none
             QCOMPARE(back, o);
             delete f.widget;
         }
         for (const Tool& t : tools) { const auto f = toolEditor(t); QCOMPARE(f.read(), t); QCOMPARE(f.problem(), QString()); delete f.widget; }
         { const auto f = setupEditor(Setup{}, {"mazak-integrex-i450hs.lua"}, {}); QCOMPARE(f.read(), Setup{}); delete f.widget; }
+        {
+            Setup s;
+            s.home = {true, false, -120.5, -300};
+            s.chucking[1].on = true;
+            s.chucking[1].chuck = "gone";
+            s.chucking[1].places = {{40.0, {}}, {{}, 100.0}};
+            const auto f = setupEditor(s, {"mazak-integrex-i450hs.lua"}, {});
+            QCOMPARE(f.read(), s);
+            delete f.widget;
+        }
         { const auto f = machineEditor(integrexMachine()); QCOMPARE(f.read(), integrexMachine()); delete f.widget; }
         const auto all = w->findChildren<Palette*>();
         for (Palette* p : all) p->close();

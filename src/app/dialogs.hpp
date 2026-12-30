@@ -26,12 +26,19 @@ nc::Tool newTool(nc::ToolKind kind); // a complete standard tool to start from
 // `pick` returns the extents (z min, z max, x min, x max) of the
 // selection in the model, in the frame of the given spindle.
 using PickLimits = std::function<std::optional<nc::Box>(nc::Side)>;
-Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick);
+// Works out where the second spindle starts to press, for a transfer from the given spindle.
+using TransferAt = std::function<nc::cad::Result<double>(nc::Side)>;
+Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick,
+                                    const TransferAt& transferAt = {});
 Sheet<nc::Machine> machineEditor(const nc::Machine& m);
 QString coolantText(const nc::Machine& m, const nc::Operation& op);
 
 struct FileButtons { std::function<void()> create, open, close, save, saveAs, saveCopy, machine; };
-Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files);
+// The stock as a spindle sees it when it takes hold; 0 is the main spindle.
+using StockOf = std::function<nc::Region(int spindle)>;
+Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const nc::Machine& machine = nc::integrexMachine(), const StockOf& stock = {});
+Sheet<std::array<nc::Chucking, 2>> chuckEditor(const std::array<nc::Chucking, 2>& c, const nc::Machine& machine, const StockOf& stock);
+QString jawName(nc::JawKind k);
 
 struct Material { QString name; double rough, finish, thread, drill, feed; }; // suggested m/min and mm/rev
 const std::vector<Material>& materials();
