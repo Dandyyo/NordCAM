@@ -9,6 +9,8 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Brukeren er m
 - Se etter private filer og navn før opplasting. Commits bruker noreply-adressen til GitHub, aldri e-posten.
 - Arbeidet skjer på egne grener og går inn i `main` med pull request når alle testene består.
 - Navnet på CAM-programmet som arbeidsmåten bygger på, skal ikke stå noe sted på GitHub: ikke i filer, commits, grener, pull requests eller utgivelser. Notatene og kildene bak arbeidsmåten er private og ligger i `privat/` i prosjektfilene (`/mnt/project-files/privat/`). Slå opp der før arbeidsmåten endres.
+- Er testene på GitHub grønne og endringen trygg, slås pull requesten sammen med `main` uten å spørre. Spør ved tvil. (Bestemt av brukeren 2026-12-30.)
+- Etter hver sammenslåing oppdateres mappen på PC-en til brukeren: hent `main` (bare fast-forward), bygg, og kjør kjernetestene og alle vindustestene der. De private testene kan bare kjøres der. Ingenting lokalt slettes eller overskrives.
 - Nye utgivelser lages bare når brukeren ber om det. Se «Utgivelse» nederst.
 - Kjør alle testene før noe lagres i git. Se på skjermbilder av vinduet og simuleringen før du sier at de er riktige.
 - Hver pull request som endrer programmet, verktøybanene eller posten, får en ny revisjon øverst i `docs/revision-history.md`, på engelsk og i samme pull request. Reglene står nederst i filen.
