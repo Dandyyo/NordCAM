@@ -100,7 +100,7 @@
     QT_TRANSLATE_NOOP("Core", "There is no closed outline."),
     QT_TRANSLATE_NOOP("Core", "There is no material to groove here."),
     QT_TRANSLATE_NOOP("Core", "There is no material to groove here. Is the insert wider than the groove?"),
-    QT_TRANSLATE_NOOP("Core", "The insert is wider than the groove."),
+    QT_TRANSLATE_NOOP("Core", "The insert is wider than the groove between the limits. Untick the limits in the process to follow the markers."),
     QT_TRANSLATE_NOOP("Core", "The first cut is outside the diameter range of the face grooving tool."),
     QT_TRANSLATE_NOOP("Core", "The diameter range of the first cut is not valid."),
     QT_TRANSLATE_NOOP("Core", "A face grooving tool only works on the front face."),

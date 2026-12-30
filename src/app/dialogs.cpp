@@ -660,6 +660,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     if (op.process != Process::Drill) g2->addRow(op.process == Process::CutOff ? Text::tr("Finished face Z") : Text::tr("End Z"), z1.widget());
     if (shaped) { g2->addRow(Text::tr("Smallest diameter"), x0.widget()); g2->addRow(Text::tr("Largest diameter"), x1.widget()); }
     auto* fromModel = new QPushButton(Text::tr("Use the selection in the model"));
+    fromModel->setObjectName("fromModel");
     g2->addRow(fromModel);
     auto* hint = new QLabel(Text::tr("Unticked limits follow the markers on the selected shape. On the second spindle, Z0 is the finished back face."));
     hint->setWordWrap(true);
@@ -667,6 +668,10 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     QObject::connect(fromModel, &QPushButton::clicked, w, [=] {
         const auto b = pick(static_cast<Side>(side->currentIndex()));
         if (!b) { hint->setText(Text::tr("Select faces, edges or geometry in the model first.")); return; }
+        if (op.process == Process::Groove && (approach->currentIndex() == static_cast<int>(Approach::Face) ? b->xMax - b->xMin : b->zMax - b->zMin) < toolNow().width - 1e-6) {
+            hint->setText(Text::tr("The selection is narrower than the insert. Leave the limits unticked, and the markers are followed."));
+            return;
+        }
         z0.set(b->zMax);
         z1.set(b->zMin);
         if (op.process == Process::Drill && b->zMax - b->zMin > 0.1) hole->setValue(b->zMax - b->zMin);
