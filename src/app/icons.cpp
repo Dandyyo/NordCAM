@@ -131,6 +131,13 @@ QIcon processIcon(Process process) {
             return;
         }
         p.setPen(QPen(kDark, 3)); p.setBrush(kMetal);
+        if (process == Process::Transfer) { // two chucks with the part between them
+            p.drawRect(4, 16, 16, 64); p.drawRect(76, 16, 16, 64);
+            p.setBrush(kInsert); p.drawRect(20, 38, 34, 20);
+            p.setPen(QPen(kCut, 5, Qt::SolidLine, Qt::RoundCap)); p.drawLine(30, 24, 66, 24); p.drawLine(66, 24, 57, 16); p.drawLine(66, 24, 57, 32);
+            p.drawLine(66, 72, 30, 72); p.drawLine(30, 72, 39, 64); p.drawLine(30, 72, 39, 80);
+            return;
+        }
         if (process == Process::Drill) { p.drawRect(4, 20, 80, 56); p.setBrush(kInsert); p.drawPolygon(QPolygonF({{26, 48}, {40, 36}, {94, 36}, {94, 60}, {40, 60}})); return; }
         p.drawPath(part);
         p.setBrush(Qt::NoBrush); p.setPen(QPen(kCut, 5, Qt::SolidLine, Qt::RoundCap));

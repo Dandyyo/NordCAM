@@ -3,7 +3,7 @@ set(CMAKE_AUTOMOC ON)
 
 add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer.hpp mainwindow.cpp mainwindow.hpp
   palette.cpp palette.hpp geometry_ui.cpp geometry_ui.hpp panels.cpp panels.hpp
-  dialogs.cpp tool_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp core_texts.cpp)
+  dialogs.cpp chuck_ui.cpp tool_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp core_texts.cpp)
 target_include_directories(nordcam_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_precompile_headers(nordcam_app PRIVATE <QtWidgets> <AIS_InteractiveContext.hxx> <V3d_View.hxx> <functional> <map> <algorithm>)
 target_link_libraries(nordcam_app PUBLIC nordcam_cad Qt6::Widgets Qt6::Concurrent Qt6::PrintSupport TKV3d TKOpenGl TKService)

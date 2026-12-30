@@ -8,11 +8,11 @@ CAM for dreiing på Mazak Integrex i-450H S. Skrevet i C++23 for Linux og Window
 
 Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til venstre, operasjoner til høyre. **Ballonger** (Ctrl+B) forklarer det musen peker på.
 
-1. **Dokument**: maskin, materiale, emne og klaringer. Her ligger også Ny, Åpne og Lagre.
+1. **Dokument**: maskin, materiale, emne og klaringer. Her ligger også Ny, Åpne og Lagre, og fanene **Chuck og bakker** og **Hjemposisjon**.
 2. **Geometri** eller **Solider**: tegn formen, eller importer en modell (STEP, STL, IGES, BREP) og rett den inn mot spindelen.
 3. Dobbeltklikk på en tom plass i verktøylisten for å lage et verktøy. Skriv skjærkoden (`CNMG 120408`, `16ER AG60`, `16ER 1.5 ISO`), eller velg skjærform og holder med knappene.
 4. Dobbeltklikk på en tom plass i prosesslisten, velg type bearbeiding og så verktøyet. Dialogen til prosessen åpnes.
-   Du kan også åpne **Bearbeiding** og dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode) og et verktøy til samme plass. Slipp på streken mellom to fliser for å sette inn en ny.
+   Du kan også åpne **Bearbeiding** og dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode, Utility) og et verktøy til samme plass. Slipp på streken mellom to fliser for å sette inn en ny.
 5. Velg det som skal dreies: en form, flere former, en hel modell eller flater på modellen. Se [Dreie direkte på en modell](#dreie-direkte-på-en-modell).
    Den grønne streken er det som kjøres. Dra markørene, eller høyreklikk der de skal stå, om bare en del av formen skal kjøres.
 6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
@@ -35,6 +35,13 @@ Modellen må være rettet inn mot spindelen med fronten i Z0. Du trenger ikke å
 
 En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjøres ikke skulderen; flytt markøren opp for å ta den med. En form som starter bak fronten, lar materialet foran være i fred; står det fortsatt noe der når verktøyet kommer, blir operasjonen merket rød.
 
+### To spindler, chuck og bakker
+
+- **Chuck og bakker** i dokumentet har én side for hver spindel: hvilken chuck som står på, typen bakker (myke, harde, høye, segment eller egne mål), hvor langt emnet går inn, og om hver bakke skal plasseres for seg. Bildet følger tallene.
+- Med **Vis og kontroller chucken** på vises chucken i simuleringen, og en operasjon blir rød når skjæret eller holderen treffer chuck eller bakker.
+- **Utility** overfører delen fra hovedspindel til motspindel, eller tilbake. Den trenger ikke noe verktøy. Operasjonene etterpå velger spindelen delen står i; feil spindel gir en feilmelding. **Foreslå fra chuckene** regner ut W-posisjonen fra målene i dokumentet og MDD.
+- **Hjemposisjon** skrur egen X og egen Z på hver for seg. Av gir den vanlige hjemposisjonen til maskinen.
+
 ### Geometri
 
 - Tastene 1 til 9 følger knappene i geometripaletten. Enter lager elementet, Shift+Enter lager det og fortsetter, Esc går tilbake.
@@ -51,7 +58,13 @@ Venstre velger, Ctrl eller Shift + venstre legger til, midtknappen roterer, høy
 
 ## Maskindefinisjon (MDD)
 
-**Dokument → Maskin (MDD)…** har kjølingen maskinen kan bruke. Hver prosess velger fritt blant disse, også flere samtidig:
+**Dokument → Maskin (MDD)…** har spindlene, chuckene og kjølingen til maskinen.
+
+**Spindler** er én eller to, med avstanden mellom spindelnesene når motspindelen står hjemme (1500 mm på i-450H S). Med én spindel er motspindelen og Utility borte fra valgene.
+
+**Chucker** har 8", 10", 12" og 15" fra start. Kryss av for spindlene hver chuck kan stå på; bare de kan velges i dokumentet. Målene er typiske, så rett dem etter dine egne.
+
+**Kjølevæske**: hver prosess velger fritt blant disse, også flere samtidig:
 
 | Kjøling | Kode | Trykk |
 |---|---|---|
@@ -63,7 +76,7 @@ M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan e
 
 ## Postprosessor
 
-Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal se ut, og en blokk kan i stedet være en Lua-funksjon når noe er mer komplisert. Forklaringen står øverst i `posts/mazak-integrex-i450hs.lua`. Skriptet har ikke tilgang til filer eller systemet.
+Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal se ut, og en blokk kan i stedet være en Lua-funksjon når noe er mer komplisert. Alle funksjoner, verdier og koder er forklart i [docs/postprosessor.md](docs/postprosessor.md). Skriptet har ikke tilgang til filer eller systemet.
 
 ## Bygge
 
@@ -80,7 +93,8 @@ Windows bruker vcpkg og `--preset windows`. **Det er ikke prøvd ennå.**
 ## Begrensninger
 
 - Holderen kontrolleres i dreieplanet mot emnet slik det er i øyeblikket, med målene i verktøydialogen. Målene som fylles inn av seg selv, er typiske standardmål; sjekk dem mot holderen. Verktøy uten mål kontrolleres ikke, og det står da i simuleringen.
-- Chuck, bakker, fresehode, motspindel og kjøringen til og fra verktøyskift kontrolleres ikke for kollisjon.
+- Chuck og bakker kontrolleres mot skjæret og holderen når de er slått på i dokumentet, som om bakkene roterer. Målene på chuck og bakker er typiske; segmentbakkene er anslått. Fresehodet og kjøringen til og fra verktøyskift kontrolleres ikke.
+- Overføringen skjer med begge spindlene i ro. Overføring med roterende, synkroniserte spindler og avstikk med delen i begge chuckene er ikke laget. Den er ikke prøvd på maskinen.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
 - Fresing er ikke laget ennå. Det er heller ikke tommer, flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
