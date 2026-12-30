@@ -130,6 +130,140 @@ TEST(CutShape, MarkersLimitTheShape) {
     EXPECT_NEAR(b.front().a.z, -10, 1e-9);
     EXPECT_NEAR(b.back().b.z, -50, 1e-9);
 }
+TEST(CutShape, MarkersOutsideTheShape) {
+    const Profile p{{{0, 18}, {-2, 20}, {}, false}, {{-2, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-40, 30}, Point{-30, 30}, false}};
+    Markers m{p.front().a, p.back().b};
+    EXPECT_EQ(markedMaterial(p, m), p);
+    // A line goes straight on.
+    m = *moveMarker(p, m, false, std::sqrt(2.0));
+    EXPECT_NEAR(distance(markedLine(p, m).front().a, {1, 17}), 0, 1e-9);
+    // An arc follows its circle: a quarter more ends at the top.
+    m = *moveMarker(p, m, true, 5 * std::numbers::pi);
+    const Profile l = markedLine(p, m);
+    ASSERT_EQ(l.size(), 3u);
+    EXPECT_NEAR(distance(l.back().b, {-30, 40}), 0, 1e-9);
+    EXPECT_NEAR(markerNumber(p, m, true), 5 * std::numbers::pi, 1e-9);
+    // A negative number stops inside, on the same line; it is read back the same way.
+    m = *moveMarker(p, {p.front().a, {-30, 20}}, true, -8);
+    EXPECT_NEAR(distance(m.b, {-22, 20}), 0, 1e-9);
+    EXPECT_NEAR(markerNumber(p, m, true), -8, 1e-9);
+    EXPECT_FALSE(moveMarker(p, m, true, -40));
+    EXPECT_FALSE(moveMarker(p, {{-20, 20}, {-22, 20}}, true, -15)); // in front of the start
+    // Dragging: near the end it is the end; further out it is past it, in tenths.
+    EXPECT_EQ(dragMarker(p, m, false, {0.3, 17.7}, 1).beyondA, 0);
+    EXPECT_NEAR(dragMarker(p, m, false, {2, 16}, 1).beyondA, 2.8, 1e-9);
+    EXPECT_NEAR(dragMarker(p, m, true, {-28, 39.9}, 1).beyondB, 17.7, 0.2);
+    EXPECT_EQ(dragMarker(p, m, true, {-12, 21}, 1).beyondB, 0);
+    // The markers change places when they are dragged past each other.
+    EXPECT_EQ(inOrder(p, {{-20, 20}, {-10, 20}}), (Markers{{-10, 20}, {-20, 20}}));
+    // Below the centre line there is no material.
+    const Profile face{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-30, 20}, {}, false}};
+    const Markers past{{0, 0}, {-30, 20}, 2, 0};
+    EXPECT_NEAR(markedLine(face, past).front().a.x, -2, 1e-9);
+    EXPECT_NEAR(markedMaterial(face, past).front().a.x, 0, 1e-9);
+}
+TEST(CutShape, ExtensionIntoThePartIsReported) {
+    // The first diameter is cut 5 mm into the shoulder behind it.
+    const Profile p{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-30, 35}, {}, false}, {{-30, 35}, {-60, 35}, {}, false}};
+    Job j;
+    j.partLength = 60;
+    j.work.stock = cylinderStock(60, 72, 0, 0, 20);
+    j.work.part = cutShape(p, false, j.work.stock)->region;
+    j.tools = {Tool{}};
+    Operation o;
+    o.depthOfCut = 4;
+    o.markerA = {0, 0}; o.markerB = {-30, 20}; o.endByMarker = true; o.limits.zEnd = -30;
+    o.shape = j.work.part;
+    j.operations = {o};
+    EXPECT_TRUE(calculate(j)[0].problems.empty());
+    o.beyondB = 5; o.limits.zEnd = -35;
+    o.shape = cutShape(markedMaterial(p, {o.markerA, o.markerB, 0, 5}), false, j.work.stock)->region;
+    j.operations = {o};
+    const auto r = calculate(j)[0];
+    EXPECT_EQ(r.error, "");
+    ASSERT_EQ(r.problems.size(), 1u);
+    EXPECT_EQ(r.problems[0], "Past the end of the shape the tool cuts into the finished part.");
+}
+TEST(Lead, ArcAndLineTouchTheCut) {
+    // A cut towards the chuck, with the tool outside: in from the front and above, out ahead and above.
+    const Lead quarter{true, 2, 90, 3};
+    const Profile in = leadPath(quarter, {0, 20}, {-1, 0}, true, false);
+    ASSERT_EQ(in.size(), 2u);
+    EXPECT_NEAR(distance(in[0].a, {2, 25}), 0, 1e-9);
+    EXPECT_NEAR(distance(in[1].a, {2, 22}), 0, 1e-9);
+    EXPECT_NEAR(distance(in[1].b, {0, 20}), 0, 1e-9);
+    EXPECT_FALSE(in[1].ccw);
+    Polyline points;
+    appendPoints(in[1], 0.001, points);
+    EXPECT_LT(points.size(), 200u);
+    for (const Point p : points) EXPECT_GE(p.x, 20 - 1e-9); // the short way round
+    const Profile out = leadPath({true, 0, 30, 4}, {-10, 20}, {-1, 0}, true, true);
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_NEAR(distance(out[0].b, {-10 - 4 * std::cos(radians(30)), 22}), 0, 1e-9);
+    // From the left everything is mirrored.
+    EXPECT_NEAR(distance(leadPath(quarter, {0, 20}, {-1, 0}, false, false)[0].a, {2, 15}), 0, 1e-9);
+}
+TEST(Lead, ContourUsesItsOwnEntryAndExit) {
+    const Profile p{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-30, 35}, {}, false}};
+    Workpiece w;
+    w.stock = cylinderStock(60, 72, 0, 1, 10);
+    w.part = cutShape(p, false, w.stock)->region;
+    const Tool t;
+    Operation o;
+    o.process = Process::Contour; o.limits.zEnd = -20; o.endByMarker = true; o.markerB = {-20, 20};
+    o.entry = {true, 1, 90, 20}; o.exit = {true, 0, 45, 5};
+    const auto r = makeToolpath(o, t, w);
+    ASSERT_TRUE(r) << r.error();
+    EXPECT_TRUE(r->warnings.empty());
+    std::vector<Move> cut;
+    for (const Move& m : r->moves) if (m.kind != MoveKind::Rapid) cut.push_back(m);
+    ASSERT_EQ(cut.size(), 4u); // line, arc, the cylinder, line
+    const auto centre = [&](const Move& m) { return m.to - t.tipOffset(); };
+    EXPECT_EQ(cut[1].kind, MoveKind::Arc);
+    EXPECT_NEAR(distance(centre(cut[1]), {0, 20.8}), 0, 0.003); // where the nose touches the corner
+    EXPECT_NEAR(distance(centre(cut[2]), {-20, 20.8}), 0, 0.003);
+    EXPECT_NEAR(distance(centre(cut[3]), {-20 - 5 * std::sqrt(0.5), 20.8 + 5 * std::sqrt(0.5)}), 0, 0.003);
+    // Each is chosen alone; the other one is found as before.
+    o.exit.on = false;
+    Operation plain = o;
+    plain.entry.on = false;
+    const auto a = makeToolpath(o, t, w), b = makeToolpath(plain, t, w);
+    ASSERT_TRUE(a && b);
+    EXPECT_NEAR(distance(a->moves.back().to, b->moves.back().to), 0, 1e-9);
+    // Into the shoulder is reported.
+    o.limits.zEnd = -29; o.markerB = {-29, 20}; o.exit = {true, 5, 90, 1};
+    const auto bad = makeToolpath(o, t, w);
+    ASSERT_TRUE(bad);
+    ASSERT_EQ(bad->warnings.size(), 1u);
+    EXPECT_EQ(bad->warnings[0], "The exit cuts into the shape. Change its radius, angle or line.");
+}
+TEST(CutShape, NoseCentreOnTheShape) {
+    const Profile p{{{0, 20}, {-20, 20}, {}, false}, {{-20, 20}, {-30, 30}, Point{-20, 30}, false}};
+    Operation o;
+    o.process = Process::Contour; o.onLine = true; o.line = p;
+    Workpiece w;
+    w.stock = cylinderStock(60, 70, 0, 1, 10);
+    const Tool t;
+    const auto r = makeToolpath(o, t, w);
+    ASSERT_TRUE(r) << r.error();
+    std::vector<Point> centres;
+    for (const Move& m : r->moves) if (m.kind != MoveKind::Rapid) centres.push_back(m.to - t.tipOffset());
+    ASSERT_GE(centres.size(), 3u);
+    EXPECT_NEAR(distance(centres[0], {0, 20}), 0, 1e-9);
+    EXPECT_NEAR(distance(centres[1], {-20, 20}), 0, 1e-9);
+    EXPECT_NEAR(distance(centres[2], {-30, 30}), 0, 1e-9);
+    const auto arc = std::ranges::find(r->moves, MoveKind::Arc, &Move::kind);
+    ASSERT_NE(arc, r->moves.end());
+    EXPECT_FALSE(arc->ccw);
+    EXPECT_NEAR(distance(*arc->center - t.tipOffset(), {-20, 30}), 0, 1e-9);
+    // A typed end Z shortens it.
+    o.limits.zEnd = -10; o.endByMarker = true;
+    const auto s = makeToolpath(o, t, w);
+    ASSERT_TRUE(s) << s.error();
+    double z = 0;
+    for (const Move& m : s->moves) if (m.kind != MoveKind::Rapid) z = std::min(z, (m.to - t.tipOffset()).z);
+    EXPECT_NEAR(z, -10, 1e-6);
+}
 TEST(Sketch, CopyMoveMirrorKeepJoints) {
     Sketch s;
     const auto ids = s.shape(rectangleShape({10, 10}, 10, 6, 1));

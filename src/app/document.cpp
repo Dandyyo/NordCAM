@@ -242,11 +242,12 @@ cad::Result<Profile> cuttingProfile(const State& s, const Operation& op) {
     return p;
 }
 Limits markerLimits(const Profile& line, const Operation& op) {
-    Limits l = limitsBetween(line, op.markerA, op.markerB, op.approach);
+    const Markers m = markersOf(op);
+    Limits l = limitsBetween(line, m, op.approach);
     // Nothing is known about the material in front of a shape that starts behind the front face, so it is left alone.
-    if (op.approach != Approach::Face && !l.zStart) if (const auto b = bounds({toPolyline(line, 0.01)}); b && b->zMax < -1e-3) l.zStart = b->zMax;
+    if (op.approach != Approach::Face && !l.zStart) if (const auto b = bounds({toPolyline(markedMaterial(line, m), 0.01)}); b && b->zMax < -1e-3) l.zStart = b->zMax;
     // The front face of a model with a hole is still faced to the centre when the stock is solid there.
-    if (op.model && op.approach == Approach::Face && !line.empty() && distance(op.markerA, line.front().a) < 1e-6) l.xMin.reset();
+    if (op.model && op.approach == Approach::Face && op.beyondA <= 0 && !line.empty() && distance(op.markerA, line.front().a) < 1e-6) l.xMin.reset();
     return l;
 }
 std::string refreshShape(const State& s, Operation& op) {
@@ -254,27 +255,36 @@ std::string refreshShape(const State& s, Operation& op) {
     if (!p) return p.error();
     Region stock = s.job().work.stock;
     if (op.side == Side::Sub) stock = Workpiece{{}, {}, stock}.flipped(s.setup.partLength).stock;
-    auto c = cutShape(*p, op.approach == Approach::Inside, stock);
-    if (!c) return c.error();
+    Profile outline = *p;
+    op.line.clear();
+    if (op.beyondA > 0 || op.beyondB > 0 || op.onLine) {
+        const auto cut = cuttingProfile(s, op);
+        if (!cut) return cut.error();
+        if (op.onLine) op.line = markedLine(*cut, markersOf(op));
+        if (op.beyondA > 0 || op.beyondB > 0) outline = markedMaterial(*cut, markersOf(op));
+    }
+    auto c = cutShape(std::move(outline), op.approach == Approach::Inside, stock);
+    if (!c && !op.onLine) return c.error();
+    if (!c) c = CutShape{}; // a straight line across has no area, but the tool can still follow it
     op.shape = std::move(c->region);
     op.shapeArcs = std::move(c->arcs);
     return {};
 }
-std::pair<Point, Point> defaultMarkers(const Profile& shape, Approach approach) {
+Markers defaultMarkers(const Profile& shape, Approach approach) {
     if (shape.empty()) return {};
     Point end = shape.back().b;
     if (approach == Approach::Face) { // only the front face; the rest of the shape is not faced unless it is asked for
         end = shape.front().a;
         for (const Segment& s : shape) { if (s.center || std::abs(s.b.z - shape.front().a.z) > 1e-6) break; end = s.b; }
     }
-    return {shape.front().a, end};
+    return {shape.front().a, end, 0, 0};
 }
-Limits limitsBetween(const Profile& whole, Point a, Point b, Approach approach) {
+Limits limitsBetween(const Profile& whole, const Markers& m, Approach approach) {
     Limits l;
-    const auto all = bounds({toPolyline(whole, 0.01)}), part = bounds({toPolyline(between(whole, a, b), 0.01)});
+    const auto all = bounds({toPolyline(whole, 0.01)}), part = bounds({toPolyline(markedLine(whole, m), 0.01)});
     if (!all || !part) return l;
     l.zEnd = part->zMin;
-    if (approach == Approach::Face) { if (part->xMin > 1e-6) l.xMin = part->xMin; }
+    if (approach == Approach::Face) { if (std::abs(part->xMin) > 1e-6) l.xMin = part->xMin; } // below zero is past the centre
     else if (part->zMax < all->zMax - 1e-6) l.zStart = part->zMax;
     return l;
 }
@@ -343,38 +353,10 @@ std::optional<Measure> measure(const State& s, const Dimension& d) {
     return {};
 }
 
-std::vector<Tool> defaultTools() {
-    const auto make = [](int n, ToolKind k, const char* code, double lead, const char* style, double b, Rotation r) {
-        Tool t;
-        t.number = n; t.name = code; t.kind = k; t.bAxis = b; t.rotation = r;
-        applyInsertCode(t, code);
-        if (lead > 0) { t.leadAngle = lead; t.style = style; }
-        return t;
-    };
-    using enum ToolKind;
-    std::vector<Tool> v{
-        make(1, Outside, "CNMG 120412", 95, "L", 45, Rotation::Ccw),
-        make(7, Outside, "CNMG 120404", 95, "L", 45, Rotation::Ccw),
-        make(18, Outside, "VBMT 160404", 93, "J", 0, Rotation::Cw),
-        make(12, Groove, "GROOVE 3 MM R0.2", 0, "", 0, Rotation::Ccw),
-        make(17, Inside, "DCMT 11T308", 93, "J", 0, Rotation::Cw),
-        make(16, Inside, "DCMT 11T304", 93, "J", 0, Rotation::Cw),
-        make(20, Thread, "16ER AG60", 0, "", 0, Rotation::Cw),
-        make(21, ThreadInside, "16IR AG60", 0, "", 0, Rotation::Cw),
-        make(66, Drill, "D25 DRILL", 0, "", 0, Rotation::Cw),
-    };
-    v[3].noseRadius = 0.2; v[3].edgeLength = 20;
-    v[8].diameter = 25; v[8].pointAngle = 140; v[8].noseRadius = 0; v[8].edgeLength = 60;
-    for (Tool& t : v) { t.tile = t.number; t.fitHolder(); }
-    std::ranges::sort(v, {}, &Tool::tile);
-    return v;
-}
-
 Document::Document(QObject* parent) : QObject(parent) { reset(); }
 
 void Document::reset() {
     auto s = std::make_shared<State>();
-    s->tools = defaultTools();
     history_ = {s};
     names_ = {QString()};
     at_ = 0;
@@ -454,6 +436,9 @@ template <class V> void fields(V&& f, Operation& o) {
     f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX); f("code", o.code);
     f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
+    f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine);
+    f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
+    f("exit", o.exit.on); f("exitRadius", o.exit.radius); f("exitAngle", o.exit.angle); f("exitLine", o.exit.length);
 }
 template <class V> void fields(V&& f, Element& e) {
     f("id", e.id); f.range("kind", e.kind, 4); f("group", e.group); f("plane", e.plane); f("depth", e.depth); f("h", e.p.z); f("v", e.p.x);
@@ -464,12 +449,13 @@ Region region(const QJsonValue& v) { Region r; for (const auto l : v.toArray()) 
 QJsonObject json(Operation o) {
     Writer w;
     fields(w, o);
-    if (!o.shape.empty()) {
+    if (!o.shape.empty() || !o.features.empty()) {
         QJsonArray arcs, features;
         for (const Segment& a : o.shapeArcs) arcs.append(json(a));
         for (const int f : o.features) features.append(f);
         w.o["shape"] = json(o.shape); w.o["arcs"] = arcs; w.o["features"] = features;
     }
+    if (!o.line.empty()) { QJsonArray line; for (const Segment& a : o.line) line.append(json(a)); w.o["line"] = line; }
     QJsonArray coolants;
     for (const CoolantUse& c : o.coolants) coolants.append(QJsonObject{{"id", QString::fromStdString(c.id)}, {"level", QString::fromStdString(c.level)}});
     w.o["coolants"] = coolants;
@@ -483,6 +469,7 @@ Operation operation(const QJsonObject& o) {
     p.shape = region(o["shape"]);
     for (const auto a : o["arcs"].toArray()) if (const Segment g = segment(a.toObject()); g.center) p.shapeArcs.push_back(g);
     for (const auto f : o["features"].toArray()) p.features.push_back(f.toInt());
+    for (const auto a : o["line"].toArray()) p.line.push_back(segment(a.toObject()));
     return p;
 }
 } // namespace

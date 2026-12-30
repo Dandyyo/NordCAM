@@ -271,10 +271,15 @@ std::vector<OperationResult> calculate(const Job& job) {
         } else if (auto path = makeToolpath(op, *tool, w)) {
             r.path = std::move(*path);
             r.problems = r.path.warnings;
-            Simulation s = simulate(op, *tool, r.path, w.part, w.stock, r.threadsBefore);
+            // Without an offset the nose is meant to cut into the shape.
+            const bool on = op.onLine && op.process == Process::Contour;
+            Simulation s = simulate(op, *tool, r.path, on ? Region{} : w.part, w.stock, r.threadsBefore);
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
             r.cuttingTime = s.cuttingTime;
+            // A cut that goes past its shape may meet another part of the finished part.
+            if (const Region& whole = op.side == Side::Sub ? subBase.part : job.work.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty())
+                if (area(intersect(subtract(w.stock, s.stock), inflate(whole, -0.02))) > 0.02) r.problems.emplace_back("Past the end of the shape the tool cuts into the finished part.");
             // Parting off leaves only the piece on the spindle side.
             r.stockAfter = std::move(s.stock);
         } else {

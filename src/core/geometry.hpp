@@ -63,6 +63,16 @@ inline Polyline toPolyline(const Profile& profile, double tolerance) {
     return out;
 }
 
+// The way onto or off a cut: an arc that touches the cut, and a line that continues the arc. The angle is how
+// far it turns away from the direction of the cut. Without a radius there is only a line at that angle.
+struct Lead {
+    bool on{false};             // off: the shortest free way is found
+    double radius{1}, angle{90}, length{1};
+    friend bool operator==(const Lead&, const Lead&) = default;
+};
+// In the order it is run. `along` is the direction of the cut at `at`, and the tool comes from its right or left side.
+Profile leadPath(const Lead& lead, Point at, Point along, bool fromRight, bool exit);
+
 // Joins loose segments end to end, whatever their order and direction.
 std::vector<Profile> chain(std::vector<Segment> parts, double tolerance = 1e-4);
 bool isClosed(const Profile& p, double tolerance = 1e-4);

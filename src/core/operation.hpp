@@ -55,12 +55,16 @@ struct Operation {
     double cutOffX{0.0};
     // Code
     std::string code;
+    Lead entry, exit;           // contour: the way onto the shape, and off it
     // The shape this operation cuts, in the frame of its spindle; empty = the whole part.
     Region shape;
     std::vector<Segment> shapeArcs;
     std::vector<int> features;  // the geometry it came from
     int model{0};               // or the model it came from
     Point markerA, markerB;     // machining markers on that geometry
+    double beyondA{0}, beyondB{0}; // how far the cut goes past them, outside the shape
+    bool onLine{false};         // the nose centre follows the shape itself, without an offset to either side
+    Profile line;               // that line, in the frame of the spindle
     bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
     // List and output
     int tile{0};

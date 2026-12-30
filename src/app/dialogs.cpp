@@ -292,6 +292,14 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* finish = check(Text::tr("Finish pass along the shape"), op.finishPass), *under = check(Text::tr("Rough undercuts"), op.undercuts);
     if (op.process == Process::Rough) { g1->addRow(Text::tr("Depth of cut (radius)"), depth); g1->addRow(Text::tr("Pull off"), pull); }
     if (shaped) { g1->addRow(Text::tr("Finish stock"), stock); g1->addRow(Text::tr("X stock (diameter)"), xs); g1->addRow(Text::tr("Z stock"), zs); }
+    auto* on = check(Text::tr("Nose centre on the shape, no offset"), op.onLine);
+    on->setObjectName("onLine");
+    if (op.process == Process::Contour) {
+        g1->addRow(on);
+        const auto offset = [=] { for (auto* f : {stock, xs, zs}) f->setDisabled(on->isChecked()); };
+        QObject::connect(on, &QCheckBox::toggled, w, offset);
+        offset();
+    }
     if (op.process == Process::Drill) g1->addRow(Text::tr("Depth, full diameter"), hole);
     if (op.process == Process::Drill || op.process == Process::CutOff || op.process == Process::Groove) g1->addRow(Text::tr("Peck (0 = none)"), peck);
     if (op.process == Process::CutOff) g1->addRow(Text::tr("End diameter"), cut);
@@ -396,6 +404,30 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         count();
     }
 
+    struct LeadRow { QCheckBox* on; QDoubleSpinBox *radius, *angle, *length; };
+    std::vector<LeadRow> leads;
+    if (op.process == Process::Contour) {
+        auto* box = new QGroupBox(Text::tr("Entry and exit"));
+        auto* t = new QGridLayout(box);
+        left->addWidget(box);
+        const QStringList head{Text::tr("Radius"), Text::tr("Angle"), Text::tr("Line")};
+        for (int i = 0; i < 3; ++i) t->addWidget(new QLabel(head[i]), 0, i + 1);
+        for (const bool out : {false, true}) {
+            const Lead& l = out ? op.exit : op.entry;
+            const LeadRow r{check(out ? Text::tr("Own exit") : Text::tr("Own entry"), l.on), number(l.radius, 0, 500), number(l.angle, 0, 180, "°", 1), number(l.length, 0, 500)};
+            const QString name = out ? "exit" : "entry";
+            r.on->setObjectName(name); r.radius->setObjectName(name + "Radius"); r.angle->setObjectName(name + "Angle"); r.length->setObjectName(name + "Line");
+            const int row = out ? 2 : 1;
+            t->addWidget(r.on, row, 0);
+            t->addWidget(r.radius, row, 1); t->addWidget(r.angle, row, 2); t->addWidget(r.length, row, 3);
+            for (auto* f : {r.radius, r.angle, r.length}) { f->setEnabled(l.on); QObject::connect(r.on, &QCheckBox::toggled, f, &QWidget::setEnabled); }
+            leads.push_back(r);
+        }
+        auto* about = new QLabel(Text::tr("The arc touches the shape and turns this angle away from it, and the line continues the arc. Radius 0 gives only a line at the angle. Unticked, the shortest free way is found."));
+        about->setWordWrap(true);
+        t->addWidget(about, 3, 0, 1, 4);
+    }
+
     auto* g2 = group(Text::tr("Machining markers"));
     const Limit z0(op.limits.zStart, 1), z1(op.limits.zEnd, 1), x0(op.limits.xMin, 2), x1(op.limits.xMax, 2);
     if (op.process != Process::CutOff) g2->addRow(Text::tr("Start Z"), z0.widget());
@@ -472,6 +504,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.limits = {z0.value(), z1.value(), x0.value(), x1.value()};
         n.depthOfCut = depth->value(); n.finishStock = stock->value(); n.xStock = xs->value() / 2; n.zStock = zs->value();
         n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
+        n.onLine = on->isChecked();
+        for (std::size_t i = 0; i < leads.size(); ++i) (i ? n.exit : n.entry) = Lead{leads[i].on->isChecked(), leads[i].radius->value(), leads[i].angle->value(), leads[i].length->value()};
         n.finishPass = finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
         n.coolants.clear();

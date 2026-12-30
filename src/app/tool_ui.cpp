@@ -176,6 +176,15 @@ private:
 };
 } // namespace
 
+Tool newTool(ToolKind kind) {
+    Tool t;
+    applyInsertCode(t, "CNMG 120408");
+    setStyle(t, 'L');
+    t.name = insertCode(t);
+    t.fitHolder();
+    setKind(t, kind);
+    return t;
+}
 Sheet<Tool> toolEditor(const Tool& first) {
     auto* w = new QWidget;
     const auto cur = std::make_shared<Tool>(first);
