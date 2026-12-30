@@ -3,8 +3,10 @@
 #include "core/turning.hpp"
 #include "editor.hpp"
 #include "icons.hpp"
+#include "theme.hpp"
 #include <BRep_Tool.hxx>
 #include <QButtonGroup>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -104,6 +106,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     buildPalettes();
     buildMenus();
     cursor_ = new QLabel;
+    cursor_->setFont(codeFont());
     info_ = new QLabel;
     hint_ = new QLabel;
     auto* trash = new Trash;
@@ -202,15 +205,19 @@ QString MainWindow::defaultsFile() const { return QStandardPaths::writableLocati
 
 // ---- Building the window --------------------------------------------------
 void MainWindow::buildColumns() {
-    const auto column = [](const QString& title, QWidget* list, QWidget* above = nullptr) {
+    const auto column = [](const QString& title, QWidget* list, QWidget* corner, QWidget* above = nullptr) {
         auto* w = new QWidget;
         auto* l = new QVBoxLayout(w);
         l->setContentsMargins(0, 0, 0, 0);
         l->setSpacing(0);
         auto* t = new QLabel(title);
-        t->setAlignment(Qt::AlignCenter);
-        t->setStyleSheet("background:#2f7dc4;color:white;font-weight:600;padding:3px");
-        l->addWidget(t);
+        setLook(t, "heading");
+        t->setMinimumHeight(24);
+        auto* top = new QHBoxLayout;
+        top->setContentsMargins(11, 6, 6, 4);
+        top->addWidget(t, 1);
+        top->addWidget(corner);
+        l->addLayout(top);
         if (above) l->addWidget(above);
         l->addWidget(list, 1);
         return w;
@@ -223,35 +230,51 @@ void MainWindow::buildColumns() {
     setBalloon(operations_, tr("<b>Operations</b><br>Finished toolpaths in the order they are run. Double-click one to get its processes and geometry back."));
     auto* buttons = new QWidget;
     auto* bl = new QHBoxLayout(buttons);
-    bl->setContentsMargins(2, 2, 2, 2);
-    bl->setSpacing(2);
-    const auto button = [&](const QString& t, const QString& balloon, const char* colour, auto f) {
+    bl->setContentsMargins(5, 2, 5, 4);
+    bl->setSpacing(4);
+    const auto button = [&](const QString& t, const QString& balloon, const char* look, auto f) {
         auto* b = new QPushButton(t);
         b->setFocusPolicy(Qt::NoFocus);
         b->setMinimumWidth(20);
-        b->setStyleSheet(QStringLiteral("QPushButton{background:%1;color:white;font-weight:600;border-radius:3px;padding:4px 2px} QPushButton:disabled{background:#b4bec7}").arg(colour));
+        setLook(b, look);
         setBalloon(b, "<b>" + t + "</b><br>" + balloon);
         connect(b, &QPushButton::clicked, this, f);
         return b;
     };
     const QString make = tr("Makes operations from all processes, on the selected shape."), again = tr("Replaces the selected operations with new ones from the processes.");
-    doIt_ = button(tr("Do It"), make, "#1f8a3b", [this] { doIt(); });
-    redoIt_ = button(tr("Redo", "operations"), again, "#c77700", [this] { doIt(true); });
-    clear_ = button(tr("Clear"), tr("Empties the process list. The operations stay."), "#5d6b78", [this] { clearProcesses(); });
+    doIt_ = button(tr("Do It"), make, "go", [this] { doIt(); });
+    redoIt_ = button(tr("Redo", "operations"), again, "again", [this] { doIt(true); });
+    clear_ = button(tr("Clear"), tr("Empties the process list. The operations stay."), "quiet", [this] { clearProcesses(); });
     for (auto* b : {doIt_, redoIt_, clear_}) bl->addWidget(b, 1);
+    const auto plus = [this](const char* id, const QString& name, auto f) {
+        auto* b = iconButton(uiIcon("plus"), name, tr("Makes one in the first free place."), 16);
+        b->setObjectName(id);
+        connect(b, &QToolButton::clicked, this, f);
+        return b;
+    };
+    auto* newTool = plus("addTool", tr("New tool"), [this] { std::vector<int> used; for (const Tool& t : doc_.state().tools) used.push_back(t.tile); openTool(doc_.state().freeTile(used)); });
+    auto* newOne = plus("addProcess", tr("New process"), [this] { std::vector<int> used; for (const ProcessTile& t : doc_.state().processes) used.push_back(t.tile); newProcess(doc_.state().freeTile(used)); });
+    total_ = new QLabel;
+    setLook(total_, "dim");
+    total_->setMinimumWidth(64);
+    total_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    total_->setToolTip(tr("Cutting time of all operations"));
+    tools_->setHint(tr("Double-click to make a tool"));
+    processes_->setHint(tr("Double-click to choose the machining"));
+    operations_->setHint(tr("Do It puts the toolpaths here"));
     auto* left = new QSplitter(Qt::Vertical);
-    left->addWidget(column(tr("Tools"), tools_));
-    left->addWidget(column(tr("Processes"), processes_, buttons));
+    left->addWidget(column(tr("Tools"), tools_, newTool));
+    left->addWidget(column(tr("Processes"), processes_, newOne, buttons));
     left->setSizes({450, 350});
-    left->setMinimumWidth(150);
-    auto* right = column(tr("Operations"), operations_);
-    right->setMinimumWidth(140);
+    left->setMinimumWidth(160);
+    auto* right = column(tr("Operations"), operations_, total_);
+    right->setMinimumWidth(160);
     auto* all = new QSplitter;
     all->addWidget(left);
     all->addWidget(viewer_);
     all->addWidget(right);
     all->setStretchFactor(1, 1);
-    all->setSizes({160, 1130, 150});
+    all->setSizes({172, 1096, 172});
     all->setChildrenCollapsible(false);
     setCentralWidget(all);
     // The same buttons once more, over the workspace.
@@ -259,8 +282,8 @@ void MainWindow::buildColumns() {
     doItBox_->setWindowOpacity(0.88);
     doItBox_->place({640, 760});
     auto* row = new QHBoxLayout;
-    boxDoIt_ = button(tr("Do It"), make, "#1f8a3b", [this] { doIt(); });
-    boxRedo_ = button(tr("Redo", "operations"), again, "#c77700", [this] { doIt(true); });
+    boxDoIt_ = button(tr("Do It"), make, "go", [this] { doIt(); });
+    boxRedo_ = button(tr("Redo", "operations"), again, "again", [this] { doIt(true); });
     for (auto* b : {boxDoIt_, boxRedo_}) { b->setMinimumWidth(80); row->addWidget(b); }
     doItBox_->body()->addLayout(row);
 
@@ -295,7 +318,7 @@ void MainWindow::buildColumns() {
 
 void MainWindow::buildCam() {
     cam_ = new Palette(tr("Machining"), this);
-    cam_->place({330, 96});
+    cam_->place({330, 104});
     auto* row = new QHBoxLayout;
     row->setSpacing(2);
     const std::array text{tr("Removes the stock outside the shape in many cuts."), tr("Follows the shape in one cut."), tr("Plunges the shape with a grooving tool."), tr("Cuts a thread along a cylinder."),
@@ -403,7 +426,7 @@ void MainWindow::buildPost() {
     post_->body()->addLayout(form);
     postText_ = new QPlainTextEdit;
     postText_->setReadOnly(true);
-    postText_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    postText_->setFont(codeFont());
     postText_->setMinimumHeight(260);
     postText_->setPlaceholderText(tr("The program is shown here."));
     post_->body()->addWidget(postText_, 1);
@@ -435,20 +458,20 @@ void MainWindow::buildPalettes() {
         p->onClose = [this] { commitForms(); return true; };
         return p;
     };
-    tool_.palette = form(tr("Tool"), {180, 90});
-    process_.palette = form(tr("Process"), {180, 90});
+    tool_.palette = form(tr("Tool"), {188, 96});
+    process_.palette = form(tr("Process"), {188, 96});
     setup_.palette = form(tr("Document control"), {330, 90});
     machineForm_.palette = form(tr("Machine definition (MDD)"), {360, 200});
     data_ = form(tr("Operation data"), {700, 200});
     auto* go = new QPushButton(tr("Do It"));
     go->setFocusPolicy(Qt::NoFocus);
-    go->setStyleSheet("background:#1f8a3b;color:white;font-weight:600;padding:2px 10px;border-radius:3px");
+    setLook(go, "go");
     connect(go, &QPushButton::clicked, this, [this] { doIt(!operations_->selection().empty()); });
     process_.palette->addHeader(go);
-    new_ = form(tr("New process"), {180, 90});
+    new_ = form(tr("New process"), {188, 96});
 
     view_ = new Palette(tr("View"), this);
-    view_->place({1060, 96});
+    view_->place({890, 104});
     auto* grid = new QGridLayout;
     grid->setSpacing(1);
     int n = 0;
@@ -518,7 +541,7 @@ void MainWindow::buildMenus() {
     bar_ = addToolBar(tr("Commands"));
     bar_->setMovable(false);
     bar_->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    bar_->setIconSize({30, 30});
+    bar_->setIconSize({26, 26});
     setContextMenuPolicy(Qt::NoContextMenu);
     const auto panel = [this](const char* icon, const QString& name, const QString& balloon, Palette* p, bool two, const std::function<void()>& open = {}) {
         auto* a = bar_->addAction(uiIcon(icon), name);
@@ -545,7 +568,7 @@ void MainWindow::buildMenus() {
     panel("sim", tr("Simulation"), tr("Runs the operations on the stock."), sim_, false, [this] { sim_->open(); showPlayback(); });
     panel("post", tr("Post"), tr("Writes the program for the machine."), post_, false);
     bar_->addSeparator();
-    panel("view_iso", tr("View"), tr("Directions to look from, and what a click selects."), view_, false);
+    panel("view", tr("View"), tr("Directions to look from, and what a click selects."), view_, false);
     auto* balloon = bar_->addAction(uiIcon("balloon"), tr("Balloons"));
     balloon->setCheckable(true);
     balloon->setShortcut(QKeySequence("Ctrl+B"));
@@ -554,10 +577,10 @@ void MainWindow::buildMenus() {
 
     auto* file = menuBar()->addMenu(tr("&File"));
     file->addAction(uiIcon("new"), tr("New…"), QKeySequence::New, this, &MainWindow::newPart);
-    file->addAction(uiIcon("open"), tr("Open…"), QKeySequence::Open, this, &MainWindow::openFile);
+    auto* open = file->addAction(uiIcon("open"), tr("Open…"), QKeySequence::Open, this, &MainWindow::openFile);
     file->addAction(tr("Close"), QKeySequence::Close, this, [this] { if (confirmDiscard()) doc_.begin(defaultsFile()); });
     file->addSeparator();
-    file->addAction(uiIcon("save"), tr("Save"), QKeySequence::Save, this, [this] { save(false); });
+    auto* keep = file->addAction(uiIcon("save"), tr("Save"), QKeySequence::Save, this, [this] { save(false); });
     file->addAction(tr("Save as…"), QKeySequence("Ctrl+Shift+S"), this, [this] { save(true); });
     file->addAction(tr("Save copy"), this, &MainWindow::saveCopy);
     file->addAction(tr("Save as the default for new parts"), this, [this] { commitForms(); QDir().mkpath(QFileInfo(defaultsFile()).path()); error(doc_.saveDefault(defaultsFile())); });
@@ -570,13 +593,19 @@ void MainWindow::buildMenus() {
         const QVariant language = QSettings().value("language", "nb");
         if (!editSettings(this)) return;
         setLevel(QSettings().value("level", 2).toInt());
-        if (QSettings().value("language", "nb") != language) { commitForms(); emit languageChanged(); }
+        if (QSettings().value("language", "nb") != language) { commitForms(); emit appearanceChanged(); }
     });
     file->addAction(tr("Quit"), QKeySequence::Quit, this, &QWidget::close);
 
     auto* edit = menuBar()->addMenu(tr("&Edit"));
     undo_ = edit->addAction(uiIcon("undo"), tr("Undo"), QKeySequence::Undo, &doc_, &Document::undo);
     redo_ = edit->addAction(uiIcon("redo"), tr("Redo"), QKeySequence::Redo, &doc_, &Document::redo);
+    // The menu says what is undone; the button keeps its width.
+    undo_->setIconText(tr("Undo"));
+    redo_->setIconText(tr("Redo"));
+    QAction* first = bar_->actions().constFirst();
+    bar_->insertActions(first, {open, keep, undo_, redo_});
+    bar_->insertSeparator(first);
     edit->addSeparator();
     edit->addAction(tr("Delete"), QKeySequence::Delete, this, &MainWindow::deleteSelected);
     edit->addAction(tr("Select all geometry in the workgroup"), QKeySequence::SelectAll, this, [this] { selectGroup(doc_.state().activeGroup); });
@@ -596,6 +625,16 @@ void MainWindow::buildMenus() {
     check(tr("Show models"), true, [this](bool on) { viewer_->setBodiesVisible(on); viewer_->show(doc_.state()); });
     paths_ = check(tr("Show toolpaths"), true, [this] { showResults(); });
     check(tr("Large tiles"), true, [this](bool on) { for (TileList* l : {tools_, processes_, operations_}) l->setLarge(on); });
+
+    view->addSeparator();
+    auto* looks = view->addMenu(tr("Colours"));
+    auto* one = new QActionGroup(looks);
+    for (const auto& [name, id] : {std::pair{tr("Dark"), "dark"}, {tr("Light"), "light"}, {tr("Same as the desktop"), "system"}}) {
+        auto* a = looks->addAction(name, this, [this, id] { if (themeChoice() == id) return; QSettings().setValue("theme", id); commitForms(); emit appearanceChanged(); });
+        a->setCheckable(true);
+        a->setChecked(themeChoice() == id);
+        one->addAction(a);
+    }
 
     auto* modify = menuBar()->addMenu(tr("&Modify"));
     const auto group = [&](const QString& t, const char* c) { modify->addAction(t, this, [this, c] { groups_->run(c); }); };
@@ -625,7 +664,7 @@ void MainWindow::buildMenus() {
     help->addAction(balloon);
     help->addAction(tr("About"), this, [this] {
         QMessageBox::about(this, "NordCAM", "<b>NordCAM " + QCoreApplication::applicationVersion() + "</b><br>" + tr("CAM for turning on the Mazak Integrex i-450H S.") + "<br>"
-            + tr("Always check a new program with a dry run on the machine. Toolholders are not checked for collisions."));
+            + tr("Always check a new program with a dry run on the machine.") + "<p>" + tr("Icons: Tabler Icons (MIT). Fonts: Inter and JetBrains Mono (SIL Open Font License)."));
     });
 }
 void MainWindow::setLevel(int level) {
@@ -683,7 +722,7 @@ void MainWindow::openFile() {
     text->setWordWrap(true);
     text->setAlignment(Qt::AlignTop);
     text->setFixedWidth(230);
-    text->setStyleSheet("background:#eef2f5;color:#1c2730;padding:8px;border:1px solid #9fb0bf");
+    setLook(text, "note");
     if (auto* g = qobject_cast<QGridLayout*>(d.layout())) g->addWidget(text, 0, g->columnCount(), g->rowCount(), 1);
     connect(&d, &QFileDialog::currentChanged, text, [text](const QString& f) { text->setText(f.endsWith(".ncam", Qt::CaseInsensitive) ? shortText(f) : QFileInfo(f).fileName()); });
     if (d.exec() != QDialog::Accepted) return;
@@ -810,6 +849,9 @@ void MainWindow::refreshTiles() {
         t.push_back(std::move(i));
     }
     operations_->setTiles(std::move(t));
+    double minutes = 0;
+    for (const auto& r : results_) minutes += r.cuttingTime;
+    total_->setText(s.operations.empty() || results_.size() != s.operations.size() || watcher_.isRunning() ? QString() : tr("%1 min").arg(minutes, 0, 'f', 2));
     updateButtons();
 }
 void MainWindow::updateButtons() {

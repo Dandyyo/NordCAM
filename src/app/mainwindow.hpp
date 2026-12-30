@@ -94,7 +94,7 @@ public:
     [[nodiscard]] Palette* simPalette() const { return sim_; }
 
 signals:
-    void languageChanged();
+    void appearanceChanged(); // another language or other colours: the window must be built again
 
 protected:
     void closeEvent(QCloseEvent*) override;
@@ -195,7 +195,7 @@ private:
     std::vector<QAction*> levelTwo_;
     QAction *undo_, *redo_, *paths_;
     QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
-    QLabel *cursor_, *info_, *hint_, *simText_;
+    QLabel *cursor_, *info_, *hint_, *simText_, *total_;
     QComboBox *postChoice_, *postWhich_;
     QSlider* speed_;
     QLabel* speedText_;

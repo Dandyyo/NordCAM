@@ -1,4 +1,5 @@
 #include "mainwindow.hpp"
+#include "theme.hpp"
 #include <QApplication>
 #include <QLibraryInfo>
 #include <QSettings>
@@ -17,12 +18,11 @@ int main(int argc, char** argv) {
     QCoreApplication::setOrganizationName("NordCAM");
     QCoreApplication::setApplicationName("NordCAM");
     QCoreApplication::setApplicationVersion(NORDCAM_VERSION);
-    QApplication::setStyle("Fusion");
 
     Document document;
     QTranslator own, qt;
     std::unique_ptr<MainWindow> window;
-    // The window is rebuilt when the language changes; the document lives on.
+    // The window is rebuilt when the language or the colours change; the document lives on.
     std::function<void()> build = [&] {
         const QString lang = QSettings().value("language", "nb").toString();
         app.removeTranslator(&own);
@@ -32,9 +32,10 @@ int main(int argc, char** argv) {
             if (own.load(":/i18n/nordcam_nb.qm")) app.installTranslator(&own);
             if (qt.load("qtbase_nb", QLibraryInfo::path(QLibraryInfo::TranslationsPath)) || qt.load("qtbase_nn", QLibraryInfo::path(QLibraryInfo::TranslationsPath))) app.installTranslator(&qt);
         }
+        applyTheme(app, themeChoice());
         const QByteArray geometry = window ? window->saveGeometry() : QByteArray();
         window = std::make_unique<MainWindow>(document);
-        QObject::connect(window.get(), &MainWindow::languageChanged, &app, [&] { build(); }, Qt::QueuedConnection);
+        QObject::connect(window.get(), &MainWindow::appearanceChanged, &app, [&] { build(); }, Qt::QueuedConnection);
         if (!geometry.isEmpty()) window->restoreGeometry(geometry);
         window->show();
     };
