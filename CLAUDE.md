@@ -9,6 +9,7 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Arbeidsmåten
 - Se etter private filer og navn før opplasting. Commits bruker noreply-adressen til GitHub, aldri e-posten.
 - Hold `main` urørt til brukeren sier noe annet. Arbeidet skjer på `feat/gibbscam-arbeidsmate`.
 - Kjør alle testene før noe lagres i git. Se på skjermbilder av vinduet og simuleringen før du sier at de er riktige.
+- Hver pull request som endrer programmet, verktøybanene eller posten, får en ny revisjon øverst i `docs/revision-history.md`, på engelsk og i samme pull request. Reglene står nederst i filen.
 - Si fra når noe er anslått eller ikke prøvd. NC-koden er ikke prøvd på maskinen: be om tørrkjøring når den endres.
 
 ## Mapper
@@ -20,6 +21,7 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Arbeidsmåten
 - `tools/` – skript for oppsett og vindustester.
 - `docs/grensesnitt.md` – farger, ikoner og utseende. Les den før vinduet endres.
 - `docs/postprosessor.md` – alle funksjoner, verdier og koder i posten. Oppdater den i samme endring som posten; en test sier fra når noe mangler.
+- `docs/revision-history.md` – revisjonshistorikken på engelsk, fra første versjon til nå.
 - `docs/cam-forskningsrapport.md` – forskningen bak valgene.
 - `docs/gibbscam-arbeidsmate.md` – hvordan GibbsCAM legger operasjoner på geometri og modeller, og hvor det finnes i koden.
 
