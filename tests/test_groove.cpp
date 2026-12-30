@@ -96,6 +96,7 @@ TEST(Groove, RoughingLeavesTheFinishStock) {
             Job j;
             j.work = piece(a);
             j.tools = {blade(kindFor(a), 3, 0.2), blade(kindFor(a), 2, 0.2)};
+            j.tools[1].number = 2;
             Operation o = grooving(a), f = o;
             o.grooveRough = static_cast<GrooveRough>(rough);
             o.finishPass = false;

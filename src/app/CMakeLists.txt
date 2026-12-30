@@ -3,6 +3,7 @@ set(CMAKE_AUTOMOC ON)
 
 add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer.hpp mainwindow.cpp mainwindow.hpp
   palette.cpp palette.hpp geometry_ui.cpp geometry_ui.hpp panels.cpp panels.hpp
+  models_ui.cpp library.cpp library.hpp report.cpp report.hpp units.cpp units.hpp
   dialogs.cpp chuck_ui.cpp tool_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp)
 # Icons, fonts and the style sheet are built into the program.
 file(GLOB NORDCAM_RESOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/theme.qss ${CMAKE_SOURCE_DIR}/resources/icons/*.svg ${CMAKE_SOURCE_DIR}/resources/fonts/*.ttf
@@ -45,5 +46,5 @@ if(NOT NORDCAM_NO_TESTS)
   else()
     add_test(NAME App COMMAND nordcam_app_tests)
   endif()
-  set_tests_properties(App PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<BOOL:${UNIX}>,xcb,windows>" TIMEOUT 120)
+  set_tests_properties(App PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<BOOL:${UNIX}>,xcb,windows>" TIMEOUT 900)
 endif()

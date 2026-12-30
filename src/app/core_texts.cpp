@@ -2,7 +2,14 @@
 #include <QtGlobal>
 
 [[maybe_unused]] static const char* const texts[] = {
+    QT_TRANSLATE_NOOP("Core", "Both chucks hold the part here. Only a cut-off on the spindle that gives the part can come before anything else."),
+    QT_TRANSLATE_NOOP("Core", "Both chucks hold the part after this transfer, so a cut-off has to come next."),
+    QT_TRANSLATE_NOOP("Core", "The cut-off does not go all the way through, and both chucks hold the part. Give a smaller end diameter."),
+    QT_TRANSLATE_NOOP("Core", "The hole is smaller than the smallest one this bar can work in."),
     QT_TRANSLATE_NOOP("Core", "The tool holder hits the workpiece."),
+    QT_TRANSLATE_NOOP("Core", "A part of the way in or out goes through stock, so it is cut at the feed."),
+    QT_TRANSLATE_NOOP("Core", "The front edge leans forward, so more and more of it cuts at the end of each pass. Use an insert with a larger lead angle, or a smaller depth of cut."),
+    QT_TRANSLATE_NOOP("Core", "The cut stops before the shoulder, because the whole edge of this insert would cut there."),
     QT_TRANSLATE_NOOP("Core", "The holder measures cannot be negative."),
     QT_TRANSLATE_NOOP("Core", "The thread does not touch the workpiece. Check the diameter."),
     QT_TRANSLATE_NOOP("Core", "The threading insert hits the workpiece beside the tooth."),
@@ -112,7 +119,6 @@
     QT_TRANSLATE_NOOP("Core", "This tool cannot be used for this process."),
     QT_TRANSLATE_NOOP("Core", "Threading needs a threading tool."),
     QT_TRANSLATE_NOOP("Core", "Tool number must be between 1 and 999."),
-    QT_TRANSLATE_NOOP("Core", "A closed shape has no end to go past."),
     QT_TRANSLATE_NOOP("Core", "The number is longer than the line or arc the marker is on."),
     QT_TRANSLATE_NOOP("Core", "The start point has to stay in front of the end point."),
     QT_TRANSLATE_NOOP("Core", "The nose centre follows the shape, so the tool cuts its nose radius past it."),
@@ -186,6 +192,7 @@
     QT_TRANSLATE_NOOP("Core", "The chuck is not in the machine definition (MDD)."),
     QT_TRANSLATE_NOOP("Core", "The machine has only one spindle (MDD)."),
     QT_TRANSLATE_NOOP("Core", "The part is not in this spindle here."),
+    QT_TRANSLATE_NOOP("Core", "Another tool in the program has the same number and suffix, and the machine cannot tell them apart."),
     QT_TRANSLATE_NOOP("Core", "The workgroup has geometry at both spindles."),
     QT_TRANSLATE_NOOP("Core", "The shape is at the second spindle. Choose that spindle in the process."),
     QT_TRANSLATE_NOOP("Core", "There is already a part in the spindle that receives. Turn off its own stock in the document."),

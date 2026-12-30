@@ -30,6 +30,19 @@ Arbeidsområdet er mørkt i begge temaene, fordi fargene på geometri og baner e
 
 `setLook(widget, "navn")` gir et utseende fra `theme.qss`: `heading`, `dim`, `note`, `warning`, `problem`, og for knapper `go`, `again` og `quiet`. Lag et nytt navn der i stedet for å bruke `setStyleSheet` i koden.
 
+## Navn og ballonger
+
+Alt i vinduet må si hva det er. Testen `everythingHasAName` feiler når en knapp eller et felt mangler navn, eller når en menylinje mangler forklaring.
+
+- `iconButton(ikon, navn, forklaring)` gir begge deler. Ellers brukes `setToolTip` til navnet og `setBalloon` til forklaringen.
+- `helpFor` i `palette.cpp` finner teksten som vises. Uten egen forklaring brukes navnet på raden og noe om hvordan feltet virker.
+- Menyene har forklaringene i listen `about` i `MainWindow::buildMenus`.
+- `sections()` deler knappene i en palett i grupper med små overskrifter.
+
+## Lengder
+
+Skriv aldri en lengde med ` mm` direkte. `len()` og `lenUnit()` i `src/app/units.hpp` gir tallet i enheten til dokumentet, og `unitBox(" mm", 3)` gir et felt som bytter enhet av seg selv. Verdien er alltid i millimeter.
+
 ## Nytt ikon
 
 1. Finn det på [tabler.io/icons](https://tabler.io/icons) og last ned SVG-en (outline).

@@ -105,10 +105,10 @@ TEST(CutShape, OpenOutlinesWorkFromBareGeometry) {
     j.partLength = 80;
     j.work.stock = stock;
     Tool out, in;
-    in.kind = ToolKind::Inside;
+    in.kind = ToolKind::Inside; in.number = 2;
     Tool drill;
     drill.kind = ToolKind::Drill;
-    drill.diameter = 25;
+    drill.diameter = 25; drill.number = 3;
     j.tools = {out, in, drill};
     Operation od, d, id;
     od.shape = c->region; od.limits.zEnd = -30;
@@ -161,6 +161,27 @@ TEST(CutShape, MarkersOutsideTheShape) {
     const Markers past{{0, 0}, {-30, 20}, 2, 0};
     EXPECT_NEAR(markedLine(face, past).front().a.x, -2, 1e-9);
     EXPECT_NEAR(markedMaterial(face, past).front().a.x, 0, 1e-9);
+}
+TEST(CutShape, SquaresGoToLinesAndCirclesStayOnThem) {
+    // A closed ring section: front, bore, back and outside.
+    const Profile p{{{0, 30}, {-40, 30}, {}, false}, {{-40, 30}, {-40, 10}, {}, false}, {{-40, 10}, {0, 10}, {}, false}, {{0, 10}, {0, 30}, {}, false}};
+    ASSERT_TRUE(isClosed(p, 1e-3));
+    Markers m = dragMarker(p, {{0, 30}, {-40, 30}}, true, {-41, 20}, 0.5, MarkerGrip::Square);
+    EXPECT_NEAR(distance(m.b, {-40, 10}), 0, 1e-9); // the end of the back
+    m = dragMarker(p, m, true, {-20, 31}, 0.5, MarkerGrip::Square);
+    EXPECT_NEAR(distance(m.b, {-40, 30}), 0, 1e-9);
+    // Its circle stays on the outside, also when another line is nearer, and goes past the end of it.
+    m = dragMarker(p, m, true, {-30, 12}, 0.5, MarkerGrip::Circle);
+    EXPECT_NEAR(distance(m.b, {-30, 30}), 0, 1e-9);
+    m = dragMarker(p, m, true, {-45, 28}, 0.5, MarkerGrip::Circle);
+    EXPECT_NEAR(m.beyondB, 5, 1e-9);
+    m = dragMarker(p, m, false, {3, 33}, 0.5, MarkerGrip::Circle);
+    EXPECT_NEAR(m.beyondA, 3, 1e-9);
+    const Profile line = markedLine(p, m);
+    ASSERT_EQ(line.size(), 1u);
+    EXPECT_NEAR(distance(line[0].a, {3, 30}), 0, 1e-9);
+    EXPECT_NEAR(distance(line[0].b, {-45, 30}), 0, 1e-9);
+    EXPECT_EQ(markedMaterial(p, m).size(), 1u);
 }
 TEST(CutShape, ExtensionIntoThePartIsReported) {
     // The first diameter is cut 5 mm into the shoulder behind it.
@@ -217,7 +238,7 @@ TEST(Lead, ContourUsesItsOwnEntryAndExit) {
     EXPECT_TRUE(r->warnings.empty());
     std::vector<Move> cut;
     for (const Move& m : r->moves) if (m.kind != MoveKind::Rapid) cut.push_back(m);
-    ASSERT_EQ(cut.size(), 4u); // line, arc, the cylinder, line
+    ASSERT_EQ(cut.size(), 5u); // line, arc, the cylinder, line, and out through the stock that is left there
     const auto centre = [&](const Move& m) { return m.to - t.tipOffset(); };
     EXPECT_EQ(cut[1].kind, MoveKind::Arc);
     EXPECT_NEAR(distance(centre(cut[1]), {0, 20.8}), 0, 0.003); // where the nose touches the corner

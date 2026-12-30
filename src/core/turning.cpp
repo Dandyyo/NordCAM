@@ -118,10 +118,13 @@ public:
             forbidden_ = blocked(tool_, extra());
         }
         limitTip();
-        const Region window = rectangle({window_.uEnd, kFar, -kFar, kFar});
+        // Also what the insert reaches in front of its nose at the end of the cut: a shoulder there is higher than the rest.
+        double ahead = r_, below = r_;
+        for (const Point p : frame_.map(tool_.shape())) { ahead = std::max(ahead, -p.z); below = std::max(below, -p.x); }
+        const Region window = rectangle({window_.uEnd - ahead, kFar, -kFar, kFar});
         const auto sb = bounds(intersect(stock_, window));
         if (!sb) return std::unexpected("The stock is outside the machining limits.");
-        safe_ = {sb->zMax + op_.clearance + r_, sb->xMax + op_.clearance + r_};
+        safe_ = {sb->zMax + op_.clearance + ahead, sb->xMax + op_.clearance + below};
         if (op_.approach == Approach::Inside && sb->xMax > -tool_.noseRadius)
             return std::unexpected("Inside turning needs a hole. Drill the stock first.");
         if (op_.limits.zStart && op_.approach != Approach::Face && tool_.groove()) safe_.z = std::min(safe_.z, *op_.limits.zStart);
@@ -150,7 +153,12 @@ private:
     Point tip_{}, safe_{}, at_{};
     Window window_{};
     double r_{}, floor_{-kFar};
+    double standOff_{0}; // how far a leaning edge stays from a shoulder
     bool cutting_{false};
+    Region left_;           // the stock after the moves that are counted
+    Polyline insert_;
+    std::size_t counted_{0};
+    Point last_{};
     Toolpath path_;
 
     // The end Z is where the tip of the insert stops; the window is for the nose centre, one radius above it.
@@ -205,8 +213,25 @@ private:
         if (part_.empty()) return {};
         return intersect(sweep(down_, forbiddenShape(tool, stock)), rectangle({-kFar, kFar, floor_, kFar}));
     }
+    // The cutting edge that leans over the material in front of the tool, away from the nose; there is none at 90 degrees and more.
+    [[nodiscard]] std::optional<Point> leaning(const Tool& tool) const {
+        if (tool.groove() || tool.threading() || tool.kind == ToolKind::Drill || tool.insert == "R") return {};
+        const double side = tool.inside() ? -1.0 : 1.0;
+        for (const double deg : {180.0 - tool.leadAngle, 180.0 - tool.leadAngle - tool.tipAngle}) {
+            const Point d = frame_.map(Point{std::cos(radians(deg)), side * std::sin(radians(deg))});
+            if (d.z < -1e-3 && d.x > 1e-3) return d;
+        }
+        return {};
+    }
     [[nodiscard]] Polyline forbiddenShape(const Tool& tool, double stock) const {
-        Polyline shape = negated(frame_.map(tool.shape(stock)));
+        Polyline shape = frame_.map(tool.shape(stock));
+        // Such an edge counts as endless, like the holder behind it. Otherwise the tool goes further in at the foot of a
+        // shoulder higher than the edge is long, and then the whole edge cuts at once.
+        if (const auto d = leaning(tool)) for (const Point p : circle(tool.noseRadius + stock)) {
+            shape.push_back(p + *d * 2000.0);
+            if (standOff_ > 0) for (const double far : {tool.noseRadius + 1.0, 2000.0}) shape.push_back(p + *d * far + Point{-standOff_, 0});
+        }
+        shape = convexHull(negated(std::move(shape)));
         const auto [us, vs] = axisStock();
         const Polyline base = shape;
         for (Point p : base) {
@@ -228,10 +253,59 @@ private:
         at_ = to;
         cutting_ = true;
     }
-    void rapid(Point p) { add(MoveKind::Rapid, p, 0); }
+    // A rapid move stops before anything that is still there, also what only the side of the insert would meet, and the
+    // rest of the way is cut at the feed.
+    void rapid(Point p) {
+        if (!cutting_ || distance(at_, p) < 5e-5) return add(MoveKind::Rapid, p, 0);
+        settle();
+        if (!meets(at_, p)) return add(MoveKind::Rapid, p, 0);
+        double clear = 0, hit = 1;
+        while ((hit - clear) * distance(at_, p) > 0.05) { const double t = (clear + hit) / 2; (meets(at_, lerp(at_, p, t)) ? hit : clear) = t; }
+        const double stop = clear - op_.clearance / distance(at_, p);
+        if (stop > 0) add(MoveKind::Rapid, lerp(at_, p, stop), 0);
+        // Free again before the end, it goes on as a rapid move.
+        const Point from = at_;
+        double last = clear, free = 1;
+        if (!meets(p, p)) {
+            while ((free - last) * distance(from, p) > 0.05) { const double t = (last + free) / 2; (meets(lerp(from, p, t), p) ? last : free) = t; }
+            free += op_.clearance / distance(from, p);
+        }
+        if (free < 1) add(MoveKind::Feed, lerp(from, p, free), op_.feed);
+        add(free < 1 ? MoveKind::Rapid : MoveKind::Feed, p, free < 1 ? 0 : op_.feed);
+        const std::string text = "A part of the way in or out goes through stock, so it is cut at the feed.";
+        if (std::ranges::find(path_.notes, text) == path_.notes.end()) path_.notes.push_back(text);
+    }
+    // Takes away what the moves until now have cut.
+    void settle() {
+        if (counted_ == 0) { left_ = stock_; insert_ = convexHull(frame_.map(tool_.shape())); }
+        Region cut;
+        for (; counted_ < path_.moves.size(); ++counted_) {
+            const Move& m = path_.moves[counted_];
+            const Point to = frame_.map(m.to) - tip_;
+            if (counted_ > 0 && m.kind != MoveKind::Rapid) {
+                Polyline line{last_};
+                appendPoints(Segment{last_, to, m.center ? std::optional(frame_.map(*m.center) - tip_) : std::nullopt, frame_.mirrors() ? !m.ccw : m.ccw}, 0.005, line);
+                for (Polyline& piece : sweepAlong(line, insert_)) cut.push_back(std::move(piece));
+            }
+            last_ = to;
+        }
+        if (!cut.empty()) left_ = subtract(left_, unite(cut, {}));
+    }
+    [[nodiscard]] bool meets(Point a, Point b) const { // the skin of a cut that was just made does not count
+        const Region hit = intersect(left_, sweepAlong({a, b}, insert_));
+        return !hit.empty() && area(inflate(hit, -0.01)) > 0.004;
+    }
     void feed(Point p) { add(MoveKind::Feed, p, op_.feed); }
     void follow(const Profile& profile) {
-        for (const Segment& s : profile) add(s.center ? MoveKind::Arc : MoveKind::Feed, s.b, op_.feed, s.center, s.ccw);
+        for (const Segment& s : profile) {
+            // Half a circle and more cannot be written with a radius, so it is divided.
+            if (s.center) if (const Polyline line = toPolyline({s}, 0.01); line.size() > 4) {
+                double turn = 0;
+                for (std::size_t i = 1; i < line.size(); ++i) turn += 2 * std::asin(std::min(1.0, distance(line[i - 1], line[i]) / (2 * s.radius())));
+                if (turn > radians(170)) for (const std::size_t i : {line.size() / 3, line.size() * 2 / 3}) add(MoveKind::Arc, *s.center + (line[i] - *s.center) * (s.radius() / distance(line[i], *s.center)), op_.feed, s.center, s.ccw);
+            }
+            add(s.center ? MoveKind::Arc : MoveKind::Feed, s.b, op_.feed, s.center, s.ccw);
+        }
     }
     void retreat() {
         rapid({at_.z, std::max(at_.x, safe_.x)});
@@ -298,6 +372,11 @@ private:
         return intersect(m, rectangle({w.uEnd, w.uStart, w.vMin, w.vMax}));
     }
 
+    // Nothing but the end Z stops the cuts there, over more than one depth of cut.
+    [[nodiscard]] bool endsAtLimit(const Region& cut) const {
+        const auto b = bounds(intersect(cut, rectangle({window_.uEnd, window_.uEnd + 0.01, -kFar, kFar})));
+        return b && b->xMax - b->xMin > op_.depthOfCut + 1e-3;
+    }
     std::expected<void, Error> rough() {
         if (op_.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
         const Region open = removable();
@@ -306,6 +385,9 @@ private:
         rapid(safe_);
         if (const auto b = bounds(direct); b && b->xMax - b->xMin > 1e-3) {
             levels(direct, *b, false);
+            // Nothing but the limit stops the cuts, so all of them end at the same Z.
+            if (leaning(tool_) && b->zMin < window_.uEnd + 1e-3 && b->xMax - b->xMin > op_.depthOfCut + 1e-6 && endsAtLimit(direct))
+                path_.notes.emplace_back("The front edge leans forward, so more and more of it cuts at the end of each pass. Use an insert with a larger lead angle, or a smaller depth of cut.");
             if (op_.finishPass) cleanup(shadowed, *b);
         }
         if (op_.undercuts && !shadowed.empty()) {
@@ -322,34 +404,77 @@ private:
         return {};
     }
 
+    // One cut the other way: down to its end, along the wall when there is one, and out at the front.
+    void backwards(Point start, Point end, double from, double top) {
+        Polyline wall = clip(chain(forbidden_), {-kFar, end.z + 1e-6, end.x, from}); // it runs from the front
+        const Polyline entry = downWall(std::move(wall), end, from);
+        rapid({at_.z, std::max(at_.x, top)});
+        rapid({entry.front().z, at_.x});
+        rapid(entry.front());
+        const Polyline up(entry.rbegin(), entry.rend());
+        follow(turned(fit(up)));
+        feed(start);
+    }
+    // The way down to a point at the foot of a wall. `wall` starts there and goes away from it.
+    static Polyline downWall(Polyline wall, Point foot, double from) {
+        if (wall.size() < 2 || distance(wall.front(), foot) > 0.01) wall = {foot};
+        // Only as far as it goes up; what comes after its top is another surface.
+        for (std::size_t i = 1; i < wall.size(); ++i) if (wall[i].x < wall[i - 1].x + 1e-6) { wall.resize(i); break; }
+        if (wall.back().x < from - 1e-6) wall.push_back({wall.back().z, from});
+        std::ranges::reverse(wall);
+        return wall;
+    }
+    static Profile turned(Profile p) {
+        std::ranges::reverse(p);
+        for (Segment& s : p) s = s.reversed();
+        return p;
+    }
     void levels(const Region& cut, const Box& b, bool pocket) {
         const double depth = b.xMax - b.xMin;
         // Nose contact starts one radius above the stock surface.
         const int n = std::max(1, static_cast<int>(std::ceil(depth / op_.depthOfCut - 1e-9)));
         double previous = b.xMax;
+        const auto lean = leaning(tool_);
+        double reach = 0;
+        for (const Point p : frame_.map(tool_.shape())) reach = std::max(reach, -p.z - r_);
         for (int k = 1; k <= n; ++k) {
             const double v = b.xMax - depth * k / n;
             const auto spans = scan(cut, v + 1e-4);
             if (spans.empty()) continue;
             if (!pocket) {
-                const Point start{spans.back().second + op_.clearance, v};
+                // An edge that leans forward is in front of the nose higher up, so it starts further out.
+                const double ahead = lean ? std::min(reach, (b.xMax - v) * std::abs(lean->z) / lean->x) : 0.0;
+                const Point start{spans.back().second + op_.clearance + ahead, v};
                 const Point end{spans.front().first, v};
+                if (op_.reverse) {
+                    backwards({spans.back().second + op_.pullOff, v}, end, previous + op_.pullOff, b.xMax + op_.clearance);
+                    rapid({at_.z, b.xMax + op_.clearance});
+                    previous = v;
+                    continue;
+                }
                 rapid({std::max(start.z, at_.z), at_.x});
                 rapid({at_.z, v});
                 rapid(start);
                 feed(end);
                 add(MoveKind::Feed, end + Point{op_.pullOff, op_.pullOff}, op_.feed);
                 rapid({start.z, at_.x});
+            } else if (op_.reverse) {
+                for (const auto& [low, high] : spans) {
+                    if (high - low < 1e-3) continue;
+                    backwards({high, v}, {low, v}, previous + op_.pullOff, b.xMax + op_.clearance);
+                    const Point off = at_ + Point{-op_.pullOff, op_.pullOff};
+                    feed(free(at_, off, forbidden_) ? off : at_ + Point{0, op_.pullOff});
+                    rapid({at_.z, b.xMax + op_.clearance});
+                }
             } else {
                 for (auto it = spans.rbegin(); it != spans.rend(); ++it) {
                     const Point start{it->second, v};
                     const Point end{it->first, v};
                     if (start.z - end.z < 1e-3) continue;
                     // Enter along the wall so the insert never cuts below it.
-                    const Polyline wall = clip(chain(forbidden_), {start.z - 1e-6, kFar, v, previous + op_.pullOff});
-                    Polyline entry;
-                    if (wall.size() > 1 && distance(wall.back(), start) < 0.01) entry = wall;
-                    else entry = {start + Point{0, previous - v + op_.pullOff}, start};
+                    Polyline wall = clip(chain(forbidden_), {start.z - 1e-6, kFar, v, previous + op_.pullOff});
+                    std::ranges::reverse(wall);
+                    const Polyline entry = downWall(std::move(wall), start, previous + op_.pullOff);
                     rapid({at_.z, std::max(at_.x, b.xMax + op_.clearance)});
                     rapid({entry.front().z, at_.x});
                     rapid(entry.front());
@@ -374,8 +499,8 @@ private:
         double lo = kFar, hi = -kFar;
         for (Point p : line) { lo = std::min(lo, p.x); hi = std::max(hi, p.x); }
         if (hi - lo < 1e-3) return;
-        lead(line.front(), shadowed);
-        follow(fit(line));
+        lead(op_.reverse ? line.back() : line.front(), shadowed);
+        follow(op_.reverse ? turned(fit(line)) : fit(line));
         leave(shadowed);
     }
 
@@ -420,8 +545,42 @@ private:
         line.resize(last);
         if (const Point q = lerp(a, b, std::clamp((top - 1e-3 - a.x) / (b.x - a.x), 0.0, 1.0)); a.x < top - 1e-3 && distance(a, q) > 1e-3) line.push_back(q);
     }
+    // How far up the insert cuts at most along a line, in the stock as it is before the cut.
+    [[nodiscard]] double engaged(const Polyline& line) const {
+        const Polyline insert = frame_.map(tool_.shape());
+        double most = 0;
+        const auto look = [&](Point at) {
+            Polyline here = insert;
+            for (Point& p : here) p = p + at;
+            for (const auto& piece : intersect(inflate(normalized({here}), -0.02), stock_)) { const Box b = *bounds({piece}); most = std::max(most, b.xMax - b.xMin); }
+        };
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            look(line[i]);
+            if (i > 0) if (const int n = static_cast<int>(distance(line[i - 1], line[i]) / 2.0); n > 0 && n < 500) for (int k = 1; k <= n; ++k) look(lerp(line[i - 1], line[i], static_cast<double>(k) / (n + 1)));
+        }
+        return most;
+    }
     std::expected<void, Error> contour() {
         if (forbidden_.empty()) return std::unexpected("Contour needs a part profile.");
+        if (leaning(tool_)) {
+            // What such an edge left at a shoulder when it roughed is still there. Closer than that, the whole edge would cut.
+            const Region close = forbidden_;
+            const auto deepest = [&](double off) {
+                standOff_ = off;
+                forbidden_ = off > 0 ? blocked(tool_, extra()) : close;
+                const auto line = contourLine();
+                return line.size() < 2 ? kFar : engaged(line);
+            };
+            const double now = deepest(0), best = std::min(now, deepest(3.0));
+            if (now > best + 0.5) for (const double off : {0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0}) if (deepest(off) <= best + 0.5) break;
+            if (now <= best + 0.5) deepest(0); else path_.notes.emplace_back("The cut stops before the shoulder, because the whole edge of this insert would cut there.");
+        }
+        const Polyline line = contourLine();
+        if (line.size() < 2) return std::unexpected("The machining limits leave no contour to cut.");
+        runAlong(fit(line), forbidden_, forbidden_);
+        return {};
+    }
+    [[nodiscard]] Polyline contourLine() const {
         Window w = centreWindow();
         const Box pb = *bounds(part_);
         if (op_.approach == Approach::Face) {
@@ -437,9 +596,7 @@ private:
         if (op_.limits.zEnd == std::nullopt && op_.approach != Approach::Face) w.uEnd = pb.zMin;
         Polyline line = clip(chain(forbidden_), w);
         if (op_.endByMarker && op_.approach != Approach::Face) stopAtMarker(line);
-        if (line.size() < 2) return std::unexpected("The machining limits leave no contour to cut.");
-        runAlong(fit(line), forbidden_, forbidden_);
-        return {};
+        return line;
     }
 
     // Feeds down to a point that lies in the stock, the shortest way from outside it.
@@ -458,7 +615,8 @@ private:
     // Entry, cut and exit. `solid` is what an entry of its own has to stay clear of, `part` what must not be cut.
     void runAlong(Profile cut, const Region& solid, const Region& part) {
         // With an entry of its own the cut starts on its first line, not on the way around the corner before it.
-        const auto corner = [&](const Segment& s) { return !part.empty() && s.center && s.ccw && std::abs(s.radius() - r_ - extra()) < 0.005; };
+        if (op_.reverse) cut = turned(std::move(cut));
+        const auto corner = [&](const Segment& s) { return !part.empty() && s.center && s.ccw != op_.reverse && std::abs(s.radius() - r_ - extra()) < 0.005; };
         if (op_.entry.on && cut.size() > 1 && corner(cut.front())) cut.erase(cut.begin());
         if (op_.exit.on && cut.size() > 1 && corner(cut.back())) cut.pop_back();
         const auto direction = [](const Segment& s, Point p) { // of the cut, at one of its ends
@@ -466,9 +624,9 @@ private:
             const Point o = p - *s.center;
             return s.ccw ? Point{-o.x, o.z} : Point{o.x, -o.z};
         };
-        // The tool is always to the right of the cut here.
-        const Profile in = op_.entry.on ? leadPath(op_.entry, cut.front().a, direction(cut.front(), cut.front().a), true, false) : Profile{};
-        const Profile out = op_.exit.on ? leadPath(op_.exit, cut.back().b, direction(cut.back(), cut.back().b), true, true) : Profile{};
+        // The tool is to the right of the cut here, and to the left when it runs the other way.
+        const Profile in = op_.entry.on ? leadPath(op_.entry, cut.front().a, direction(cut.front(), cut.front().a), !op_.reverse, false) : Profile{};
+        const Profile out = op_.exit.on ? leadPath(op_.exit, cut.back().b, direction(cut.back(), cut.back().b), !op_.reverse, true) : Profile{};
         const auto hits = [&](const Profile& p) { // a little outwards, because it touches the cut
             const Region inner = part.empty() ? Region{} : inflate(part, -0.005);
             return std::ranges::any_of(toPolyline(p, 0.005), [&](Point q) { return strictlyInside(inner, q); });

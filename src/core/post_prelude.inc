@@ -9,7 +9,7 @@ local function trim_number(v, decimals)
   s = s:gsub("0+$", "")
   return (s:gsub("^(-?)0%.", "%1."))
 end
-function M.number(v) return trim_number(v, state.post.decimals or 4) end
+function M.number(v) return trim_number(v, state.job.inch and (state.post.decimals_inch or 5) or state.post.decimals or 4) end
 
 function M.modal(letter, v)            -- "" when the value has not changed
   local s = M.number(v)
@@ -102,7 +102,7 @@ end
 M.move = default_move
 
 return function(post, job)
-  state = { post = post, last = {}, out = {} }
+  state = { post = post, job = job, last = {}, out = {} }
   post.api = M
   local ops = job.operations
   job.title = clean(job.name)
@@ -113,7 +113,7 @@ return function(post, job)
   job.part_comment = table.concat(lines, "\n")
   -- An axis that is off goes to the normal home position of the post.
   local normal, home = post.home or {}, job.home
-  home.normal_x, home.normal_z = (normal.x or 0) + 0.0, (normal.z or 0) + 0.0 -- never written as whole numbers
+  home.normal_x, home.normal_z = (normal.x or 0) * job.scale + 0.0, (normal.z or 0) * job.scale + 0.0 -- the post has it in millimetres; never written as whole numbers
   if not home.x_on then home.x = home.normal_x end
   if not home.z_on then home.z = home.normal_z end
   job.setup = {}
@@ -132,9 +132,12 @@ return function(post, job)
     op.spindle = post.spindles and post.spindles[op.sub and 2 or 1] or {}
     op.turn = op.ccw and op.spindle.ccw or op.spindle.cw
     op.title = (post.titles or {})[op.process] or op.process:upper()
+    op.from = op.spindle
+    op.to = post.spindles and post.spindles[op.sub and 1 or 2] or {}
+    if (op.sync or op.transfer and op.transfer.hold) and ((op.from.sync or "") == "" or (op.from.sync_off or "") == "") then
+      error("the codes that run the spindles together are missing for " .. (op.from.label or "a spindle"), 0)
+    end
     if op.transfer then
-      op.from = op.spindle
-      op.to = post.spindles and post.spindles[op.sub and 1 or 2] or {}
       if post.transfer == nil then error("the post processor has no transfer block", 0) end
       for _, s in ipairs({op.from, op.to}) do
         if (s.open or "") == "" or (s.close or "") == "" then error("the codes that open and close the chuck are missing for " .. (s.label or "a spindle"), 0) end
@@ -145,7 +148,7 @@ return function(post, job)
   for i, op in ipairs(real) do
     local before = real[i - 1]
     op.same_tool = before ~= nil and before.tool == op.tool and before.suffix == op.suffix and before.sub == op.sub
-      and before.turn == op.turn and ops[op.index - 1] == before
+      and before.turn == op.turn and not before.sync and not op.sync and ops[op.index - 1] == before
   end
   local sequence = 0
   for i, op in ipairs(real) do
@@ -157,7 +160,7 @@ return function(post, job)
     end
     local after = real[i + 1]
     op.last_of_tool = not (after and after.same_tool)
-    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn)
+    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn) or op.sync
   end
 
   emit("program_start", job)
@@ -177,7 +180,7 @@ return function(post, job)
       local cycle = op.thread and op.thread.cycle and post.thread_cycle
       if cycle then
         op.z = op.thread.start
-        op.thread.taper_word = math.abs(op.thread.taper) > 0.0005 and "R" .. M.number(op.thread.taper) or ""
+        op.thread.taper_word = math.abs(op.thread.taper) > 0.0005 * job.scale and "R" .. M.number(op.thread.taper) or ""
       end
       local skip = 1
       -- A thread cycle goes back to the X where it was started, so that has to be clear of the thread.

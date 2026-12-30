@@ -4,7 +4,10 @@
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
 #include "core/simulate.hpp"
+#include <BRepPrimAPI_MakeCone.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <TopExp_Explorer.hxx>
+#include <gp_Ax2.hxx>
 #include <gtest/gtest.h>
 #include <iostream>
 
@@ -269,4 +272,27 @@ TEST(Cad, TurnLinesFollowTheModel) {
     // From the back there is no hole.
     const Workpiece back = Workpiece{e->part, e->arcs, {}}.flipped(50);
     EXPECT_TRUE(turnLines(back.part, back.arcs).inside.empty());
+}
+
+TEST(Cad, NumbersAreReadOffShapes) {
+    // A bar of 40 mm and a cone.
+    const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -50), gp_Dir(0, 0, 1)), 20, 50).Shape();
+    int cylinders = 0, circles = 0, ends = 0;
+    for (TopExp_Explorer x(bar, TopAbs_FACE); x.More(); x.Next()) {
+        const cad::Reading r = cad::read(x.Current(), gp_Pnt(20, 0, -10));
+        if (r.diameter) { ++cylinders; EXPECT_NEAR(*r.diameter, 40, 1e-9); EXPECT_NEAR(*r.length, 50, 1e-9); EXPECT_FALSE(r.angle); }
+        else { ++ends; EXPECT_FALSE(r.length); EXPECT_NEAR(std::hypot(r.at.X(), r.at.Y()), 20, 1e-9); }
+    }
+    for (TopExp_Explorer x(bar, TopAbs_EDGE); x.More(); x.Next()) {
+        const cad::Reading r = cad::read(x.Current(), gp_Pnt(20, 0, -10));
+        if (r.diameter) { ++circles; EXPECT_NEAR(*r.diameter, 40, 1e-9); }
+        else { EXPECT_NEAR(*r.length, 50, 1e-9); EXPECT_NEAR(*r.angle, 0, 1e-6); EXPECT_NEAR(r.at.Z(), 0, 1e-9); } // the end closest to the click
+    }
+    EXPECT_EQ(cylinders, 1);
+    EXPECT_EQ(ends, 2);
+    EXPECT_GE(circles, 2);
+    const TopoDS_Shape cone = BRepPrimAPI_MakeCone(20, 10, 10).Shape();
+    bool leans = false;
+    for (TopExp_Explorer x(cone, TopAbs_FACE); x.More(); x.Next()) if (const cad::Reading r = cad::read(x.Current(), gp_Pnt(15, 0, 5)); r.angle) { leans = true; EXPECT_NEAR(*r.angle, 45, 1e-9); EXPECT_NEAR(*r.length, 10, 1e-9); }
+    EXPECT_TRUE(leans);
 }

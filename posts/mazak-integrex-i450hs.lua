@@ -17,16 +17,17 @@ return {
   extension = "EIA",
   line_ending = "\r\n",
   decimals = 4,
+  decimals_inch = 5,
 
   -- 1 = main spindle, 2 = second spindle
   spindles = {
     { label = "MAIN SPINDLE", select = "M901", wcs = "G54", turning = "M202", cw = "M203", ccw = "M204", stop = "M205", r = "R1",
-      open = "M206", close = "M207" },
+      open = "M206", close = "M207", sync = "M511", sync_off = "M513" },
     { label = "2ND SPINDLE",  select = "M902", wcs = "G55", turning = "M302", cw = "M303", ccw = "M304", stop = "M305", r = "R2",
-      open = "M306", close = "M307" },
+      open = "M306", close = "M307", sync = "M512", sync_off = "M513" },
   },
 
-  -- The normal home position, in machine coordinates. The document can give another X and Z.
+  -- The normal home position, in machine coordinates and always in millimetres. The document can give another X and Z.
   home = { x = 0, z = 0 },
 
   titles = {
@@ -39,10 +40,13 @@ return {
 O{number}( {title} )
 {?part_comment}{part_comment}
 {?setup}{setup}
-G21G90G40G80G49
+{!inch}G21G90G40G80G49
+{?inch}G20G90G40G80G49
 G69G18
-( OUTPUT IN ABSOLUTE MILLIMETERS )
-G90G40G80G21G18
+{!inch}( OUTPUT IN ABSOLUTE MILLIMETERS )
+{?inch}( OUTPUT IN ABSOLUTE INCHES )
+{!inch}G90G40G80G21G18
+{?inch}G90G40G80G20G18
 G0G53X{home.x}Y0.
 G53Z{home.z}
 ]],
@@ -61,6 +65,8 @@ M107
 {spindle.select}
 {spindle.wcs}
 {spindle.turning}
+{?sync}{to.turning}
+{?sync}{spindle.sync}
 {?css}G97S{rpm}{turn}
 {?css}G92S{max_rpm}{spindle.r}
 {?css}G96S{speed}{spindle.r}
@@ -93,6 +99,10 @@ G97
 {?stop_spindle}{spindle.stop}
 {G0}G53X{home.x}Y0.
 G53Z{home.z}
+{?sync}{spindle.sync_off}
+{?sync}{to.select}
+{?sync}{to.turning}
+{?sync}G0G53W0.
 {coolant_off}
 M1
 ]],
@@ -100,6 +110,9 @@ M1
   -- Moves the part to the other spindle, both standing still. The order is the one in the manual (13-174 and 18-4),
   -- with the two spindles swapped for the way back. The tool goes all the way home first.
   -- The spindle that has the part is the selected one. The C axis of the second spindle is called U.
+  -- With transfer.hold both chucks stay closed. The cut-off that follows runs with sync set: the spindles turn together
+  -- with the giver as master, and the second spindle goes home in tool_end, after they have stopped.
+  --   M511/M512 main/second spindle is master    M513 off
   --   M540/M541 transfer mode on/off    M508/M509 pressing on/off    #3030 thrust in percent
   transfer = [[
 
@@ -126,10 +139,10 @@ G90
 M509
 M541
 {to.close}
-{from.open}
-{to.select}
-{to.turning}
-G0G53W0.
+{!transfer.hold}{from.open}
+{!transfer.hold}{to.select}
+{!transfer.hold}{to.turning}
+{!transfer.hold}G0G53W0.
 M1
 ]],
 

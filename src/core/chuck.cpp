@@ -23,19 +23,21 @@ Region Held::body() const {
     if (diameter <= 0 || height <= 0) return {};
     return rectangle({back(), front - jawHeight, std::min(bore, diameter - 1) / 2, diameter / 2});
 }
+Polyline Held::across(const HeldJaw& j, double inner) const {
+    const double half = jawWidth / 2, sector = jaws.size() > 2 ? std::tan(std::numbers::pi / static_cast<double>(jaws.size())) : 1e9;
+    const auto in = [&](double t) { return std::min(std::max(std::sqrt(std::max(0.0, inner * inner - t * t)), std::abs(t) / sector), j.outer - 0.5); }; // jaws side by side do not cross
+    const auto out = [&](double t) { return j.end > 0 ? j.outer - j.end + std::sqrt(std::max(0.0, j.end * j.end - t * t)) : j.outer; };
+    Polyline p;
+    constexpr int n = 24;
+    for (int k = 0; k <= n; ++k) { const double t = half * (2.0 * k / n - 1); p.push_back({t, in(t)}); }
+    for (int k = n; k >= 0; --k) { const double t = half * (2.0 * k / n - 1); p.push_back({t, std::max(out(t), in(t) + 0.1)}); }
+    return p;
+}
 Region Held::jaw(const HeldJaw& j, bool spinning) const {
-    const auto edge = [&](double depth) {
-        const double in = depth >= j.top ? 0.0 : j.top - std::sqrt(std::max(0.0, j.top * j.top - (j.top - depth) * (j.top - depth)));
-        return spinning && !segments ? std::hypot(j.outer - in, jawWidth / 2 - in) : j.outer - in;
-    };
+    double reach = j.outer;
+    if (spinning && !segments) for (const Point p : across(j, j.inner)) reach = std::max(reach, length(p));
     Region out;
-    const auto piece = [&](double from, double to, double inner) {
-        if (to - from < 1e-6) return;
-        Polyline p{{front - to, inner}, {front - from, inner}, {front - from, edge(from)}};
-        for (int k = 1; k <= 8 && j.top > 0; ++k) if (const double d = j.top * (1 - std::cos(k * std::numbers::pi / 16)); d > from + 1e-6 && d < to - 1e-6) p.push_back({front - d, edge(d)});
-        p.push_back({front - to, edge(to)});
-        out.push_back(convexHull(std::move(p)));
-    };
+    const auto piece = [&](double from, double to, double inner) { if (to - from > 1e-6) out.push_back({{front - to, inner}, {front - from, inner}, {front - from, reach}, {front - to, reach}}); };
     piece(0, step, j.grip);
     piece(step, jawHeight, j.inner);
     return out;
@@ -71,7 +73,7 @@ Held hold(const Chucking& c, const ChuckType* type, const Region& stock) {
         j.inner = place(i).radius.value_or(inner);
         j.grip = std::max(grip, j.inner); // a jaw that stands further out than the work has no step
         j.outer = h.segments ? std::max(c.segmentDiameter / 2, j.grip + 2) : std::max(j.inner + c.jawLength, j.grip + 2);
-        j.top = std::max(0.0, std::min({c.topRadius, h.jawHeight, j.outer - j.grip, h.segments ? 1e9 : h.jawWidth / 2}));
+        j.end = h.segments || c.endRadius <= 0 ? 0.0 : std::max(c.endRadius, h.jawWidth / 2); // it cannot be rounder than half round
         // A segment goes halfway to its neighbour, but never further than its share of the circle.
         if (h.segments) {
             j.left = j.right = 360.0 / std::max(2, n) / 2;

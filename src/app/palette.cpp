@@ -12,7 +12,19 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSizeGrip>
+#include <QTableView>
 #include <QTimer>
+#include <QAbstractItemView>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QRadioButton>
+#include <QRegularExpression>
+#include <QScrollBar>
+#include <QTabBar>
 #include <algorithm>
 
 namespace {
@@ -33,10 +45,25 @@ std::pair<QString, QList<int>> read(const QMimeData* d) {
     for (const QString& s : t.section(':', 1).split(',', Qt::SkipEmptyParts)) out << s.toInt();
     return {t.section(':', 0, 0), out};
 }
+// In two or three short lines, so that the buttons stay narrow.
+QString caption(QString name) {
+    name = name.section(" (", 0, 0);
+    QStringList lines{QString()};
+    for (const QString& word : name.split(' ')) {
+        if (!lines.last().isEmpty() && lines.last().size() + word.size() > 10) lines << QString();
+        lines.last() += (lines.last().isEmpty() ? "" : " ") + word;
+    }
+    return lines.join('\n');
+}
+void setCaption(QToolButton* b, bool on) {
+    b->setText(on ? b->property("caption").toString() : QString());
+    b->setToolButtonStyle(on ? Qt::ToolButtonTextUnderIcon : Qt::ToolButtonIconOnly);
+}
 } // namespace
 
 Palette::Palette(const QString& title, QWidget* owner, bool resizable) : QWidget(owner, Qt::Tool | Qt::FramelessWindowHint), owner_(owner) {
     setAttribute(Qt::WA_ShowWithoutActivating);
+    setAttribute(Qt::WA_AlwaysShowToolTips); // it is never the active window, and Qt gives no names in the others
     setObjectName("palette");
     key_ = "palettes/" + title;
     rounded_ = roundedWindows();
@@ -52,19 +79,21 @@ Palette::Palette(const QString& title, QWidget* owner, bool resizable) : QWidget
     title_ = new QLabel(title);
     setLook(title_, "heading");
     top_->addWidget(title_, 1);
-    const auto button = [&](const char* icon, const QString& tip, auto f) {
+    const auto button = [&](const char* icon, const QString& tip, const QString& balloon, auto f) {
         auto* b = new QToolButton;
         b->setIcon(uiIcon(icon));
         b->setIconSize({14, 14});
         b->setAutoRaise(true);
         b->setFixedSize(24, 24);
         b->setToolTip(tip);
+        b->setAccessibleName(tip);
+        setBalloon(b, "<b>" + tip + "</b><br>" + balloon);
         b->setFocusPolicy(Qt::NoFocus);
         connect(b, &QToolButton::clicked, this, f);
         top_->addWidget(b);
     };
-    button("fold", tr("Fold in or out"), [this] { content_->setVisible(!content_->isVisible()); QTimer::singleShot(0, this, [this] { adjustSize(); }); });
-    button("close", tr("Close"), [this] { close(); });
+    button("fold", tr("Fold in or out"), tr("Leaves only the title, so that more of the workspace is seen. Press again to get it back. Drag the title to move the palette."), [this] { content_->setVisible(!content_->isVisible()); QTimer::singleShot(0, this, [this] { adjustSize(); }); });
+    button("close", tr("Close"), tr("Closes the palette. It opens again in the same place."), [this] { close(); });
     all->addWidget(header_);
     content_ = new QWidget;
     content_->setObjectName("paletteContent");
@@ -130,13 +159,42 @@ QToolButton* iconButton(const QIcon& icon, const QString& name, const QString& b
     b->setIcon(icon);
     b->setIconSize({size, size});
     b->setAutoRaise(true);
-    b->setToolTip(name);
     b->setAccessibleName(name);
     b->setFocusPolicy(Qt::NoFocus);
     setBalloon(b, "<b>" + name + "</b><br>" + balloon);
+    // On hover: the name with its shortcut, and the first sentence.
+    const auto end = balloon.indexOf(". ");
+    b->setToolTip("<b>" + name + "</b><br>" + (end < 0 ? balloon : balloon.left(end + 1)));
+    if (size > 20) { // the small ones are in title bars
+        b->setProperty("caption", caption(name));
+        setLook(b, "caption");
+        if (namesShown()) setCaption(b, true);
+    }
     return b;
 }
-
+bool namesShown() { return QSettings().value("names", false).toBool(); }
+void showNames(bool on) {
+    QSettings().setValue("names", on);
+    const auto all = QApplication::allWidgets();
+    for (QWidget* w : all) if (auto* b = qobject_cast<QToolButton*>(w); b && b->property("caption").isValid()) setCaption(b, on);
+}
+QLayout* sections(const std::vector<Section>& all, int columns, int inARow) {
+    auto* g = new QGridLayout;
+    g->setHorizontalSpacing(16);
+    g->setVerticalSpacing(8);
+    for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+        const Section& s = all[static_cast<std::size_t>(i)];
+        auto* box = new QGridLayout;
+        box->setSpacing(2);
+        auto* t = new QLabel(s.heading);
+        setLook(t, "section");
+        box->addWidget(t, 0, 0, 1, std::max(1, std::min(columns, static_cast<int>(s.buttons.size()))));
+        for (int k = 0; k < static_cast<int>(s.buttons.size()); ++k) box->addWidget(s.buttons[static_cast<std::size_t>(k)], 1 + k / columns, k % columns);
+        box->setColumnStretch(columns, 1);
+        g->addLayout(box, i / inARow, i % inARow, Qt::AlignTop | Qt::AlignLeft);
+    }
+    return g;
+}
 // ---- Tiles ----------------------------------------------------------------
 class TileCanvas : public QWidget {
 public:
@@ -156,8 +214,9 @@ public:
             f.setPixelSize(11);
             p.setFont(f);
             if (!t) { // an empty place is only a number, until the mouse is there
-                if (target || under) { p.setPen(QPen(target ? c.warn : c.line, target ? 2 : 1, target ? Qt::SolidLine : Qt::DashLine)); p.setBrush(Qt::NoBrush); p.drawRoundedRect(r, 6, 6); }
-                p.setPen(c.dim);
+                if (l_->empty_ == n && !target) { p.setPen(QPen(c.accent, 2)); p.setBrush(c.soft); p.drawRoundedRect(r, 6, 6); }
+                else if (target || under) { p.setPen(QPen(target ? c.warn : c.line, target ? 2 : 1, target ? Qt::SolidLine : Qt::DashLine)); p.setBrush(Qt::NoBrush); p.drawRoundedRect(r, 6, 6); }
+                p.setPen(l_->empty_ == n ? c.text : c.dim);
                 p.drawText(r.adjusted(7, 4, -4, -2), Qt::AlignTop | Qt::AlignLeft, QString::number(n));
                 if (n == 1 && l_->tiles_.empty() && !l_->hint_.isEmpty()) p.drawText(r.adjusted(22, 4, -6, -4), Qt::AlignTop | Qt::AlignLeft | Qt::TextWordWrap, l_->hint_);
                 continue;
@@ -207,7 +266,10 @@ public:
         from_ = e->position().toPoint();
         dragging_ = false;
         const bool there = l_->find(n) != nullptr;
+        l_->empty_ = there ? 0 : n;
+        update();
         if (e->button() == Qt::RightButton) {
+            if (!there && !l_->selected_.empty()) { l_->selected_.clear(); emit l_->selectionChanged(); }
             if (there && !l_->selected_.contains(n)) { l_->selected_ = {n}; update(); emit l_->selectionChanged(); }
             emit l_->menuRequested(n, e->globalPosition().toPoint());
             return;
@@ -299,10 +361,11 @@ void TileList::setTiles(std::vector<Tile> t) {
     tiles_ = std::move(t);
     std::erase_if(selected_, [this](int n) { return !find(n); });
     if (!find(insertAt_)) insertAt_ = 0;
+    if (find(empty_)) empty_ = 0;
     layoutTiles();
 }
 void TileList::setInsertAt(int n) { insertAt_ = find(n) ? n : 0; widget()->update(); }
-void TileList::select(const std::set<int>& t) { selected_ = t; std::erase_if(selected_, [this](int n) { return !find(n); }); widget()->update(); emit selectionChanged(); }
+void TileList::select(const std::set<int>& t) { selected_ = t; empty_ = 0; std::erase_if(selected_, [this](int n) { return !find(n); }); widget()->update(); emit selectionChanged(); }
 void TileList::setLarge(bool on) { large_ = on; layoutTiles(); }
 void TileList::reveal(int n) { ensureVisible(10, centre(n).y(), 0, 40); }
 QPoint TileList::centre(int n) const { const int h = static_cast<TileCanvas*>(widget())->step(); return {widget()->width() / 2, (n - 1) * h + h / 2}; }
@@ -340,4 +403,104 @@ std::vector<std::pair<int, int>> rearrange(std::vector<int> tiles, std::vector<i
         if (n == t) pushing = false;
     }
     return out;
+}
+
+// ---- Help ------------------------------------------------------------------
+namespace {
+// The label of a field: the one just before it, or else the one of its row, or of the row it is a part of.
+bool holds(QLayoutItem* i, const QWidget* w) {
+    if (const QWidget* k = i->widget()) return k == w || k->isAncestorOf(w);
+    if (const QLayout* l = i->layout()) for (int n = 0; n < l->count(); ++n) if (holds(l->itemAt(n), w)) return true;
+    return false;
+}
+QString labelIn(const QLayout* l, const QWidget* w) {
+    const auto text = [](const QLayoutItem* i) { if (const auto* b = i ? qobject_cast<const QAbstractButton*>(i->widget()) : nullptr) return b->text(); const auto* t = i ? qobject_cast<const QLabel*>(i->widget()) : nullptr; return t && t->text().size() > 1 ? t->text() : QString(); }; // single letters are units and axes
+    for (int i = 0; l && i < l->count(); ++i) {
+        if (!holds(l->itemAt(i), w)) continue;
+        if (l->itemAt(i)->layout()) if (const QString in = labelIn(l->itemAt(i)->layout(), w); !in.isEmpty()) return in;
+        if (const auto* f = qobject_cast<const QFormLayout*>(l)) {
+            int row = 0;
+            QFormLayout::ItemRole role{};
+            f->getItemPosition(i, &row, &role);
+            return text(f->itemAt(row, QFormLayout::LabelRole));
+        }
+        if (const auto* g = qobject_cast<const QGridLayout*>(l)) {
+            int row = 0, column = 0, rows = 0, columns = 0;
+            g->getItemPosition(i, &row, &column, &rows, &columns);
+            for (int c = column - 1; c >= 0; --c) if (const QString t = text(g->itemAtPosition(row, c)); !t.isEmpty()) return t;
+            for (int r = row - 1; r >= 0; --r) if (const QString t = text(g->itemAtPosition(r, column)); !t.isEmpty()) return t;
+            return {};
+        }
+        for (int k = i - 1; k >= 0; --k) if (const QString t = text(l->itemAt(k)); !t.isEmpty()) return t;
+        return {};
+    }
+    return {};
+}
+QString labelOf(const QWidget* w) {
+    if (const auto* c = qobject_cast<const QAbstractButton*>(w); c && !c->text().isEmpty()) return c->text();
+    if (!w->accessibleName().isEmpty()) return w->accessibleName();
+    for (const QWidget* p = w->parentWidget(); p; p = p->isWindow() ? nullptr : p->parentWidget()) if (const QString t = labelIn(p->layout(), w); !t.isEmpty()) return t;
+    return {};
+}
+QString titled(const QString& name, const QString& text) { return name.isEmpty() ? text : text.isEmpty() ? "<b>" + name + "</b>" : "<b>" + name + "</b><br>" + text; }
+QString plainName(QString t) { return t.remove(QRegularExpression("&(?!&)")).remove("…").remove(QRegularExpression("<[^>]*>")).trimmed(); }
+} // namespace
+QString helpFor(QWidget* w, QPoint at, bool full) {
+    QString row;
+    for (; w; w = w->isWindow() ? nullptr : w->parentWidget()) {
+        if (auto* m = qobject_cast<QMenu*>(w)) {
+            const QAction* a = m->actionAt(at);
+            if (!a || a->isSeparator()) return {};
+            const QString tip = !a->whatsThis().isEmpty() ? a->whatsThis() : a->toolTip() != plainName(a->text()) && plainName(a->toolTip()) != plainName(a->text()) ? a->toolTip() : QString();
+            return tip.isEmpty() && !full ? QString() : tip.startsWith("<b>") ? tip : titled(plainName(a->text()), tip);
+        }
+        if (auto* m = qobject_cast<QMenuBar*>(w)) { const QAction* a = m->actionAt(at); return a && full ? a->whatsThis() : QString(); }
+        if (auto* v = qobject_cast<QAbstractItemView*>(w)) row = v->indexAt(at).data(Qt::ToolTipRole).toString();
+        // A cell that is being typed in: the name of its column, and what the table is for.
+        if (const auto* cell = qobject_cast<QLineEdit*>(w); cell && cell->parentWidget())
+            if (const auto* t = qobject_cast<QTableView*>(cell->parentWidget()->parentWidget())) {
+                const QString name = t->model()->headerData(t->columnAt(cell->geometry().center().x()), Qt::Horizontal).toString();
+                for (const QWidget* p = t; p; p = p->parentWidget()) if (!p->whatsThis().isEmpty()) return titled(name, p->whatsThis());
+                return titled(name, {});
+            }
+        if (auto* t = qobject_cast<QTabBar*>(w)) { const int i = t->tabAt(at); return i < 0 ? QString() : titled(plainName(t->tabText(i)), t->tabToolTip(i)); }
+        if (auto* b = qobject_cast<QToolButton*>(w); b && b->defaultAction()) {
+            const QAction* a = b->defaultAction();
+            const QString keys = a->shortcut().toString(QKeySequence::NativeText);
+            QString t = a->whatsThis().startsWith("<b>") ? a->whatsThis() : titled(plainName(a->text()), a->whatsThis());
+            if (!keys.isEmpty()) t.replace(t.indexOf("</b>"), 4, " (" + keys + ")</b>");
+            return t;
+        }
+        const QString tip = w->toolTip(), balloon = w->whatsThis();
+        if (dynamic_cast<TileCanvas*>(w) || !row.isEmpty()) { // the row first, and then what the list is for
+            if (row.isEmpty()) row = tip;
+            if (!full) return row;
+            for (const QWidget* p = w; p; p = p->parentWidget()) if (!p->whatsThis().isEmpty()) return row.isEmpty() ? p->whatsThis() : row + "<hr>" + p->whatsThis();
+            return row;
+        }
+        if (!full && !tip.isEmpty()) return tip;
+        if (const auto* b = qobject_cast<QAbstractButton*>(w); !full && b && b->text().isEmpty()) return labelOf(w);
+        if (full && !balloon.isEmpty()) return balloon;
+        const bool field = qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QComboBox*>(w) || qobject_cast<QAbstractButton*>(w) || qobject_cast<QAbstractSlider*>(w) || (qobject_cast<QLineEdit*>(w) && !qobject_cast<QAbstractSpinBox*>(w->parentWidget()) && !qobject_cast<QComboBox*>(w->parentWidget()));
+        if (full && field && !qobject_cast<QScrollBar*>(w)) {
+            QString how;
+            if (!w->isEnabled()) how = Palette::tr("Not in use with the choices that are made now.");
+            else if (qobject_cast<QAbstractSpinBox*>(w)) how = Palette::tr("Type a number, or change it with the arrow keys or the mouse wheel.");
+            else if (qobject_cast<QComboBox*>(w)) how = Palette::tr("Click to choose from the list.");
+            else if (qobject_cast<QLineEdit*>(w)) how = Palette::tr("Type a text.");
+            else if (qobject_cast<QCheckBox*>(w)) how = Palette::tr("Click to turn it on or off.");
+            else if (qobject_cast<QRadioButton*>(w)) how = Palette::tr("Click to choose this one instead of the others.");
+            else if (qobject_cast<QAbstractSlider*>(w)) how = Palette::tr("Drag it, or use the arrow keys.");
+            return titled(plainName(labelOf(w)), !tip.isEmpty() ? tip : how);
+        }
+        if (full && !tip.isEmpty()) return tip;
+        if (full) if (const auto* l = qobject_cast<QLabel*>(w)) { // the label of a field tells about the field
+            const QWidget* p = l->parentWidget();
+            for (const auto* f : p ? p->findChildren<QFormLayout*>() : QList<QFormLayout*>{}) for (int r = 0; r < f->rowCount(); ++r) {
+                const auto *a = f->itemAt(r, QFormLayout::LabelRole), *b = f->itemAt(r, QFormLayout::FieldRole);
+                if (a && a->widget() == l && b && b->widget()) return helpFor(b->widget(), {}, true);
+            }
+        }
+    }
+    return {};
 }

@@ -182,8 +182,8 @@ QIcon processIcon(Process process) {
 QIcon uiIcon(const QString& name) {
     // Common commands have the pictures people know from other programs (Tabler Icons).
     static const QHash<QString, QString> files{
-        {"document", "file-settings"}, {"workgroups", "stack-2"}, {"geometry", "geometry"}, {"dimensions", "ruler-measure"}, {"solids", "cube"}, {"bag", "briefcase"}, {"sim", "player-play"}, {"post", "code"},
-        {"view", "eye"}, {"balloon", "help-circle"}, {"save", "device-floppy"}, {"open", "folder-open"}, {"import", "file-import"}, {"new", "file-plus"}, {"undo", "arrow-back-up"}, {"redo", "arrow-forward-up"},
+        {"document", "file-settings"}, {"workgroups", "stack-2"}, {"geometry", "geometry"}, {"dimensions", "ruler-measure"}, {"solids", "cube"}, {"bag", "briefcase"}, {"sim", "player-play"}, {"post", "code"}, {"report", "clipboard-list"},
+        {"view", "eye"}, {"eye_off", "eye-off"}, {"balloon", "help-circle"}, {"save", "device-floppy"}, {"open", "folder-open"}, {"import", "file-import"}, {"new", "file-plus"}, {"undo", "arrow-back-up"}, {"redo", "arrow-forward-up"},
         {"trash", "trash"}, {"lock", "lock"}, {"rewind", "player-skip-back"}, {"play", "player-play"}, {"pause", "player-pause"}, {"step", "arrow-bar-to-right"}, {"next_op", "player-track-next"}, {"to_end", "player-skip-forward"},
         {"labels", "tag"}, {"model", "cube-plus"}, {"plus", "plus"}, {"fold", "minus"}, {"close", "x"}, {"alert", "alert-triangle"}};
     static const QHash<QString, QString> pictures{
@@ -214,11 +214,11 @@ QIcon uiIcon(const QString& name) {
         {"align", "l 3 16 29 16 R 8 9 16 14"}, {"move", "L 16 4 16 28 L 4 16 28 16 L 16 4 12 8 L 16 4 20 8 L 28 16 24 12 L 28 16 24 20"}, {"mirror", "l 16 3 16 29 Z 3 3 26 13 26 13 8 z 3 29 26 19 26 19 8"},
         {"sheet_plane", "Z 4 9 8 29 8 23 24 3 24"}, {"sheet_extrude", "l 4 26 14 26 L 4 26 12 6 L 14 26 24 6 L 12 6 24 6"}, {"sheet_revolve", "e 16 7 10 3 L 6 7 9 26 L 26 7 23 26 e 16 26 7 3"}, {"coons", "A 16 30 20 45 90 A 16 2 20 225 90 L 3 9 2 22 L 29 9 30 22"}, {"sheet_face", "l 4 11 11 4 l 11 4 28 4 l 28 4 28 20 F 4 11 16 16"}, {"stitch", "R 3 8 12 16 R 17 8 12 16 L 13 12 19 12 L 13 20 19 20"}, {"extend", "r 9 9 14 14 L 23 16 30 16 L 30 16 27 13 L 30 16 27 19"}, {"sheets", "Z 4 9 5 29 5 23 15 3 15 Z 4 9 17 29 17 23 27 3 27"}, {"advanced", "r 5 5 22 22 A 14 14 9 90 90 L 9 20 23 20"},
         {"cs_xz", "L 6 26 6 6 L 6 26 28 26 T 14 12 X T 24 22 Z"}, {"cs_xy", "L 6 26 6 6 L 6 26 28 26 T 14 12 Y T 24 22 X"}, {"cs_yz", "L 6 26 6 6 L 6 26 28 26 T 14 12 Y T 24 22 Z"}, {"cs_face", "F 5 12 15 15 L 12 19 26 6"}, {"cs_points", "P 6 26 P 26 26 P 6 6 l 6 26 26 26 l 6 26 6 6"}, {"cs_flip", "L 12 28 12 5 L 12 5 7 10 L 20 5 20 28 L 20 28 25 23"}, {"cs_origin", "C 16 16 5 l 16 3 16 29 l 3 16 29 16"}, {"cs_edit", "T 16 22 123"},
-        {"view_fit", "L 4 10 4 4 L 4 4 10 4 L 22 4 28 4 L 28 4 28 10 L 28 22 28 28 L 28 28 22 28 L 10 28 4 28 L 4 28 4 22"}, {"view_plane", "R 6 6 20 20"}, {"view_face", "C 16 16 11 c 16 16 4"}, {"view_iso", "l 16 3 28 10 l 28 10 28 22 l 28 22 16 29 l 16 29 4 22 l 4 22 4 10 l 4 10 16 3 L 16 16 28 10 L 16 16 4 10 L 16 16 16 29"}, {"view_top", "Z 4 16 6 28 16 16 26 4 16"},
+        {"view_fit", "L 4 10 4 4 L 4 4 10 4 L 22 4 28 4 L 28 4 28 10 L 28 22 28 28 L 28 28 22 28 L 10 28 4 28 L 4 28 4 22"}, {"view_plane", "R 6 6 20 20"}, {"one_spindle", "R 4 7 7 18 L 11 12 20 12 L 20 12 20 20 L 20 20 11 20 l 25 7 25 25"}, {"spindles_close", "R 3 8 6 16 R 23 8 6 16 l 11 16 21 16 l 14 13 11 16 l 11 16 14 19 l 18 13 21 16 l 21 16 18 19"}, {"view_face", "C 16 16 11 c 16 16 4"}, {"view_iso", "l 16 3 28 10 l 28 10 28 22 l 28 22 16 29 l 16 29 4 22 l 4 22 4 10 l 4 10 16 3 L 16 16 28 10 L 16 16 4 10 L 16 16 16 29"}, {"view_top", "Z 4 16 6 28 16 16 26 4 16"},
         {"pick_bodies", "F 6 6 20 20"}, {"pick_faces", "r 5 5 22 22 F 9 9 14 14"}, {"pick_edges", "l 5 27 5 5 L 5 5 27 5"}, {"pick_points", "l 5 27 5 5 l 5 5 27 5 P 5 5"}, {"paths", "l 3 26 28 26 L 28 8 6 8 L 6 13 28 13 L 28 18 6 18"}, {"part", "R 4 12 11 14 R 15 7 13 24"}, {"stock", "F 4 8 24 16"},
-        {"cut_open", "Z 6 16 3 27 9 16 16 16 29 5 23 5 9"}, {"glass", "r 6 6 20 20 c 16 16 6"},
+        {"cut_open", "Z 6 16 3 27 9 16 16 16 29 5 23 5 9"}, {"compare", "L 4 26 4 14 L 4 14 14 14 L 14 14 14 8 L 14 8 28 8 l 4 20 18 20 l 18 20 18 13 l 18 13 28 13"}, {"glass", "r 6 6 20 20 c 16 16 6"},
         {"arc_ccw", "A 16 18 9 0 180 L 7 18 3 13 L 7 18 12 14"}, {"arc_cw", "A 16 18 9 0 180 L 25 18 20 14 L 25 18 29 13"}, {"return", "L 26 7 26 18 L 26 18 7 18 L 7 18 13 12 L 7 18 13 24"},
-        {"one", "L 7 25 25 7"}, {"many", "L 3 25 15 7 L 10 25 22 7 L 17 25 29 7"},};
+        {"library", "R 4 5 6 22 R 11 5 6 22 Z 4 19 8 24 6 29 25 24 27 l 7 9 7 13 l 14 9 14 13"}, {"operations", "L 5 8 27 8 L 5 16 27 16 L 5 24 27 24"}, {"one", "L 7 25 25 7"}, {"many", "L 3 25 15 7 L 10 25 22 7 L 17 25 29 7"},};
     if (const QString file = files.value(name); !file.isEmpty()) {
         QFile f(":/icons/" + file + ".svg");
         const QByteArray svg = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();

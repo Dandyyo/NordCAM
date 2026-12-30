@@ -3,6 +3,7 @@
 #include "cad/solids.hpp"
 #include "icons.hpp"
 #include <BRep_Tool.hxx>
+#include <QPainter>
 #include <QApplication>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -17,15 +18,27 @@ using namespace nc;
 using F = Field;
 
 namespace {
+// For a row in the accent colour, where the usual icons are hard to see.
+QIcon white(const QString& name) {
+    QPixmap p = uiIcon(name).pixmap(QSize(48, 48));
+    QPainter paint(&p);
+    paint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    paint.fillRect(p.rect(), Qt::white);
+    paint.end();
+    QIcon out;
+    for (const auto state : {QIcon::On, QIcon::Off}) for (const auto mode : {QIcon::Normal, QIcon::Selected, QIcon::Active}) out.addPixmap(p, mode, state);
+    return out;
+}
 constexpr int kNumber = Qt::UserRole; // -1 heading, -2 new item, -3 new category
+constexpr int kCategory = Qt::UserRole + 1; // the name behind a heading, or the category of a row
 struct Wait {
     Wait() { QApplication::setOverrideCursor(Qt::WaitCursor); }
     ~Wait() { QApplication::restoreOverrideCursor(); }
     Wait(const Wait&) = delete;
     Wait& operator=(const Wait&) = delete;
 };
-QTreeWidget* list(const QStringList& columns, const std::vector<int>& widths) {
-    auto* t = new QTreeWidget;
+CategoryTree* list(const QStringList& columns, const std::vector<int>& widths) {
+    auto* t = new CategoryTree;
     t->setHeaderLabels(columns);
     t->setSelectionMode(QAbstractItemView::ExtendedSelection);
     t->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -36,10 +49,15 @@ QTreeWidget* list(const QStringList& columns, const std::vector<int>& widths) {
     for (std::size_t i = 0; i < widths.size(); ++i) { if (widths[i] > 0) { t->header()->setSectionResizeMode(static_cast<int>(i), QHeaderView::Fixed); t->setColumnWidth(static_cast<int>(i), widths[i]); } else t->header()->setSectionResizeMode(static_cast<int>(i), QHeaderView::Stretch); }
     return t;
 }
+// The two categories that are there from the start follow the language.
+QString categoryName(const QString& c) { return c == "Main" ? GroupPanel::tr("Main") : c == "Sub" ? GroupPanel::tr("Sub") : c; }
 QTreeWidgetItem* heading(QTreeWidget* t, const QString& name) {
-    auto* i = new QTreeWidgetItem(t, {name});
+    auto* i = new QTreeWidgetItem(t, {categoryName(name)});
     i->setFirstColumnSpanned(true);
     i->setData(0, kNumber, -1);
+    i->setData(0, kCategory, name);
+    i->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled);
+    i->setToolTip(0, GroupPanel::tr("Drag rows here to put them in this category. While it is chosen, new ones are made in it."));
     QFont f = i->font(0);
     f.setBold(true);
     i->setFont(0, f);
@@ -53,36 +71,107 @@ void action(QTreeWidget* t, const QString& text, int code) {
     i->setFlags(Qt::ItemIsEnabled);
     i->setForeground(0, QPalette().color(QPalette::Link));
 }
-const QString kEye = QStringLiteral("👁");
+// A heading in the menus of the command bar.
+void section(QMenu* m, const QString& name) {
+    if (!m->isEmpty()) m->addSeparator();
+    QAction* a = m->addAction(categoryName(name));
+    a->setEnabled(false);
+    QFont f = a->font();
+    f.setBold(true);
+    a->setFont(f);
+}
+QMenu* menuFor(QTreeWidgetItem* i, QMenu& m, const std::function<void(const QString&)>& rename, const std::function<void(const QString&)>& remove) {
+    const QString name = i->data(0, kCategory).toString();
+    m.addAction(GroupPanel::tr("Rename the category…"), &m, [=] { rename(name); });
+    m.addAction(GroupPanel::tr("Remove the category"), &m, [=] { remove(name); })->setToolTip(GroupPanel::tr("What is in it stays, without a category."));
+    m.setToolTipsVisible(true);
+    return &m;
+}
 } // namespace
+
+// ---- A list with categories -----------------------------------------------------
+CategoryTree::CategoryTree() {
+    setDragDropMode(QAbstractItemView::DragDrop);
+    setDefaultDropAction(Qt::CopyAction); // the rows are made again from the document, so none is moved by the list itself
+}
+void CategoryTree::mark(QTreeWidgetItem* i) {
+    if (i == marked_) return;
+    if (marked_) marked_->setBackground(0, QBrush());
+    marked_ = i;
+    if (i) i->setBackground(0, theme().soft);
+}
+QTreeWidgetItem* CategoryTree::headingAt(QPoint p) const {
+    QTreeWidgetItem* i = itemAt(p);
+    if (i && i->parent()) i = i->parent();
+    return i && i->data(0, kNumber).toInt() == -1 ? i : nullptr;
+}
+void CategoryTree::dragEnterEvent(QDragEnterEvent* e) { if (e->source() == this) e->acceptProposedAction(); }
+void CategoryTree::dragMoveEvent(QDragMoveEvent* e) {
+    if (e->source() != this) return;
+    mark(headingAt(e->position().toPoint()));
+    e->acceptProposedAction();
+}
+void CategoryTree::dragLeaveEvent(QDragLeaveEvent*) { mark(nullptr); }
+void CategoryTree::dropEvent(QDropEvent* e) {
+    if (e->source() != this) return;
+    const QTreeWidgetItem* to = headingAt(e->position().toPoint());
+    const QString category = to ? to->data(0, kCategory).toString() : QString();
+    mark(nullptr);
+    std::vector<int> rows;
+    for (const auto* i : selectedItems()) if (const int n = i->data(0, kNumber).toInt(); n >= 0) rows.push_back(n);
+    e->setDropAction(Qt::CopyAction);
+    e->accept();
+    // The list is built again by the answer, so leave this handler first.
+    if (!rows.empty() && dropped) QMetaObject::invokeMethod(this, [this, rows, category] { dropped(rows, category); }, Qt::QueuedConnection);
+}
+void CategoryTree::startAgain() { marked_ = nullptr; clear(); }
 
 // ---- Workgroups ---------------------------------------------------------------
 GroupPanel::GroupPanel(Document& doc, GeometryUi* geometry, QWidget* owner) : Palette(tr("Workgroups"), owner, true), doc_(doc), geometry_(geometry) {
     place({188, 96});
     list_ = list({tr("No."), "", tr("Comment"), tr("Type")}, {48, 28, 0, 60});
     body()->addWidget(list_);
-    connect(list_, &QTreeWidget::customContextMenuRequested, this, [this](QPoint p) { menu(list_->viewport()->mapToGlobal(p)); });
+    setBalloon(list_, tr("<b>Workgroups</b><br>Click a row to work in that workgroup. The current one is always seen. The eye shows a workgroup also while another one is the current one, and it stays as you set it. Drag rows to a category to put them there."));
+    list_->dropped = [this](const std::vector<int>& which, const QString& category) { doc_.edit(tr("Move to category"), [&](State& s) { for (const int n : which) if (Workgroup* g = s.group(n)) g->category = category; }); };
+    connect(list_, &QTreeWidget::customContextMenuRequested, this, [this](QPoint p) {
+        if (auto* i = list_->itemAt(p); i && i->data(0, kNumber).toInt() == -1) { QMenu m; menuFor(i, m, [this](const QString& c) { renameCategory(c); }, [this](const QString& c) { removeCategory(c); })->exec(list_->viewport()->mapToGlobal(p)); return; }
+        menu(list_->viewport()->mapToGlobal(p));
+    });
     connect(list_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* i, int column) {
         const int n = i->data(0, kNumber).toInt();
+        if (n == -1) category_ = i->data(0, kCategory).toString(); else if (n > 0) category_.reset();
         if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) return;
         QMetaObject::invokeMethod(this, [this, n, column] {
             if (n == -2) run("new");
             else if (n == -3) run("category");
-            else if (n > 0 && column != 1) makeCurrent(n);
+            else if (n > 0 && column == 1) toggleEye(n);
+            else if (n > 0) makeCurrent(n);
         }, Qt::QueuedConnection);
     });
     connect(list_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* i, int column) {
         const int n = i->data(0, kNumber).toInt();
-        if (n <= 0) return;
-        QMetaObject::invokeMethod(this, [this, n, column] {
-            if (column == 1) doc_.edit(tr("Show or hide workgroup"), [n](State& s) { s.group(n)->visible = !s.group(n)->visible; });
-            else run("info");
-        }, Qt::QueuedConnection);
+        if (n > 0 && column != 1) QMetaObject::invokeMethod(this, [this] { run("info"); }, Qt::QueuedConnection);
     });
 }
+void GroupPanel::toggleEye(int n) { if (doc_.state().group(n)) doc_.edit(tr("Show or hide workgroup"), [n](State& s) { s.group(n)->visible = !s.group(n)->visible; }); }
 void GroupPanel::makeCurrent(int n) {
-    if (doc_.state().activeGroup == n && doc_.state().group(n)->visible) return;
-    doc_.edit(tr("Current workgroup"), [n](State& s) { s.activeGroup = n; s.group(n)->visible = true; });
+    if (doc_.state().activeGroup == n || !doc_.state().group(n)) return;
+    doc_.edit(tr("Current workgroup"), [n](State& s) { s.activeGroup = n; });
+}
+void GroupPanel::renameCategory(const QString& old) {
+    geometry_->openForm({tr("Rename the category"), {}, false, {{F::Text, "name", tr("Name"), 0, {}, categoryName(old)}}, [this, old](const Input& in) {
+        const QString n = in.text("name").trimmed();
+        if (n.isEmpty()) return tr("Type a name.");
+        if (n == old || n == categoryName(old)) return QString();
+        if (doc_.state().groupCategories.contains(n)) return tr("There is already a category with this name.");
+        if (category_ == old) category_ = n;
+        doc_.edit(tr("Rename the category"), [&](State& s) { s.groupCategories.replace(s.groupCategories.indexOf(old), n); for (Workgroup& g : s.groups) if (g.category == old) g.category = n; });
+        return QString();
+    }, {}, false});
+}
+void GroupPanel::removeCategory(const QString& c) {
+    if (category_ == c) category_.reset();
+    doc_.edit(tr("Remove the category"), [&](State& s) { s.groupCategories.removeAll(c); for (Workgroup& g : s.groups) if (g.category == c) g.category.clear(); });
 }
 std::vector<int> GroupPanel::selected() const {
     std::vector<int> out;
@@ -93,21 +182,24 @@ std::vector<int> GroupPanel::selected() const {
 void GroupPanel::refresh() {
     std::vector<int> keep;
     for (const auto* i : list_->selectedItems()) keep.push_back(i->data(0, kNumber).toInt());
-    filling_ = true;
-    list_->clear();
+    list_->startAgain();
     const State& s = doc_.state();
-    for (const Workgroup& g : s.groups) if (!g.category.isEmpty() && !categories_.contains(g.category)) categories_ << g.category;
+    if (category_ && !s.groupCategories.contains(*category_)) category_.reset();
     std::map<QString, QTreeWidgetItem*> parents;
-    for (const QString& c : categories_) parents[c] = heading(list_, c);
+    for (const QString& c : s.groupCategories) { parents[c] = heading(list_, c); if (c == category_) parents[c]->setSelected(true); }
     for (const Workgroup& g : s.groups) {
         QString type = g.stock ? tr("Stock") : tr("Part");
         for (const bool k : {false, true}) if (s.work(k).partFrom == Source::Workgroup && s.work(k).partId == g.number) type = "● " + tr("Part");
         for (const bool k : {false, true}) if (s.work(k).stockFrom == Source::Workgroup && s.work(k).stockId == g.number) type = "● " + tr("Stock");
-        const QStringList text{QString::number(g.number), g.visible ? kEye : QStringLiteral("–"), g.name, type};
-        auto* i = g.category.isEmpty() ? new QTreeWidgetItem(list_, text) : new QTreeWidgetItem(parents[g.category], text);
+        const QStringList text{QString::number(g.number), QString(), g.name, type};
+        auto* i = !parents.contains(g.category) ? new QTreeWidgetItem(list_, text) : new QTreeWidgetItem(parents[g.category], text);
         i->setData(0, kNumber, g.number);
         const auto n = std::ranges::count_if(s.sketch.items, [&](const Element& e) { return e.group == g.number; });
         i->setToolTip(2, tr("%1 elements").arg(n));
+        i->setIcon(1, uiIcon(g.visible ? "view" : "eye_off"));
+        i->setData(1, Qt::AccessibleTextRole, g.visible ? tr("Shown") : tr("Hidden"));
+        i->setToolTip(1, g.visible ? tr("Shown also while another workgroup is the current one. Click to hide it then.") : tr("Seen only while it is the current one. Click to show it always."));
+        if (g.number == s.activeGroup) i->setIcon(1, white(g.visible ? "view" : "eye_off"));
         if (g.number == s.activeGroup) for (int c = 0; c < 4; ++c) { i->setBackground(c, theme().accent); i->setForeground(c, Qt::white); }
         else if (!g.visible) for (int c = 0; c < 4; ++c) i->setForeground(c, theme().dim);
         if (std::ranges::find(keep, g.number) != keep.end()) i->setSelected(true);
@@ -115,16 +207,19 @@ void GroupPanel::refresh() {
     action(list_, tr("New workgroup"), -2);
     action(list_, tr("New category"), -3);
     list_->expandAll();
-    filling_ = false;
 }
 void GroupPanel::quickMenu(Document& doc, QMenu* menu) {
     menu->clear();
-    for (const Workgroup& g : doc.state().groups) {
+    QStringList categories{QString()};
+    categories << doc.state().groupCategories;
+    for (const QString& c : categories) for (bool first = true; const Workgroup& g : doc.state().groups) {
+        if (g.category != c) continue;
+        if (std::exchange(first, false) && !c.isEmpty()) section(menu, c);
         auto* a = menu->addAction(QStringLiteral("%1  %2").arg(g.number).arg(g.name));
         a->setCheckable(true);
         a->setChecked(g.number == doc.state().activeGroup);
         const int n = g.number;
-        connect(a, &QAction::triggered, &doc, [&doc, n] { doc.edit(tr("Current workgroup"), [n](State& s) { s.activeGroup = n; s.group(n)->visible = true; }); });
+        connect(a, &QAction::triggered, &doc, [&doc, n] { doc.edit(tr("Current workgroup"), [n](State& s) { s.activeGroup = n; }); });
     }
 }
 void GroupPanel::menu(QPoint at) {
@@ -156,7 +251,7 @@ void GroupPanel::menu(QPoint at) {
 std::vector<int> GroupPanel::visibleGeometry() const {
     std::vector<int> out;
     const State& s = doc_.state();
-    for (const Element& e : s.sketch.items) if (s.group(e.group)->visible) out.push_back(e.id);
+    for (const Element& e : s.sketch.items) if (s.shown(*s.group(e.group))) out.push_back(e.id);
     return out;
 }
 void GroupPanel::applyTransform(const QString& what, const std::function<Point(Point)>& map) {
@@ -165,17 +260,17 @@ void GroupPanel::applyTransform(const QString& what, const std::function<Point(P
 }
 void GroupPanel::run(const QString& c) {
     const State& now = doc_.state();
-    const auto visible = [](const Workgroup& g) { return g.visible; };
+    const auto visible = [&now](const Workgroup& g) { return now.shown(g); };
     const auto turned = [](Point p, Point centre, double degrees) { const double a = radians(degrees); const Point d = p - centre; return centre + Point{d.z * std::cos(a) - d.x * std::sin(a), d.z * std::sin(a) + d.x * std::cos(a)}; };
-    if (c == "new") { doc_.edit(tr("New workgroup"), [](State& s) { s.addGroup({}); }); return; }
+    if (c == "new") { doc_.edit(tr("New workgroup"), [this](State& s) { s.addGroup({}); if (category_) s.group(s.activeGroup)->category = *category_; }); return; }
     if (c == "category") {
         geometry_->openForm({tr("New category"), {}, false, {{F::Text, "name", tr("Name")}}, [this](const Input& in) {
             const QString n = in.text("name").trimmed();
             if (n.isEmpty()) return tr("Type a name.");
-            if (!categories_.contains(n)) categories_ << n;
-            const auto which = selected();
-            if (!list_->selectedItems().isEmpty()) doc_.edit(tr("New category"), [&](State& s) { for (const int g : which) s.group(g)->category = n; });
-            refresh();
+            std::vector<int> which;
+            for (const auto* i : list_->selectedItems()) if (const int g = i->data(0, kNumber).toInt(); g > 0) which.push_back(g);
+            category_ = n; // the next workgroup is made in it
+            doc_.edit(tr("New category"), [&](State& s) { if (!s.groupCategories.contains(n)) s.groupCategories << n; for (const int g : which) s.group(g)->category = n; });
             return QString();
         }, tr("The selected workgroups are put in the category."), false});
         return;
@@ -183,13 +278,13 @@ void GroupPanel::run(const QString& c) {
     if (c == "info") {
         const Workgroup g = *now.group(selected().front());
         QStringList cats{tr("None")};
-        cats << categories_;
+        for (const QString& k : now.groupCategories) cats << categoryName(k);
         geometry_->openForm({tr("Workgroup %1").arg(g.number), {}, false, {{F::Text, "name", tr("Comment"), 0, {}, g.name}, {F::Choice, "type", tr("Type"), g.stock ? 1.0 : 0.0, {tr("Part geometry"), tr("Part stock, turned")}},
-            {F::Choice, "category", tr("Category"), static_cast<double>(std::max<qsizetype>(0, categories_.indexOf(g.category) + 1)), cats}}, [this, g](const Input& in) {
+            {F::Choice, "category", tr("Category"), static_cast<double>(std::max<qsizetype>(0, now.groupCategories.indexOf(g.category) + 1)), cats}}, [this, g, known = now.groupCategories](const Input& in) {
             State s = doc_.state();
             Workgroup* w = s.group(g.number);
             w->name = in.text("name");
-            w->category = in["category"] > 0 ? in.text("category") : QString();
+            w->category = in["category"] > 0 ? known.value(static_cast<int>(in["category"]) - 1) : QString();
             const bool stock = in["type"] != 0;
             if (stock != w->stock) {
                 w->stock = stock;
@@ -216,14 +311,19 @@ void GroupPanel::run(const QString& c) {
     }
     if (c == "duplicate") {
         doc_.edit(tr("Duplicate workgroups"), [&](State& s) {
+            const int was = s.activeGroup;
+            int current = was;
             for (const Workgroup& g : std::vector(s.groups)) {
-                if (!g.visible) continue;
+                if (!g.visible && g.number != was) continue;
                 std::vector<int> ids;
                 for (const Element& e : s.sketch.items) if (e.group == g.number) ids.push_back(e.id);
                 const int n = s.addGroup(g.name);
                 s.group(n)->category = g.category;
+                s.group(n)->visible = g.visible;
+                if (g.number == was) current = n;
                 for (const int id : s.sketch.copy(ids)) s.sketch.find(id)->group = n;
             }
+            s.activeGroup = current; // the copy of the one that was worked in
         });
         return;
     }
@@ -332,10 +432,10 @@ void GroupPanel::run(const QString& c) {
         return;
     }
     if (c == "all") { doc_.edit(tr("Show all"), [](State& s) { for (Workgroup& g : s.groups) g.visible = true; }); return; }
-    if (c == "current") { doc_.edit(tr("Show only the current one"), [](State& s) { for (Workgroup& g : s.groups) g.visible = g.number == s.activeGroup; }); return; }
+    if (c == "current") { doc_.edit(tr("Show only the current one"), [](State& s) { for (Workgroup& g : s.groups) g.visible = false; }); return; }
     if (c == "delete_hidden") {
-        if (std::ranges::none_of(now.groups, visible)) return;
-        doc_.edit(tr("Delete hidden workgroups"), [](State& s) { for (const Workgroup& g : std::vector(s.groups)) if (!g.visible) s.removeGroup(g.number); });
+        if (std::ranges::all_of(now.groups, visible)) return;
+        doc_.edit(tr("Delete hidden workgroups"), [](State& s) { for (const Workgroup& g : std::vector(s.groups)) if (!s.shown(g)) s.removeGroup(g.number); });
         return;
     }
     if (c == "merge") {
@@ -358,7 +458,7 @@ CsPanel::CsPanel(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget* o
     body()->addWidget(list_);
     tools_ = new Palette(tr("Coordinate system"), owner);
     tools_->place({188, 600});
-    auto* row = new QHBoxLayout;
+    std::vector<QWidget*> all;
     const std::vector<std::array<QString, 3>> buttons{
         {"cs_xz", tr("Lathe plane ZX"), tr("Sets the current coordinate system to the lathe plane.")}, {"cs_xy", tr("End face XY"), tr("Sets the current coordinate system to the front face.")}, {"cs_yz", tr("From the side ZY"), tr("Sets the current coordinate system to the plane seen from above.")},
         {"cs_face", tr("From a flat face"), tr("Puts the current coordinate system on the selected face.")}, {"cs_points", tr("From three points"), tr("Origin, a point along the horizontal axis, and a point towards the vertical axis.")},
@@ -366,11 +466,14 @@ CsPanel::CsPanel(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget* o
     for (const auto& [name, label, text] : buttons) {
         auto* b = iconButton(uiIcon(name), label, text);
         connect(b, &QToolButton::clicked, this, [this, name = name] { run(name); });
-        row->addWidget(b);
+        all.push_back(b);
     }
-    tools_->body()->addLayout(row);
+    tools_->body()->addLayout(sections({{tr("Plane"), {all[0], all[1], all[2]}}, {tr("From the drawing or a model"), {all[3], all[4]}}, {tr("Change"), {all[5], all[6], all[7]}}}, 3, 3));
+    setBalloon(list_, tr("<b>Coordinate systems</b><br>Click a row to draw in that coordinate system. Those of the two spindles are always there. Drag rows to a category to put them there."));
+    list_->dropped = [this](const std::vector<int>& which, const QString& category) { doc_.edit(tr("Move to category"), [&](State& s) { for (const int n : which) s.planes[static_cast<std::size_t>(n)].category = category; }); };
     connect(list_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* i) {
         const int n = i->data(0, kNumber).toInt();
+        if (n == -1) category_ = i->data(0, kCategory).toString(); else if (n >= 0) category_.reset();
         if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) return;
         QMetaObject::invokeMethod(this, [this, n] {
             if (n == -2) run("new");
@@ -381,6 +484,7 @@ CsPanel::CsPanel(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget* o
     connect(list_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* i) { if (i->data(0, kNumber).toInt() >= 0) QMetaObject::invokeMethod(this, [this] { run("name"); }, Qt::QueuedConnection); });
     connect(list_, &QTreeWidget::customContextMenuRequested, this, [this](QPoint p) {
         QMenu m;
+        if (auto* i = list_->itemAt(p); i && i->data(0, kNumber).toInt() == -1) { menuFor(i, m, [this](const QString& c) { renameCategory(c); }, [this](const QString& c) { removeCategory(c); })->exec(list_->viewport()->mapToGlobal(p)); return; }
         m.addAction(tr("Rename…"), this, [this] { run("name"); });
         m.addAction(tr("New CS"), this, [this] { run("new"); });
         m.addAction(tr("Look straight at it"), this, [this] { viewer_->lookAt(doc_.state().plane()); });
@@ -388,19 +492,60 @@ CsPanel::CsPanel(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget* o
         m.exec(list_->viewport()->mapToGlobal(p));
     });
 }
+void CsPanel::renameCategory(const QString& old) {
+    geometry_->openForm({tr("Rename the category"), {}, false, {{F::Text, "name", tr("Name"), 0, {}, categoryName(old)}}, [this, old](const Input& in) {
+        const QString n = in.text("name").trimmed();
+        if (n.isEmpty()) return tr("Type a name.");
+        if (n == old || n == categoryName(old)) return QString();
+        if (doc_.state().planeCategories.contains(n)) return tr("There is already a category with this name.");
+        if (category_ == old) category_ = n;
+        doc_.edit(tr("Rename the category"), [&](State& s) { s.planeCategories.replace(s.planeCategories.indexOf(old), n); for (Cs& p : s.planes) if (p.category == old) p.category = n; });
+        return QString();
+    }, {}, false});
+}
+void CsPanel::removeCategory(const QString& c) {
+    if (category_ == c) category_.reset();
+    doc_.edit(tr("Remove the category"), [&](State& s) { s.planeCategories.removeAll(c); for (Cs& p : s.planes) if (p.category == c) p.category.clear(); });
+}
+QString CsPanel::nameOf(const State& s, int k) {
+    const Cs& p = s.planes[static_cast<std::size_t>(k)];
+    return k < kStandardPlanes ? (p.second ? tr("Sub") : tr("Main")) + " " + QString::fromStdString(p.name).section(' ', -1) : QString::fromStdString(p.name);
+}
+void CsPanel::quickMenu(Document& doc, QMenu* menu) {
+    menu->clear();
+    const State& s = doc.state();
+    QStringList categories{QString()};
+    categories << s.planeCategories;
+    for (const QString& c : categories) for (int k = 0, first = 1; k < static_cast<int>(s.planes.size()); ++k) {
+        const Cs& p = s.planes[static_cast<std::size_t>(k)];
+        if (p.category != c || (p.second && s.machine && s.machine->spindles < 2)) continue;
+        if (std::exchange(first, 0) && !c.isEmpty()) section(menu, c);
+        auto* a = menu->addAction(QStringLiteral("%1  %2").arg(k + 1).arg(nameOf(s, k)));
+        a->setCheckable(true);
+        a->setChecked(k == s.activePlane);
+        connect(a, &QAction::triggered, &doc, [&doc, k] { if (k != doc.state().activePlane) doc.edit(tr("Current coordinate system"), [k](State& n) { n.activePlane = k; }); });
+    }
+}
 void CsPanel::refresh() {
-    list_->clear();
+    std::vector<int> keep;
+    for (const auto* i : list_->selectedItems()) if (const int n = i->data(0, kNumber).toInt(); n >= 0) keep.push_back(n);
+    list_->startAgain();
     const State& s = doc_.state();
-    for (const Cs& p : s.planes) if (!p.category.isEmpty() && !categories_.contains(p.category)) categories_ << p.category;
+    if (category_ && !s.planeCategories.contains(*category_)) category_.reset();
+    const bool one = s.machine && s.machine->spindles < 2;
     std::map<QString, QTreeWidgetItem*> parents;
-    for (const QString& c : categories_) parents[c] = heading(list_, c);
+    for (const QString& c : s.planeCategories) {
+        if (one && c == "Sub" && std::ranges::all_of(s.planes, [&](const Cs& p) { return p.category != c || p.second; })) continue;
+        parents[c] = heading(list_, c);
+        if (c == category_) parents[c]->setSelected(true);
+    }
     for (int k = 0; k < static_cast<int>(s.planes.size()); ++k) {
         const Cs& p = s.planes[static_cast<std::size_t>(k)];
         if (p.second && s.machine && s.machine->spindles < 2) continue;
-        const QString name = k < kStandardPlanes ? (p.second ? tr("Sub") : tr("Main")) + " " + QString::fromStdString(p.name).section(' ', -1) : QString::fromStdString(p.name);
-        const QStringList text{QString::number(k + 1), name, p.second ? tr("Sub") : tr("Main"), p.second ? "G55" : "G54"};
-        auto* i = p.category.isEmpty() ? new QTreeWidgetItem(list_, text) : new QTreeWidgetItem(parents[p.category], text);
+        const QStringList text{QString::number(k + 1), nameOf(s, k), p.second ? tr("Sub") : tr("Main"), p.second ? "G55" : "G54"};
+        auto* i = !parents.contains(p.category) ? new QTreeWidgetItem(list_, text) : new QTreeWidgetItem(parents[p.category], text);
         i->setData(0, kNumber, k);
+        if (std::ranges::find(keep, k) != keep.end()) i->setSelected(true);
         if (k == s.activePlane) for (int c = 0; c < 4; ++c) { i->setBackground(c, theme().accent); i->setForeground(c, Qt::white); }
     }
     action(list_, tr("New CS"), -2);
@@ -429,7 +574,12 @@ void CsPanel::removeSelected() {
 void CsPanel::run(const QString& c) {
     const State& now = doc_.state();
     if (c == "new") {
-        doc_.edit(tr("New CS"), [](State& s) { Cs p = s.plane(); p.name = "CS " + std::to_string(s.planes.size() + 1); s.planes.push_back(p); s.activePlane = static_cast<int>(s.planes.size()) - 1; });
+        doc_.edit(tr("New CS"), [this](State& s) {
+            Cs p = s.plane();
+            // In the category of the other spindle it starts as the lathe plane there.
+            if (category_ && (*category_ == "Main" || *category_ == "Sub") && p.second != (*category_ == "Sub")) p = s.planes[p.second ? 0 : kSecondPlane];
+            if (category_) p.category = *category_;
+            p.name = "CS " + std::to_string(s.planes.size() + 1); s.planes.push_back(p); s.activePlane = static_cast<int>(s.planes.size()) - 1; });
         tools_->open();
         return;
     }
@@ -438,10 +588,14 @@ void CsPanel::run(const QString& c) {
         geometry_->openForm({name ? tr("Rename") : tr("New category"), {}, false, {{F::Text, "name", tr("Name"), 0, {}, name ? QString::fromStdString(now.plane().name) : QString()}}, [this, name](const Input& in) {
             const QString t = in.text("name").trimmed();
             if (t.isEmpty()) return tr("Type a name.");
-            if (!name && !categories_.contains(t)) categories_ << t;
-            doc_.edit(name ? tr("Rename") : tr("New category"), [&](State& s) { Cs& p = s.planes[static_cast<std::size_t>(s.activePlane)]; if (name) p.name = t.toStdString(); else p.category = t; });
+            if (name && doc_.state().activePlane < kStandardPlanes) return tr("The standard coordinate systems keep their names.");
+            if (name) { doc_.edit(tr("Rename"), [&](State& s) { s.planes[static_cast<std::size_t>(s.activePlane)].name = t.toStdString(); }); return QString(); }
+            std::vector<int> which;
+            for (const auto* i : list_->selectedItems()) if (const int k = i->data(0, kNumber).toInt(); k >= 0) which.push_back(k);
+            category_ = t; // the next coordinate system is made in it
+            doc_.edit(tr("New category"), [&](State& s) { if (!s.planeCategories.contains(t)) s.planeCategories << t; for (const int k : which) s.planes[static_cast<std::size_t>(k)].category = t; });
             return QString();
-        }, name ? QString() : tr("The current coordinate system is put in the category."), false});
+        }, name ? QString() : tr("The selected coordinate systems are put in the category."), false});
         return;
     }
     // The rest changes the current CS. Geometry in it would move along, so the standard ones are protected.
@@ -471,23 +625,7 @@ void CsPanel::run(const QString& c) {
     doc_.edit(tr("Coordinate system"), [&](State& s) { static_cast<cad::Plane&>(s.planes[static_cast<std::size_t>(s.activePlane)]) = p; });
 }
 
-// ---- Body bag, managers -----------------------------------------------------------
-BodyBag::BodyBag(Document& doc, QWidget* owner) : Palette(tr("Body bag"), owner, true), doc_(doc) {
-    place({330, 640});
-    list_ = new QListWidget;
-    list_->setMinimumSize(240, 110);
-    setBalloon(list_, tr("<b>Body bag</b><br>Models that are put away from the workspace. Double-click to take one out again. A double-click on a model in the workspace puts it here."));
-    body()->addWidget(list_);
-    connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* i) {
-        const int uid = i->data(Qt::UserRole).toInt();
-        QMetaObject::invokeMethod(this, [this, uid] { doc_.edit(tr("Take out of the bag"), [uid](State& s) { for (Body& b : s.bodies) if (b.uid == uid) b.visible = true; }); }, Qt::QueuedConnection);
-    });
-}
-void BodyBag::refresh() {
-    list_->clear();
-    for (const Body& b : doc_.state().bodies) if (!b.visible) { auto* i = new QListWidgetItem(uiIcon("cuboid"), b.name, list_); i->setData(Qt::UserRole, b.uid); }
-}
-
+// ---- Managers ---------------------------------------------------------------------
 Manager::Manager(const QString& title, const QStringList& columns, QWidget* owner) : Palette(title, owner, true) {
     place({330, 330});
     table_ = new QTableWidget(0, static_cast<int>(columns.size()));
@@ -499,15 +637,18 @@ Manager::Manager(const QString& title, const QStringList& columns, QWidget* owne
     table_->horizontalHeader()->setStretchLastSection(true);
     table_->setMinimumSize(620, 240);
     body()->addWidget(table_);
+    below_ = new QLabel;
+    below_->hide();
+    body()->addWidget(below_);
     connect(table_, &QTableWidget::cellDoubleClicked, this, [this](int r) { const int n = table_->item(r, 0)->data(Qt::DisplayRole).toInt(); QMetaObject::invokeMethod(this, [this, n] { emit opened(n); }, Qt::QueuedConnection); });
 }
 void Manager::refresh() {
     if (!isVisible() || !rows) return;
-    const auto data = rows();
+    const auto lines = rows();
     table_->setSortingEnabled(false);
-    table_->setRowCount(static_cast<int>(data.size()));
+    table_->setRowCount(static_cast<int>(lines.size()));
     for (int r = 0; r < table_->rowCount(); ++r) for (int c = 0; c < table_->columnCount(); ++c) {
-        const QString t = data[static_cast<std::size_t>(r)].value(c);
+        const QString t = lines[static_cast<std::size_t>(r)].value(c);
         auto* i = new QTableWidgetItem;
         bool number = false;
         const double v = t.toDouble(&number);
@@ -516,6 +657,8 @@ void Manager::refresh() {
     }
     table_->setSortingEnabled(true);
     table_->resizeColumnsToContents();
+    below_->setVisible(static_cast<bool>(summary));
+    if (summary) below_->setText(summary());
 }
 
 // ---- Solids -------------------------------------------------------------------------
@@ -555,7 +698,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
         {"intersect", tr("Overlap"), tr("Keeps only what the models have in common."), [this] { combine(Boolean::Common); }},
         {"separate", tr("Separate"), tr("Turns the loose pieces of a model into models of their own."), [this] { for (const Uid u : selectedBodies()) replaceWith(tr("Separate"), u, cad::separate(doc_.state().body(u)->shape)); }},
         {"move", tr("Move and turn"), tr("Moves, turns or copies the selected models and geometry along and around H, V and D."), [this] { if (const auto v = askMove(main_, QString::fromStdString(doc_.state().plane().name))) move(*v); }},
-    }, 11);
+    }, {{tr("More palettes"), 3}, {tr("Models"), 3}, {tr("Combine and divide"), 4}, {tr("Place"), 1}});
     add(create_, {
         {"sphere", tr("Sphere"), tr("A ball around a point."), [=, this] { form({tr("Sphere"), {"CP"}, false, {{F::Number, "r", tr("Radius"), 25}}, [=, this](const Input& in) { return run(tr("Sphere"), [&] { return cad::sphere(doc_.state().plane().at(in.points[0]), in["r"]); }); }}); }},
         {"cuboid", tr("Box"), tr("A box centred on the spindle."), [=, this] { form({tr("Box"), {}, false, {{F::Number, "x", "X", 50}, {F::Number, "y", "Y", 50}, {F::Number, "z", "Z", 50}, {F::Number, "front", tr("Front face Z"), 0}}, [=, this](const Input& in) { return run(tr("Box"), [&] { return seated(cad::box(in["x"], in["y"], in["z"], {-in["x"] / 2, -in["y"] / 2, in["front"] - in["z"]})); }); }}); }},
@@ -573,7 +716,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
         {"loft", tr("Loft"), tr("Joins two or more closed shapes in different planes."), [=, this] { run(tr("Loft"), [&] { return cad::loft(placed(), true); }); }},
         {"sweep", tr("Sweep"), tr("Moves the first shape along the second one."), [=, this] { const auto p = placed(); if (p.size() != 2) return report(tr("Select the shape first, then the path.")); run(tr("Sweep"), [&] { return cad::sweep(p[0], p[1], true); }); }},
         {"solidify", tr("Solidify"), tr("Makes a solid of a sheet that is closed all the way round."), [this] { change(tr("Solidify"), cad::solidify); }},
-    }, 8);
+    }, {{tr("By numbers"), 3}, {tr("From shapes"), 4}, {tr("From sheets"), 1}});
     const auto edges = [=, this](bool round) {
         const auto sel = viewer_->selection();
         std::vector<TopoDS_Shape> picked;
@@ -601,7 +744,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
         {"heal", tr("Repair"), tr("Closes small gaps and corrects faults in imported models."), [this] { change(tr("Repair"), cad::heal); }},
         {"align", tr("Align to spindle"), tr("Puts the main turning axis on Z and the front face at Z0."), [this] { change(tr("Align to spindle"), cad::alignToSpindle, true); }},
         {"mirror", tr("Mirror"), tr("Mirrors the model."), [=, this] { form({tr("Mirror"), {}, false, {{F::Choice, "a", tr("Direction"), 2, {"X", "Y", "Z"}}}, [=](const Input& in) { mirror("XYZ"[static_cast<int>(in["a"])]); return QString(); }}); }},
-    }, 9);
+    }, {{tr("Size"), 2}, {tr("Edges and faces"), 3}, {tr("Repair"), 2}, {tr("Place"), 2}});
     add(sheets_, {
         {"sheet_plane", tr("Flat sheet"), tr("A flat surface inside closed shapes."), [=, this] { const auto p = placed(); if (p.empty()) return report(tr("Draw or select a closed shape first.")); run(tr("Flat sheet"), [&] { std::vector<Profile> l; for (const auto& q : p) l.push_back(q.profile); return cad::flatSheet(l, p[0].plane); }); }},
         {"sheet_extrude", tr("Extruded sheet"), tr("Gives a shape a depth, without closing it."), [=, this] { form({tr("Extruded sheet"), {}, false, {{F::Number, "l", tr("Length"), 10}}, [=, this](const Input& in) { const auto p = placed(); if (p.empty()) return tr("Select a shape first."); return run(tr("Extruded sheet"), [&] { return cad::extrudeSheet(p[0], in["l"]); }); }}); }},
@@ -620,21 +763,21 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
             doc_.edit(tr("Stitch"), [&](State& n) { for (const Uid u : ids) n.removeBody(u); n.addBody(tr("Sheet"), *r); });
         }},
         {"extend", tr("Extend"), tr("Makes a sheet with one face larger on every side."), [=, this] { form({tr("Extend"), {}, false, {{F::Number, "l", tr("Length"), 5}}, [=, this](const Input& in) { change(tr("Extend"), [&](const TopoDS_Shape& s) { return cad::extendSheet(s, in["l"]); }); return QString(); }}); }},
-    }, 9);
+    }, {{tr("From shapes"), 6}, {tr("From models and sheets"), 3}});
 }
-void SolidsUi::add(Palette* p, const std::vector<Tool>& tools, int columns) {
-    auto* g = new QGridLayout;
-    g->setSpacing(2);
-    int i = 0;
+void SolidsUi::add(Palette* p, const std::vector<Tool>& tools, const std::vector<std::pair<QString, int>>& groups) {
+    std::vector<QWidget*> all;
     for (const Tool& t : tools) {
         auto* b = iconButton(uiIcon(t.name), t.label, t.balloon);
         connect(b, &QToolButton::clicked, this, t.run);
         const QString key = tools_.contains(t.name) ? "sheet_" + t.name : t.name;
         tools_[key] = t.run;
-        g->addWidget(b, i / columns, i % columns);
-        ++i;
+        all.push_back(b);
     }
-    p->body()->addLayout(g);
+    std::vector<Section> parts;
+    auto from = all.begin();
+    for (const auto& [heading, count] : groups) { parts.push_back({heading, {from, from + count}}); from += count; }
+    p->body()->addLayout(sections(parts, 12, static_cast<int>(parts.size())));
 }
 void SolidsUi::press(const QString& t) { if (const auto i = tools_.find(t); i != tools_.end()) i->second(); }
 std::vector<Uid> SolidsUi::selectedBodies() const {

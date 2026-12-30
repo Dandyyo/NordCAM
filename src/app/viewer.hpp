@@ -6,6 +6,7 @@
 #include <AIS_Triangulation.hxx>
 #include <QWidget>
 #include <AIS_RubberBand.hxx>
+#include <Graphic3d_ClipPlane.hxx>
 #include <V3d_View.hxx>
 #include <map>
 #include <set>
@@ -14,7 +15,11 @@ enum class PickMode { Bodies, Faces, Edges, Points };
 
 // The circles beside the marked shape: where the tool runs, and what can be chosen with a click.
 enum class Offset { Outer, On, Inner };
-struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; };
+struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; bool turns{false}, reverse{false}; }; // and the way of the cut, which some processes can turn
+
+// The colours of the comparison with the finished part: what is left, up to a distance.
+struct LeftBand { double upTo; QColor colour; };
+const std::vector<LeftBand>& leftBands();
 
 class Viewer : public QWidget {
     Q_OBJECT
@@ -29,6 +34,8 @@ public:
     // Stocks and chucks are each seen from their own spindle. `length` tells where the second one is: a point there is at Z = -(z + length).
     void showStock(const std::array<nc::Region, 2>& stocks, const std::array<std::vector<nc::ThreadCut>, 2>& threads, double length, bool section, bool translucent);
     void hideStock();
+    void setFinished(const std::array<nc::Region, 2>& parts); // what the stock is coloured against; empty = not at all
+    [[nodiscard]] const nc::Comparison& comparison(std::size_t spindle) const { return compared_[spindle]; }
     // The active chuck turns red when the tool is inside it. Outside the simulation they can be seen through.
     void showChucks(const std::array<nc::Held, 2>& held, double length, bool section, int hit = -1, bool translucent = false);
     void showStockOutlines(const std::array<nc::Region, 2>& stocks, double length); // thin lines, outside the simulation
@@ -43,6 +50,8 @@ public:
     void lookAt(const nc::cad::Plane& p);
     void fitAll();                       // what is at the spindle that is worked on
     void fitBoth();
+    void showOneSpindle(bool on);        // hides everything at the spindle that is not looked at
+    void setMeeting(bool on);            // both spindles are at the same part, so both are shown
     [[nodiscard]] bool atSecond() const { return atSecond_; }
     [[nodiscard]] std::size_t chuckParts() const { return chucks_.size(); } // for tests
     void zoom(double factor);
@@ -55,6 +64,10 @@ public:
     std::function<QString(nc::Point)> coordinates; // shown at the mouse while drawing and measuring
     std::function<const nc::Element*(int)> elementOf;
     std::function<bool(QPoint)> overTrash;         // global position
+    // With Alt held down, or once after takeOnce(), a click reads something off a point, an edge or a face instead of selecting it.
+    std::function<bool()> mayTake;                      // whether there is a field to fill in
+    std::function<QString(const nc::cad::Reading&, bool second)> taking; // what the click would give, shown at the mouse
+    void takeOnce();
     void setSnap(double grid) { grid_ = grid; }
     void setMulti(bool on) { multi_ = on; } // clicks add to the selection without Ctrl
     void setPreview(const std::vector<nc::Segment>& lines);
@@ -77,12 +90,16 @@ public:
     void select(const std::vector<int>& geometry, bool add = false);
     void selectBodies(const std::vector<Uid>& uids);
     bool saveImage(const QString& file, bool onWhite = false);
+    [[nodiscard]] QString markerHint(QPoint p) const; // what the handle at a place does, or nothing
+    [[nodiscard]] QPoint markerHandle(bool end, nc::MarkerGrip g) const; // for tests
+    [[nodiscard]] std::optional<QPoint> otherArrow() const;
     [[nodiscard]] std::optional<QPoint> offsetCircle(Offset o) const { const auto i = circles_.find(o); return i == circles_.end() ? std::nullopt : std::optional(onScreen(markerAt(i->second))); } // for tests
     [[nodiscard]] QPoint onScreen(const gp_Pnt& p) const; // widget position, for tests
 
 signals:
     void pointClicked(nc::Point p);
     void drawingFinished();
+    void taken(const nc::cad::Reading& r, bool second); // `second`: read off something at the second spindle
     void deletePressed();
     void cursorMoved(nc::Point p);
     void selectionChanged();
@@ -91,6 +108,7 @@ signals:
     void menuRequested(QPoint global);
     void candidatePicked(int index);
     void markersMoved(nc::Markers m);
+    void directionClicked(); // the arrow of the other way
     void offsetClicked(Offset o);
     void dimensionMoved(int id, nc::Point at);
     void dimensionsDropped(const QList<int>& ids); // on the trash
@@ -105,6 +123,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
+    void leaveEvent(QEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
 
@@ -114,7 +133,11 @@ private:
     void setSky(); // the colours of the theme behind everything
     void clear(std::vector<Object>& list);
     void detect(QPoint p);
+    void setTaking(bool on);
+    [[nodiscard]] std::optional<std::pair<nc::cad::Reading, bool>> readAt(QPoint p);
     void activate(const Object& o);
+    int flatLayer_{0};
+    Handle(AIS_InteractiveObject) cube_;    // the directions, in the corner
     void drawMarkers();
     void drawDimensions(const State& s);
     void showDimension(const Dimension& d, const Measure& m, const nc::cad::Plane& plane, const Quantity_Color& c, std::vector<Object>& to);
@@ -130,7 +153,7 @@ private:
     Handle(V3d_Viewer) viewer_;
     Handle(V3d_View) view_;
     Handle(AIS_InteractiveContext) context_;
-    struct Shown { TopoDS_Shape shape; Object object; };
+    struct Shown { TopoDS_Shape shape; QString colour; Object object; };
     std::map<Uid, Shown> bodies_;
     std::vector<Object> geometry_, paths_, preview_, candidates_, markers_, dimensions_;
     std::map<const Standard_Transient*, int> bodyIndex_, geoIndex_;
@@ -138,11 +161,18 @@ private:
     std::vector<nc::Element> answers_;
     Object tool_, holder_;
     std::array<Object, 2> stock_;
-    struct ShownStock { nc::Region stock; std::vector<nc::ThreadCut> threads; double length{0}; bool section{false}, translucent{false}; friend bool operator==(const ShownStock&, const ShownStock&) = default; };
+    struct ShownStock { nc::Region stock; std::vector<nc::ThreadCut> threads; double length{0}; bool section{false}, translucent{false}; nc::Region finished; friend bool operator==(const ShownStock&, const ShownStock&) = default; };
     std::array<ShownStock, 2> shownStock_;
+    std::array<nc::Region, 2> finished_;
+    std::array<nc::Comparison, 2> compared_;
+    [[nodiscard]] std::optional<std::pair<gp_Pnt, double>> leftAt(QPoint p) const;
+    void labelAt(const gp_Pnt& at, const QString& text);
     std::vector<Object> axes_, outlines_;
     bool simulating_{false}, atSecond_{false}, workAtSecond_{false};
     double secondZ_{0};
+    bool one_{false}, meeting_{false};
+    Handle(Graphic3d_ClipPlane) half_;
+    void clip();
     std::vector<Object> chucks_;
     struct ShownChucks { std::array<nc::Held, 2> held; double length{0}; bool section{false}; int hit{-1}; bool translucent{false}; friend bool operator==(const ShownChucks&, const ShownChucks&) = default; } shownChucks_;
     Handle(AIS_RubberBand) band_;
@@ -163,9 +193,15 @@ private:
     std::optional<nc::Point> place_;
     bool markerSub_{false};
     double markerLength_{0};
-    enum class Drag { None, Start, End, Dimension, Circle } drag_{Drag::None};
+    enum class Drag { None, Start, End, Dimension, Circle, Turn } drag_{Drag::None};
+    struct Handle_ { Drag drag; nc::MarkerGrip grip; nc::Point at; int reach; };
+    std::vector<Handle_> handles_;              // the squares, circles and arrows, the ones on top first
+    nc::MarkerGrip grip_{};
+    nc::Point gripOffset_;                      // from the handle to the marker it moves
+    [[nodiscard]] const Handle_* handleAt(QPoint p) const;
     PickMode mode_{PickMode::Faces};
     bool bodiesVisible_{true}, drawing_{false}, first_{true}, labels_{false}, multi_{false}, doubled_{false}, measuring_{false}, onWhite_{false};
+    bool mayPan_{false}, panning_{false}, taking_{false}, once_{false}; // Ctrl was down when the left button was pressed; the picture is being moved with it
     double grid_{0.5};
     QPoint last_, pressed_;
 };

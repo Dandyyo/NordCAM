@@ -2,6 +2,7 @@
 #include "cad/solids.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -23,9 +24,8 @@ using namespace nc;
 
 namespace {
 constexpr double kPi = std::numbers::pi;
-QDoubleSpinBox* spin(double v) {
-    auto* b = new QDoubleSpinBox;
-    b->setDecimals(4);
+QDoubleSpinBox* spin(double v, bool length = true) {
+    auto* b = unitBox(length ? QStringLiteral(" mm") : QString(), 4);
     b->setRange(-99999, 99999);
     b->setValue(v);
     b->setButtonSymbols(QAbstractSpinBox::NoButtons);
@@ -63,21 +63,32 @@ void FormPalette::show(const Form& f, const QString& h, const QString& v, double
     line->addLayout(left, 1);
     if (!f.note.isEmpty()) { auto* n = new QLabel(f.note); n->setWordWrap(true); n->setMinimumWidth(260); left->addRow(n); }
     for (const QString& p : f.points) {
-        Row r{new QToolButton, spin(0), spin(0)};
+        Row r{new QToolButton, takes(spin(0), Takes::H), takes(spin(0), Takes::V)};
+        r.v->setProperty("scale", scale); // the field may show diameters
         r.typed->setText(p);
         r.typed->setCheckable(true);
         r.typed->setToolTip(tr("Pressed: type the coordinates. Not pressed: use points selected in the workspace."));
         auto* w = new QWidget;
         auto* l = new QHBoxLayout(w);
         l->setContentsMargins(0, 0, 0, 0);
+        r.h->setAccessibleName(p + " " + h); r.v->setAccessibleName(p + " " + v);
         l->addWidget(new QLabel(h)); l->addWidget(r.h); l->addWidget(new QLabel(v)); l->addWidget(r.v);
         left->addRow(r.typed, w);
         connect(r.typed, &QToolButton::toggled, this, [r](bool on) { r.h->setEnabled(on); r.v->setEnabled(on); });
         rows_.push_back(r);
     }
+    static const QSet<QString> plain{"a", "a0", "a1", "angle", "count", "k", "n", "nh", "nv", "pressure", "sides", "teeth"}; // angles, counts and factors
     for (const Field& d : f.fields) {
         QWidget* w = nullptr;
-        if (d.type == Field::Number) w = spin(d.value);
+        if (d.type == Field::Number) {
+            static const std::map<QString, Takes> kinds{{"at", Takes::Nothing}, {"r", Takes::Radius}, {"r0", Takes::Radius}, {"r1", Takes::Radius}, {"radius", Takes::Radius}, {"fillet", Takes::Radius}, {"root", Takes::Radius}, {"tip", Takes::Radius},
+                                                        {"diameter", Takes::Diameter}, {"pitch", Takes::Diameter}, {"a", Takes::Angle}, {"angle", Takes::Angle}, {"a0", Takes::Angle}, {"a1", Takes::Angle}};
+            auto* b = spin(d.value, !plain.contains(d.key));
+            if (const auto k = kinds.find(d.key); k != kinds.end()) takes(b, k->second);
+            if (d.label == h) takes(b, Takes::H); // a place, and not a size
+            if (d.label == v) { takes(b, Takes::V); b->setProperty("scale", scale); }
+            w = b;
+        }
         else if (d.type == Field::Check) { auto* c = new QCheckBox(d.label); c->setChecked(d.value != 0); w = c; }
         else if (d.type == Field::Choice) { auto* c = new QComboBox; c->addItems(d.choices); c->setCurrentIndex(static_cast<int>(d.value)); if (!d.text.isEmpty()) c->setCurrentText(d.text); c->setMaxVisibleItems(20); w = c; }
         else { auto* e = new QLineEdit(d.text); e->setMinimumWidth(180); w = e; }
@@ -170,7 +181,7 @@ GeometryUi::GeometryUi(Document& doc, Viewer* viewer, QWidget* owner) : QObject(
     });
     viewer_->measureOf = [this](const Dimension& d) { return measure(doc_.state(), d); };
     viewer_->elementOf = [this](int id) { return doc_.state().sketch.find(id); };
-    viewer_->coordinates = [this](Point p) { return h() + " " + num(p.z) + "   " + (doc_.state().lathe() ? doc_.state().setup.diameters ? QStringLiteral("X ⌀") : QStringLiteral("X R") : QStringLiteral("V ")) + num(p.x * doc_.state().vScale()); };
+    viewer_->coordinates = [this](Point p) { return h() + " " + len(p.z) + "   " + (doc_.state().lathe() ? doc_.state().setup.diameters ? QStringLiteral("X ⌀") : QStringLiteral("X R") : QStringLiteral("V ")) + len(p.x * doc_.state().vScale()); };
     connect(dims_, &Palette::closed, this, &GeometryUi::stopMeasuring);
     connect(dims_, &Palette::escaped, this, &GeometryUi::stopMeasuring);
     connect(viewer_, &Viewer::pointClicked, this, &GeometryUi::click);
@@ -246,8 +257,8 @@ void GeometryUi::showAnswers() {
     const double k = doc_.state().vScale();
     for (std::size_t i = 0; i < answers_.size(); ++i) {
         const Element& e = answers_[i];
-        QString t = QStringLiteral("%1:  %2 %3  %4 %5").arg(i + 1).arg(h(), num(e.p.z), v(), num(e.p.x * k));
-        if (e.kind == Kind::Circle) t += "  R" + num(e.radius);
+        QString t = QStringLiteral("%1:  %2 %3  %4 %5").arg(i + 1).arg(h(), len(e.p.z), v(), len(e.p.x * k));
+        if (e.kind == Kind::Circle) t += "  R" + len(e.radius);
         if (e.kind == Kind::Line) t = QStringLiteral("%1:  %2°").arg(i + 1).arg(num(std::remainder(e.angle * 180 / kPi, 180.0)));
         auto* c = new QCheckBox(t);
         c->setChecked(chosen_[i]);
@@ -575,7 +586,7 @@ void GeometryUi::show(const QString& tool, Form f) { form_->setProperty("tool", 
 
 void GeometryUi::build() {
     using F = Field;
-    auto* row = new QHBoxLayout;
+    std::vector<QWidget*> all;
     const std::vector<std::array<QString, 3>> buttons{
         {"point", tr("Point"), tr("Points by coordinates, angle, pattern or mouse. With two features selected: the point where they meet, and they are connected.")},
         {"line", tr("Line"), tr("Lines have no end until they are connected. With two points selected: the line through them. With circles selected: the tangent line.")},
@@ -592,12 +603,12 @@ void GeometryUi::build() {
         b->setObjectName(name);
         connect(b, &QToolButton::clicked, this, [this, i] { smart(i + 1); });
         tools_[name] = [this, i] { smart(i + 1); };
-        row->addWidget(b);
+        all.push_back(b);
         auto* key = new QShortcut(QKeySequence(Qt::Key_1 + i), owner_);
         key->setContext(Qt::ApplicationShortcut);
         connect(key, &QShortcut::activated, this, [this, i] { if (main_->isVisible() && !qobject_cast<QLineEdit*>(QApplication::focusWidget()) && !QApplication::activeModalWidget()) smart(i + 1); });
     }
-    main_->body()->addLayout(row);
+    main_->body()->addLayout(sections({{tr("Draw"), {all[0], all[1], all[2], all[3], all[4]}}, {tr("Corners and ends"), {all[5], all[7]}}, {tr("From a model or a table"), {all[6], all[8]}}}, 9, 3));
     const QString deg = tr("Angle"), rad = tr("Radius"), noCircle = tr("Select a circle first."), noLine = tr("Select a line first.");
 
     sub("point", tr("Point"), {
@@ -838,12 +849,12 @@ void GeometryUi::build() {
                 Gear g{in["pressure"], in["pitch"], static_cast<int>(in["teeth"]), in["add"], in["ded"], in["tip"], in["root"], in["width"], in["inside"] != 0};
                 const auto t = gearTooth(g, 0.002);
                 if (!t) return coreText(t.error());
-                Polyline all;
+                Polyline teeth;
                 const int n = in["one"] != 0 ? 1 : g.teeth;
                 // Clockwise from the top, so each tooth starts where the last one ended.
-                for (int i = 0; i < n; ++i) { const double a = -2 * kPi * i / g.teeth; for (const Point p : *t) { const Point q = in.points[0] + Point{p.z * std::cos(a) - p.x * std::sin(a), p.z * std::sin(a) + p.x * std::cos(a)}; if (all.empty() || distance(all.back(), q) > 1e-6) all.push_back(q); } }
-                if (n > 1) all.back() = all.front();
-                return edit(tr("Gear"), [&](State& s) { s.pen().curve(all); return QString(); });
+                for (int i = 0; i < n; ++i) { const double a = -2 * kPi * i / g.teeth; for (const Point p : *t) { const Point q = in.points[0] + Point{p.z * std::cos(a) - p.x * std::sin(a), p.z * std::sin(a) + p.x * std::cos(a)}; if (teeth.empty() || distance(teeth.back(), q) > 1e-6) teeth.push_back(q); } }
+                if (n > 1) teeth.back() = teeth.front();
+                return edit(tr("Gear"), [&](State& s) { s.pen().curve(teeth); return QString(); });
             }});
         }},
         {"s_cam", tr("Cam"), tr("A rise or fall between two radii with a chosen motion."), [this] {
@@ -945,23 +956,21 @@ void GeometryUi::build() {
         {"g_outline", tr("Outline"), tr("The outside of the model, seen straight at the coordinate system."), [this] { take(Take::Outline); }},
     });
 
-    auto* grid = new QGridLayout;
-    grid->setSpacing(2);
     const std::vector<std::tuple<QString, QString, DimKind>> kinds{
         {"dim_text", tr("Text"), DimKind::Text}, {"dim_aligned", tr("Along the points"), DimKind::Aligned}, {"dim_h", tr("Horizontal"), DimKind::Horizontal}, {"dim_v", tr("Vertical"), DimKind::Vertical},
         {"dim_oh", tr("Horizontal from the origin"), DimKind::FromOriginH}, {"dim_ov", tr("Vertical from the origin"), DimKind::FromOriginV}, {"dim_point", tr("Coordinates of a point"), DimKind::Point}, {"dim_angle", tr("Angle between lines"), DimKind::Angle},
         {"dim_radius", tr("Radius"), DimKind::Radius}, {"dim_diameter", tr("Diameter"), DimKind::Diameter}, {"dim_ah", tr("Angle to the horizontal axis"), DimKind::AngleToH}, {"dim_av", tr("Angle to the vertical axis"), DimKind::AngleToV}};
-    int i = 0;
+    std::map<QString, QWidget*> made;
     for (const auto& [name, label, kind] : kinds) {
         auto* b = iconButton(uiIcon(name), label, tr("Click the function and then what to measure, or select first. Drag the text to move it, or onto the trash to delete it."));
         b->setCheckable(true);
         dimButtons_[kind] = b;
         connect(b, &QToolButton::clicked, this, [this, b, kind] { b->setChecked(false); addDimension(kind); });
         tools_[name] = [this, kind] { addDimension(kind); };
-        grid->addWidget(b, i / 6, i % 6);
-        ++i;
+        made[name] = b;
     }
-    dims_->body()->addLayout(grid);
+    dims_->body()->addLayout(sections({{tr("Between points"), {made["dim_h"], made["dim_v"], made["dim_aligned"]}}, {tr("From the origin"), {made["dim_oh"], made["dim_ov"], made["dim_point"]}},
+                                       {tr("Circles and text"), {made["dim_radius"], made["dim_diameter"], made["dim_text"]}}, {tr("Angles"), {made["dim_angle"], made["dim_ah"], made["dim_av"]}}}, 3, 2));
     auto* many = new QCheckBox(tr("From point to point through the whole selection"));
     connect(many, &QCheckBox::toggled, this, [this](bool on) { manyDims_ = on; });
     dims_->body()->addWidget(many);
@@ -1048,7 +1057,7 @@ void ExpertPalette::fill() {
     for (int r = 0; r < table_->rowCount(); ++r) {
         const ExpertRow& e = rows_[static_cast<std::size_t>(r)];
         const auto put = [&](int c, const std::optional<double>& v, bool enabled) {
-            auto* i = new QTableWidgetItem(v ? num(*v, 4) : QString());
+            auto* i = new QTableWidgetItem(v ? c == cAngle ? num(*v, 4) : inches() ? num(*v / 25.4, 6) : num(*v, 4) : QString());
             i->setFlags(enabled ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsSelectable);
             if (!enabled) i->setBackground(theme().window);
             table_->setItem(r, c, i);
@@ -1086,7 +1095,9 @@ void ExpertPalette::edited(int r, int c) {
     const QString t = table_->item(r, c)->text().trimmed().replace(',', '.');
     bool ok = false;
     double v = t.toDouble(&ok);
+    ok = ok && std::isfinite(v);
     if (!t.isEmpty() && !ok) { fill(); prompt_->setText(tr("Type a number.")); return; }
+    if (c != cAngle) v = typedLength(v);
     if (c == cEpV || c == cLpV) v /= doc_.state().vScale();
     const auto cell = [&e](int k) -> std::optional<double>& { return k == cEpH ? e.epH : k == cEpV ? e.epV : k == cAngle ? e.angle : k == cLength ? e.length : k == cLpH ? e.lpH : e.lpV; };
     if (c < cEpH) return;
@@ -1150,6 +1161,8 @@ bool ExpertPalette::finish() {
     return true;
 }
 bool ExpertPalette::eventFilter(QObject* o, QEvent* e) {
+    // A number typed in the table is not the key of a button in the geometry palette.
+    if (o == table_ && e->type() == QEvent::ShortcutOverride) if (const auto* k = static_cast<QKeyEvent*>(e); !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && !k->text().isEmpty() && k->text().at(0).isPrint()) { e->accept(); return true; }
     if (o == table_ && e->type() == QEvent::KeyPress) {
         const auto* k = static_cast<QKeyEvent*>(e);
         if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) { keyPressEvent(static_cast<QKeyEvent*>(e)); return true; }

@@ -81,6 +81,7 @@ struct Operation {
     double pressDistance{2.0};
     double pressFeed{50.0};     // mm/min
     double thrust{0};           // percent; 0 = not written
+    bool keepHold{false};       // both chucks stay closed, and the cut-off that follows parts the piece with the spindles in step
     bool orient{false};         // turn both spindles to an angle first
     double mainAngle{0}, secondAngle{0};
     // The shape this operation cuts, in the frame of its spindle; empty = the whole part.
@@ -91,6 +92,7 @@ struct Operation {
     Point markerA, markerB;     // machining markers on that geometry
     double beyondA{0}, beyondB{0}; // how far the cut goes past them, outside the shape
     bool onLine{false};         // the nose centre follows the shape itself, without an offset to either side
+    bool reverse{false};        // the cut runs from the end of the shape to its start; a grooving insert has grooveReverse
     Profile line;               // that line, in the frame of the spindle
     bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
     // List and output
@@ -139,6 +141,7 @@ struct Job {
     std::string comment;
     bool comments{true};        // write operation comments
     int programNumber{1};
+    bool inch{false};           // the program is written in inches; everything here is in millimetres
     double partLength{100.0};
     Machine machine;
     std::array<Chucking, 2> chucking; // main and second spindle

@@ -1,17 +1,21 @@
 // Main window: command bar, tile columns, floating palettes and the way of
 // working with processes and operations (Do It and Redo).
 #pragma once
+#include "library.hpp"
 #include "core/post.hpp"
 #include "dialogs.hpp"
 #include "geometry_ui.hpp"
 #include "panels.hpp"
+#include "report.hpp"
 #include "viewer.hpp"
 #include <QFutureWatcher>
 #include <QMainWindow>
+#include <QPointer>
 #include <QTimer>
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
@@ -58,6 +62,7 @@ public:
     void placeMarker(bool end, nc::Point at);  // start or end marker, on the shape that has them
     QString moveMarker(bool end, double number); // past (+) or inside (-) the end of its line or arc; an error text or nothing
     [[nodiscard]] std::optional<nc::Markers> markers() const { return shown_ ? std::optional(marked_[shownSlot_]->at) : std::nullopt; }
+    void turnDirection();                 // the cut runs the other way along the shape
     void chooseOffset(Offset o);          // the side of the shape the tool runs on, or the shape itself
     // Process groups: lists of processes with their tools, kept as files in one folder.
     [[nodiscard]] static QString groupFolder();
@@ -78,6 +83,11 @@ public:
     [[nodiscard]] GeometryUi* geometry() const { return geometry_; }
     [[nodiscard]] GroupPanel* groups() const { return groups_; }
     [[nodiscard]] CsPanel* systems() const { return systems_; }
+    [[nodiscard]] BodyBag* bag() const { return bag_; }
+    [[nodiscard]] ModelProperties* modelProperties() const { return model_; }
+    [[nodiscard]] Library* library() const { return library_; }
+    [[nodiscard]] ReportPalette* report() const { return report_; }
+    [[nodiscard]] QString totalText() const { return total_->text(); }
     [[nodiscard]] SolidsUi* solids() const { return solids_; }
     [[nodiscard]] TileList* toolList() const { return tools_; }
     [[nodiscard]] TileList* processList() const { return processes_; }
@@ -104,6 +114,12 @@ protected:
 
 private:
     void buildMenus();
+    // The number field that a click on the model with Alt held down fills in.
+    [[nodiscard]] QDoubleSpinBox* fieldToFill() const;
+    [[nodiscard]] std::optional<double> valueFor(const QDoubleSpinBox* field, const nc::cad::Reading& r, bool second) const;
+    void fillField(const nc::cad::Reading& r, bool second);
+    QPointer<QDoubleSpinBox> field_;
+    [[nodiscard]] QString viewerHelp() const;
     void buildColumns();
     void buildPalettes();
     void buildCam();
@@ -114,6 +130,8 @@ private:
     void refreshForms();
     void recalculate(bool force = false);
     void showResults();
+    struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
+    [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
     void showPlayback();
     void showSetting();
     [[nodiscard]] nc::Region arrived() const;
@@ -181,6 +199,9 @@ private:
     GroupPanel* groups_;
     CsPanel* systems_;
     BodyBag* bag_;
+    ModelProperties* model_;
+    Library* library_;
+    ReportPalette* report_;
     TileList *tools_, *processes_, *operations_;
     Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_, *new_;
     QWidget* choices_{nullptr};         // the step shown in new_
@@ -204,7 +225,9 @@ private:
     QLineEdit* postFile_;
     QCheckBox* postSend_;
     QPlainTextEdit* postText_;
-    QToolButton *cut_, *glass_, *playButton_;
+    QLabel* difference_;                 // what the comparison says
+    QToolButton *cut_, *glass_, *compare_, *playButton_;
+    QToolButton *oneSpindle_, *close_;   // how the spindles are drawn
     QSlider* slider_;
     QTimer timer_;
     bool balloons_{false}, committing_{false}, calculated_{false}, loading_{false};
@@ -220,5 +243,7 @@ private:
     struct SimAt { int operation{-1}; double moves{0}; nc::Region stock; nc::Threads threads; } simAt_;
     nc::Threads shownThreads_;
     nc::Region shownStock_;             // from the simulation, in the frame it was made
+    bool waiting_{false};               // for the paths of job_: the results are still those of the one before
+    int opened_{0};
     bool again_{false}, shownSub_{false};
 };

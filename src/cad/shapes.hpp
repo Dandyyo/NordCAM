@@ -84,8 +84,21 @@ Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDegrees, do
 struct Extents { gp_XYZ lo, hi; };
 Extents extents(const TopoDS_Shape& s);
 double volume(const TopoDS_Shape& s);
+// Millimetres all the way. A sheet has no volume, and its centre is that of the surface.
+struct Physical { double volume{0}, area{0}; gp_XYZ centre; int faces{0}, edges{0}; bool solid{false}; };
+Physical physical(const TopoDS_Shape& s);
+bool sound(const TopoDS_Shape& s); // no faults in the model
 
 std::string toText(const TopoDS_Shape& s);
 Result<TopoDS_Shape> fromText(const std::string& text);
 
+// What can be read off a point, an edge or a face of a shape, in the frame of the shape. The lathe axis is Z.
+struct Reading {
+    gp_Pnt at;                          // the point, the centre of a circle on the axis, or the end or corner closest to the click
+    std::optional<double> diameter;     // of a whole circle, or of what is turned around the axis
+    std::optional<double> radius;       // of an arc, a circle or a cylinder
+    std::optional<double> length;       // of a line, or along the axis of what is turned
+    std::optional<double> angle;        // between the axis and a line or a cone, in degrees from 0 to 90
+};
+Reading read(const TopoDS_Shape& s, const gp_Pnt& click);
 } // namespace nc::cad

@@ -135,6 +135,134 @@ TEST(Turning, UndercutsAreRoughedInPockets) {
     expectClean(r);
     EXPECT_LT(bounds(intersect(r[0].stockAfter, rectangle({-36, -34, 0, 100})))->xMax, 21.2);
 }
+namespace {
+// How far up its front edge the insert cuts at any time while it feeds.
+double engagement(const Operation& op, const Tool& tool, const OperationResult& r) {
+    double most = 0;
+    const Region insert{tool.shape()};
+    for (std::size_t k = 1; k < r.path.moves.size(); ++k) {
+        if (r.path.moves[k].kind == MoveKind::Rapid) continue;
+        const Region stock = simulate(op, tool, r.path, {}, r.before.stock, {}, 0, static_cast<double>(k)).stock;
+        for (const double part : {0.25, 0.5, 0.75, 1.0}) {
+            const Point at = positionAt(r.path, static_cast<double>(k) + part) - tool.tipOffset();
+            Region here = insert;
+            for (auto& path : here) for (Point& p : path) p = p + at;
+            // A little inside the insert, so that an edge that only touches does not count.
+            for (const auto& piece : intersect(inflate(here, -0.02), stock)) {
+                const Box b = *bounds({piece});
+                most = std::max(most, op.approach == Approach::Face ? b.zMax - b.zMin : b.xMax - b.xMin);
+            }
+        }
+    }
+    return most;
+}
+} // namespace
+// An edge that leans forward must not cut with its whole length at the foot of a shoulder.
+TEST(Turning, LeaningEdgeDoesNotDigIn) {
+    const auto arc = [](Point a, Point b, Point c, bool ccw) { return Segment{a, b, c, ccw}; };
+    for (const Approach way : {Approach::Outside, Approach::Inside, Approach::Face})
+        for (const double lead : {45.0, 60.0, 75.0, 95.0}) {
+            SCOPED_TRACE(testing::Message() << "approach " << static_cast<int>(way) << " lead " << lead);
+            Job j;
+            Tool t;
+            t.insert = "C"; t.edgeLength = 12.9; t.leadAngle = lead; t.noseRadius = 0.8;
+            Operation o;
+            o.approach = way; o.depthOfCut = 2; o.finishStock = 0.2;
+            if (way == Approach::Outside) { // a shoulder of 20 mm behind a diameter of 50
+                j.work = makeWorkpiece({{line(0, 0, 0, 40), arc({0, 20}, {-5, 25}, {-5, 20}, true), line(-5, 50, -25, 50), line(-25, 50, -25, 90), line(-25, 90, -60, 90), line(-60, 90, -60, 0), line(-60, 0, 0, 0)}}, cylinderStock(60, 92, 0, 0, 20));
+                o.limits.zEnd = -25; o.endByMarker = true;
+            } else if (way == Approach::Inside) {
+                t.kind = ToolKind::Inside;
+                j.work = makeWorkpiece({{line(0, 100, 0, 140), line(0, 140, -60, 140), line(-60, 140, -60, 60), line(-60, 60, -25, 60), line(-25, 60, -25, 100), line(-25, 100, 0, 100)}}, cylinderStock(60, 142, 58, 0, 20));
+                o.limits.zEnd = -25; o.endByMarker = true;
+            } else { // a boss of 20 mm in the middle of the face
+                t.leadAngle = 180 - lead - t.tipAngle + 90; // the front edge is this one here
+                if (t.leadAngle + t.tipAngle > 215) continue;
+                j.work = makeWorkpiece({{line(0, 0, 0, 40), line(0, 40, -20, 40), line(-20, 40, -20, 100), line(-20, 100, -60, 100), line(-60, 100, -60, 0), line(-60, 0, 0, 0)}}, cylinderStock(60, 100, 0, 1, 20));
+                o.limits.zEnd = -20; o.limits.xMin = 20; o.endByMarker = true;
+            }
+            o.markerB = way == Approach::Outside ? Point{-25, 45} : way == Approach::Inside ? Point{-25, 30} : Point{0, 20};
+            j.tools = {t};
+            Operation f = o;
+            f.process = Process::Contour; f.finishStock = 0;
+            j.operations = {o, f};
+            const auto r = calculate(j);
+            expectClean(r);
+            for (const std::size_t k : {0u, 1u}) EXPECT_LT(engagement(j.operations[k], t, r[k]), 3.0) << "operation " << k;
+            // The tool still reaches the diameter and most of the length.
+            if (way == Approach::Outside && lead > 50) { EXPECT_LT(bounds(intersect(r[1].stockAfter, rectangle({-10, -6, 0, 100})))->xMax, 25.01); }
+        }
+}
+TEST(Turning, LeaningEdgeInAnOpenEnd) {
+    Workpiece w;
+    w.part = rectangle({-60, 0, 0, 25});
+    w.stock = cylinderStock(60, 70, 0, 0, 20);
+    Tool t;
+    Operation o; o.limits.zEnd = -30;
+    for (const double lead : {75.0, 95.0}) {
+        t.leadAngle = lead;
+        const auto r = makeToolpath(o, t, w);
+        ASSERT_TRUE(r) << r.error();
+        EXPECT_EQ(r->notes.size(), lead < 90 ? 1u : 0u); // the tip still goes to the end Z, but it is said what happens there
+        double z = 1e9;
+        for (const Move& m : r->moves) z = std::min(z, m.to.z);
+        EXPECT_NEAR(z, -30, 1e-3);
+    }
+}
+// The other way along the shape: the same surface, nothing cut into the part, and the opposite order.
+TEST(Turning, TheOtherWay) {
+    Job j;
+    Tool t; t.insert = "V"; t.tipAngle = 35; t.leadAngle = 107.5; t.noseRadius = 0.4; t.edgeLength = 16;
+    t.fitHolder();
+    j.tools = {t};
+    const Profile outline{{{0, 0}, {0, 18}, {}, false}, {{0, 18}, {-2, 20}, {}, false}, {{-2, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-34, 24}, Point{-30, 24}, false}, {{-34, 24}, {-60, 24}, {}, false}, {{-60, 24}, {-60, 0}, {}, false}, {{-60, 0}, {0, 0}, {}, false}};
+    j.work = makeWorkpiece({outline}, cylinderStock(60, 60, 0, 0, 40));
+    Operation rough; rough.finishStock = 0.4; rough.limits.zEnd = -55;
+    Operation fine = rough; fine.process = Process::Contour; fine.finishStock = 0;
+    for (const bool back : {false, true}) {
+        rough.reverse = fine.reverse = back;
+        j.operations = {rough, fine};
+        const auto r = calculate(j);
+        for (const auto& o : r) EXPECT_EQ(o.error, "");
+        // Nothing of the part is cut, and next to nothing is left on it.
+        EXPECT_LT(area(subtract(j.work.part, r[1].stockAfter)), 0.05);
+        EXPECT_LT(area(intersect(subtract(r[1].stockAfter, j.work.part), rectangle({-54, 1, 0, 40}))), 0.3);
+        double first = 0, last = 0;
+        bool any = false;
+        for (const Move& m : r[1].path.moves) if (m.kind != MoveKind::Rapid) { if (!any) first = m.to.z; any = true; last = m.to.z; }
+        EXPECT_EQ(first < last, back);
+        for (const auto& o : r) for (const auto& w : o.path.warnings) ADD_FAILURE() << back << w;
+    }
+}
+TEST(Tool, MeasuredToTheCrossing) {
+    Tool t;
+    Tool crossed = t;
+    crossed.crossing = true;
+    EXPECT_NEAR(distance(t.tipOffset(), crossed.tipOffset()), 0, 1e-9); // 95 degrees: the nose is outermost both ways
+    for (const ToolKind kind : {ToolKind::Outside, ToolKind::Inside}) {
+        t.kind = kind; t.insert = "S"; t.tipAngle = 90; t.leadAngle = 45; t.edgeLength = 12.7;
+        t.fitHolder();
+        crossed = t;
+        crossed.crossing = true;
+        const Box b = *bounds({t.shape()});
+        EXPECT_NEAR(crossed.tipOffset().z, b.zMin, 1e-9);
+        EXPECT_LT(crossed.tipOffset().z, t.tipOffset().z - 5); // the next corner is in front of the nose
+        EXPECT_NEAR(crossed.tipOffset().x, t.tipOffset().x, 1e-9);
+        EXPECT_EQ(crossed.holderShape(), t.holderShape());
+        // The tool goes the same way; only the programmed point is another.
+        const bool in = kind == ToolKind::Inside;
+        Workpiece w;
+        w.part = in ? rectangle({-60, 0, 30, 50}) : rectangle({-60, 0, 0, 25});
+        w.stock = cylinderStock(60, in ? 100 : 60, in ? 50 : 0, 0, 0);
+        Operation o;
+        o.approach = in ? Approach::Inside : Approach::Outside;
+        const auto one = makeToolpath(o, t, w), two = makeToolpath(o, crossed, w);
+        ASSERT_TRUE(one && two);
+        ASSERT_EQ(one->moves.size(), two->moves.size());
+        const Point by = crossed.tipOffset() - t.tipOffset();
+        for (std::size_t i = 0; i < one->moves.size(); ++i) EXPECT_NEAR(distance(one->moves[i].to + by, two->moves[i].to), 0, 1e-6) << i;
+    }
+}
 TEST(Simulation, RapidThroughStockIsReported) {
     Tool t; Operation o; Toolpath p;
     p.moves = {{MoveKind::Rapid, {5, 40}, {}, false, 0}, {MoveKind::Rapid, {-20, 10}, {}, false, 0}};
@@ -279,6 +407,77 @@ TEST(Post, FunctionsAndErrors) {
     EXPECT_FALSE(runPost("local s = 'x' while true do s = s .. s end", "t", j, r));
     EXPECT_FALSE(runPost("os.execute('true') return {}", "t", j, r));
 }
+// No rapid move goes through what is still there, also not with an edge that leans over the stock in front of the nose.
+TEST(Turning, RapidMovesKeepClearOfTheStock) {
+    const std::vector<Profile> steps{{line(0, 0, 0, 30), line(0, 30, -12, 30), line(-12, 30, -12, 44), line(-12, 44, -20, 36), line(-20, 36, -34, 36), line(-34, 36, -34, 60), line(-34, 60, -60, 60), line(-60, 60, -60, 0), line(-60, 0, 0, 0)}};
+    for (const double lead : {45.0, 75.0, 93.0, 107.5}) for (const bool reverse : {false, true}) for (const Approach a : {Approach::Outside, Approach::Face}) for (const double depth : {1.0, 4.0}) {
+        Job j;
+        Tool t; applyInsertCode(t, "DNMG 150608"); t.leadAngle = lead;
+        j.tools = {t};
+        j.work = makeWorkpiece(steps, cylinderStock(60, 70, 0, 2, 20));
+        Operation rough; rough.approach = a; rough.reverse = reverse; rough.depthOfCut = depth; rough.finishStock = 0.3; rough.undercuts = true; rough.limits.zEnd = -30;
+        Operation cut = rough; cut.process = Process::Contour; cut.finishStock = 0;
+        j.operations = {rough, cut};
+        for (const auto& r : calculate(j)) for (const auto& p : r.problems) EXPECT_TRUE(p.find("Rapid") == std::string::npos && p.find("finished part") == std::string::npos) << p << " " << lead << " " << reverse << " " << depth << " " << static_cast<int>(a);
+    }
+}
+// An arc of more than half a circle cannot be written with R, so it becomes several.
+TEST(Turning, LongArcsAreDivided) {
+    Job j;
+    j.tools = {Tool{}};
+    j.work = makeWorkpiece({}, cylinderStock(60, 70, 0, 2, 20));
+    Operation o; o.process = Process::Contour; o.onLine = true;
+    o.line = {{{-10, 20}, {-20, 10}, Point{-20, 20}, true}};
+    o.shape = {{{-10, 0}, {-10, 20}, {-20, 10}}};
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    int arcs = 0;
+    for (const Move& m : r[0].path.moves) arcs += m.kind == MoveKind::Arc;
+    EXPECT_EQ(arcs, 3);
+}
+// In inches every length and feed is divided by 25.4 and the speeds are in feet; the rest is the same program.
+TEST(Post, InchesAreTheSameProgram) {
+    Job j;
+    Tool t, thread;
+    thread.kind = ToolKind::Thread; thread.number = 2; thread.tile = 2; thread.noseRadius = 0.2;
+    j.tools = {t, thread};
+    j.work = makeWorkpiece({{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-40, 20}, {}, false}, {{-40, 20}, {-45, 25}, Point{-40, 25}, true}, {{-45, 25}, {-60, 25}, {}, false}, {{-60, 25}, {-60, 0}, {}, false}, {{-60, 0}, {0, 0}, {}, false}}}, cylinderStock(60, 60, 0, 1, 20));
+    j.home = {true, true, -100, -254};
+    Operation rough; rough.limits.zEnd = -50;
+    Operation cut = rough; cut.process = Process::Thread; cut.toolId = 1; cut.threadDiameter = 40; cut.limits.zStart = 0; cut.limits.zEnd = -30; cut.css = false; cut.rpm = 500;
+    Operation give; give.process = Process::Transfer; give.transferW = -254;
+    j.operations = {rough, cut, give};
+    const std::string post = read("posts/mazak-integrex-i450hs.lua");
+    const auto r = calculate(j);
+    for (const auto& o : r) ASSERT_EQ(o.error, "");
+    const auto mm = runPost(post, "post", j, r);
+    j.inch = true;
+    const auto in = runPost(post, "post", j, r);
+    ASSERT_TRUE(mm && in) << (mm ? in.error() : mm.error());
+    EXPECT_NE(mm->text.find("G21"), std::string::npos);
+    EXPECT_EQ(in->text.find("G21"), std::string::npos);
+    EXPECT_NE(in->text.find("G20"), std::string::npos);
+    EXPECT_NE(in->text.find("INCHES"), std::string::npos);
+    EXPECT_NE(in->text.find("G0G53W-10."), std::string::npos);
+    // The G96 speed of 200 m/min is 656 ft/min.
+    EXPECT_NE(mm->text.find("G96S200"), std::string::npos);
+    EXPECT_NE(in->text.find("G96S656"), std::string::npos);
+    std::istringstream a(mm->text), b(in->text);
+    std::string p, q;
+    const std::regex word("([XZWRPQF])(-?[0-9]*\\.[0-9]*)");
+    int compared = 0;
+    while (std::getline(a, p) && std::getline(b, q)) {
+        if (p.starts_with("(") || p.find("G10.9") != std::string::npos) continue; // X1. there is "diameter"
+        std::sregex_iterator u(p.begin(), p.end(), word), v(q.begin(), q.end(), word), end;
+        for (; u != end && v != end; ++u, ++v) {
+            EXPECT_EQ((*u)[1], (*v)[1]) << p << q;
+            EXPECT_NEAR(std::stod((*u)[2]) / 25.4, std::stod((*v)[2]), 1.2e-5) << p << q;
+            ++compared;
+        }
+    }
+    EXPECT_GT(compared, 40);
+}
 TEST(Post, ThreadCycle) {
     Job j;
     j.work = makeWorkpiece(shaft(), cylinderStock(70, 65, 0, 2, 20));
@@ -313,6 +512,18 @@ TEST(Catalog, InsertsFollowTheirCode) {
     EXPECT_DOUBLE_EQ(r.noseRadius, 6.0);
     Tool same;
     EXPECT_FALSE(applyInsertCode(same, "MY OWN TOOL 1"));
+    // The inch codes name the same inserts, and an inch tool is named by them.
+    for (const auto& [inch, metric] : {std::pair{"CNMG 432", "CNMG 120408"}, {"DCMT 32.51", "DCMT 11T304"}, {"VBMT 221", "VBMT 110304"}, {"TNMG 331", "TNMG 160404"}, {"WNMG 433", "WNMG 080412"}, {"CCGT 21.5.5", "CCGT 060202"}}) {
+        Tool a, b;
+        ASSERT_TRUE(applyInsertCode(a, inch)) << inch;
+        ASSERT_TRUE(applyInsertCode(b, metric)) << metric;
+        EXPECT_EQ(insertCode(a), metric);
+        a.name = b.name;
+        EXPECT_EQ(a, b);
+        a.inch = true;
+        EXPECT_EQ(insertCode(a), inch);
+    }
+    EXPECT_FALSE(applyInsertCode(same, "CNMG 12"));
     EXPECT_EQ(same, Tool{});
 }
 TEST(Catalog, EveryShapeHasItsInscribedCircle) {
@@ -537,6 +748,91 @@ TEST(Holder, BarTooThickForTheHoleIsReported) {
     EXPECT_FALSE(bore(40, 25));
     EXPECT_TRUE(bore(24, 25));  // it meets the other side of the hole
     EXPECT_FALSE(bore(32, 20)); // 17 + 10 mm behind the tip
+}
+TEST(Compare, TellsWhatIsLeft) {
+    const Region part = cylinderStock(50, 40, 0, 0, 0);
+    EXPECT_NEAR(leftOver(part, {-10, 22}), 2, 1e-9);
+    EXPECT_NEAR(leftOver(part, {-10, 19}), -1, 1e-9);
+    EXPECT_NEAR(leftOver(part, {-10, 0}), -10, 1e-9); // the centre line is not a surface
+    // 1 mm left on the diameter from Z-20, a groove that is 0.5 too deep, and the bar behind the part.
+    Region stock = subtract(cylinderStock(50, 42, 0, 0, 30), rectangle({-20, 1, 20, 30}));
+    stock = subtract(stock, rectangle({-12, -10, 19.5, 30}));
+    const Comparison c = compare(stock, part);
+    EXPECT_NEAR(c.most, 1, 1e-6);
+    EXPECT_LE(c.mostAt.z, -20 + 1e-6);
+    EXPECT_NEAR(c.least, -0.5, 1e-6);
+    EXPECT_TRUE(std::ranges::any_of(c.outline[0], [](const auto& at) { return at.behind; }));
+    EXPECT_EQ(compare(part, part).most, 0);
+    EXPECT_EQ(compare(stock, {}).most, 0);
+}
+TEST(Tools, LifeInParts) {
+    ToolUse use{2.5};
+    EXPECT_EQ(use.parts(15), 6);
+    EXPECT_EQ(use.parts(2), 0);
+    EXPECT_EQ(use.parts(0), 0);
+    Job j = shaftJob();
+    const auto r = calculate(j);
+    double all = 0;
+    for (const auto& x : r) all += x.cuttingTime - x.rapidTime;
+    double sum = 0;
+    for (const Tool& t : j.tools) sum += toolUse(j, r, t).cutting;
+    EXPECT_GT(sum, 0);
+    EXPECT_NEAR(sum, all, 1e-9);
+}
+TEST(Tools, SameNumberForTwoTools) {
+    Job j = shaftJob();
+    ASSERT_GE(j.operations.size(), 2u);
+    Tool other = j.tools[static_cast<std::size_t>(j.operations[0].toolId)];
+    j.operations.resize(2);
+    j.operations[1] = j.operations[0];
+    j.operations[1].toolId = static_cast<int>(j.tools.size());
+    const auto told = [](const OperationResult& r) { return std::ranges::any_of(r.problems, [](const std::string& p) { return p.starts_with("Another tool in the program has the same number"); }); };
+    other.bAxis += 45; // the same tool at another angle
+    j.tools.push_back(other);
+    EXPECT_FALSE(told(calculate(j)[1]));
+    j.tools.back().noseRadius += 0.4;
+    EXPECT_TRUE(told(calculate(j)[1]));
+    j.tools.back().suffix += 1;
+    EXPECT_FALSE(told(calculate(j)[1]));
+}
+TEST(Holder, SmallestHoleForABar) {
+    Tool bar;
+    bar.kind = ToolKind::Inside;
+    applyInsertCode(bar, "CCMT 09T308");
+    bar.fitHolder(); // 25 mm, and 17 mm from the tip to its middle
+    EXPECT_NEAR(bar.smallestHole(), 29.5, 1e-9);
+    Job j;
+    j.partLength = 60;
+    j.work.stock = cylinderStock(60, 80, 30, 0, 0);
+    j.work.part = cylinderStock(60, 80, 36, 0, 0);
+    j.tools = {bar};
+    Operation o;
+    o.process = Process::Contour;
+    o.approach = Approach::Inside;
+    o.limits.zEnd = -40;
+    j.operations = {o};
+    const std::string problem = "The hole is smaller than the smallest one this bar can work in.";
+    const auto warned = [&] { const auto r = calculate(j); EXPECT_TRUE(r[0].error.empty()) << r[0].error; return std::ranges::find(r[0].problems, problem) != r[0].problems.end(); };
+    EXPECT_FALSE(warned());
+    j.tools[0].minHole = 40; // what the maker says
+    EXPECT_TRUE(warned());
+    j.tools[0].minHole = 36;
+    EXPECT_FALSE(warned());
+    j.tools[0].kind = ToolKind::Outside;
+    EXPECT_EQ(j.tools[0].smallestHole(), 0);
+    // A groove is cut from the hole that is there.
+    Tool g;
+    g.kind = ToolKind::GrooveInside;
+    g.noseRadius = 0.2;
+    g.width = 3;
+    g.minHole = 32;
+    j.tools[0] = g;
+    j.work.part = subtract(j.work.stock, Region{{{-30, 15}, {-20, 15}, {-20, 20}, {-30, 20}}});
+    j.operations[0].process = Process::Groove;
+    j.operations[0].limits = {-20, -30, 15, 20};
+    EXPECT_TRUE(warned());
+    j.tools[0].minHole = 30;
+    EXPECT_FALSE(warned());
 }
 TEST(Holder, ReachIsChecked) {
     // Parting: a blade that reaches 20 mm cannot part a 65 mm bar, but it can part a 30 mm one.

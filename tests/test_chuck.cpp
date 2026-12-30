@@ -106,15 +106,22 @@ TEST(Chuck, OwnPlacesAndSegments) {
     c.jaws = JawKind::Segment;
     c.fitJaws(304);
     c.count = 6;
-    c.topRadius = 5;
     h = hold(c, j.machine.chuck("12"), j.work.stock);
     EXPECT_DOUBLE_EQ(h.jaws[0].left, 30);
     EXPECT_DOUBLE_EQ(h.jaws[0].right, 30);
     EXPECT_NEAR(bounds(h.jaw(h.jaws[0], true))->xMax, 152, 1e-6);
-    // The edge at the front is rounded.
-    const auto front = bounds(intersect(h.jaw(h.jaws[0], true), rectangle({h.front - 0.01, h.front, 0, 1000})));
-    ASSERT_TRUE(front);
-    EXPECT_NEAR(front->xMax, 147, 0.5);
+    // The outer end is flat, or round so that its corners reach less far out; the inner end follows the work.
+    c = {};
+    c.on = true;
+    c.jawWidth = 60;
+    const auto reach = [&](double radius) { c.endRadius = radius; h = hold(c, j.machine.chuck("12"), j.work.stock); return bounds(h.jaw(h.jaws[0], true))->xMax; };
+    const double flat = reach(0), outer = h.jaws[0].outer;
+    EXPECT_NEAR(flat, std::hypot(outer, 30), 1e-6);
+    EXPECT_NEAR(reach(outer), outer, 1e-6); // round the spindle
+    EXPECT_NEAR(bounds(h.jaw(h.jaws[0], false))->xMax, outer, 1e-6);
+    EXPECT_NEAR(reach(5), outer, 1e-6);     // not rounder than half round
+    for (const Point p : h.across(h.jaws[0], h.jaws[0].grip)) EXPECT_GE(length(p), h.jaws[0].grip - 1e-6);
+    EXPECT_NEAR(length(h.across(h.jaws[0], h.jaws[0].grip)[6]), h.jaws[0].grip, 1e-6);
 }
 TEST(Chuck, ToolInTheJawsIsReported) {
     const std::string insert = "The tool hits the chuck or the jaws.", holder = "The tool holder hits the chuck or the jaws.";
@@ -175,6 +182,61 @@ TEST(Transfer, ProgramBothWays) {
     EXPECT_NE(t.find("( MAIN SPINDLE: 12 INCH CHUCK, SOFT JAWS )\n( 2ND SPINDLE: 10 INCH CHUCK, SOFT JAWS )\n"), std::string::npos) << t;
     // The spindle stops before the chuck opens.
     EXPECT_LT(t.find("M205"), t.find("M306"));
+}
+// Both chucks stay closed, and the piece is parted off with the spindles in step.
+TEST(Transfer, CutOffWithBothChucks) {
+    for (const Side from : {Side::Main, Side::Sub}) {
+        Job j = job();
+        j.work.stock = cylinderStock(100, 60, 0, 0, 60);
+        if (from == Side::Sub) { j.second = j.work; j.secondLength = j.partLength; j.work.stock.clear(); j.work.part.clear(); }
+        Tool blade;
+        blade.kind = ToolKind::Groove;
+        blade.width = 4;
+        blade.number = 7;
+        blade.noseRadius = 0.2;
+        j.tools.push_back(blade);
+        Operation give = transfer(from, -1100), cut;
+        give.keepHold = true;
+        cut.process = Process::CutOff;
+        cut.side = from;
+        cut.toolId = 1;
+        cut.limits.zEnd = -100;
+        cut.cutOffX = -0.3;
+        Operation next = j.operations[0];
+        next.side = from == Side::Main ? Side::Sub : Side::Main;
+        next.limits.zEnd = -20;
+        j.operations = {give, cut, next};
+        const auto r = calculate(j);
+        for (const auto& x : r) { EXPECT_TRUE(x.error.empty()) << x.error; EXPECT_FALSE(has(x, "The part is not in this spindle here.")); EXPECT_FALSE(has(x, "The tool hits the chuck or the jaws.")); }
+        const std::size_t a = from == Side::Main ? 0 : 1, b = 1 - a;
+        EXPECT_TRUE(r[1].together);
+        EXPECT_FALSE(r[2].together);
+        EXPECT_TRUE(r[0].stocks[b].empty());
+        ASSERT_FALSE(r[1].stocks[b].empty());
+        EXPECT_NEAR(bounds(r[1].stocks[b])->zMax, 0, 1e-3);     // the face that was cut is Z0 there
+        EXPECT_NEAR(bounds(r[1].stocks[b])->zMin, -100, 1e-3);
+        EXPECT_NEAR(bounds(r[1].stocks[a])->zMax, -104, 1e-3);  // the bar that is left
+        const std::string t = program(j);
+        const std::string on = from == Side::Main ? "M901\nG54\nM202\nM302\nM511\nG97" : "M902\nG55\nM302\nM202\nM512\nG97";
+        const std::string off = from == Side::Main ? "M205\nG53X0.Y0.\nG53Z0.\nM513\nM902\nM302\nG0G53W0.\n" : "M305\nG53X0.Y0.\nG53Z0.\nM513\nM901\nM202\nG0G53W0.\n";
+        EXPECT_NE(t.find(on), std::string::npos) << t;
+        EXPECT_NE(t.find(off), std::string::npos) << t;
+        EXPECT_EQ(t.find(from == Side::Main ? "M206" : "M306"), std::string::npos) << t; // the giver never lets go
+        EXPECT_LT(t.find(on), t.find(off));
+        EXPECT_EQ(all(t, "(G0G53W0\\.)").size(), 1u);
+        // Anything else in between, a cut that is not deep enough, and nothing at all are mistakes.
+        Job bad = j;
+        bad.operations = {give, next};
+        EXPECT_FALSE(calculate(bad)[1].error.empty());
+        EXPECT_FALSE(calculate(bad)[0].error.empty());
+        bad = j;
+        bad.operations[1].cutOffX = 3;
+        EXPECT_FALSE(calculate(bad)[1].error.empty());
+        // A post without the codes must not run them apart.
+        const auto old = runPost("return { transfer = 'X', tool_change = 'T', spindles = {{open='a',close='b'},{open='a',close='b'}} }", "old", j, r);
+        ASSERT_FALSE(old);
+        EXPECT_NE(old.error().find("together"), std::string::npos);
+    }
 }
 // The whole part goes over, with what is left of the stock, and is the stock there.
 TEST(Transfer, TheWholePartIsTheStockOnTheOtherSpindle) {
@@ -284,7 +346,7 @@ TEST(Post, EverythingIsInTheManual) {
             if type(v) == 'table' and k ~= 'moves' and k ~= 'spindle' and k ~= 'from' and k ~= 'to' and k ~= 'chucks' then walk(v, path .. k .. '.') end
           end end end
         local function op(o) walk(o, '') for _, m in ipairs(o.moves) do walk(m, 'move.') end for _, c in ipairs(o.job.chucks) do walk(c, 'chuck.') end return '' end
-        return { tool_change = op, same_tool = op, transfer = op, spindles = {{open='a',close='b'},{open='a',close='b'}},
+        return { tool_change = op, same_tool = op, transfer = op, spindles = {{open='a',close='b',sync='c',sync_off='d'},{open='a',close='b',sync='c',sync_off='d'}},
           program_end = function(job) walk(job, '') local l = {} for k in pairs(seen) do l[#l+1] = k end return table.concat(l, '\n') end })";
     const auto out = runPost(probe, "probe", j, r);
     ASSERT_TRUE(out) << out.error();

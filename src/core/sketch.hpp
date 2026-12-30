@@ -108,7 +108,10 @@ Profile markedLine(const Profile& p, const Markers& m); // what is cut, with the
 // The outline of the material for that cut. Beyond a marker that is outside the shape there is nothing more of it.
 Profile markedMaterial(const Profile& p, const Markers& m);
 // A marker dragged to a place: on the profile, or past its own end of it. Less than `snap` past the end is the end.
-Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap);
+// Held at its circle it stays on its own line or arc, and can leave it there; held at its square it goes to the
+// line or arc that is nearest, and stands at the end of it.
+enum class MarkerGrip { Free, Circle, Square };
+Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap, MarkerGrip grip = MarkerGrip::Free);
 // "Move Start/End Point to": how far past (+) or inside (-) the end of its own line or arc a marker is.
 double markerNumber(const Profile& p, const Markers& m, bool end);
 std::expected<Markers, std::string> moveMarker(const Profile& p, Markers m, bool end, double number);

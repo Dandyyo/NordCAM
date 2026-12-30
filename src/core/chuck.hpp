@@ -22,7 +22,7 @@ struct Chucking {               // what is chosen for one spindle
     int count{3};
     double angle{0};            // of the first jaw, degrees from X+
     double segmentDiameter{304}, segmentGap{3};
-    double topRadius{0};        // on the outer edges at the front
+    double endRadius{0};        // of the outer end of the jaws, farthest from the work; 0 = flat
     double grip{20};            // how far the work goes into the jaws
     std::optional<double> front;    // Z of the front of the jaws
     std::optional<double> diameter; // where the jaws hold the work
@@ -38,7 +38,7 @@ struct HeldJaw {
     double angle{0};            // degrees
     double grip{0}, inner{0}, outer{0}; // radii: at the work, behind the step, and at the outer end
     double left{0}, right{0};   // half the sector of a segment, degrees
-    double top{0};
+    double end{0};              // radius of the outer end, 0 = flat
     friend bool operator==(const HeldJaw&, const HeldJaw&) = default;
 };
 struct Held {                   // the chuck in its place
@@ -54,6 +54,9 @@ struct Held {                   // the chuck in its place
     [[nodiscard]] Region body() const;
     // Outline of a jaw as convex pieces: the step and what is behind it. With `spinning` as far out as its corners reach.
     [[nodiscard]] Region jaw(const HeldJaw& j, bool spinning) const;
+    // The same jaw seen along the spindle, z across it and x from the axis: an arc round the work at `inner`, and
+    // the outer end. Not for segments, which are parts of a ring.
+    [[nodiscard]] Polyline across(const HeldJaw& j, double inner) const;
     [[nodiscard]] Region swept() const; // everything it covers when it turns
 };
 // Places the chuck on the work. Without a chuck type only the jaws are known.

@@ -47,6 +47,14 @@ private:
 // A button with a picture; the text becomes the tooltip and the balloon.
 QToolButton* iconButton(const QIcon& icon, const QString& name, const QString& balloon, int size = 28);
 void setBalloon(QWidget* w, const QString& text);
+// The names under the pictures, in every palette at once. Off, they come when the mouse is there.
+[[nodiscard]] bool namesShown();
+void showNames(bool on);
+// Buttons that belong together, under a small heading.
+struct Section { QString heading; std::vector<QWidget*> buttons; };
+QLayout* sections(const std::vector<Section>& all, int columns, int sectionsInARow);
+// What is written when the mouse stays on a widget. With `full` it is the balloon, which every control has.
+QString helpFor(QWidget* w, QPoint at, bool full);
 
 struct Tile {
     int number{1};
@@ -70,6 +78,8 @@ public:
     [[nodiscard]] bool droppedBetween() const { return between_; } // the last drop was on the line above the tile
     // Where new tiles go: before this tile, or 0 for last. With a hint, a click on the line between two tiles sets it.
     void setInsertHint(const QString& text) { insertHint_ = text; }
+    // The empty place that was clicked last, or 0. It is coloured, and "+" uses it.
+    [[nodiscard]] int emptyPlace() const { return empty_; }
     void setInsertAt(int number);
     [[nodiscard]] int insertAt() const { return insertAt_; }
     [[nodiscard]] QPoint centre(int number) const; // in canvas coordinates, for tests
@@ -85,7 +95,7 @@ private:
     void layoutTiles();
     [[nodiscard]] const Tile* find(int number) const;
     QString kind_, hint_, insertHint_;
-    int limit_, insertAt_{0};
+    int limit_, insertAt_{0}, empty_{0};
     bool large_{true};
     std::vector<Tile> tiles_;
     std::set<int> selected_;

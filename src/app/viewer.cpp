@@ -1,5 +1,7 @@
 #include "viewer.hpp"
+#include "panels.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <AIS_Trihedron.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Aspect_DisplayConnection.hxx>
@@ -26,6 +28,7 @@
 #include <StdSelect_BRepOwner.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Lin.hxx>
+#include <gp_Pln.hxx>
 #include <algorithm>
 #include <array>
 #ifdef _WIN32
@@ -43,8 +46,11 @@ class Primitives : public AIS_InteractiveObject {
 public:
     struct Lines { std::vector<gp_Pnt> points; Quantity_Color color; Aspect_TypeOfLine type; double width; };
     std::vector<Lines> lines;
+    struct Area { std::vector<gp_Pnt> triangles; Quantity_Color color; };
+    std::vector<Area> areas; // flat colours, drawn after the lines and each on top of the one before
     Handle(Poly_Triangulation) mesh;
     Quantity_Color meshColor;
+    std::function<Quantity_Color(int)> colourOf; // for each node, instead of the one colour
     float transparency{0};
 private:
     void Compute(const Handle(PrsMgr_PresentationManager)&, const Handle(Prs3d_Presentation)& prs, const Standard_Integer) override {
@@ -56,9 +62,19 @@ private:
             g->SetGroupPrimitivesAspect(new Graphic3d_AspectLine3d(l.color, l.type, l.width));
             g->AddPrimitiveArray(a);
         }
+        for (const Area& f : areas) {
+            Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(static_cast<int>(f.triangles.size()));
+            for (const gp_Pnt& p : f.triangles) a->AddVertex(p);
+            Handle(Graphic3d_AspectFillArea3d) fill = new Graphic3d_AspectFillArea3d(Aspect_IS_SOLID, f.color, f.color, Aspect_TOL_SOLID, 1, Graphic3d_MaterialAspect(), Graphic3d_MaterialAspect());
+            fill->SetShadingModel(Graphic3d_TypeOfShadingModel_Unlit);
+            fill->SetFaceCulling(Graphic3d_TypeOfBackfacingModel_DoubleSided);
+            const auto g = prs->NewGroup();
+            g->SetGroupPrimitivesAspect(fill);
+            g->AddPrimitiveArray(a);
+        }
         if (!mesh.IsNull()) {
-            Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(mesh->NbNodes(), mesh->NbTriangles() * 3, true);
-            for (int i = 1; i <= mesh->NbNodes(); ++i) a->AddVertex(mesh->Node(i), mesh->Normal(i));
+            Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(mesh->NbNodes(), mesh->NbTriangles() * 3, true, static_cast<bool>(colourOf));
+            for (int i = 1; i <= mesh->NbNodes(); ++i) if (colourOf) a->AddVertex(mesh->Node(i), mesh->Normal(i), colourOf(i)); else a->AddVertex(mesh->Node(i), mesh->Normal(i));
             for (int i = 1; i <= mesh->NbTriangles(); ++i) {
                 int x = 0, y = 0, z = 0;
                 mesh->Triangle(i).Get(x, y, z);
@@ -67,7 +83,7 @@ private:
             Graphic3d_MaterialAspect m(Graphic3d_NameOfMaterial_Steel);
             m.SetSpecularColor(Quantity_Color(0.03, 0.03, 0.03, Quantity_TOC_RGB)); // no glare on faces that look straight at the viewer
             m.SetAmbientColor(Quantity_Color(0.1, 0.1, 0.1, Quantity_TOC_RGB));
-            m.SetColor(meshColor);
+            m.SetColor(colourOf ? Quantity_Color(Quantity_NOC_WHITE) : meshColor);
             m.SetTransparency(transparency);
             Handle(Graphic3d_AspectFillArea3d) fill = new Graphic3d_AspectFillArea3d(Aspect_IS_SOLID, meshColor, meshColor, Aspect_TOL_SOLID, 1, m, m);
             fill->SetFaceCulling(Graphic3d_TypeOfBackfacingModel_DoubleSided);
@@ -88,6 +104,10 @@ Handle(Prs3d_PointAspect) square(const Quantity_Color& c, int size) {
 [[maybe_unused]] Quantity_Color rgb(int r, int g, int b) { return {r / 255.0, g / 255.0, b / 255.0, Quantity_TOC_sRGB}; }
 } // namespace
 
+const std::vector<LeftBand>& leftBands() {
+    static const std::vector<LeftBand> bands{{-kSame, QColor(240, 70, 60)}, {kSame, QColor(176, 184, 190)}, {0.1, QColor(150, 225, 255)}, {0.5, QColor(70, 165, 255)}, {2, QColor(40, 95, 235)}, {1e9, QColor(130, 60, 200)}};
+    return bands;
+}
 Viewer::Viewer(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_PaintOnScreen);
     setAttribute(Qt::WA_NoSystemBackground);
@@ -111,6 +131,11 @@ void Viewer::init() {
     viewer_ = new V3d_Viewer(driver);
     viewer_->SetDefaultLights();
     viewer_->SetLightOn();
+    Graphic3d_ZLayerSettings flat; // the markers: over everything, in the order they are drawn
+    flat.SetEnableDepthTest(false);
+    flat.SetEnableDepthWrite(false);
+    flat.SetImmediate(true); // as the two layers it is over
+    viewer_->InsertLayerAfter(flatLayer_, flat, Graphic3d_ZLayerId_TopOSD);
     view_ = viewer_->CreateView();
 #ifdef _WIN32
     Handle(WNT_Window) window = new WNT_Window(reinterpret_cast<Aspect_Handle>(winId()));
@@ -139,6 +164,7 @@ void Viewer::init() {
     for (const auto part : {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) cube->Attributes()->DatumAspect()->TextAspect(part)->SetColor(rgb(225, 232, 238));
     cube->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_TriedronPers, Aspect_TOTP_RIGHT_UPPER, Graphic3d_Vec2i(80, 80)));
     context_->Display(cube, false);
+    cube_ = cube;
     band_ = new AIS_RubberBand(rgb(255, 255, 255), Aspect_TOL_DASH, 1.0);
     setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
 }
@@ -157,6 +183,7 @@ void Viewer::clear(std::vector<Handle(AIS_InteractiveObject)>& list) {
 }
 void Viewer::activate(const Handle(AIS_InteractiveObject)& o) {
     context_->Deactivate(o);
+    if (taking_ && !geoIndex_.contains(o.get())) { for (const TopAbs_ShapeEnum t : {TopAbs_VERTEX, TopAbs_EDGE, TopAbs_FACE}) context_->Activate(o, AIS_Shape::SelectionMode(t)); return; }
     const TopAbs_ShapeEnum type = mode_ == PickMode::Faces ? TopAbs_FACE : mode_ == PickMode::Edges ? TopAbs_EDGE : mode_ == PickMode::Points ? TopAbs_VERTEX : TopAbs_SHAPE;
     context_->Activate(o, geoIndex_.contains(o.get()) ? 0 : AIS_Shape::SelectionMode(type));
 }
@@ -194,14 +221,17 @@ void Viewer::show(const State& s) {
     axes(plane_, 20, rgb(235, 235, 235), s.lathe());
     // Z0 of the spindle that is not worked on.
     if (const Cs& other = s.planes[s.plane().second ? 0 : kSecondPlane]; !s.machine || s.machine->spindles > 1) axes(other, 12, rgb(150, 165, 180), true);
-    secondZ_ = s.secondZ;
+    if (std::abs(secondZ_ - s.secondZ) > 1e-9) { // the view stays at what it looks at
+        if (atSecond_) { gp_Trsf t; t.SetTranslation(gp_Vec(0, 0, s.secondZ - secondZ_)); view_->Camera()->Transform(t); }
+        secondZ_ = s.secondZ;
+        clip();
+    }
     workAtSecond_ = s.plane().second;
     if (!simulating_) lookAtSpindle(workAtSecond_);
     // Unchanged models stay as they are, with whatever is selected on them.
-    static const std::array palette{rgb(150, 165, 180), rgb(190, 160, 120), rgb(130, 170, 140), rgb(165, 145, 180)};
     std::erase_if(bodies_, [&](const auto& item) {
         const Body* b = s.body(item.first);
-        if (b && b->visible && bodiesVisible_ && b->shape.IsEqual(item.second.shape)) return false;
+        if (b && b->visible && bodiesVisible_ && b->shape.IsEqual(item.second.shape) && b->colour == item.second.colour) return false;
         bodyIndex_.erase(item.second.object.get());
         context_->Remove(item.second.object, false);
         return true;
@@ -209,11 +239,12 @@ void Viewer::show(const State& s) {
     for (const Body& b : s.bodies) {
         if (!b.visible || !bodiesVisible_ || bodies_.contains(b.uid)) continue;
         Handle(AIS_Shape) a = new AIS_Shape(b.shape);
-        a->SetColor(palette[static_cast<std::size_t>(b.uid) % palette.size()]);
+        const QColor paint = modelColour(b);
+        a->SetColor(rgb(paint.red(), paint.green(), paint.blue()));
         a->Attributes()->SetFaceBoundaryDraw(true);
         a->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(rgb(20, 28, 36), Aspect_TOL_SOLID, 1.0));
         bodyIndex_[a.get()] = b.uid;
-        bodies_[b.uid] = {b.shape, a};
+        bodies_[b.uid] = {b.shape, b.colour, a};
         if (!simulating_) { context_->Display(a, AIS_Shaded, 0, false); activate(a); }
     }
     double reach = 300;
@@ -221,7 +252,7 @@ void Viewer::show(const State& s) {
     const Quantity_Color blue = rgb(95, 180, 255), yellow = rgb(255, 224, 60), gray = rgb(125, 140, 155), red = rgb(255, 95, 85);
     for (const Element& e : s.sketch.items) {
         const Workgroup* g = s.group(e.group);
-        if (!g || !g->visible) continue;
+        if (!g || !s.shown(*g)) continue;
         const bool current = e.group == s.activeGroup;
         cad::Plane plane = s.planeOf(e);
         plane.origin.Translate(gp_Vec(plane.normal()) * e.depth);
@@ -279,7 +310,7 @@ void Viewer::drawDimensions(const State& s) {
     for (const Dimension& d : s.dimensions) {
         const Workgroup* g = s.group(d.group);
         const auto m = measure(s, d);
-        if (g && g->visible && m) dims_.push_back({d, *m, s.planes[static_cast<std::size_t>(d.plane)], {}});
+        if (g && s.shown(*g) && m) dims_.push_back({d, *m, s.planes[static_cast<std::size_t>(d.plane)], {}});
     }
     std::erase_if(dimPicked_, [this](int id) { return std::ranges::none_of(dims_, [id](const ShownDim& d) { return d.d.id == id; }); });
     colourDimensions();
@@ -335,10 +366,7 @@ void Viewer::showCoordinates(std::optional<Point> p) {
     if (!p && coordinate_.empty()) return;
     clear(coordinate_);
     if (p && coordinates) {
-        const auto cam = view_->Camera();
-        const gp_Dir up = cam->Up(), right = cam->Direction().Crossed(up);
-        const double k = view_->Convert(14);
-        coordinate_.push_back(label(coordinates(*p), plane_.at(*p).Translated(gp_Vec(right) * k + gp_Vec(up) * k), rgb(255, 240, 150), 18));
+        labelAt(plane_.at(*p), coordinates(*p));
     }
     view_->Redraw();
 }
@@ -401,45 +429,99 @@ double Viewer::pixels(int n) const { return view_->Convert(n); }
 void Viewer::drawMarkers() {
     clear(markers_);
     circles_.clear();
+    handles_.clear();
     if (!markerShape_.empty()) {
+        const Quantity_Color blue = rgb(40, 130, 255), white = rgb(255, 255, 255), black = rgb(12, 14, 18), yellow = rgb(255, 205, 40);
         Handle(Primitives) o = new Primitives;
-        Primitives::Lines l{{}, rgb(120, 255, 140), Aspect_TOL_SOLID, 4.0}, rest{{}, rgb(150, 205, 255), Aspect_TOL_SOLID, 1.5};
+        Primitives::Lines cutLine{{}, blue, Aspect_TOL_SOLID, 6.0}, edge{{}, white, Aspect_TOL_SOLID, 9.0}, rest{{}, rgb(190, 205, 220), Aspect_TOL_SOLID, 1.5};
         const auto draw = [this](Primitives::Lines& to, const Polyline& p) { for (std::size_t i = 1; i < p.size(); ++i) { to.points.push_back(markerAt(p[i - 1])); to.points.push_back(markerAt(p[i])); } };
+        const auto fill = [&](const Polyline& p, const Quantity_Color& c) { // a shape without inward corners
+            Primitives::Area a{{}, c};
+            for (std::size_t i = 2; i < p.size(); ++i) for (const Point q : {p[0], p[i - 1], p[i]}) a.triangles.push_back(markerAt(q));
+            o->areas.push_back(std::move(a));
+        };
+        const auto disc = [&](Point at, int r, const Quantity_Color& c) { Polyline ring = circle(pixels(r), pixels(1) * 0.1); for (Point& p : ring) p = p + at; fill(ring, c); };
+        const auto box = [&](Point at, int r, const Quantity_Color& c) { const double d = pixels(r); fill({at + Point{-d, -d}, at + Point{d, -d}, at + Point{d, d}, at + Point{-d, d}}, c); };
+        const auto stem = [&](Point from, Point to, int half, const Quantity_Color& c) { const double l = distance(from, to); if (l < 1e-9) return; const Point d = (to - from) * (1 / l), n = Point{-d.x, d.z} * pixels(half); fill({from + n, to + n, to - n, from - n}, c); };
+        const auto arrow = [&](Point from, Point d, const Quantity_Color& c, const Quantity_Color& rim) {
+            const Point n{-d.x, d.z};
+            for (const auto& [more, colour] : {std::pair{3, rim}, {0, c}}) {
+                const double w = pixels(5 + more), wide = pixels(14) + pixels(more) * 1.7, neck = pixels(26 - more), tip = pixels(50) + pixels(more) * 1.6, back = -pixels(more);
+                fill({from + d * back + n * w, from + d * (neck + pixels(1)) + n * w, from + d * (neck + pixels(1)) - n * w, from + d * back - n * w}, colour);
+                fill({from + d * neck + n * wide, from + d * tip, from + d * neck - n * wide}, colour);
+            }
+        };
         draw(rest, toPolyline(markerShape_, 0.02));
         const Polyline cut = toPolyline(markedLine(markerShape_, marker_), 0.02);
-        draw(l, cut);
+        draw(edge, cut);
+        draw(cutLine, cut);
         markerEnds_ = cut.empty() ? std::array{marker_.a, marker_.b} : std::array{cut.front(), cut.back()};
-        Primitives::Lines thin{{}, rgb(235, 240, 250), Aspect_TOL_SOLID, 1.5}, bold{{}, rgb(60, 150, 255), Aspect_TOL_SOLID, 4.0};
+        o->lines = {std::move(rest), std::move(edge), std::move(cutLine)};
+        const auto way = [](Point a, Point b) { return (b - a) * (1 / std::max(1e-9, distance(a, b))); };
         if (cut.size() > 1 && !offset_.can.empty()) { // beside the middle of the longest straight piece
             std::size_t k = 1;
             for (std::size_t i = 2; i < cut.size(); ++i) if (distance(cut[i - 1], cut[i]) > distance(cut[k - 1], cut[k]) + 1e-6) k = i;
-            const Point d = (cut[k] - cut[k - 1]) * (1 / std::max(1e-9, distance(cut[k - 1], cut[k]))), out{d.x, -d.z}; // the shape runs from the front, so away from the axis is to the right
+            const Point d = way(cut[k - 1], cut[k]), out{d.x, -d.z}; // the shape runs from the front, so away from the axis is to the right
             for (const Offset c : offset_.can) {
-                const Point at = lerp(cut[k - 1], cut[k], 0.5) + out * (c == Offset::Outer ? pixels(22) : c == Offset::Inner ? -pixels(22) : 0.0);
+                const Point at = lerp(cut[k - 1], cut[k], 0.5) + out * (c == Offset::Outer ? pixels(36) : c == Offset::Inner ? -pixels(36) : 0.0);
                 circles_[c] = at;
-                Polyline ring = circle(pixels(8), pixels(1) * 0.1);
-                ring.push_back(ring.front());
-                for (Point& p : ring) p = p + at;
-                draw(c == offset_.now ? bold : thin, ring);
+                const bool now = c == offset_.now;
+                disc(at, 16, now ? white : black);
+                disc(at, 13, now ? blue : white);
+                if (now) disc(at, 5, white);
             }
         }
-        o->lines = {std::move(rest), std::move(l)};
-        if (!thin.points.empty()) o->lines.push_back(std::move(thin));
-        if (!bold.points.empty()) o->lines.push_back(std::move(bold));
-        o->SetZLayer(Graphic3d_ZLayerId_Topmost); // also seen in the hole of a model
+        for (const int i : {1, 0}) { // the start is on top
+            const Point p = markerEnds_[static_cast<std::size_t>(i)], d = cut.size() < 2 ? Point{-1, 0} : i ? way(cut[cut.size() - 2], cut.back()) : way(cut[0], cut[1]);
+            const Point out{d.x, -d.z}, ring = p + out * pixels(42), square = p - out * pixels(42);
+            const bool start = (i == 0) != offset_.reverse;
+            const Quantity_Color in = start ? white : black, rim = start ? black : white;
+            stem(p, ring, 3, rim); stem(p, square, 3, rim);
+            stem(p, ring, 1, in); stem(p, square, 1, in);
+            if (start) {
+                const Point go = offset_.reverse ? d * -1.0 : d;
+                arrow(ring + go * pixels(20), go, blue, white);
+                if (offset_.turns) { arrow(ring - go * pixels(20), go * -1.0, black, yellow); handles_.push_back({Drag::Turn, {}, ring - go * pixels(48), 26}); }
+            }
+            disc(p, 6, rim); disc(p, 4, in);
+            disc(ring, 12, rim); disc(ring, 9, in);
+            box(square, 12, rim); box(square, 9, in);
+            const Drag which = i ? Drag::End : Drag::Start;
+            handles_.push_back({which, MarkerGrip::Circle, ring, 18});
+            handles_.push_back({which, MarkerGrip::Square, square, 18});
+            handles_.push_back({which, MarkerGrip::Free, p, 16});
+        }
+        std::ranges::reverse(handles_);
+        o->SetZLayer(flatLayer_); // also seen in the hole of a model
         context_->Display(o, 0, -1, false);
         markers_.push_back(o);
-        for (const int i : {0, 1}) {
-            const Quantity_Color c = i ? rgb(255, 80, 70) : rgb(60, 230, 90);
-            Handle(AIS_Shape) m = new AIS_Shape(cad::toShape({{0, 0}, {0, 0}, {}, false}, cad::Plane{"", markerAt(markerEnds_[static_cast<std::size_t>(i)])}));
-            m->Attributes()->SetPointAspect(square(c, 14));
-            m->SetZLayer(Graphic3d_ZLayerId_Topmost);
-            context_->Display(m, AIS_WireFrame, -1, false);
-            context_->Deactivate(m);
-            markers_.push_back(m);
-        }
     }
     view_->Redraw();
+}
+const Viewer::Handle_* Viewer::handleAt(QPoint p) const {
+    const auto h = std::ranges::find_if(handles_, [&](const Handle_& k) { return (pixel(markerAt(k.at)) - p).manhattanLength() < k.reach; });
+    return h == handles_.end() ? nullptr : &*h;
+}
+QPoint Viewer::markerHandle(bool end, MarkerGrip g) const {
+    for (const Handle_& h : handles_) if (h.drag == (end ? Drag::End : Drag::Start) && h.grip == g) return onScreen(markerAt(h.at));
+    return {};
+}
+std::optional<QPoint> Viewer::otherArrow() const {
+    for (const Handle_& h : handles_) if (h.drag == Drag::Turn) return onScreen(markerAt(h.at));
+    return {};
+}
+QString Viewer::markerHint(QPoint q) const {
+    const QPoint p = pixel(QPointF(q));
+    if (const Handle_* h = handleAt(p)) {
+        if (h->drag == Drag::Turn) return tr("<b>The other way</b><br>Click to cut in this direction instead. The blue arrow shows the direction now.");
+        const bool start = (h->drag == Drag::Start) != offset_.reverse;
+        if (h->grip == MarkerGrip::Square) return start ? tr("<b>Start line</b><br>Drag the square to the line or arc where the cut should start.") : tr("<b>End line</b><br>Drag the square to the line or arc where the cut should end.");
+        return start ? tr("<b>Start point</b><br>Drag the circle along the line to choose exactly where the cut starts. It can go past the end of the line. Right-click on the shape to type a number.")
+                     : tr("<b>End point</b><br>Drag the circle along the line to choose exactly where the cut ends. It can go past the end of the line. Right-click on the shape to type a number.");
+    }
+    for (const auto& [o, at] : circles_) if ((pixel(markerAt(at)) - p).manhattanLength() < 20)
+        return o == Offset::Outer ? tr("<b>Outside the line</b><br>The tool runs on this side of the shape.") : o == Offset::Inner ? tr("<b>Inside the line</b><br>The tool runs on this side of the shape.") : tr("<b>On the line</b><br>The centre of the tool nose follows the shape itself.");
+    return {};
 }
 
 void Viewer::showPaths(const std::vector<OperationResult>& results, const State& s, const std::set<int>& only) {
@@ -471,15 +553,39 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
     simulating_ = true;
     clear(outlines_);
     for (std::size_t i = 0; i < 2; ++i) {
-        ShownStock next{stocks[i], threads[i], i ? length : 0, cut, translucent};
+        ShownStock next{stocks[i], threads[i], i ? length : 0, cut, translucent, finished_[i]};
         if (next == shownStock_[i]) continue; // the one that waits stays as it is
         shownStock_[i] = std::move(next);
+        compared_[i] = {};
         if (!stock_[i].IsNull()) context_->Remove(stock_[i], false);
         stock_[i].Nullify();
         if (stocks[i].empty()) continue;
         Handle(Primitives) o = new Primitives;
         // Open towards the viewer in the lathe plane, so the inside can be seen.
-        if (i == 0) o->mesh = cad::revolvedMesh(stocks[i], cut ? 90 : 0, cut ? 270 : 360, threads[i]);
+        if (!finished_[i].empty()) {
+            const auto box = bounds(stocks[i]);
+            compared_[i] = compare(stocks[i], finished_[i], std::max(0.3, std::max(box->zMax - box->zMin, box->xMax) / 400));
+            Region dense;
+            std::map<std::pair<long long, long long>, const Comparison::At*> known;
+            const auto key = [](double z, double x) { return std::pair{std::llround(z * 1e4), std::llround(x * 1e4)}; };
+            for (const auto& l : compared_[i].outline) { Polyline& p = dense.emplace_back(); for (const auto& at : l) { p.push_back(at.p); known[key(at.p.z, at.p.x)] = &at; } }
+            if (i) dense = seenFromOther(dense, length);
+            o->mesh = cad::revolvedMesh(dense, cut ? 90 : 0, cut ? 270 : 360);
+            o->colourOf = [&mesh = o->mesh, known = std::move(known), key, turn = i == 1, length](int n) {
+                const gp_Pnt p = mesh->Node(n);
+                const gp_Dir d = mesh->Normal(n);
+                const double r = std::hypot(p.X(), p.Y());
+                // The faces where the workpiece is cut open are not surfaces of it.
+                const bool open = std::abs(d.Z()) < 1e-6 && std::abs(d.X() * p.X() + d.Y() * p.Y()) < 1e-6 * std::max(1.0, r);
+                const double z = turn ? -(p.Z() + length) : p.Z();
+                auto at = known.end();
+                for (const int dz : {0, 1, -1}) for (const int dx : {0, 1, -1}) if (at == known.end()) { const auto k = key(z, r); at = known.find({k.first + dz, k.second + dx}); }
+                if (open || at == known.end() || at->second->behind) return rgb(118, 124, 130);
+                const double left = at->second->left;
+                for (const LeftBand& b : leftBands()) if (left <= b.upTo) return rgb(b.colour.red(), b.colour.green(), b.colour.blue());
+                return rgb(118, 124, 130);
+            };
+        } else if (i == 0) o->mesh = cad::revolvedMesh(stocks[i], cut ? 90 : 0, cut ? 270 : 360, threads[i]);
         else {
             std::vector<ThreadCut> turned;
             for (const ThreadCut& t : threads[i]) turned.push_back(t.flipped(length));
@@ -491,6 +597,27 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
     }
     for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) context_->Erase(b.object, false); // they would hide the stock
     // showTool draws the picture; twice would be half as fast.
+}
+void Viewer::setFinished(const std::array<Region, 2>& parts) {
+    finished_ = parts;
+    if (parts[0].empty() && parts[1].empty()) clear(coordinate_);
+}
+// The number at the edge of the workpiece under the mouse, in the plane it is cut open along.
+std::optional<std::pair<gp_Pnt, double>> Viewer::leftAt(QPoint p) const {
+    std::optional<std::pair<gp_Pnt, double>> out;
+    int closest = 12;
+    for (std::size_t i = 0; i < 2; ++i) for (const auto& l : compared_[i].outline) for (const auto& at : l) if (!at.behind && at.p.x > 1e-6)
+        for (const double side : {1.0, -1.0}) {
+            const gp_Pnt q(side * at.p.x, 0, i ? -(at.p.z + shownStock_[i].length) : at.p.z);
+            if (const int d = (pixel(q) - p).manhattanLength(); d < closest) { closest = d; out = {q, at.left}; }
+        }
+    return out;
+}
+void Viewer::labelAt(const gp_Pnt& at, const QString& text) {
+    const auto cam = view_->Camera();
+    const gp_Dir up = cam->Up(), right = cam->Direction().Crossed(up);
+    const double k = view_->Convert(14);
+    coordinate_.push_back(label(text, at.Translated(gp_Vec(right) * k + gp_Vec(up) * k), rgb(255, 240, 150), 18));
 }
 void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double length) {
     clear(outlines_);
@@ -508,9 +635,18 @@ void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double lengt
     }
     view_->Redraw();
 }
+// Nothing is drawn or can be clicked behind the plane between the spindles.
+void Viewer::clip() {
+    if (half_.IsNull()) { half_ = new Graphic3d_ClipPlane; half_->SetCapping(false); view_->AddClipPlane(half_); }
+    half_->SetEquation(atSecond_ ? gp_Pln(gp_Pnt(0, 0, secondZ_ / 2), gp_Dir(0, 0, 1)) : gp_Pln(gp_Pnt(0, 0, secondZ_ / 2), gp_Dir(0, 0, -1)));
+    half_->SetOn(one_ && !meeting_);
+}
+void Viewer::showOneSpindle(bool on) { one_ = on; clip(); fitAll(); }
+void Viewer::setMeeting(bool on) { if (on != meeting_) { meeting_ = on; clip(); } }
 void Viewer::lookAtSpindle(bool second) {
     if (second == atSecond_) return;
     atSecond_ = second;
+    clip();
     gp_Trsf t;
     t.SetTranslation(gp_Vec(0, 0, second ? secondZ_ : -secondZ_));
     view_->Camera()->Transform(t);
@@ -519,8 +655,11 @@ void Viewer::lookAtSpindle(bool second) {
 }
 void Viewer::hideStock() {
     simulating_ = false;
+    setMeeting(false);
     for (Object& o : stock_) { if (!o.IsNull()) context_->Remove(o, false); o.Nullify(); }
     shownStock_ = {};
+    setFinished({});
+    compared_ = {};
     if (!tool_.IsNull()) context_->Remove(tool_, false);
     if (!holder_.IsNull()) context_->Remove(holder_, false);
     clear(chucks_);
@@ -559,27 +698,28 @@ void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool sec
                 if (j.left + j.right > 2 * off + 0.1) add(cad::revolvedMesh(pieces, j.angle - j.left + off, j.left + j.right - 2 * off), jaw);
                 continue;
             }
-            // A block with the outline of the jaw on both sides.
-            const double a = radians(j.angle), half = h.jawWidth / 2;
+            // The jaw as it is seen along the spindle, given a depth: round the work, and with its own outer end.
+            const double a = radians(j.angle);
             std::vector<std::pair<gp_Pnt, gp_Dir>> nodes;
             std::vector<std::array<int, 3>> tris;
-            const auto at = [&](Point p, double t) { return gp_Pnt(p.x * std::cos(a) - t * std::sin(a), p.x * std::sin(a) + t * std::cos(a), p.z); };
-            for (const Polyline& p : pieces) {
-                const int n = static_cast<int>(p.size());
-                if (n < 3) continue;
-                for (const double t : {half, -half}) {
+            const auto at = [&](Point p, double z) { return gp_Pnt(p.x * std::cos(a) - p.z * std::sin(a), p.x * std::sin(a) + p.z * std::cos(a), z); };
+            for (std::size_t part = 0; part < pieces.size(); ++part) {
+                const Box b = *bounds({pieces[part]});
+                const Polyline p = h.across(j, b.xMin);
+                const int n = static_cast<int>(p.size()), side = n / 2;
+                for (const double z : {b.zMin, b.zMax}) {
                     const int base = static_cast<int>(nodes.size()) + 1;
-                    const double s = t > 0 ? 1 : -1;
-                    for (const Point q : p) nodes.emplace_back(at(q, t), gp_Dir(-s * std::sin(a), s * std::cos(a), 0));
-                    for (int k = 1; k + 1 < n; ++k) tris.push_back({base, base + k, base + k + 1});
+                    for (const Point q : p) nodes.emplace_back(at(q, z), gp_Dir(0, 0, z == b.zMax ? 1 : -1));
+                    for (int k = 0; k + 1 < side; ++k) { tris.push_back({base + k, base + k + 1, base + n - 2 - k}); tris.push_back({base + k, base + n - 2 - k, base + n - 1 - k}); }
                 }
                 for (int k = 0; k < n; ++k) {
                     const Point u = p[static_cast<std::size_t>(k)], v = p[static_cast<std::size_t>((k + 1) % n)];
-                    if (distance(u, v) < 1e-7) continue;
-                    const Point out{(v.x - u.x) / distance(u, v), -(v.z - u.z) / distance(u, v)}; // the outline goes counter-clockwise
-                    const gp_Dir d(out.x * std::cos(a), out.x * std::sin(a), out.z);
+                    const double l = distance(u, v);
+                    if (l < 1e-7) continue;
+                    const Point out{(v.x - u.x) / l, -(v.z - u.z) / l};
+                    const gp_Dir d(out.x * std::cos(a) - out.z * std::sin(a), out.x * std::sin(a) + out.z * std::cos(a), 0);
                     const int base = static_cast<int>(nodes.size()) + 1;
-                    for (const auto& [q, t] : {std::pair{u, half}, {v, half}, {v, -half}, {u, -half}}) nodes.emplace_back(at(q, t), d);
+                    for (const auto& [q, z] : {std::pair{u, b.zMin}, {v, b.zMin}, {v, b.zMax}, {u, b.zMax}}) nodes.emplace_back(at(q, z), d);
                     tris.push_back({base, base + 1, base + 2});
                     tris.push_back({base, base + 2, base + 3});
                 }
@@ -667,6 +807,7 @@ void Viewer::fitAll() {
     if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
 }
 void Viewer::fitBoth() {
+    if (one_ && !meeting_) { fitAll(); return; }
     view_->FitAll(0.08, false);
     view_->ZFitAll();
     if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
@@ -740,11 +881,11 @@ void Viewer::selectBodies(const std::vector<Uid>& uids) {
 }
 bool Viewer::saveImage(const QString& file, bool onWhite) {
     onWhite_ = onWhite;
-    if (onWhite) colourDimensions();
+    if (onWhite) { colourDimensions(); context_->Erase(cube_, false); }
     if (onWhite) { view_->SetBgGradientColors(rgb(255, 255, 255), rgb(255, 255, 255), Aspect_GFM_NONE); view_->SetBackgroundColor(rgb(255, 255, 255)); }
     view_->Redraw();
     const bool ok = view_->Dump(file.toUtf8().constData());
-    if (onWhite) { setSky(); onWhite_ = false; colourDimensions(); view_->Redraw(); }
+    if (onWhite) { setSky(); onWhite_ = false; colourDimensions(); context_->Display(cube_, false); view_->Redraw(); }
     return ok;
 }
 
@@ -766,18 +907,40 @@ void Viewer::detect(QPoint p) {
     }
     for (; first > 0; --first) context_->HilightNextDetected(view_, false);
 }
+void Viewer::setTaking(bool on) {
+    if (on == taking_) return;
+    taking_ = on;
+    for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) activate(b.object);
+    if (!on) clear(coordinate_);
+    setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+}
+void Viewer::takeOnce() { once_ = true; setTaking(true); }
+std::optional<std::pair<cad::Reading, bool>> Viewer::readAt(QPoint p) {
+    detect(p);
+    const auto s = context_->MainSelector();
+    if (!context_->HasDetected() || s->NbPicked() == 0) return {};
+    const Handle(StdSelect_BRepOwner) owner = Handle(StdSelect_BRepOwner)::DownCast(context_->DetectedOwner());
+    if (owner.IsNull() || !owner->HasShape()) return {};
+    const gp_Pnt at = s->PickedPoint(1);
+    return std::pair{cad::read(owner->Shape(), at), at.Z() > secondZ_ / 2};
+}
+void Viewer::leaveEvent(QEvent*) { if (taking_ && !once_) setTaking(false); }
 void Viewer::mousePressEvent(QMouseEvent* e) {
     last_ = pressed_ = pixel(e->position());
+    if (e->button() == Qt::LeftButton && (e->modifiers() & Qt::AltModifier) && mayTake && mayTake()) setTaking(true); // also when the mouse has not moved since
+    if (e->button() == Qt::LeftButton && taking_) { drag_ = Drag::None; doubled_ = panning_ = mayPan_ = false; return; } // the field keeps the focus
     setFocus();
     drag_ = Drag::None;
-    doubled_ = false;
+    doubled_ = panning_ = false;
+    mayPan_ = e->button() == Qt::LeftButton && (e->modifiers() & Qt::ControlModifier);
     if (e->button() == Qt::MiddleButton && !(e->modifiers() & Qt::ShiftModifier)) view_->StartRotation(last_.x(), last_.y());
     if (e->button() != Qt::LeftButton || drawing_ || !answers_.empty()) return;
     const auto close = [this](const gp_Pnt& p, int reach) { return (pixel(p) - pressed_).manhattanLength() < reach; };
-    // The end marker is drawn on top of the start marker.
-    if (!markerShape_.empty() && close(markerAt(markerEnds_[1]), 16)) drag_ = Drag::End;
-    else if (!markerShape_.empty() && close(markerAt(markerEnds_[0]), 16)) drag_ = Drag::Start;
-    else if (std::ranges::any_of(circles_, [&](const auto& c) { return close(markerAt(c.second), 12); })) drag_ = Drag::Circle;
+    if (const Handle_* h = handleAt(pressed_)) {
+        drag_ = h->drag;
+        grip_ = h->grip;
+        if (drag_ != Drag::Turn) gripOffset_ = markerEnds_[drag_ == Drag::End ? 1 : 0] - h->at;
+    } else if (std::ranges::any_of(circles_, [&](const auto& c) { return close(markerAt(c.second), 20); })) drag_ = Drag::Circle;
     else if (!measuring_) {
         detect(pressed_);
         if (const int id = dimensionAt(pressed_, !context_->HasDetected())) { drag_ = Drag::Dimension; dragged_ = id; moved_.reset(); }
@@ -785,16 +948,33 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
 }
 void Viewer::mouseMoveEvent(QMouseEvent* e) {
     // A late move from before the button was pressed must not take over what is being dragged.
-    if (drag_ != Drag::None && !(e->buttons() & Qt::LeftButton)) return;
+    if ((drag_ != Drag::None || panning_) && !(e->buttons() & Qt::LeftButton)) return;
     const QPoint p = pixel(e->position());
-    const bool pan = (e->buttons() & Qt::RightButton) || ((e->buttons() & Qt::MiddleButton) && (e->modifiers() & Qt::ShiftModifier));
+    if (mayPan_ && (e->buttons() & Qt::LeftButton) && !panning_ && (p - pressed_).manhattanLength() >= 6) {
+        panning_ = true; // a click with Ctrl adds to the selection; a drag moves the picture
+        drag_ = Drag::None;
+        setCursor(Qt::ClosedHandCursor);
+    }
+    const bool pan = panning_ || (e->buttons() & Qt::RightButton) || ((e->buttons() & Qt::MiddleButton) && (e->modifiers() & Qt::ShiftModifier));
     const auto here = inPlane(p, drawing_, plane_);
+    if (e->buttons() == Qt::NoButton) setTaking(once_ || ((e->modifiers() & Qt::AltModifier) && mayTake && mayTake()));
+    if (taking_ && !pan && !(e->buttons() & Qt::MiddleButton)) {
+        const auto r = readAt(p);
+        clear(coordinate_);
+        if (const QString text = r && taking ? taking(r->first, r->second) : QString(); !text.isEmpty()) {
+            labelAt(context_->MainSelector()->PickedPoint(1), text);
+        }
+        view_->Redraw();
+        last_ = p;
+        return;
+    }
     if (pan) view_->Pan(p.x() - last_.x(), last_.y() - p.y());
     else if (e->buttons() & Qt::MiddleButton) view_->Rotation(p.x(), p.y());
     else if (drag_ == Drag::Start || drag_ == Drag::End) {
         if (const auto q = inPlane(p, false, cad::Plane{})) {
             const Point at = markerSub_ ? Point{-(q->z + markerLength_), q->x} : *q;
-            marker_ = dragMarker(markerShape_, marker_, drag_ == Drag::End, at, pixels(8));
+            // The square goes to the line under the mouse; the circle moves as far as the mouse does.
+            marker_ = dragMarker(markerShape_, marker_, drag_ == Drag::End, grip_ == MarkerGrip::Circle ? at + gripOffset_ : at, pixels(8), grip_);
             drawMarkers();
         }
     } else if (drag_ == Drag::Dimension) {
@@ -820,12 +1000,16 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
         detect(p);
         view_->RedrawImmediate();
         if (drawing_) showCoordinates(here);
-        else {
+        else if (simulating_ && !(finished_[0].empty() && finished_[1].empty())) {
+            clear(coordinate_);
+            if (const auto at = leftAt(p)) labelAt(at->first, lenUnit(at->second));
+            view_->Redraw();
+        } else {
             // Points tell where they are before they are clicked.
             const Element* at = nullptr;
             if (const auto g = context_->HasDetected() ? geoIndex_.find(context_->DetectedInteractive().get()) : geoIndex_.end(); g != geoIndex_.end() && elementOf) at = elementOf(g->second);
             showCoordinates(at && at->kind == Kind::Point ? std::optional(at->p) : std::nullopt);
-            setCursor(!measuring_ && dimensionAt(p, !context_->HasDetected()) ? Qt::SizeAllCursor : measuring_ ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            setCursor(!measuring_ && (handleAt(p) || !markerHint(e->position().toPoint()).isEmpty()) ? Qt::PointingHandCursor : !measuring_ && dimensionAt(p, !context_->HasDetected()) ? Qt::SizeAllCursor : measuring_ ? Qt::PointingHandCursor : Qt::ArrowCursor);
         }
     }
     last_ = p;
@@ -835,8 +1019,11 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     const QPoint p = pixel(e->position());
     const bool click = (p - pressed_).manhattanLength() < 6;
     if (context_->IsDisplayed(band_)) context_->Remove(band_, false);
+    mayPan_ = false;
+    if (std::exchange(panning_, false)) { setCursor(Qt::ArrowCursor); return; }
     if (doubled_) { doubled_ = false; return; } // the second release of a double click
     if (e->button() == Qt::RightButton && click) {
+        if (std::exchange(once_, false)) { setTaking(false); view_->Redraw(); return; }
         if (drawing_ || measuring_) { emit drawingFinished(); return; }
         detect(p);
         if (const int id = dimensionAt(p, !context_->HasDetected()); id && std::ranges::find(dimPicked_, id) == dimPicked_.end()) { // the menu is for what was clicked
@@ -857,6 +1044,15 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() != Qt::LeftButton) return;
+    if (taking_) {
+        const auto r = click ? readAt(p) : std::nullopt;
+        if (click && !r) return; // nothing there; try again
+        once_ = false;
+        setTaking(false);
+        view_->Redraw();
+        if (r) emit taken(r->first, r->second);
+        return;
+    }
     if (drawing_) { if (const auto q = inPlane(p, true, plane_)) emit pointClicked(*q); return; }
     if (!answers_.empty()) {
         const auto q = click ? inPlane(p, false, plane_) : std::nullopt;
@@ -868,8 +1064,9 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     }
     const Drag was = std::exchange(drag_, Drag::None);
     if (was == Drag::Start || was == Drag::End) { emit markersMoved(marker_); return; }
+    if (was == Drag::Turn) { if (click) emit directionClicked(); return; }
     if (was == Drag::Circle) {
-        for (const auto& [o, at] : circles_) if (click && (pixel(markerAt(at)) - p).manhattanLength() < 12) { emit offsetClicked(o); return; } // the signal draws them again
+        for (const auto& [o, at] : circles_) if (click && (pixel(markerAt(at)) - p).manhattanLength() < 20) { emit offsetClicked(o); return; } // the signal draws them again
         return;
     }
     if (was == Drag::Dimension) {
@@ -930,10 +1127,11 @@ void Viewer::wheelEvent(QWheelEvent* e) {
     const int d = e->angleDelta().y() / 8;
     view_->StartZoomAtPoint(p.x(), p.y());
     view_->ZoomAtPoint(0, 0, d * 2, 0);
-    if (!circles_.empty()) drawMarkers(); // they keep their size on the screen
+    if (!handles_.empty()) drawMarkers(); // they keep their size on the screen
 }
 void Viewer::keyPressEvent(QKeyEvent* e) {
-    if (e->key() == Qt::Key_Escape && (drawing_ || measuring_)) emit drawingFinished();
+    if (e->key() == Qt::Key_Escape && taking_) { once_ = false; setTaking(false); view_->Redraw(); }
+    else if (e->key() == Qt::Key_Escape && (drawing_ || measuring_)) emit drawingFinished();
     else if (e->key() == Qt::Key_Escape && !selection().empty()) clearSelection();
     else if (e->key() == Qt::Key_Delete && !selection().empty()) emit deletePressed();
     else QWidget::keyPressEvent(e);

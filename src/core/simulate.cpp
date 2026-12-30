@@ -1,6 +1,7 @@
 #include "core/simulate.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
+#include <tuple>
 
 namespace nc {
 
@@ -19,6 +20,49 @@ double revolvedVolume(const Region& r) {
 const Tool* findTool(const Job& job, const Operation& op) {
     if (op.toolId < 0 || static_cast<std::size_t>(op.toolId) >= job.tools.size()) return nullptr;
     return &job.tools[static_cast<std::size_t>(op.toolId)];
+}
+
+ToolUse toolUse(const Job& job, const std::vector<OperationResult>& results, const Tool& tool) {
+    ToolUse out;
+    for (std::size_t i = 0; i < job.operations.size() && i < results.size(); ++i) {
+        const Operation& o = job.operations[i];
+        const Tool* t = usesTool(o.process) ? findTool(job, o) : nullptr;
+        if (t && (t == &tool || *t == tool)) out.cutting += results[i].cuttingTime - results[i].rapidTime;
+    }
+    return out;
+}
+double leftOver(const Region& part, Point p) {
+    double best = 1e300;
+    for (const Polyline& l : part) for (std::size_t i = 0; i < l.size(); ++i) {
+        const Point a = l[i], b = l[(i + 1) % l.size()], d = b - a;
+        if (a.x < 1e-6 && b.x < 1e-6) continue; // the centre line is not a surface
+        const double n = d.z * d.z + d.x * d.x;
+        const double t = n < 1e-18 ? 0 : std::clamp(((p.z - a.z) * d.z + (p.x - a.x) * d.x) / n, 0.0, 1.0);
+        best = std::min(best, distance(p, a + d * t));
+    }
+    if (best > 1e299) return 0;
+    return strictlyInside(part, {p.z, std::max(p.x, 1e-5)}) ? -best : best; // the centre line is inside
+}
+Comparison compare(const Region& stock, const Region& part, double step) {
+    Comparison out;
+    const auto box = bounds(part);
+    if (!box) return out;
+    for (const Polyline& l : stock) {
+        std::vector<Comparison::At>& to = out.outline.emplace_back();
+        for (std::size_t i = 0; i < l.size(); ++i) {
+            const Point a = l[i], b = l[(i + 1) % l.size()];
+            const bool centre = a.x < 1e-6 && b.x < 1e-6;
+            const int n = centre ? 1 : std::max(1, static_cast<int>(std::ceil(distance(a, b) / step)));
+            for (int k = 0; k < n; ++k) {
+                const Point p = lerp(a, b, static_cast<double>(k) / n);
+                Comparison::At at{p, leftOver(part, p), p.z < box->zMin - kSame};
+                if (!at.behind && at.left > out.most) { out.most = at.left; out.mostAt = p; }
+                if (!at.behind && at.left < out.least) { out.least = at.left; out.leastAt = p; }
+                to.push_back(at);
+            }
+        }
+    }
+    return out;
 }
 
 ThreadCut ThreadCut::flipped(double length) const {
@@ -238,7 +282,9 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
                 out.problems.emplace_back("The tool holder hits the workpiece.");
             }
         }
-        out.cuttingTime += moveMinutes(op, at, m);
+        const double time = moveMinutes(op, at, m);
+        out.cuttingTime += time;
+        if (m.kind == MoveKind::Rapid) out.rapidTime += time;
         at = m.to;
         before = &path.moves[n];
     }
@@ -317,6 +363,34 @@ std::expected<double, std::string> transferPosition(const Job& job, const Region
     return apart - job.machine.spindleDistance + kTransferClearance;
 }
 
+namespace {
+// The smallest hole a bar has to be in while it cuts: the diameter it turns itself, or for a groove the hole that is there.
+std::optional<double> holeFor(const Tool& tool, const Toolpath& path, const Region& stock) {
+    const auto box = bounds(stock);
+    if (!box || path.moves.empty()) return {};
+    std::optional<double> x;
+    double deepest = 1e300;
+    Point at = path.moves.front().to;
+    for (const Move& m : path.moves) {
+        if (m.kind != MoveKind::Rapid && std::min(at.z, m.to.z) < box->zMax - 0.5) {
+            deepest = std::min(deepest, m.to.z);
+            // A cut towards the centre at the bottom says nothing about the hole.
+            if (!tool.groove() && std::abs(m.to.z - at.z) > std::abs(m.to.x - at.x)) x = std::min(x.value_or(1e300), std::max(at.x, m.to.x));
+        }
+        at = m.to;
+    }
+    if (tool.groove() && deepest < box->zMax) {
+        const double reach = box->xMax + 1;
+        if (const auto wall = bounds(intersect(stock, Region{{{deepest, -reach}, {box->zMax + 1, -reach}, {box->zMax + 1, reach}, {deepest, reach}}}))) x = wall->xMin;
+    }
+    return x ? std::optional(2 * *x) : std::nullopt;
+}
+// The same place in the magazine, but not the same cutting edge. One tool held at two angles is no mistake.
+bool mixedUp(const Tool& a, const Tool& b) {
+    const auto edge = [](const Tool& t) { return std::tuple(t.kind, t.noseRadius, t.kind == ToolKind::Drill ? 0 : t.tipAngle, t.groove() ? t.width : 0, t.kind == ToolKind::Drill ? t.diameter : 0); };
+    return a.number == b.number && a.suffix == b.suffix && edge(a) != edge(b);
+}
+} // namespace
 std::vector<OperationResult> calculate(const Job& job) {
     std::vector<OperationResult> out;
     // What is on each spindle, seen from there.
@@ -342,6 +416,9 @@ std::vector<OperationResult> calculate(const Job& job) {
         a.threads = {};
         held = {};
     };
+    // Between a transfer that keeps both chucks closed and the cut-off: the operation number of the transfer.
+    std::optional<std::size_t> together;
+    std::vector<const Tool*> called;
     // Without a transfer in the program, and without a stock of its own on the second spindle, the part is moved by hand.
     const bool transfers = std::ranges::find(job.operations, Process::Transfer, &Operation::process) != job.operations.end();
     for (const Operation& op : job.operations) {
@@ -358,6 +435,10 @@ std::vector<OperationResult> calculate(const Job& job) {
         if (!op.shape.empty()) { w.part = op.shape; w.arcs = op.shapeArcs; }
         const Tool* tool = findTool(job, op);
         r.before = w;
+        if (tool && usesTool(op.process)) {
+            if (std::ranges::any_of(called, [&](const Tool* t) { return mixedUp(*t, *tool); })) r.problems.emplace_back("Another tool in the program has the same number and suffix, and the machine cannot tell them apart.");
+            if (std::ranges::find(called, tool) == called.end()) called.push_back(tool);
+        }
         r.stockAfter = w.stock;
         r.threadsBefore = r.threadsAfter = here.threads;
         for (const std::size_t s : {side, other}) if (!held[s]) grab(s);
@@ -368,7 +449,11 @@ std::vector<OperationResult> calculate(const Job& job) {
         }
         if (single && (op.side == Side::Sub || op.process == Process::Transfer)) {
             r.error = "The machine has only one spindle (MDD).";
+        } else if (together && works && (op.process != Process::CutOff || op.side != job.operations[*together].side)) {
+            r.error = "Both chucks hold the part here. Only a cut-off on the spindle that gives the part can come before anything else.";
+            r.together = true;
         } else if (op.process == Process::Code) {
+            r.together = together.has_value();
             // Free text; nothing to calculate.
         } else if (op.process == Process::Transfer) {
             if (!op.transferW) r.error = "Give the W position for the transfer.";
@@ -376,7 +461,12 @@ std::vector<OperationResult> calculate(const Job& job) {
             else if (op.pressDistance <= 0 || op.pressFeed <= 0) r.error = "The pressing distance and feed must be positive.";
             if (!at[other].stock.empty()) r.error = "There is already a part in the spindle that receives. Turn off its own stock in the document.";
             if (chucksMeet(*held[side], holdIn(job, static_cast<int>(other), seenFromOther(here.stock, here.length)), here.length)) r.problems.emplace_back("There is no room for both chucks on the workpiece.");
-            move(side);
+            if (op.keepHold && r.error.empty()) {
+                at[other].length = here.length;
+                held[other] = holdIn(job, static_cast<int>(other), seenFromOther(here.stock, here.length));
+                chuck[other] = held[other]->swept();
+                together = out.size();
+            } else move(side);
         } else if (!tool) {
             r.error = "Choose a tool.";
         } else if (auto path = makeToolpath(op, *tool, w)) {
@@ -388,15 +478,48 @@ std::vector<OperationResult> calculate(const Job& job) {
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
             if (job.chucking[side].on && !job.machine.chuck(job.chucking[side].chuck)) r.problems.emplace_back("The chuck is not in the machine definition (MDD).");
-            const ChuckHit hit = chuckHit(*tool, r.path, chuck[side]);
+            ChuckHit hit = chuckHit(*tool, r.path, chuck[side]);
+            r.together = together.has_value();
+            if (r.together) { // the other chuck is on the part too
+                const ChuckHit there = chuckHit(*tool, r.path, seenFromOther(chuck[other], here.length));
+                hit = {hit.insert || there.insert, hit.holder || there.holder};
+            }
             if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");
             if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.");
+            if (const double needs = tool->smallestHole(); needs > 0)
+                if (const auto hole = holeFor(*tool, r.path, w.stock); hole && *hole < needs - 0.01) r.problems.emplace_back("The hole is smaller than the smallest one this bar can work in.");
             r.cuttingTime = s.cuttingTime;
+            r.rapidTime = s.rapidTime;
             // A cut that goes past its shape may meet another part of the finished part.
             if (const Region& whole = here.base.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty())
                 if (area(intersect(subtract(w.stock, s.stock), inflate(whole, -0.02))) > 0.02) r.problems.emplace_back("Past the end of the shape the tool cuts into the finished part.");
-            // Parting off leaves only the piece on the spindle side.
             r.stockAfter = std::move(s.stock);
+            if (r.together) { // the piece in front of the cut stays in the other chuck
+                Place& there = at[1 - side];
+                const double cut = *op.limits.zEnd - tool->width / 2;
+                Region mine, theirs;
+                bool whole = false;
+                for (const Polyline& p : r.stockAfter) {
+                    const auto [low, high] = std::ranges::minmax(p, {}, &Point::z);
+                    whole = whole || (low.z < cut && high.z > cut);
+                    (high.z > cut ? theirs : mine).push_back(p);
+                }
+                if (whole || theirs.empty()) r.error = "The cut-off does not go all the way through, and both chucks hold the part. Give a smaller end diameter.";
+                else {
+                    Threads own, over;
+                    for (const ThreadCut& c : r.threadsAfter.cuts) (c.high.z > cut ? over : own).cuts.push_back(c);
+                    const Region solid = std::move(r.threadsAfter.solid);
+                    for (Threads* t : {&own, &over}) if (!t->cuts.empty()) for (const Polyline& p : solid) if ((bounds({p})->zMax > cut) == (t == &over)) t->solid.push_back(p);
+                    there.stock = seenFromOther(theirs, here.length);
+                    there.threads = over.flipped(here.length);
+                    there.length = here.length;
+                    if (there.base.part.empty()) { const Workpiece b = here.base.flipped(here.length); there.base.part = b.part; there.base.arcs = b.arcs; }
+                    r.stockAfter = std::move(mine);
+                    r.threadsAfter = std::move(own);
+                    held = {};
+                }
+                together.reset();
+            }
         } else {
             r.error = path.error();
         }
@@ -404,6 +527,7 @@ std::vector<OperationResult> calculate(const Job& job) {
         for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; }
         out.push_back(std::move(r));
     }
+    if (together) out[*together].error = "Both chucks hold the part after this transfer, so a cut-off has to come next.";
     return out;
 }
 

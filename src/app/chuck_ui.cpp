@@ -1,6 +1,7 @@
 // Chucks and jaws in the document: the form for both spindles, with a picture of how the work is held.
 #include "dialogs.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -82,7 +83,9 @@ public:
                 path.arcTo(square(j.grip), 90 - a, -sweep);
                 path.closeSubpath();
                 p.drawPath(path);
-            } else p.drawRect(QRectF(-h.jawWidth / 2 * k, -j.outer * k, h.jawWidth * k, (j.outer - j.inner) * k));
+            } else { // what is behind the step is seen under the step
+                for (const double inner : {j.inner, j.grip}) { QPolygonF q; for (const Point c : h.across(j, inner)) q << QPointF(c.z * k, -c.x * k); p.setBrush(inner == j.inner ? jaw.darker(118) : jaw); p.drawPolygon(q); }
+            }
             p.setPen(Qt::black);
             p.drawText(QRectF(-12, -j.outer * k + 1, 24, 14), Qt::AlignCenter, QString::number(++n));
             p.restore();
@@ -122,6 +125,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
 
         auto* page = new QWidget;
         page->setObjectName(QStringLiteral("chuckPage%1").arg(side));
+        page->setProperty("spindle", side);
         auto* columns = new QHBoxLayout(page);
         columns->setContentsMargins(0, 0, 0, 0);
         auto* one = new QFormLayout, *two = new QFormLayout;
@@ -136,11 +140,9 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         const auto held = [state, s, machine, stock, side] { const Chucking& c = (*state)[s]; const Region r = stock ? stock(side) : Region{}; return Shown{hold(c, machine.chuck(c.chuck), r), r}; };
 
         const auto box = [&](const char* name, double lo, double hi, const QString& unit = QStringLiteral(" mm")) {
-            auto* b = new QDoubleSpinBox;
+            auto* b = unitBox(unit, 2);
             b->setObjectName(name);
             b->setRange(lo, hi);
-            b->setDecimals(2);
-            b->setSuffix(unit);
             b->setButtonSymbols(QAbstractSpinBox::NoButtons);
             b->setKeyboardTracking(false);
             return b;
@@ -177,7 +179,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         const auto automatic = [&](const QString& label, const char* name, double lo, double hi, std::optional<double> Chucking::* field, const std::function<double(const Held&)>& worked) {
             auto* tick = new QCheckBox;
             tick->setObjectName(QByteArray(name) + "On");
-            auto* b = box(name, lo, hi);
+            auto* b = takes(box(name, lo, hi), QByteArray(name) == "front" ? Takes::Z : QByteArray(name) == "diameter" ? Takes::Diameter : Takes::Radius);
             one->addRow(label, rowWidget({tick, b}));
             QObject::connect(tick, &QCheckBox::toggled, page, [=](bool v) { change([&](Chucking& c) { c.*field = v ? std::optional(b->value()) : std::nullopt; }); });
             QObject::connect(b, &QDoubleSpinBox::valueChanged, page, [=](double v) { change([&](Chucking& c) { c.*field = v; }); });
@@ -210,13 +212,15 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         auto* angle = box("angle", -360, 360, QStringLiteral("°"));
         angle->setToolTip(Text::tr("From X+ when C is at 0"));
         plain(two, Text::tr("Angle of the first jaw"), angle, &Chucking::angle);
-        auto* length = box("jawLength", 5, 1000), *width = box("jawWidth", 2, 1000), *height = box("jawHeight", 2, 1000), *outside = box("segmentDiameter", 20, 2000), *gap = box("segmentGap", 0, 100), *top = box("topRadius", 0, 200);
+        auto* length = box("jawLength", 5, 1000), *width = box("jawWidth", 2, 1000), *height = box("jawHeight", 2, 1000), *outside = takes(box("segmentDiameter", 20, 2000), Takes::Diameter), *gap = box("segmentGap", 0, 100), *top = takes(box("endRadius", 0, 1000), Takes::Radius);
         plain(two, Text::tr("Jaw length, along the radius"), length, &Chucking::jawLength, true);
         plain(two, Text::tr("Jaw width"), width, &Chucking::jawWidth, true);
         plain(two, Text::tr("Jaw height, from the chuck"), height, &Chucking::jawHeight, true);
         plain(two, Text::tr("Outside diameter of the segments"), outside, &Chucking::segmentDiameter);
         plain(two, Text::tr("Gap between the segments"), gap, &Chucking::segmentGap);
-        plain(two, Text::tr("Radius at the front edges"), top, &Chucking::topRadius);
+        top->setSpecialValueText(Text::tr("Flat"));
+        top->setToolTip(Text::tr("The end of the jaw that is farthest from the work, seen along the spindle. With the same radius as the chuck it follows the outside of the chuck. It decides how far out the corners reach when the jaws turn."));
+        plain(two, Text::tr("Radius of the outer end of the jaws"), top, &Chucking::endRadius);
         auto* each = new QCheckBox(Text::tr("Place each jaw by itself"));
         each->setObjectName("each");
         QObject::connect(each, &QCheckBox::toggled, page, [=](bool v) { change([&](Chucking& c) { c.each = v; }); });
@@ -231,7 +235,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             QString t = table->item(r, column)->text().trimmed();
             t.replace(',', '.');
             bool ok = false;
-            const double v = t.toDouble(&ok);
+            const double shown = t.toDouble(&ok), v = column ? shown : typedLength(shown);
             change([&](Chucking& c) {
                 if (static_cast<int>(c.places.size()) <= r) c.places.resize(static_cast<std::size_t>(r) + 1);
                 JawPlace& p = c.places[static_cast<std::size_t>(r)];
@@ -259,9 +263,9 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             grip->setValue(c.grip);
             front(c, h); diameter(c, h); inner(c, h);
             count->setValue(c.count); angle->setValue(c.angle); length->setValue(c.jawLength); width->setValue(c.jawWidth); height->setValue(c.jawHeight);
-            outside->setValue(c.segmentDiameter); gap->setValue(c.segmentGap); top->setValue(c.topRadius); each->setChecked(c.each);
+            outside->setValue(c.segmentDiameter); gap->setValue(c.segmentGap); top->setValue(c.endRadius); each->setChecked(c.each);
             const bool segments = c.jaws == JawKind::Segment;
-            for (QWidget* x : {length, width}) two->setRowVisible(x, !segments);
+            for (QWidget* x : {length, width, top}) two->setRowVisible(x, !segments);
             for (QWidget* x : {outside, gap}) two->setRowVisible(x, segments);
             two->setRowVisible(table, c.each);
             table->setRowCount(c.count);
@@ -269,7 +273,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
                 const JawPlace p = r < static_cast<int>(c.places.size()) ? c.places[static_cast<std::size_t>(r)] : JawPlace{};
                 const auto& v = column ? p.angle : p.radius;
                 if (!table->item(r, column)) table->setItem(r, column, new QTableWidgetItem);
-                table->item(r, column)->setText(v ? num(*v) : QString());
+                table->item(r, column)->setText(v ? column ? num(*v) : len(*v) : QString());
             }
             for (QWidget* x : std::initializer_list<QWidget*>{chuck, jaws, grip, closer, further, count, angle, length, width, height, outside, gap, top, each, table}) x->setEnabled(c.on);
             for (const char* name : {"frontOn", "diameterOn", "innerOn"}) page->findChild<QCheckBox*>(name)->setEnabled(c.on);
@@ -278,8 +282,8 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             if (h.on && !h.jaws.empty()) {
                 const auto [least, most] = std::ranges::minmax(h.jaws, {}, &HeldJaw::grip);
                 if (h.workRadius <= 0) t = Text::tr("The jaws do not reach the workpiece.");
-                else if (h.workRadius - least.grip > 0.5) t = Text::tr("The jaws go %1 mm into the workpiece.").arg(num(h.workRadius - least.grip, 1));
-                else if (most.grip - h.workRadius > 0.5) t = Text::tr("There are %1 mm of air between a jaw and the workpiece.").arg(num(most.grip - h.workRadius, 1));
+                else if (h.workRadius - least.grip > 0.5) t = Text::tr("The jaws go %1 into the workpiece.").arg(lenUnit(h.workRadius - least.grip));
+                else if (most.grip - h.workRadius > 0.5) t = Text::tr("There are %1 of air between a jaw and the workpiece.").arg(lenUnit(most.grip - h.workRadius));
                 if (!t.isEmpty()) t = "<span style='color:#d9822b'>" + t + "</span>";
                 else t = Text::tr("The measures are typical ones. Correct them after your own chuck and jaws.");
             } else if (machine.standardChuck(side) == nullptr) t = Text::tr("No chuck is chosen for this spindle in the machine definition (MDD).");

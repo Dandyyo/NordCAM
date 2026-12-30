@@ -20,6 +20,10 @@ struct Tool {
     double width{3.0};          // grooving width
     // The corner that is measured: the one towards the chuck, or towards the centre for a face groove. Otherwise the other one.
     bool otherCorner{false};
+    // Turning: measured to where the measuring lines in X and Z cross, not to the nose. They are the same point unless
+    // another part of the insert reaches further than the nose, as it does when the tool is held at an angle.
+    bool crossing{false};
+    bool inch{false};           // its measures are shown in inches; they are always kept in millimetres
     double faceMin{0}, faceMax{0}; // outer diameter of the first cut a face grooving blade has room for; 0 = not known
     double diameter{20.0};      // drills
     double pointAngle{140.0};   // drills
@@ -46,6 +50,8 @@ struct Tool {
     double holderOffset{0};     // from the tip to the centre line, away from the work
     double holderLength{0};     // from the tip to the mount; drills: from the end of the drill
     double mountDiameter{0};    // 0 = not known
+    double life{0};             // minutes in the cut for one edge; 0 = not known
+    double minHole{0};          // the smallest hole diameter a bar can work in, by its maker; 0 = worked out from its measures
     friend bool operator==(const Tool&, const Tool&) = default;
 
     [[nodiscard]] bool inside() const {
@@ -60,6 +66,7 @@ struct Tool {
     [[nodiscard]] Region outline() const;      // everything there is to draw of the insert
     // Convex pieces of the holder around the nose centre; empty when the measures are unknown.
     [[nodiscard]] Region holderShape() const;
+    [[nodiscard]] double smallestHole() const; // 0 when it is not known
     void fitHolder();                          // typical measures for this kind, insert and B axis
     // Programmed tip relative to the nose centre.
     [[nodiscard]] Point tipOffset() const;
