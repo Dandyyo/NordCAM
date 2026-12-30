@@ -28,14 +28,16 @@ find_package(Clipper2 REQUIRED)
 set(NORDCAM_CLIPPER Clipper2::Clipper2)
 # Some distributions (CachyOS/Arch) ship a libClipper2.a stripped of its code.
 # The same package exports all of Clipper2 from libmanifold, so fall back to that.
-include(CheckCXXSourceCompiles)
-set(CMAKE_REQUIRED_LIBRARIES Clipper2::Clipper2)
-check_cxx_source_compiles("#include <clipper2/clipper.h>
-int main() { Clipper2Lib::Paths64 p; return int(Clipper2Lib::Union(p, Clipper2Lib::FillRule::NonZero).size()); }" NORDCAM_CLIPPER_LINKS)
-unset(CMAKE_REQUIRED_LIBRARIES)
-if(NOT NORDCAM_CLIPPER_LINKS)
-  find_library(NORDCAM_MANIFOLD manifold REQUIRED)
-  set(NORDCAM_CLIPPER ${NORDCAM_MANIFOLD})
+if(UNIX) # with MSVC the test program is a debug build, which does not fit the release library
+  include(CheckCXXSourceCompiles)
+  set(CMAKE_REQUIRED_LIBRARIES Clipper2::Clipper2)
+  check_cxx_source_compiles("#include <clipper2/clipper.h>
+  int main() { Clipper2Lib::Paths64 p; return int(Clipper2Lib::Union(p, Clipper2Lib::FillRule::NonZero).size()); }" NORDCAM_CLIPPER_LINKS)
+  unset(CMAKE_REQUIRED_LIBRARIES)
+  if(NOT NORDCAM_CLIPPER_LINKS)
+    find_library(NORDCAM_MANIFOLD manifold REQUIRED)
+    set(NORDCAM_CLIPPER ${NORDCAM_MANIFOLD})
+  endif()
 endif()
 find_package(Lua REQUIRED)
 

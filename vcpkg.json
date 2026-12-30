@@ -2,5 +2,5 @@
   "name": "nordcam",
   "version": "0.1.0",
   "dependencies": ["clipper2", "lua", "opencascade", "gtest",
-    {"name": "qtbase", "default-features": false, "features": ["widgets", "opengl"]}, "qttools"]
+    {"name": "qtbase", "default-features": false, "features": ["widgets", "opengl"]}, "qtsvg", "qttools"]
 }

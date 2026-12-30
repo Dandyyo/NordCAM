@@ -6,6 +6,8 @@ CAM for dreiing på Mazak Integrex i-450H S. Skrevet i C++23 for Linux og Window
 
 ## Arbeidsflyt
 
+Vinduet er mørkt eller lyst; velg under **Vis → Farger**. Palettene husker hvor du flytter dem.
+
 Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til venstre, operasjoner til høyre. **Ballonger** (Ctrl+B) forklarer det musen peker på.
 
 1. **Dokument**: maskin, materiale, emne og klaringer. Her ligger også Ny, Åpne og Lagre, og fanene **Chuck og bakker** og **Hjemposisjon**.
