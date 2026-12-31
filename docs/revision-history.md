@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [23](#rev-23) | 2026-12-31 | Milling tools | No | PR 20 |
 | [22](#rev-22) | 2026-12-31 | More machines, a Fanuc milling machine, rectangular stock | No | PR 19 |
 | [21](#rev-21) | 2026-12-31 | Drawn jaws, dynamic grooving, centre drills, side of the shape, simulating one operation | Yes | PR 18 |
 | [20](#rev-20) | 2026-12-31 | Toolpaths drawn on the geometry, fewer false alarms | No | PR 15 |
@@ -28,6 +29,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 23
+2026-12-31 · [PR 20](https://github.com/Dandyyo/NordCam/pull/20)
+
+The tools for milling. There are still no milling operations to use them in.
+
+- **Added:** Milling tools in the tool dialog: end, corner radius, ball, shoulder, face, high feed, chamfer, lollipop, thread mills with one or several teeth, disc and T-slot, dovetail, corner rounding, tapered, tap, reamer, boring head, and a profile of your own that is typed or drawn.
+- **Added:** Number of teeth, neck, shank, reach, ramp angle and cutting over the centre. Lengths and shank follow the diameter until you type them.
+- **Added:** Cutting speed and feed per tooth give the spindle speed and the feed per minute, held at the limit of the machine. The typical values are estimates.
+- **Added:** The tooth of a thread mill is worked out from the thread form, the pitch, and whether the thread is inside or outside.
+- **Changed:** The tool dialog only offers the kinds that the machine can use.
 
 ## Rev. 22
 2026-12-31 · [PR 19](https://github.com/Dandyyo/NordCam/pull/19)

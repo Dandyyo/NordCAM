@@ -4,6 +4,8 @@
 
 namespace nc {
 
+std::string millProblem(const Tool& t); // mill.cpp
+
 Polyline circle(double r, double tolerance) {
     if (r <= 1e-6) return {{0, 0}};
     const double step = 2.0 * std::acos(std::max(0.5, 1.0 - tolerance / r));
@@ -18,7 +20,7 @@ Polyline circle(double r, double tolerance) {
 }
 
 Point Tool::tipOffset() const {
-    if (kind == ToolKind::Drill) return {0, 0};
+    if (onAxis()) return {0, 0};
     if (threading()) return {0, inside() ? noseRadius : -noseRadius}; // the middle of the tooth
     if (crossing && !groove()) { const Box b = *bounds({shape()}); return {b.zMin, inside() ? b.xMax : b.xMin}; }
     const double corner = groove() && otherCorner ? width - noseRadius : -noseRadius;
@@ -67,7 +69,7 @@ Region Tool::holderShape() const {
     if (holderWidth <= 0 || holderLength <= 0) return {};
     constexpr double kMount = 200.0, kInset = 1.0; // length of the mount; how far the seat lies inside the cutting edges
     const double half = holderWidth / 2.0, side = inside() ? -1.0 : 1.0;
-    const bool drill = kind == ToolKind::Drill;
+    const bool drill = onAxis();
     // B0 points along the spindle, B90 across it. A drill is always on the centre line.
     const double b = drill ? 0.0 : radians(bAxis);
     const Point axis{std::cos(b), std::sin(b)};
@@ -137,6 +139,12 @@ void Tool::fitHolder() {
         holderLength = 60;
         return;
     }
+    if (milling()) { // a collet chuck, or an arbor for the larger ones
+        holderWidth = mill.shank <= 12 ? 40 : mill.shank <= 20 ? 50 : mill.shank <= 32 ? 63 : 80;
+        holderOffset = 0;
+        holderLength = 60;
+        return;
+    }
     const double size = groove() ? 9.525 : inscribed;
     if (inside()) {
         const Size s = size < 7.0 ? Size{16, 11, 64} : size < 12.0 ? Size{25, 17, 100} : size < 15.0 ? Size{32, 22, 128} : Size{40, 27, 160};
@@ -184,6 +192,12 @@ double Tool::centreMouth(double depth) const {
     return p.empty() ? 0 : 2 * p.back().x;
 }
 Region Tool::pieces() const {
+    if (milling()) {
+        Region out;
+        for (const Polyline& half : {millProfile(), millShank()})
+            for (std::size_t i = 1; i < half.size(); ++i) { const Point a = half[i - 1], b = half[i]; if (b.z - a.z > 1e-9) out.push_back(convexHull({a, b, {b.z, -b.x}, {a.z, -a.x}})); }
+        return out;
+    }
     if (centre.empty() || kind != ToolKind::Drill) return {shape()};
     Region out;
     Polyline p = centreProfile();
@@ -193,6 +207,16 @@ Region Tool::pieces() const {
 }
 
 Region Tool::outline() const {
+    if (milling()) {
+        Region out;
+        for (Polyline half : {millProfile(), millShank()}) {
+            if (half.size() < 2) continue;
+            const std::size_t n = half.size();
+            for (std::size_t i = n; i-- > 0;) half.push_back({half[i].z, -half[i].x});
+            out.push_back(std::move(half));
+        }
+        return out;
+    }
     Region out = pieces();
     if (!centre.empty() && kind == ToolKind::Drill) { for (Point& q : out.back()) q.z = std::min(q.z, std::max(edgeLength, centreProfile().back().z + 0.1)); return out; }
     if (kind == ToolKind::Drill) for (Point& p : out[0]) p.z = std::min(p.z, edgeLength + 40);
@@ -202,6 +226,7 @@ Region Tool::outline() const {
 
 Polyline Tool::shape(double extra) const {
     const double side = inside() ? -1.0 : 1.0; // the body points away from the material
+    if (milling()) { Polyline all; for (const Polyline& p : pieces()) all.insert(all.end(), p.begin(), p.end()); return convexHull(std::move(all)); }
     if (kind == ToolKind::Drill) {
         if (!centre.empty()) { Polyline all; for (const Polyline& p : pieces()) all.insert(all.end(), p.begin(), p.end()); return convexHull(std::move(all)); }
         const double r = diameter / 2.0;
@@ -259,6 +284,7 @@ Polyline Tool::shape(double extra) const {
 std::string Tool::problem() const {
     if (number < 1 || number > 999) return "Tool number must be between 1 and 999.";
     if (holderWidth < 0 || holderLength < 0 || mountDiameter < 0) return "The holder measures cannot be negative.";
+    if (milling()) return millProblem(*this);
     if (kind == ToolKind::Drill && !centre.empty()) return diameter > 0 && bodyDiameter > diameter && pilotLength > 0 && (centre != "R" || flareRadius > 0) && (centre != "B" || (chamferDiameter > diameter && chamferDiameter <= bodyDiameter)) ? "" : "The measures of the centre drill are not valid.";
     if (kind == ToolKind::Drill) return diameter > 0 && pointAngle > 10 && pointAngle <= 179 ? "" : "The drill diameter or point angle is not valid.";
     if (noseRadius < 0) return "The nose radius cannot be negative.";

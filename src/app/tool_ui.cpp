@@ -52,6 +52,7 @@ QToolButton* choice(const QIcon& icon, const QString& text, const QString& tip, 
 
 // The name a tool gets by itself.
 std::string ownName(const Tool& t) {
+    if (t.milling()) return millName(t);
     if (t.kind == ToolKind::Drill && !t.centre.empty()) return "CENTRE DRILL " + t.centre + len(t.diameter, t.inch).toStdString();
     if (t.kind == ToolKind::Drill) return "D" + len(t.diameter, t.inch).toStdString() + " DRILL";
     if (t.groove()) return (t.facing() ? "FACE GROOVE " : "GROOVE ") + len(t.width, t.inch).toStdString() + (t.inch ? " IN R" : " MM R") + len(t.noseRadius, t.inch).toStdString();
@@ -72,7 +73,7 @@ bool typicalHolder(const Tool& t) {
     u.fitHolder();
     return u == t;
 }
-int family(const Tool& t) { return t.kind == ToolKind::Drill ? 3 : t.groove() ? 2 : t.threading() ? 1 : 0; }
+int family(const Tool& t) { return t.milling() ? 4 : t.kind == ToolKind::Drill ? 3 : t.groove() ? 2 : t.threading() ? 1 : 0; }
 void setKind(Tool& t, ToolKind kind) {
     const int before = family(t);
     const std::string old = ownName(t);
@@ -87,6 +88,7 @@ void setKind(Tool& t, ToolKind kind) {
         if (now == 1) applyInsertCode(t, t.inside() ? "16IR AG60" : "16ER AG60");
         if (now == 2) { t.width = 3; t.noseRadius = 0.2; t.edgeLength = 20; }
         if (now == 3) { t.noseRadius = 0; t.edgeLength = 60; }
+        if (now == 4) { t.diameter = 10; t.bAxis = 0; t.rotation = Rotation::Cw; t.mill = {}; t.setMillForm(MillForm::End); }
     } else if (now == 1 && t.toothHeight > 0) fitThreadInsert(t);
     if (typical || (now != before && t.holderWidth > 0)) t.fitHolder(); // a shank is no use for another kind
     if (now != before || mine) if (const std::string n = ownName(t); !n.empty()) t.name = n;
@@ -114,6 +116,20 @@ protected:
             const auto at = [&](Point q) { return QPointF(to.center().x() + (q.z - (b.zMin + b.zMax) / 2) * k, to.center().y() - (q.x - (b.xMin + b.xMax) / 2) * k); };
             p.save();
             p.setClipRect(to.adjusted(-8, -8, 8, 8));
+            if (t.milling()) { // half of it is the part, below the tip
+                p.setPen(Qt::NoPen);
+                p.setBrush(work);
+                p.drawRect(QRectF(at({-1000, 1000}), at({0, -1000})));
+                p.setPen(QPen(edge, 1.5));
+                const auto one = [&](const Polyline& s, const QColor& c) { QPolygonF poly; for (const Point q : s) poly << at(q); p.setBrush(c); p.drawPolygon(poly); };
+                for (const Polyline& s : t.holderShape()) one(s, steel.darker(130));
+                if (shapes.size() > 1) one(shapes[1], steel);
+                one(shapes[0], insert);
+                p.setPen(QPen(theme().error, 1.2, Qt::DashDotLine));
+                p.drawLine(at({b.zMin, 0}), at({b.zMax, 0}));
+                p.restore();
+                return;
+            }
             // The work: finished to the left of the tip, on the side the tool cuts.
             const double side = t.inside() ? -1.0 : 1.0, wide = 1000;
             p.setPen(Qt::NoPen);
@@ -168,7 +184,8 @@ protected:
             notes << (t.fullProfile ? "P " + num(t.pitchMax) : "P " + num(t.pitchMin) + "–" + num(t.pitchMax));
         } else {
             drawAll(area, shapes, b, true);
-            if (t.kind == ToolKind::Drill && !t.centre.empty()) notes << QString::fromStdString(t.centre) + " " + len(t.diameter, t.inch) + " / " + len(t.bodyDiameter, t.inch) << (t.centre == "R" ? "R" + len(t.flareRadius, t.inch) : t.centre == "B" ? QStringLiteral("60° + 120°") : QStringLiteral("60°"));
+            if (t.milling()) notes << millMeasures(t);
+            else if (t.kind == ToolKind::Drill && !t.centre.empty()) notes << QString::fromStdString(t.centre) + " " + len(t.diameter, t.inch) + " / " + len(t.bodyDiameter, t.inch) << (t.centre == "R" ? "R" + len(t.flareRadius, t.inch) : t.centre == "B" ? QStringLiteral("60° + 120°") : QStringLiteral("60°"));
             else if (t.kind == ToolKind::Drill) notes << "⌀" + len(t.diameter, t.inch) << num(t.pointAngle) + kDeg;
             else if (t.groove()) notes << len(t.width, t.inch) + (t.inch ? " in" : " mm") << "R" + len(t.noseRadius, t.inch);
             else {
@@ -196,7 +213,7 @@ Tool newTool(ToolKind kind, bool inch) {
     setKind(t, kind);
     return t;
 }
-Sheet<Tool> toolEditor(const Tool& first) {
+Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
     auto* w = new QWidget;
     const auto cur = std::make_shared<Tool>(first);
     auto* outer = new QVBoxLayout(w);
@@ -226,6 +243,21 @@ Sheet<Tool> toolEditor(const Tool& first) {
         c->setObjectName("kind_centre");
         kinds->addButton(c, kCentreButton);
         kindRow->addWidget(c);
+    }
+    {
+        Tool sample;
+        setKind(sample, ToolKind::Mill);
+        auto* m = choice(toolIcon(sample), Text::tr("Milling"), Text::tr("Tools for the milling spindle: end mills, thread mills, chamfer mills, taps and more"), 40);
+        m->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        m->setObjectName("kind_mill");
+        kinds->addButton(m, static_cast<int>(ToolKind::Mill));
+        kindRow->addWidget(m);
+    }
+    // Only what the machine can use, and the kind this tool has.
+    for (auto* x : kinds->buttons()) {
+        const int id = kinds->id(x);
+        const bool drill = id == kCentreButton || id == static_cast<int>(ToolKind::Drill), mill = id == static_cast<int>(ToolKind::Mill);
+        x->setVisible(drill || (mill ? place.mills || first.milling() : place.turns || !(first.onAxis())));
     }
     outer->addLayout(kindRow);
     auto* unit = new QComboBox;
@@ -412,6 +444,11 @@ Sheet<Tool> toolEditor(const Tool& first) {
     df->addRow(Text::tr("Radius"), flare);
     pages->addWidget(drilling);
 
+    // ---- Milling; what the fields do is set below
+    const auto changeTool = std::make_shared<std::function<void(std::function<void(Tool&)>)>>();
+    const MillPage milling = millPage(w, place, [changeTool](std::function<void(Tool&)> f) { (*changeTool)(std::move(f)); }, [cur]() -> const Tool& { return *cur; });
+    pages->addWidget(milling.widget);
+
     // ---- The same for all tools
     auto* preview = new Preview(cur);
     right->addWidget(preview, 1);
@@ -494,6 +531,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     const auto show = [=] {
         const Tool& t = *cur;
         showCentre(t);
+        if (t.milling()) milling.show(t);
         const QList<QObject*> fields{unit, code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, crossing, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount, hole, life};
         std::vector<QSignalBlocker> quiet;
         for (QObject* o : fields) quiet.emplace_back(o);
@@ -560,7 +598,10 @@ Sheet<Tool> toolEditor(const Tool& first) {
         hole->setSpecialValueText(own.smallestHole() > 0 ? Text::tr("%1 (worked out)").arg(len(own.smallestHole(), t.inch) + (t.inch ? " in" : " mm")) : Text::tr("Not known"));
         hole->setValue(t.minHole);
         life->setValue(t.life);
-        shankOffset->setEnabled(t.kind != ToolKind::Drill);
+        shankOffset->setEnabled(!t.onAxis());
+        common->setRowVisible(b->parentWidget(), !t.milling()); // the process decides that for a milling tool
+        turn->setItemText(0, t.milling() ? Text::tr("Right-hand (M3)") : Text::tr("Forward (M203 / M303)"));
+        turn->setItemText(1, t.milling() ? Text::tr("Left-hand (M4)") : Text::tr("Reverse (M204 / M304)"));
         holderHint->setText(t.holderShape().empty() ? Text::tr("No measures: the holder is not checked.") : typicalHolder(t) ? Text::tr("Typical measures. Check them against your holder.") : QString());
         const std::string p = t.problem();
         const bool faceOnly = p.empty() && family(t) == 0 && t.insert != "R" && t.leadAngle + t.tipAngle > 180.5;
@@ -570,15 +611,28 @@ Sheet<Tool> toolEditor(const Tool& first) {
     };
     // ---- From the fields to the tool; the name follows as long as it is the tool's own
     const auto change = [=](const auto& what) {
-        const bool mine = cur->name.empty() || cur->name == ownName(*cur) || insertShape(cur->insert) == nullptr;
+        const bool mine = cur->name.empty() || cur->name == ownName(*cur) || (!cur->milling() && insertShape(cur->insert) == nullptr);
         const std::string before = ownName(*cur);
         const Tool old = *cur;
         what(*cur);
         const bool typed = std::tie(cur->holderWidth, cur->holderOffset, cur->holderLength, cur->mountDiameter) != std::tie(old.holderWidth, old.holderOffset, old.holderLength, old.mountDiameter);
+        if (cur->milling()) { // so do the lengths and the shank, until they are given
+            Tool common = old, now = *cur;
+            common.fitMill();
+            now.fitMill();
+            const auto follow = [&](auto Mill::* x) { if (old.mill.*x == common.mill.*x && cur->mill.*x == old.mill.*x) cur->mill.*x = now.mill.*x; };
+            if (cur->mill.form == old.mill.form) {
+                for (double Mill::* x : {&Mill::cut, &Mill::neck, &Mill::neckLength, &Mill::shank, &Mill::ramp}) follow(x);
+                follow(&Mill::teeth);
+                follow(&Mill::centre);
+                if (old.edgeLength == common.edgeLength && cur->edgeLength == old.edgeLength) cur->edgeLength = now.edgeLength;
+            }
+        }
         if (!typed && typicalHolder(old)) cur->fitHolder(); // it follows the tool until it is given by hand
         if (const std::string now = ownName(*cur); mine && !now.empty() && now != before) cur->name = now;
         show();
     };
+    *changeTool = [=](const std::function<void(Tool&)>& f) { change(f); };
     QObject::connect(kinds, &QButtonGroup::idClicked, w, [=](int id) {
         const bool drill = id == kCentreButton || id == static_cast<int>(ToolKind::Drill);
         if (drill) {
@@ -592,6 +646,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
             cur->fitHolder();
             if (mine) cur->name = ownName(*cur);
         } else if (id != static_cast<int>(ToolKind::Groove) || !cur->groove()) setKind(*cur, static_cast<ToolKind>(id));
+        if (cur->milling()) turn->setCurrentIndex(static_cast<int>(cur->rotation)); // most cutters are right-hand, whatever the turning tool was
         show();
     });
     QObject::connect(sides, &QButtonGroup::idClicked, w, [=](int id) { setKind(*cur, static_cast<ToolKind>(id)); show(); });

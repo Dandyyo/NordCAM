@@ -175,6 +175,7 @@ private:
     std::optional<nc::PostResult> program(bool selectedOnly);
     std::pair<Source, int> source() const;
     std::optional<nc::Box> limitsFromSelection(nc::Side side) const;
+    std::vector<nc::Point> profileFromSelection() const; // for a milling tool of one's own
     [[nodiscard]] std::pair<std::size_t, double> locate(double position) const;
     [[nodiscard]] double playSpeed() const;
     [[nodiscard]] int toolAt(int tile) const;       // index in the document, or -1

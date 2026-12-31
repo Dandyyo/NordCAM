@@ -452,6 +452,8 @@ std::vector<OperationResult> calculate(const Job& job) {
         }
         if (!canRun(job.machine, op.process)) {
             r.error = "This machine cannot turn.";
+        } else if (op.process != Process::Code && op.process != Process::Transfer && op.toolId >= 0 && op.toolId < static_cast<int>(job.tools.size()) && job.tools[static_cast<std::size_t>(op.toolId)].milling()) {
+            r.error = "A milling tool cannot be used for turning.";
         } else if (single && (op.side == Side::Sub || op.process == Process::Transfer)) {
             r.error = "The machine has only one spindle (MDD).";
         } else if (together && works && (op.process != Process::CutOff || op.side != job.operations[*together].side)) {

@@ -93,6 +93,7 @@ std::optional<std::vector<double>> askNumbers(QWidget* parent, const QString& ti
 }
 
 bool toolFits(Process p, const Tool& t) {
+    if (t.milling()) return false; // turning and drilling along the spindle
     const bool drill = t.kind == ToolKind::Drill;
     return p == Process::Thread ? t.threading() : p == Process::Drill ? drill : p == Process::CutOff ? t.kind == ToolKind::Groove : p == Process::Groove ? t.groove() : !t.threading() && !drill;
 }
@@ -126,6 +127,7 @@ QString toolKindName(ToolKind k) {
     case ToolKind::Thread: return Text::tr("Outside thread");
     case ToolKind::ThreadInside: return Text::tr("Inside thread");
     case ToolKind::Drill: return Text::tr("Drill");
+    case ToolKind::Mill: return Text::tr("Milling tool");
     }
     return {};
 }

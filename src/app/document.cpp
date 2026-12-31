@@ -592,6 +592,7 @@ struct Writer {
     void operator()(const char* k, std::string& v) { o[k] = QString::fromStdString(v); }
     void operator()(const char* k, QString& v) { o[k] = v; }
     void operator()(const char* k, std::optional<double>& v) { if (v) o[k] = *v; }
+    void operator()(const char* k, std::vector<Point>& v) { if (v.empty()) return; QJsonArray a; for (const Point p : v) a.append(json(p)); o[k] = a; }
     template <class E> requires std::is_enum_v<E> void operator()(const char* k, E& v) { o[k] = static_cast<int>(v); }
     template <class E> void range(const char* k, E& v, int) { (*this)(k, v); }
 };
@@ -602,6 +603,7 @@ struct Reader {
     void operator()(const char* k, bool& v) const { v = o[QLatin1String(k)].toBool(v); }
     void operator()(const char* k, std::string& v) const { v = o[QLatin1String(k)].toString(QString::fromStdString(v)).toStdString(); }
     void operator()(const char* k, QString& v) const { v = o[QLatin1String(k)].toString(v); }
+    void operator()(const char* k, std::vector<Point>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) v.push_back(point(p)); }
     void operator()(const char* k, std::optional<double>& v) const { if (o.contains(QLatin1String(k))) v = o[QLatin1String(k)].toDouble(); }
     template <class E> void range(const char* k, E& v, int count) const {
         const int n = o[QLatin1String(k)].toInt(static_cast<int>(v));
@@ -609,7 +611,7 @@ struct Reader {
     }
 };
 template <class V> void fields(V&& f, Tool& t) {
-    f("number", t.number); f("suffix", t.suffix); f("name", t.name); f.range("kind", t.kind, 8); f("nose", t.noseRadius);
+    f("number", t.number); f("suffix", t.suffix); f("name", t.name); f.range("kind", t.kind, 9); f("nose", t.noseRadius);
     f("tip", t.tipAngle); f("lead", t.leadAngle); f("edge", t.edgeLength); f("width", t.width); f("diameter", t.diameter);
     f("point", t.pointAngle); f("centre", t.centre); f("pilot", t.pilotLength); f("body", t.bodyDiameter); f("chamfer", t.chamferDiameter); f("flare", t.flareRadius); f("b", t.bAxis); f.range("rotation", t.rotation, 2);
     f("tile", t.tile); f("comment", t.comment); f("holder", t.holder); f("material", t.material);
@@ -618,6 +620,11 @@ template <class V> void fields(V&& f, Tool& t) {
     f("otherCorner", t.otherCorner); f("crossing", t.crossing); f("inch", t.inch); f("faceMin", t.faceMin); f("faceMax", t.faceMax);
     f("flat", t.tipFlat); f("tooth", t.toothHeight); f("side", t.edgeOffset);
     f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter); f("minHole", t.minHole); f("life", t.life);
+    if (t.kind != ToolKind::Mill) return;
+    Mill& m = t.mill;
+    f.range("millForm", m.form, kMillForms); f("teeth", m.teeth); f("cut", m.cut); f("corner", m.corner); f("angle", m.angle); f("tipDiameter", m.tip);
+    f("neck", m.neck); f("neckLength", m.neckLength); f("millShank", m.shank); f("rows", m.rows); f("outsideThread", m.outside); f("overCentre", m.centre);
+    f("ramp", m.ramp); f("vc", m.speed); f("fz", m.feed); f("profile", m.drawn);
 }
 template <class V> void fields(V&& f, Operation& o) {
     f("id", o.id); f.range("process", o.process, 8); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);

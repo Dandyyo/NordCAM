@@ -1248,7 +1248,7 @@ private slots:
         QVERIFY(doc.state().processes[0].hasTool);
         w->toolPalette()->close();
         QTRY_VERIFY(w->processPalette()->isVisible());
-        for (int k = 0; k < 8; ++k) { const Tool t = newTool(static_cast<ToolKind>(k)); QCOMPARE(t.kind, static_cast<ToolKind>(k)); QVERIFY2(t.problem().empty() && !t.name.empty() && t.holderWidth > 0, t.name.c_str()); }
+        for (int k = 0; k < 9; ++k) { const Tool t = newTool(static_cast<ToolKind>(k)); QCOMPARE(t.kind, static_cast<ToolKind>(k)); QVERIFY2(t.problem().empty() && !t.name.empty() && t.holderWidth > 0, t.name.c_str()); }
     }
     // Double-click an empty place, choose the function, choose the tool, and the dialog opens.
     void newProcessStepByStep() {
@@ -1717,6 +1717,52 @@ private slots:
         shot("holder_fri");
     }
     // A machine is made from a template without changing the program, and the document follows it.
+    void millingTools() {
+        const int tile = doc.state().freeTile({});
+        w->openTool(tile);
+        const auto find = [&]<class T>(const char* n, T*) { return w->toolPalette()->findChild<T*>(n); };
+        const auto box = [&](const char* n) { return find(n, static_cast<QDoubleSpinBox*>(nullptr)); };
+        const auto press = [&](const QString& n) { w->toolPalette()->findChild<QToolButton*>(n)->click(); };
+        const auto made = [&]() -> Tool { w->commitForms(); return *std::ranges::find(doc.state().tools, tile, &Tool::tile); };
+        press("kind_mill");
+        QCOMPARE(made().name, std::string("D10 END MILL"));
+        QCOMPARE(made().problem(), std::string());
+        // The measures follow the diameter until they are given.
+        box("millDiameter")->setValue(6);
+        QCOMPARE(made().mill.shank, 6.0);
+        box("millCut")->setValue(9);
+        box("millDiameter")->setValue(8);
+        QCOMPARE(made().mill.cut, 9.0);
+        QCOMPARE(made().mill.shank, 8.0);
+        QCOMPARE(made().rotation, Rotation::Cw);
+        QCOMPARE(made().name, std::string("D8 END MILL"));
+        w->toolPalette()->findChild<QPushButton*>("millTypical")->click();
+        QVERIFY(made().mill.speed > 0 && made().mill.feed > 0);
+        shot("fres_ende");
+        for (int f = 1; f < kMillForms; ++f) {
+            press(QStringLiteral("mill_%1").arg(f));
+            QCOMPARE(static_cast<int>(made().mill.form), f);
+            QVERIFY2(made().problem().empty(), made().problem().c_str());
+            QVERIFY(!made().name.empty());
+            if (f == int(MillForm::Lollipop) || f == int(MillForm::ThreadMulti) || f == int(MillForm::ThreadSingle) || f == int(MillForm::Dovetail) || f == int(MillForm::Shoulder) || f == int(MillForm::CornerRound)) shot(("fres_verktoy_" + std::to_string(f)).c_str());
+        }
+        // A profile of one's own, typed and drawn.
+        auto* table = find("millProfile", static_cast<QTableWidget*>(nullptr));
+        table->item(0, 1)->setText("12,5");
+        QCOMPARE(made().mill.drawn[0].x, 6.25);
+        shot("fres_egen");
+        const Tool all = made();
+        const QString file = QDir::tempPath() + "/nordcam-fres.ncam";
+        QCOMPARE(doc.save(file), QString());
+        Document other;
+        QCOMPARE(other.load(file), QString());
+        QCOMPARE(*std::ranges::find(other.state().tools, tile, &Tool::tile), all);
+        QFile::remove(file);
+        // It is not offered for turning.
+        for (const Process p : {Process::Rough, Process::Contour, Process::Drill, Process::Thread, Process::CutOff, Process::Groove}) QVERIFY(!toolFits(p, all));
+        w->toolPalette()->close();
+        doc.edit("tidy", [&](State& s) { std::erase_if(s.tools, [&](const Tool& t) { return t.tile == tile; }); });
+    }
     void newMachineAndRectangularStock() {
         { const QString mine = machineDir(); machineDir() = NORDCAM_MDD; const auto m = loadMachine("fanuc-3-axis.mdd"); machineDir() = mine; QCOMPARE(m, std::optional(fanucMill())); }
         for (const Machine& m : machineTemplates()) { const auto f = machineEditor(m); QCOMPARE(f.read(), m); delete f.widget; }

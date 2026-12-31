@@ -2,11 +2,33 @@
 #include "core/catalog.hpp"
 #include "core/region.hpp"
 #include <string>
+#include <vector>
 
 namespace nc {
 
-enum class ToolKind { Outside, Inside, Groove, GrooveInside, Thread, ThreadInside, Drill, GrooveFace };
+enum class ToolKind { Outside, Inside, Groove, GrooveInside, Thread, ThreadInside, Drill, GrooveFace, Mill };
 enum class Rotation { Cw, Ccw };
+
+// Tools that turn in the milling spindle. The last four before the drawn profile are for finishing holes.
+enum class MillForm { End, Bull, Ball, Shoulder, Face, HighFeed, Chamfer, Lollipop, ThreadSingle, ThreadMulti, Slot, Dovetail, CornerRound, Taper, Tap, Reamer, BoringHead, Own };
+inline constexpr int kMillForms = 18;
+struct Mill {
+    MillForm form{MillForm::End};
+    int teeth{4};
+    double cut{22};             // length of the cutting edges along the axis; the largest depth of an insert cutter
+    double corner{0};           // corner radius; high feed: the radius to program; taper: at the tip; corner rounding: the radius it makes
+    double angle{45};           // chamfer: the whole tip angle; face: approach angle; dovetail: from the bottom; taper: each side
+    double tip{0};              // diameter at the tip: chamfer and corner rounding
+    double neck{0}, neckLength{0}; // behind the cutting edges; 0 = no neck
+    double shank{10};
+    int rows{1};                // teeth along the axis of a thread mill
+    bool outside{false};        // the profile of a thread mill is for an outside thread
+    bool centre{true};          // cuts over the centre, so it can go straight down
+    double ramp{3};             // largest ramp angle, degrees
+    double speed{0}, feed{0};   // m/min and mm per tooth (per turn for a tap); 0 = not given
+    std::vector<Point> drawn;   // a profile of one's own, from the tip and back: z and radius
+    friend bool operator==(const Mill&, const Mill&) = default;
+};
 
 struct Tool {
     int number{1};
@@ -58,7 +80,21 @@ struct Tool {
     double mountDiameter{0};    // 0 = not known
     double life{0};             // minutes in the cut for one edge; 0 = not known
     double minHole{0};          // the smallest hole diameter a bar can work in, by its maker; 0 = worked out from its measures
+    Mill mill;                  // `diameter` is the cutting one, and `edgeLength` is how far the tool reaches out of the holder
     friend bool operator==(const Tool&, const Tool&) = default;
+
+    [[nodiscard]] bool milling() const { return kind == ToolKind::Mill; }
+    [[nodiscard]] bool onAxis() const { return kind == ToolKind::Drill || milling(); } // turns around its own axis
+    [[nodiscard]] bool threadMill() const { return milling() && (mill.form == MillForm::ThreadSingle || mill.form == MillForm::ThreadMulti); }
+    // Half of the cutting part of a milling tool, from the middle of the tip and back; it may be narrower further back.
+    [[nodiscard]] Polyline millProfile() const;
+    [[nodiscard]] Polyline millShank() const;     // the neck and the shank behind it, up to the holder; they must not touch the work
+    [[nodiscard]] double largest() const;         // the widest diameter that cuts
+    void setMillForm(MillForm f);                 // with common measures for this diameter
+    void fitMill();                               // lengths, teeth and shank that are common for this form and diameter
+    void fitThreadMill();                         // the tooth that follows from the thread form and the pitches
+    [[nodiscard]] double millRpm(double limit) const;   // from the cutting speed; 0 when that is not given
+    [[nodiscard]] double millFeed(double limit) const;  // mm/min
 
     [[nodiscard]] bool inside() const {
         return kind == ToolKind::Inside || kind == ToolKind::GrooveInside || kind == ToolKind::ThreadInside;

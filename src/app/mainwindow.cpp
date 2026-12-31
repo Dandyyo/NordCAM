@@ -1245,14 +1245,14 @@ void MainWindow::newMachine() {
 void MainWindow::openTool(int tile) {
     commitForms();
     if (toolAt(tile) < 0) {
-        Tool t = newTool(ToolKind::Outside, inches());
+        Tool t = newTool(machine_.turns() ? ToolKind::Outside : ToolKind::Mill, inches());
         t.number = 1;
         t.tile = tile;
         for (const Tool& o : doc_.state().tools) t.number = std::max(t.number, std::min(998, o.number) + 1);
         doc_.edit(tr("New tool"), [&](State& s) { s.tools.push_back(t); });
     }
     const Tool t = doc_.state().tools[static_cast<std::size_t>(toolAt(tile))];
-    fill(tool_, toolEditor(t), t, tile);
+    fill(tool_, toolEditor(t, {machine_.turns(), machine_.mills(), machine_.millRpm, doc_.state().setup.material, [this] { return profileFromSelection(); }}), t, tile);
     tool_.palette->setTitle(tr("Tool %1").arg(tile));
     tools_->select({tile});
     tool_.palette->open();
@@ -1713,7 +1713,7 @@ void MainWindow::chooseTool(Process kind, int tile) {
         auto* i = new QListWidgetItem(toolIcon(*t), QStringLiteral("T%1.%2   %3").arg(t->number).arg(t->suffix, 2, 10, QLatin1Char('0')).arg(QString::fromStdString(t->name)), list);
         i->setData(Qt::UserRole, t->tile);
         i->setSizeHint({0, 42});
-        i->setToolTip(QStringList{toolKindName(t->kind), t->kind == ToolKind::Drill ? "⌀" + len(t->diameter, t->inch) : "R" + len(t->noseRadius, t->inch), "B" + num(t->bAxis), QString::fromStdString(t->holder), QString::fromStdString(t->comment)}.filter(QRegularExpression(".")).join("  ·  "));
+        i->setToolTip(QStringList{t->milling() ? millFormName(t->mill.form) : toolKindName(t->kind), t->milling() ? millMeasures(*t) : t->kind == ToolKind::Drill ? "⌀" + len(t->diameter, t->inch) : "R" + len(t->noseRadius, t->inch), "B" + num(t->bAxis), QString::fromStdString(t->holder), QString::fromStdString(t->comment)}.filter(QRegularExpression(".")).join("  ·  "));
         if (now >= 0 && t == &tools[static_cast<std::size_t>(now)]) list->setCurrentItem(i);
     }
     l->addWidget(list);
@@ -2384,6 +2384,21 @@ void MainWindow::fillField(const cad::Reading& r, bool second) {
     b->selectAll();
 }
 
+// The selected shape as half of a milling tool: the axis lies along H, with V as the radius and the tip to the left.
+std::vector<Point> MainWindow::profileFromSelection() const {
+    const auto sel = viewer_->selection();
+    const State& s = doc_.state();
+    for (const int id : sel.geometry) {
+        if (!s.sketch.find(id)->feature()) continue;
+        Polyline p = toPolyline(s.sketch.connected(id).profile(), 0.002);
+        if (p.size() < 2) return {};
+        if (p.back().z < p.front().z) std::ranges::reverse(p);
+        const double tip = p.front().z;
+        for (Point& q : p) q = {std::round((q.z - tip) * 1e4) / 1e4, std::round(std::abs(q.x) * 1e4) / 1e4};
+        return p;
+    }
+    return {};
+}
 std::optional<Box> MainWindow::limitsFromSelection(Side side) const {
     const auto sel = viewer_->selection();
     std::optional<Box> b;
