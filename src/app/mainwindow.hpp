@@ -114,6 +114,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent*) override;
+    void changeEvent(QEvent*) override;
     void moveEvent(QMoveEvent*) override;
     void showEvent(QShowEvent*) override;
     bool eventFilter(QObject* o, QEvent* e) override;

@@ -58,6 +58,7 @@ public:
     void showOneSpindle(bool on);        // hides everything at the spindle that is not looked at
     void setMeeting(bool on);            // both spindles are at the same part, so both are shown
     [[nodiscard]] bool atSecond() const { return atSecond_; }
+    [[nodiscard]] int drawings() const { return drawings_; } // how many times it was drawn, for tests
     [[nodiscard]] std::size_t chuckParts() const { return chucks_.size(); } // for tests
     void zoom(double factor);
     void setDrawing(bool on);            // clicks give points in the active plane
@@ -120,6 +121,8 @@ signals:
     void filesDropped(const QStringList& files);
 
 protected:
+    void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
@@ -133,6 +136,8 @@ protected:
     void dropEvent(QDropEvent*) override;
 
 private:
+    void redraw(); // only when it is on the screen
+    int drawings_{0};
     using Object = Handle(AIS_InteractiveObject);
     void init();
     void setSky(); // the colours of the theme behind everything

@@ -148,6 +148,7 @@ void Viewer::init() {
     // The toolpaths lie on the shape, so they are drawn over it. Each new layer comes below the one before.
     for (int* layer : {&flatLayer_, &pathLayer_, &lineLayer_}) viewer_->InsertLayerAfter(*layer, flat, Graphic3d_ZLayerId_TopOSD);
     view_ = viewer_->CreateView();
+    view_->SetImmediateUpdate(false); // until it is shown
 #ifdef _WIN32
     Handle(WNT_Window) window = new WNT_Window(reinterpret_cast<Aspect_Handle>(winId()));
 #else
@@ -313,7 +314,7 @@ void Viewer::show(const State& s) {
     activePlane_ = s.activePlane;
     drawDimensions(s);
     if (first_ && !(bodies_.empty() && geometry_.empty())) { first_ = false; fitAll(); }
-    view_->Redraw();
+    redraw();
     emit selectionChanged();
 }
 void Viewer::drawDimensions(const State& s) {
@@ -355,7 +356,7 @@ void Viewer::showDimension(const Dimension& d, const Measure& m, const cad::Plan
 void Viewer::previewDimension(const std::optional<Dimension>& d) {
     clear(preview_);
     if (d && measureOf) if (const auto m = measureOf(*d)) showDimension(*d, *m, plane_, rgb(120, 255, 140), preview_);
-    view_->Redraw();
+    redraw();
 }
 // The text is the handle, with some room around it; the lines can be used as well when nothing else is there.
 int Viewer::dimensionAt(QPoint px, bool lines) const {
@@ -379,7 +380,7 @@ void Viewer::showCoordinates(std::optional<Point> p) {
     if (p && coordinates) {
         labelAt(plane_.at(*p), coordinates(*p));
     }
-    view_->Redraw();
+    redraw();
 }
 void Viewer::setPreview(const std::vector<Segment>& lines) {
     if (preview_.empty() && lines.empty()) return;
@@ -396,7 +397,7 @@ void Viewer::setPreview(const std::vector<Segment>& lines) {
     o->SetInfiniteState(true);
     context_->Display(o, 0, -1, false);
     preview_.push_back(o);
-    view_->Redraw();
+    redraw();
 }
 void Viewer::setCandidates(const std::vector<Element>& answers, const std::vector<bool>& chosen) {
     clear(candidates_);
@@ -425,7 +426,7 @@ void Viewer::setCandidates(const std::vector<Element>& answers, const std::vecto
         candidates_.push_back(o);
         candidates_.push_back(label(QString::number(i + 1), plane_.at(at), c, 16));
     }
-    view_->Redraw();
+    redraw();
 }
 std::optional<Point> Viewer::onMarkers(QPoint px) const {
     if (markerPlane_) return inPlane(px, false, *markerPlane_);
@@ -526,7 +527,7 @@ void Viewer::drawMarkers() {
         context_->Display(o, 0, -1, false);
         markers_.push_back(o);
     }
-    view_->Redraw();
+    redraw();
 }
 const Viewer::Handle_* Viewer::handleAt(QPoint p) const {
     const auto h = std::ranges::find_if(handles_, [&](const Handle_& k) { return (pixel(markerAt(k.at)) - p).manhattanLength() < k.reach; });
@@ -587,7 +588,7 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
         context_->Display(o, 0, -1, false);
         paths_.push_back(o);
     }
-    view_->Redraw();
+    redraw();
 }
 
 void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std::vector<ThreadCut>, 2>& threads, double length, bool cut, bool translucent,
@@ -718,7 +719,7 @@ void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double lengt
         context_->Display(o, 0, -1, false);
         outlines_.push_back(o);
     }
-    view_->Redraw();
+    redraw();
 }
 // Nothing is drawn or can be clicked behind the plane between the spindles.
 void Viewer::clip() {
@@ -736,7 +737,7 @@ void Viewer::lookAtSpindle(bool second) {
     t.SetTranslation(gp_Vec(0, 0, second ? secondZ_ : -secondZ_));
     view_->Camera()->Transform(t);
     view_->ZFitAll();
-    view_->Redraw();
+    redraw();
 }
 void Viewer::hideStock() {
     simulating_ = false;
@@ -754,7 +755,7 @@ void Viewer::hideStock() {
     holder_.Nullify();
     for (const auto& [uid, b] : bodies_) if (!context_->IsDisplayed(b.object)) { context_->Display(b.object, AIS_Shaded, 0, false); activate(b.object); }
     lookAtSpindle(workAtSecond_);
-    view_->Redraw();
+    redraw();
 }
 void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool section, int hit, bool translucent) {
     const ShownChucks next{held, length, section, hit, translucent};
@@ -819,14 +820,14 @@ void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool sec
             add(m, jaw);
         }
     }
-    view_->Redraw();
+    redraw();
 }
 void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length, bool holderHit) {
     for (auto* o : {&tool_, &holder_}) {
         if (!o->IsNull()) context_->Remove(*o, false);
         o->Nullify();
     }
-    if (!tool) { view_->Redraw(); return; }
+    if (!tool) { redraw(); return; }
     // Plates, each drawn as a fan on both sides. The top of the insert is in the lathe plane.
     const auto plates = [&](const Region& shapes, double top, double thick, const Quantity_Color& colour) {
         struct Corner { gp_Pnt p; gp_Dir n; };
@@ -858,7 +859,7 @@ void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length, bool
     // The holder is thicker and a little lower than the insert, so that both can be seen.
     holder_ = plates(tool->holderShape(), -0.5, 6.0, holderHit ? rgb(220, 60, 50) : rgb(120, 132, 146));
     tool_ = plates(tool->outline(), 0.0, tool->kind == ToolKind::Drill ? 0.1 : 5.0, rgb(235, 185, 40));
-    view_->Redraw();
+    redraw();
 }
 
 void Viewer::showMillingTool(const Tool& tool, const Frame& frame, Point3 tip, bool sub, double length, bool hit) {
@@ -896,7 +897,7 @@ void Viewer::showMillingTool(const Tool& tool, const Frame& frame, Point3 tip, b
     for (const Polyline& p : holderProfiles(tool)) behind.insert(behind.end(), p.begin(), p.end());
     if (behind.size() > 1) holder_ = solid(behind, hit ? rgb(220, 60, 50) : rgb(120, 132, 146), 0.35);
     tool_ = solid(cutterProfile(tool), rgb(235, 185, 40), 0);
-    view_->Redraw();
+    redraw();
 }
 
 void Viewer::setPickMode(PickMode m) {
@@ -904,7 +905,7 @@ void Viewer::setPickMode(PickMode m) {
     picked_.clear();
     context_->ClearSelected(false);
     for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) activate(b.object);
-    view_->Redraw();
+    redraw();
     emit selectionChanged();
 }
 void Viewer::setView(const gp_Dir& eye, const gp_Dir& up) {
@@ -931,15 +932,15 @@ void Viewer::fitAll() {
     if (simulating_) for (const Object& o : chucks_) add(o);
     if (all.IsVoid()) view_->FitAll(0.08, false); else { all.Enlarge(1.0); view_->FitAll(all, 0.08, false); }
     view_->ZFitAll();
-    if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
+    if (markerShape_.empty()) redraw(); else drawMarkers();
 }
 void Viewer::fitBoth() {
     if (one_ && !meeting_) { fitAll(); return; }
     view_->FitAll(0.08, false);
     view_->ZFitAll();
-    if (markerShape_.empty()) view_->Redraw(); else drawMarkers();
+    if (markerShape_.empty()) redraw(); else drawMarkers();
 }
-void Viewer::zoom(double f) { view_->SetZoom(f); if (markerShape_.empty()) view_->Redraw(); else drawMarkers(); }
+void Viewer::zoom(double f) { view_->SetZoom(f); if (markerShape_.empty()) redraw(); else drawMarkers(); }
 void Viewer::setDrawing(bool on) {
     drawing_ = on;
     if (!on) showCoordinates({});
@@ -991,7 +992,7 @@ void Viewer::select(const std::vector<int>& ids, bool add) {
         if (g != geoIndex_.end() && std::ranges::find(ids, g->second) != ids.end() && !context_->IsSelected(o)) context_->AddOrRemoveSelected(o, false);
     }
     for (const int id : ids) if (std::ranges::find(picked_, id) == picked_.end()) picked_.push_back(id);
-    view_->Redraw();
+    redraw();
     if (!add) emit selectionChanged();
 }
 void Viewer::selectBodies(const std::vector<Uid>& uids) {
@@ -1003,24 +1004,34 @@ void Viewer::selectBodies(const std::vector<Uid>& uids) {
         context_->AddOrRemoveSelected(b->second.object, false);
         if (mode_ != PickMode::Bodies) context_->Deactivate(b->second.object, 0);
     }
-    view_->Redraw();
+    redraw();
     emit selectionChanged();
 }
 bool Viewer::saveImage(const QString& file, bool onWhite) {
     onWhite_ = onWhite;
     if (onWhite) { colourDimensions(); context_->Erase(cube_, false); }
     if (onWhite) { view_->SetBgGradientColors(rgb(255, 255, 255), rgb(255, 255, 255), Aspect_GFM_NONE); view_->SetBackgroundColor(rgb(255, 255, 255)); }
-    view_->Redraw();
+    redraw();
     const bool ok = view_->Dump(file.toUtf8().constData());
-    if (onWhite) { setSky(); onWhite_ = false; colourDimensions(); context_->Display(cube_, false); view_->Redraw(); }
+    if (onWhite) { setSky(); onWhite_ = false; colourDimensions(); context_->Display(cube_, false); redraw(); }
     return ok;
 }
 
-void Viewer::paintEvent(QPaintEvent*) { view_->InvalidateImmediate(); view_->Redraw(); }
+// The graphics driver can wait for ever for a window that is not on the screen (XWayland), and the program with it.
+// The palettes close after the main window, for example, and some of them change what is seen here.
+void Viewer::redraw() {
+    if (!isVisible() || window()->isMinimized()) return; // paintEvent() draws it when it is seen again
+    ++drawings_;
+    view_->Redraw();
+}
+// Open CASCADE draws by itself when the camera or the size changes.
+void Viewer::showEvent(QShowEvent* e) { QWidget::showEvent(e); view_->SetImmediateUpdate(true); }
+void Viewer::hideEvent(QHideEvent* e) { view_->SetImmediateUpdate(false); QWidget::hideEvent(e); }
+void Viewer::paintEvent(QPaintEvent*) { view_->InvalidateImmediate(); redraw(); }
 void Viewer::resizeEvent(QResizeEvent*) {
     view_->MustBeResized();
     // The window system may apply the new size a little later than Qt reports it.
-    for (const int ms : {0, 60, 250}) QTimer::singleShot(ms, this, [this] { view_->MustBeResized(); view_->Redraw(); });
+    for (const int ms : {0, 60, 250}) QTimer::singleShot(ms, this, [this] { view_->MustBeResized(); redraw(); });
 }
 
 // Finds what is under the mouse. Geometry is drawn on top of the models, so it is also picked before them.
@@ -1091,7 +1102,7 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
         if (const QString text = r && taking ? taking(r->first, r->second) : QString(); !text.isEmpty()) {
             labelAt(context_->MainSelector()->PickedPoint(1), text);
         }
-        view_->Redraw();
+        redraw();
         last_ = p;
         return;
     }
@@ -1121,7 +1132,7 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
             view_->Window()->Size(w, h);
             band_->SetRectangle(pressed_.x(), h - pressed_.y(), p.x(), h - p.y());
             if (context_->IsDisplayed(band_)) context_->Redisplay(band_, false); else context_->Display(band_, 0, -1, false);
-            view_->Redraw();
+            redraw();
         }
     } else {
         detect(p);
@@ -1130,7 +1141,7 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
         else if (simulating_ && !(finished_[0].empty() && finished_[1].empty())) {
             clear(coordinate_);
             if (const auto at = leftAt(p)) labelAt(at->first, lenUnit(at->second));
-            view_->Redraw();
+            redraw();
         } else {
             // Points tell where they are before they are clicked.
             const Element* at = nullptr;
@@ -1150,7 +1161,7 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     if (std::exchange(panning_, false)) { setCursor(Qt::ArrowCursor); return; }
     if (doubled_) { doubled_ = false; return; } // the second release of a double click
     if (e->button() == Qt::RightButton && click) {
-        if (std::exchange(once_, false)) { setTaking(false); view_->Redraw(); return; }
+        if (std::exchange(once_, false)) { setTaking(false); redraw(); return; }
         if (drawing_ || measuring_) { emit drawingFinished(); return; }
         detect(p);
         if (const int id = dimensionAt(p, !context_->HasDetected()); id && std::ranges::find(dimPicked_, id) == dimPicked_.end()) { // the menu is for what was clicked
@@ -1158,7 +1169,7 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
             context_->ClearSelected(false);
             dimPicked_ = {id};
             colourDimensions();
-            view_->Redraw();
+            redraw();
             emit selectionChanged();
         }
         place_.reset();
@@ -1176,7 +1187,7 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         if (click && !r) return; // nothing there; try again
         once_ = false;
         setTaking(false);
-        view_->Redraw();
+        redraw();
         if (r) emit taken(r->first, r->second);
         return;
     }
@@ -1213,7 +1224,7 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
             if (!more) { picked_.clear(); context_->ClearSelected(false); dimPicked_.clear(); }
             if (more && had) std::erase(dimPicked_, id); else dimPicked_.push_back(id);
             colourDimensions();
-            view_->Redraw();
+            redraw();
             emit selectionChanged();
         }
         return;
@@ -1257,7 +1268,7 @@ void Viewer::wheelEvent(QWheelEvent* e) {
     if (!handles_.empty()) drawMarkers(); // they keep their size on the screen
 }
 void Viewer::keyPressEvent(QKeyEvent* e) {
-    if (e->key() == Qt::Key_Escape && taking_) { once_ = false; setTaking(false); view_->Redraw(); }
+    if (e->key() == Qt::Key_Escape && taking_) { once_ = false; setTaking(false); redraw(); }
     else if (e->key() == Qt::Key_Escape && (drawing_ || measuring_)) emit drawingFinished();
     else if (e->key() == Qt::Key_Escape && !selection().empty()) clearSelection();
     else if (e->key() == Qt::Key_Delete && !selection().empty()) emit deletePressed();

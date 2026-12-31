@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [30](#rev-30) | 2026-12-31 | The program no longer hangs when it is closed | No | PR 30 |
 | [29](#rev-29) | 2026-12-31 | Milling with the head tilted | Yes | PR 26 |
 | [28](#rev-28) | 2026-12-31 | Dynamic milling, faster simulation of milling | Yes | PR 25 |
 | [27](#rev-27) | 2026-12-31 | Thread milling, inside and outside | Yes | PR 24 |
@@ -35,6 +36,11 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 30
+2026-12-31 · [PR 30](https://github.com/Dandyyo/NordCam/pull/30)
+
+- **Fixed:** The program could hang with its palettes still open when it was closed, for example after answering **Save** to the question about the changes. The workspace is no longer drawn while the window is hidden or minimized.
 
 ## Rev. 29
 2026-12-31 · [PR 26](https://github.com/Dandyyo/NordCam/pull/26)

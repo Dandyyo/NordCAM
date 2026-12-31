@@ -937,6 +937,10 @@ bool MainWindow::confirmDiscard() {
     const auto a = QMessageBox::question(this, "NordCAM", tr("Save the changes?"), QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     return a == QMessageBox::Discard || (a == QMessageBox::Save && save(false));
 }
+void MainWindow::changeEvent(QEvent* e) {
+    QMainWindow::changeEvent(e);
+    if (e->type() == QEvent::WindowStateChange && !isMinimized()) viewer_->update(); // nothing was drawn while it was minimized
+}
 void MainWindow::closeEvent(QCloseEvent* e) { if (!confirmDiscard()) e->ignore(); }
 
 // ---- Files --------------------------------------------------------------------

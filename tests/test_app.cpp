@@ -3400,6 +3400,40 @@ private slots:
         lib->close();
     }
 
+    // The palettes close after the main window. Drawing in a window that is not on the screen can hang for ever.
+    void nothingIsDrawnWhileHidden() {
+        draw({line(0, 0, 0, 40), line(0, 40, -30, 40)});
+        w->camPalette()->open();
+        w->simPalette()->open();
+        QTest::qWait(400); // the drawings after a resize
+        const auto stayAway = [&] {
+            const int before = w->viewer()->drawings();
+            w->simPalette()->close();
+            w->camPalette()->close();
+            w->viewer()->fitAll();
+            w->viewer()->setPreview({});
+            doc.edit("hidden", [](State& s) { s.setup.stockDiameter += 1; });
+            w->resize(w->width() - 20, w->height());
+            QTest::qWait(400);
+            return w->viewer()->drawings() - before;
+        };
+        w->hide();
+        QCOMPARE(stayAway(), 0);
+        int before = w->viewer()->drawings();
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        QTRY_VERIFY(w->viewer()->drawings() > before);
+        w->simPalette()->open();
+        w->camPalette()->open();
+        QTest::qWait(400);
+        w->showMinimized();
+        QCOMPARE(stayAway(), 0);
+        before = w->viewer()->drawings();
+        w->showNormal();
+        QTRY_VERIFY(w->viewer()->drawings() > before);
+        w->resize(1440, 900);
+        QTest::qWait(300);
+    }
     // Everything the mouse can be over has a name, and the balloons have something to say about it.
     void everythingHasAName() {
         QStringList bad;
