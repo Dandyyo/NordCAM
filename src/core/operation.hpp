@@ -120,7 +120,12 @@ struct Milling {
     BorderAt border{BorderAt::Inside};
     double steep{45};           // degrees from level
     double slopeFrom{0}, slopeTo{90}; // only the surfaces that lean this much
-    bool ownAim{false};         // the plane and the angle are chosen, otherwise they come from the faces that are picked
+    // Locked to a plane: the tool comes straight at it, whatever is picked. Otherwise the direction comes from what is picked.
+    // With a name it is a coordinate system, and follows it. On the side of the part, a drawn plane can be milled from both sides.
+    bool ownAim{false};
+    MillPlane aimPlane{MillPlane::Front};
+    double aimAngle{0}, aimTilt{45};
+    std::string aimName;
     bool onlyLeft{false};       // only where the stock stands more than `leftOver` over the finished surface
     double leftOver{0.1};
     // Clearing down to a model goes up again in steps of this height after each deep cut, on what leans; 0 = not.

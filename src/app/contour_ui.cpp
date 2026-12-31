@@ -87,7 +87,7 @@ private:
 };
 } // namespace
 
-Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const CoolantRows& coolantRows) {
+Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const MillAt& at, const CoolantRows& coolantRows) {
     auto* w = new QWidget;
     auto* outer = new QVBoxLayout(w);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -103,7 +103,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     auto* both = new QHBoxLayout(first);
     auto* f = new QFormLayout;
     both->addLayout(f);
-    const HeadRows head = headRows(w, f, op, tools, machine);
+    const HeadRows head = headRows(w, f, op, tools, machine, at);
     auto* side = choice({Text::tr("Outside, or right of an open line"), Text::tr("On the line"), Text::tr("Inside, or left of an open line")}, op.onLine ? 1 : op.within ? 2 : 0, "millSide");
     auto* way = choice({Text::tr("Climb milling"), Text::tr("Conventional milling")}, m.climb ? 0 : 1, "climb");
     auto* height = choice({Text::tr("On the surface"), Text::tr("At the bottom of the cut"), Text::tr("Somewhere else"), Text::tr("Automatic")}, static_cast<int>(m.height), "height");

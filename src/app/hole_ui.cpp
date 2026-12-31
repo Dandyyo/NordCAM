@@ -179,6 +179,12 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
     }
     return out;
 }
+QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<MillLock>& lock) {
+    if (!lock) return {};
+    for (HoleGroup& g : groups) std::erase_if(g.holes, [&](const Hole& h) { return !liesIn(*lock, {{}, g.plane, h.angle, 0, {}, g.tilt}); });
+    std::erase_if(groups, [](const HoleGroup& g) { return g.holes.empty(); });
+    return groups.empty() ? Text::tr("None of these holes can be made from the coordinate plane that the process is locked to.") : QString();
+}
 QString holeGroupName(const HoleGroup& g) {
     QString t = QStringLiteral("%1 × ").arg(g.holes.size()) + (g.diameter > 0 ? "⌀" + len(g.diameter) : Text::tr("point"));
     if (g.depth > 0) t += ", " + Text::tr("depth %1").arg(len(g.depth));
@@ -227,7 +233,7 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         const auto k = static_cast<std::size_t>(r);
         if (text.isEmpty() && k < holes->size() && c == 0) holes->erase(holes->begin() + r); // no X: no hole
         else if (ok) {
-            if (k >= holes->size()) holes->push_back({});
+            if (k >= holes->size()) holes->push_back({0, 0, use.angle()});
             Hole& h = (*holes)[std::min(k, holes->size() - 1)];
             (c == 0 ? h.x : c == 1 ? h.y : h.angle) = c == 2 ? v : typedLength(v);
         }
@@ -250,9 +256,10 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         use.chosen(g);
     };
     const auto pick = [=](bool add) {
-        const auto r = at.pick(use.side());
+        auto r = at.pick(use.side());
         found->hide();
         if (!r) { hint->setText(r.error()); return; }
+        if (const QString e = keepLocked(*r, use.lock()); !e.isEmpty()) { hint->setText(e); return; }
         *groups = *r;
         // With several kinds of holes, the one that the tool fits is the likely one.
         const auto best = std::ranges::min_element(*groups, {}, use.misfit) - groups->begin();
@@ -302,7 +309,9 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     work->setCurrentIndex(static_cast<int>(m.work));
     auto* comment = new QLineEdit(QString::fromStdString(op.comment));
     f->addRow(Text::tr("Tool"), tool);
-    if (machine.turns()) { f->addRow(Text::tr("Spindle"), side); f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else { tilt->setParent(w); tilt->hide(); side->setParent(w); side->hide(); plane->setParent(w); plane->hide(); }
+    if (machine.turns()) f->addRow(Text::tr("Spindle"), side);
+    const AimRows aim = aimRows(w, f, op, machine, at, side);
+    if (machine.turns()) { f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else { tilt->setParent(w); tilt->hide(); side->setParent(w); side->hide(); plane->setParent(w); plane->hide(); }
     f->addRow(Text::tr("Work"), work);
     f->addRow(Text::tr("Comment"), comment);
     auto* top = named(takes(number(m.top, -5000, 5000), Takes::Z), "top");
@@ -329,6 +338,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     f->addRow(Text::tr("Wait at the bottom"), dwell);
     f->addRow(Text::tr("Clearance"), clear);
 
+    const auto aimNow = [=] { Operation n = op; aim.read(n); return n; };
     const auto tooling = [=] { const Tool t = toolNow(); return !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer); };
     auto look = std::make_shared<std::function<void()>>();
     const auto hinted = std::make_shared<QLabel*>(nullptr);
@@ -345,7 +355,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
             if (g.diameter > 0 && spiral) hole->setValue(g.diameter);
             (*look)();
             if (const double d = toolNow().largest(); g.diameter > 0 && !cone && !spiral && std::abs(d - g.diameter) > 0.01) (*hinted)->setText(Text::tr("The hole is ⌀%1 in the model, and the tool is ⌀%2.").arg(len(g.diameter), len(d)));
-        }});
+        }, aimNow});
     *hinted = places.hint;
 
     const auto tapping = [=] { return work->currentIndex() == static_cast<int>(HoleWork::Tap); };
@@ -360,7 +370,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         f->setRowVisible(top, !around);
         f->setRowVisible(outside, around);
         static_cast<QLabel*>(f->labelForField(top))->setText(plane->currentIndex() == 2 ? Text::tr("Surface, along the tool") : Text::tr("Surface, Z"));
-        if (machine.turns()) f->setRowVisible(tilt, plane->currentIndex() == 2);
+        if (machine.turns()) { const bool free = !aimNow().mill.ownAim; f->setRowVisible(plane, free); f->setRowVisible(tilt, free && plane->currentIndex() == 2); }
         for (QWidget* x : std::initializer_list<QWidget*>{hole, turn, climb}) f->setRowVisible(x, spiral);
         f->setRowVisible(peck, k == HoleWork::ChipBreak || k == HoleWork::Peck);
         f->setRowVisible(dwell, !spiral && k != HoleWork::Tap);
@@ -377,6 +387,17 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     for (auto* b : {work, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, *look);
     QObject::connect(plane, &QComboBox::activated, w, [=](int i) { if (i == 1 && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); });
     QObject::connect(plane, &QComboBox::currentIndexChanged, w, *look);
+    const auto locked = [=, look = look.get()] {
+        const Milling a = aimNow().mill;
+        if (a.ownAim) {
+            tilt->setValue(a.aimTilt);
+            plane->setCurrentIndex(static_cast<int>(a.aimPlane));
+            if (a.aimPlane == MillPlane::Around && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex())));
+        }
+        (*look)();
+    };
+    QObject::connect(aim.plane, &QComboBox::currentIndexChanged, w, locked);
+    for (auto* b : {aim.tilt, aim.angle}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, locked);
     QObject::connect(tool, &QComboBox::activated, w, [=, last = tool->currentIndex()](int i) mutable {
         if (std::exchange(last, i) == i) return;
         Operation n = op;
@@ -413,8 +434,9 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         rotation.read(n);
         data.read(n);
         Milling& o = n.mill;
-        o.plane = static_cast<MillPlane>(plane->currentIndex());
-        o.tilt = tilt->value();
+        aim.read(n);
+        o.plane = o.ownAim ? o.aimPlane : static_cast<MillPlane>(plane->currentIndex());
+        o.tilt = o.ownAim ? o.aimTilt : tilt->value();
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.work = static_cast<HoleWork>(work->currentIndex());
         o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0; o.holes = places.read();

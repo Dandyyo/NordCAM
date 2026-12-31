@@ -16,13 +16,33 @@ NordCAM mills with the milling spindle of the Integrex, and on 3-axis milling ma
 | [3D (mill)](#milling-on-a-model-in-3d) | Finishes the surfaces of a model, or only some of its faces |
 | [Thread (mill)](#threads) | Threads in holes and around bosses |
 
-They work in three directions: **in the front (B0)**, **from the side (B90)** and **[tilted](#tilted-planes)** between them.
+They work in three directions: **in the front (B0)**, **from the side (B90)** and **[tilted](#tilted-planes)** between them. The tool comes straight at what you select, unless you [lock the process to a coordinate plane](#locking-to-a-coordinate-plane).
 
 **Rotation** repeats the work at several angles of the C axis. Give the first place, the number of places in all, and the degrees between them, or spread them evenly over a full turn.
 
 **When the stock stands higher than the surface**, for example because the front is not faced yet, NordCAM starts the work up at the stock and tells you. The extra height is shared into the cuts, and the depth is still from the surface. A higher wall beside the cut does not count.
 
 **Suggested speeds and feeds are estimates.** Use the numbers from the tool manufacturer when you have them.
+
+## Locking to a coordinate plane
+
+![The flat on a flange, milled from the front with the process locked to the plane of the front](images/plane-lock.png)
+
+All six milling processes have **Coordinate plane** right below **Spindle**. It decides where the tool comes from:
+
+| Choice | The tool comes |
+|---|---|
+| **Automatic, from the selection** | Straight at the geometry, or at the faces that you select |
+| A coordinate system by name, such as **Main XY** | Along the depth axis of that coordinate system. B and C are shown behind the name. |
+| **Own angle on the side (B90)** | From the side, at the angle of the C axis that you type |
+| **Own angle, tilted** | With the head tilted, at the B and C that you type |
+
+- **To mill a flat on the side of a flange from the front**, choose **Main XY** in **Rough (mill)** or **Dynamic (mill)**, click the flat and press **Do It**. Faces that stand on the plane are milled directly on the model, with the side of the tool, and NordCAM tells you. In **Contour (mill)**, the line at the foot of the flat is followed instead.
+- The lock follows the coordinate system. When you turn it or give it another name, the operations that are locked to it follow.
+- **Several processes at once**: select them in the process list, right-click, and choose **Lock to coordinate plane**.
+- Geometry that does not lie in the plane is refused, and the message says why. Nothing is turned or projected without you knowing.
+- **From the selection** in **Holes (mill)** and **Thread (mill)** takes only the holes that go along the plane.
+- The C axis can still turn in the cut when the plane is the front or the side. A pocket that follows the cylinder can be locked to the side.
 
 ## Holes
 
@@ -97,7 +117,7 @@ Choose **Area: Directly on the model** in **Rough (mill)** or **Dynamic (mill)**
 - **Boxed in**: select closed geometry, or edges on the model, together with the model. The tool stays inside, with its centre on the shape, or goes past it by its radius.
 - **Heights**: all of them, or between two that you type.
 - **Rest milling** needs no setting. Only what still stands of the stock is cut, so put a smaller tool after a larger one and use the same choices. **More than** sets how much has to be left before it is worth cutting.
-- **Where the tool comes from**: automatic, the front, the side, or a tilt that you choose. A flat on the side of a flange can be milled from the front this way, with the side of the tool.
+- **Coordinate plane**: automatic looks for the direction that sees the most, and you can [lock it to a plane](#locking-to-a-coordinate-plane). A flat on the side of a flange can be milled from the front this way, with the side of the tool.
 - The stock is what the operations before this one have left. Press **Redo** when you have changed them.
 
 The C axis has to be locked. The holder is checked against the stock in the simulation, but not against the finished part.
@@ -120,7 +140,7 @@ The tool rests on the whole model at every place, also when only some faces are 
 - **Only a part of the surfaces**: between two heights, or between two slopes, such as 0 to 5° for the level places.
 - **A border around the work**: select closed geometry, or edges on the model, together with the model or its faces. The tool stays inside it, with its centre on it, or goes past it by its radius. A shape inside another is left out.
 - **Only where stock is left** mills the places where the stock stands higher than a limit over the surface. NordCAM takes the stock as it stands after the operations before this one, so a small tool goes only where a larger one could not.
-- **Where the tool comes from**: automatic looks for the direction that sees the most of the chosen faces, in the front or at an angle from the side. You can also choose the front, the side or a tilt yourself. A border decides the direction.
+- **Coordinate plane**: automatic looks for the direction that sees the most of the chosen faces, in the front or at an angle from the side. You can also [lock it to a plane](#locking-to-a-coordinate-plane). With automatic, a border decides the direction.
 - **Entry and exit** are arcs that touch the surface.
 
 Cuts that only go through air are left out. NordCAM warns when the stock stands more than half the radius of the tool over the surface.

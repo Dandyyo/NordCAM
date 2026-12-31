@@ -240,7 +240,7 @@ Velg **Område: Direkte på modellen** i **Grov (fres)** eller **Dynamisk (fres)
 - **Boks inn:** marker lukket geometri, eller kanter på modellen, sammen med modellen. Fresen holder seg innenfor, går med senter på formen, eller går forbi den med radien sin.
 - **Høyder:** alle, eller mellom to som du skriver.
 - **Restfresing** trenger ingen innstilling. Bare det som fortsatt står igjen, blir frest, så legg en mindre fres etter en større og bruk de samme valgene. **Mer enn** bestemmer hvor mye som må stå igjen før det er verdt å frese.
-- **Hvor fresen kommer fra:** automatisk, fronten, siden, eller en vipping du velger. En flate på siden av en flens kan freses fra fronten på denne måten, med siden av fresen.
+- **Koordinatplan:** automatisk finner retningen som ser mest, og du kan [låse den til et plan](#låse-til-et-koordinatplan). En flate på siden av en flens kan freses fra fronten på denne måten, med siden av fresen.
 - Emnet er det som står igjen etter operasjonene foran. Trykk **Redo** når du har endret dem.
 
 C-aksen må være låst. Holderen sjekkes mot emnet i simuleringen, men ikke mot den ferdige delen.
@@ -261,7 +261,7 @@ Fresen hviler på hele modellen overalt, også når bare noen flater er valgt. D
 - **Bare en del av flatene:** mellom to høyder, eller mellom to hellinger, for eksempel 0 til 5° for det som er vannrett.
 - **Ramme rundt arbeidet:** velg lukket geometri, eller kanter på modellen, sammen med modellen eller flatene. Fresen holder seg innenfor, går med senter på formen, eller går forbi den med radien sin. En form inne i en annen blir ikke frest.
 - **Bare der det står igjen emne** freser stedene der emnet står høyere over flaten enn grensen du skriver. Emnet er slik det står etter operasjonene før denne, så en liten fres går bare der en større ikke kom til.
-- **Hvor fresen kommer fra:** automatisk finner retningen som ser mest av de valgte flatene, i fronten eller fra siden i en vinkel. Du kan også velge fronten, siden eller skråstilt selv. En ramme bestemmer retningen.
+- **Koordinatplan:** automatisk finner retningen som ser mest av de valgte flatene, i fronten eller fra siden i en vinkel. Du kan også [låse den til et plan](#låse-til-et-koordinatplan). Med automatisk bestemmer en ramme retningen.
 - **Inngang og utgang** er buer som tangerer flaten.
 
 Kutt som bare går i luft, blir ikke med. Programmet varsler når emnet står mer enn halve radien til fresen over flaten.
@@ -301,6 +301,23 @@ I **Kontur (fres)**, **Grovfres** og **Dynamisk (fres)** velger du under **Rotas
 - **Rotasjon** gjentar arbeidet på flere vinkler, som ellers. C-aksen kan ikke dreie i kuttet med vippet hode.
 
 Ingenting av dette er prøvd på maskinen. G12.1 er et tilleggsvalg i styringen. Har maskinen det ikke, kan posten skrive korte linjer i stedet, se [C-aksen dreier i kuttet](postprosessor.md#c-aksen-dreier-i-kuttet).
+
+### Låse til et koordinatplan
+
+Alle de seks freseprosessene har **Koordinatplan** rett under **Spindel**. Det bestemmer hvor verktøyet kommer fra:
+
+- **Automatisk, fra det markerte:** rett på geometrien eller flatene du markerer.
+- **Et koordinatsystem ved navn**, for eksempel **Main XY**: langs dybdeaksen i det koordinatsystemet. B og C står bak navnet.
+- **Egen vinkel på siden (B90):** fra siden, i vinkelen på C-aksen som du skriver inn.
+- **Egen vinkel, vippet:** med hodet vippet, i B og C som du skriver inn.
+
+**En flate på siden av en flens fra fronten:** velg **Main XY** i **Grov (fres)** eller **Dynamisk (fres)**, klikk flaten og trykk **Do It**. Flater som står på planet, freses direkte på modellen med siden av fresen, og programmet sier fra om det. **Kontur (fres)** følger linjen ved foten av flaten i stedet.
+
+- Låsen følger koordinatsystemet. Dreier du det eller gir det et nytt navn, følger operasjonene som er låst til det, med.
+- **Flere prosesser på en gang:** marker dem i prosesslisten, høyreklikk og velg **Lås til koordinatplan**.
+- Geometri som ikke ligger i planet, blir avvist, og meldingen sier hvorfor. Ingenting dreies eller flyttes uten at du får vite det.
+- **Fra det markerte** i **Hull (fres)** og **Gjenge (fres)** tar bare hullene som går langs planet.
+- C-aksen kan fortsatt dreie i kuttet når planet er fronten eller siden.
 
 ### Skrått plan med B-aksen
 
