@@ -24,7 +24,7 @@ Tool tool(ToolKind kind, double d, MillForm form = MillForm::End) {
     t.fitHolder();
     return t;
 }
-// A bar that is turned, and gets a bowl in the front: opened in thin layers, then with stepped levels, and milled over with a ball nose.
+// A bar that is turned, and gets a bowl in the front: opened in thin layers, then roughed on the model, and milled over with a ball nose.
 Job job() {
     Job j;
     j.machine = integrexMachine();
@@ -47,7 +47,7 @@ Job job() {
     area.mill.shapes = {Profile{Segment{{12, 0}, {-12, 0}, middle, true}, Segment{{-12, 0}, {12, 0}, middle, true}}};
     Operation thin = area, levels = area;
     thin.process = Process::MillDynamic; thin.depth = thin.depthOfCut = 5; thin.mill.sideStep = 1;
-    levels.process = Process::MillRough; levels.depthOfCut = 1; levels.mill.sideStep = 5;
+    levels.process = Process::MillRough; levels.depthOfCut = 4; levels.mill.sideStep = 5;
     Operation bowl = area;
     bowl.process = Process::Mill3D;
     bowl.toolId = 2;
@@ -58,6 +58,13 @@ Job job() {
     const auto body = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -60}, gp_Dir(0, 0, 1)), 25, 60).Shape(), BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 8), 20).Shape()).Shape();
     const auto mesh = std::make_shared<const ModelMesh>(*cad::triangles(body, {}, 0.02));
     bowl.mill.faceCount = mesh->faceCount;
+    levels.model = 7;
+    levels.mill.area = RoughArea::Model;
+    levels.mill.shapes.clear();
+    levels.mill.height = MillTop::Auto;
+    levels.mill.faceCount = mesh->faceCount;
+    levels.mill.stepUp = 0;
+    levels.finishStock = levels.mill.floorStock = 0.2;
     j.models.push_back({7, Side::Main, mesh});
     j.operations = {turn, thin, levels, bowl};
     return j;

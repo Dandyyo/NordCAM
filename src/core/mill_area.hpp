@@ -26,6 +26,13 @@ inline std::vector<Polyline> joined(std::vector<Polyline> in) {
     }
     return in;
 }
+inline Region opened(const Region& r, double by) { return by > 1e-6 ? grown(grown(r, -by), by) : r; } // without what is thinner than twice this
+// What is worth cutting of what stands: neither thin strips nor specks, which come from how fine the stock is known.
+inline Region thickerThan(double least, const Region& r) {
+    Region out = simplified(opened(r, least / 2), 0.003);
+    std::erase_if(out, [&](const Polyline& l) { return std::abs(area({l})) < 4 * least * least; });
+    return out;
+}
 // The area just outside an open side, where the tool may go.
 inline Region outward(const std::vector<Polyline>& sides, double d) {
     Region parts;
@@ -105,12 +112,17 @@ struct Planner {
     std::vector<Step> steps{};
     std::optional<Point> at{};
     bool smallLeads{false};           // an entry or exit was made smaller, or left out
+    std::optional<Region> known{};    // on a model: everywhere the centre can be, also outside the stock
+    bool ready{false};
 
     static constexpr double kBehind = 0.02; // the walls themselves decide where they are
     struct Room { std::vector<Polyline> walls; Region allowed; bool air; Region behind{}; };
     [[nodiscard]] Room room(double radius) const {
         Room out{{}, part, false};
+        const auto tidied = [](std::vector<Polyline> l) { std::erase_if(l, [](const Polyline& p) { return lengthOf(p) < 0.1; }); return joined(std::move(l)); };
         std::vector<Polyline> sides = loops(part), open;
+        // The open sides that are given can be drawn either way. Along the area they have what is to be cleared on the left.
+        const std::vector<Polyline> given = whole || openSides.empty() ? std::vector<Polyline>{} : tidied(clipped(sides, strip(openSides, 0.03)));
         if (whole) open = sides, sides.clear();
         else {
             const auto split = [&](const Region& by, bool openInside) {
@@ -121,8 +133,7 @@ struct Planner {
             if (op.mill.openEdges || op.mill.area == RoughArea::Outside) split(grown(stock, -0.1), false);
             if (!openSides.empty()) split(strip(openSides, 0.03), true);
         }
-        std::erase_if(open, [](const Polyline& p) { return lengthOf(p) < 0.1; });
-        open = joined(std::move(open));
+        open = tidied(std::move(open));
         out.walls = joined(std::move(sides));
         out.air = !open.empty();
         // The stock may go on a little past an open side, and the tool has to stand clear of it.
@@ -139,7 +150,7 @@ struct Planner {
         }
         if (out.air) out.allowed = intersect(unite(part, outward(open, far_)), grown(stock, radius + margin));
         // Out there it must not come at a wall from behind. Only what stands on past a side that is marked as open may be cut.
-        if (out.air && !whole) out.behind = grown(subtract(subtract(stock, part), outward(openSides, far_ + radius + 1)), -kBehind);
+        if (out.air && !whole) out.behind = grown(subtract(subtract(stock, part), outward(given, far_ + radius + 1)), -kBehind);
         return out;
     }
     [[nodiscard]] Region centresFor(const Room& k, double d) const {
@@ -280,7 +291,7 @@ struct Planner {
         struct Node { Region piece; std::vector<std::size_t> inner; };
         std::vector<std::vector<Node>> level;
         for (int k = 0; k < 5000; ++k) {
-            const Region now = whole ? grown(part, flat - stepover * (k + 1)) : centresFor({walls, allowed, air, behind}, r + op.finishStock + stepover * k);
+            const Region now = whole ? grown(part, flat - stepover * (k + 1)) : known ? (k ? subtract(centres, strip(walls, stepover * k)) : centres) : centresFor({walls, allowed, air, behind}, r + op.finishStock + stepover * k);
             std::vector<Node> nodes;
             for (Region& c : components(now)) if (area(c) > 1e-4) nodes.push_back({std::move(c), {}});
             if (nodes.empty() && k == 0 && whole) nodes.push_back({part, {}}); // narrower than the tool
@@ -292,7 +303,7 @@ struct Planner {
             const Node& n = level[k][i];
             // What is left lies outside the ring on the way out, and inside it on the way in.
             const bool turned = forward() == (inwards && (k > 0 || whole));
-            const auto cut = [&] { for (Polyline& p : around(n.piece, turned, stepover * k)) if (k) go(std::move(p), false); else goWall(std::move(p), turned); };
+            const auto cut = [&] { for (Polyline& p : around(n.piece, turned, stepover * static_cast<double>(k))) if (k) go(std::move(p), false); else goWall(std::move(p), turned); };
             if (inwards) cut();
             std::vector<std::size_t> todo = n.inner;
             while (!todo.empty()) { // the nearest one first
@@ -346,6 +357,28 @@ struct Planner {
         if (!walls.empty()) for (Polyline& p : around(centres, !forward())) goWall(std::move(p), !forward());
         tidy(centres);
     }
+    // On a model it is known where the centre can be, what stands there, and what of it that is to be cut.
+    void prepare(Region everywhere, Region stands, Region todo) {
+        margin = std::max(0.2, op.mill.overlap);
+        allowed = grown(stock, r + margin);
+        centres = intersect(everywhere, allowed);
+        known = std::move(everywhere);
+        const std::vector<Polyline> edges = loops(centres);
+        const Region well = grown(allowed, -0.02);
+        air = !clipped(edges, well, false).empty();
+        walls = joined(clipped(edges, well));
+        reachable = grown(centres, 0.01);
+        solid = dirty = std::move(stands);
+        part = todo;
+        rest = std::move(todo);
+        ready = true;
+    }
+    // Only what is left of the stock at this height, where it is thicker than this and the tool reaches it.
+    void only(const Region& stands, double least) {
+        const Region here = intersect(rest ? *rest : intersect(part, stock), stands);
+        rest = thickerThan(least, intersect(here, grown(centres, r)));
+        solid = dirty = intersect(stock, stands);
+    }
     void prepare() {
         margin = std::max(0.2, op.mill.overlap);
         Room k = room(r);
@@ -367,9 +400,10 @@ struct Planner {
         reachable = grown(centres, 0.01);
         solid = dirty = stock;
         if (rest) solid = dirty = unite(subtract(stock, part), unite(*rest, op.finishStock > 0 && !walls.empty() ? intersect(strip(walls, op.finishStock), part) : Region{}));
+        ready = true;
     }
     void plan() {
-        prepare();
+        if (!ready) prepare();
         if (centres.empty() || (rest && rest->empty())) return;
         using enum RoughWay;
         const RoughWay w = op.mill.way;
@@ -389,7 +423,8 @@ struct Layer {
     Profile in, out;                 // arcs that touch the cut
     std::vector<std::pair<Profile, double>> cuts; // each with a part of the feed
 };
-struct Layers { std::vector<Layer> list; double most{0}, limit{0}; bool left{false}; }; // the largest angle in the cut, and whether narrow places are left
+// The largest angle in the cut, whether narrow places are left, and where the centre can be afterwards without cutting.
+struct Layers { std::vector<Layer> list; double most{0}, limit{0}; bool left{false}; Region reached{}; };
 Layers dynamicLayers(Planner& p);
 
 } // namespace nc::clearing

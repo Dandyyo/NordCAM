@@ -455,16 +455,24 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
         };
         Point3 at = s.moves.front().to;
         std::vector<Point3> cutting; // moves with feed that follow each other are cut in one go
+        bool low = path.rolled > 0; // the shank or the holder comes down to where something stands
         const auto flush = [&] {
             const Telling all((std::exchange(told, n) - from) / moves, (n - from) / moves);
-            const double cut = holderHit || behind.empty() ? 1 : 0.6, each = behind.empty() ? 0 : (1 - cut) / static_cast<double>(behind.size()); // of the time
+            const double cut = !low || holderHit || behind.empty() ? 1 : 0.6, each = behind.empty() ? 0 : (1 - cut) / static_cast<double>(behind.size()); // of the time
             if (cutting.size() > 1) { const Telling part(0, cut); eachPiece(path, op.mill, s.angle, cutting, [&](const Frame& f, const std::vector<Point3>& way) { work.cut(cutter, f, way, 1); }); }
-            if (cutting.size() > 1 && !holderHit) for (std::size_t i = 0; i < behind.size(); ++i) {
+            if (cutting.size() > 1 && low && !holderHit) for (std::size_t i = 0; i < behind.size(); ++i) {
                 const Telling part(cut + each * static_cast<double>(i), cut + each * static_cast<double>(i + 1));
                 if (touched(behind[i], cutting)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
             }
             cutting.clear();
         };
+        // They do not have to be followed when nothing stands that high.
+        for (const Polyline& p : low ? std::vector<Polyline>{} : behind) {
+            double z = 1e18;
+            for (const Point q : p) z = std::min(z, q.z);
+            const double least = z + std::ranges::min_element(s.moves, {}, [](const MillMove& k) { return k.to.z; })->to.z;
+            low = low || touched({{0, 0}, {0, 1e4}, {1e4, 1e4}, {1e4, 0}}, {{0, 0, least}, {0.01, 0, least}});
+        }
         for (const MillMove& m : s.moves) {
             const double first = std::clamp(from - n, 0.0, 1.0), last = std::clamp(to - n, 0.0, 1.0);
             n += 1;
@@ -489,7 +497,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
                 line.insert(line.begin(), start);
                 const Telling quiet(Teller{}); // it is only a moment
                 if (!rapidHit && touched(cutter, line)) { rapidHit = true; out.problems.emplace_back(op.process == Process::MillThread && !op.mill.threadOutside ? "Rapid move through the stock. The hole for the thread is missing, or it is too small or too short." : "Rapid move through the stock."); }
-                if (!holderHit) for (const Polyline& p : behind) if (touched(p, line)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
+                if (low && !holderHit) for (const Polyline& p : behind) if (touched(p, line)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
                 continue;
             }
             // Only the edges cut, so what is under the middle of the tool has to be gone already.

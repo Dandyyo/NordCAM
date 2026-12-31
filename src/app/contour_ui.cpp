@@ -232,7 +232,8 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     for (auto* b : {side, height}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
     for (auto* b : {spiral, ramp, comp}) QObject::connect(b, &QCheckBox::toggled, w, look);
     QObject::connect(depths, &QLineEdit::editingFinished, w, look);
-    QObject::connect(head.tool, &QComboBox::activated, w, [=] {
+    QObject::connect(head.tool, &QComboBox::activated, w, [=, last = head.tool->currentIndex()](int i) mutable {
+        if (std::exchange(last, i) == i) return;
         Operation n = read();
         fitMillTool(n, head.toolNow(), machine, material);
         depth->setValue(n.depth);

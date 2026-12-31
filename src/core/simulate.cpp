@@ -462,7 +462,8 @@ private:
     static Progress::Effort guess(const Operation& op) {
         if (op.off || !usesTool(op.process)) return {1e-3, 0};
         if (op.process == Process::Mill3D) return {3, 5};
-        if (op.process == Process::MillDynamic) return {1, 2};
+        if (onModel(op)) return op.process == Process::MillDynamic ? Progress::Effort{6, 2} : Progress::Effort{10, 2};
+        if (op.process == Process::MillDynamic) return {1, 1.5};
         if (op.process == Process::MillRough) return {0.2, 0.8};
         return mills(op.process) ? Progress::Effort{0.05, 0.3} : Progress::Effort{0.02, 0.05};
     }

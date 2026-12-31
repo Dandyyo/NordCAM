@@ -86,6 +86,42 @@ std::array<LeadRow, 2> leadRows(QBoxLayout* to, const Operation& op, const QStri
     }
     return out;
 }
+AimBox aimBox(const Operation& op, const Machine& machine) {
+    const Milling& m = op.mill;
+    AimBox out{};
+    out.box = new QGroupBox(Text::tr("Where the tool comes from"));
+    auto* f = new QFormLayout(out.box);
+    auto* plane = out.plane = named(new QComboBox, "plane");
+    plane->addItems({Text::tr("Automatic, from the selection"), Text::tr("The front (B0)"), Text::tr("The side (B90)"), Text::tr("Tilted")});
+    plane->setCurrentIndex(m.ownAim ? 1 + static_cast<int>(m.plane) : 0);
+    auto* tilt = out.tilt = named(takes(number(m.tilt, 0.001, 89.999, kDeg), Takes::Angle), "tilt");
+    auto* angle = out.angle = named(takes(number(m.shapeAngle, -360, 360, kDeg, 4), Takes::Angle), "aimAngle");
+    plane->setToolTip(Text::tr("Automatic looks at the selected faces from where most of them can be seen. The whole model is milled from the front. A shape around the work always decides it."));
+    tilt->setToolTip(Text::tr("How far the head leans from the front towards the side. On the second spindle the program has 180° minus this."));
+    f->addRow(Text::tr("Direction"), plane);
+    f->addRow(Text::tr("Tilt from the front (B)"), tilt);
+    f->addRow(Text::tr("Angle (C)"), angle);
+    out.read = [=, turns = machine.turns()](Operation& n) {
+        Milling& o = n.mill;
+        o.ownAim = turns && plane->currentIndex() > 0;
+        if (o.ownAim) { o.plane = static_cast<MillPlane>(plane->currentIndex() - 1); o.tilt = tilt->value(); o.shapeAngle = o.plane == MillPlane::Front ? 0 : angle->value(); }
+    };
+    out.show = [=] { f->setRowVisible(tilt, plane->currentIndex() == 3); f->setRowVisible(angle, plane->currentIndex() >= 2); };
+    return out;
+}
+QComboBox* borderChoice(const Milling& m) {
+    auto* border = named(new QComboBox, "border");
+    border->addItems({Text::tr("Inside the shape"), Text::tr("With the centre on the shape"), Text::tr("Past the shape by its radius")});
+    border->setCurrentIndex(static_cast<int>(m.border));
+    border->setToolTip(Text::tr("Select closed geometry, or edges on the model, together with the model or its faces. The tool then stays there, and a shape inside another is left out."));
+    return border;
+}
+QCheckBox* leftChoice(const Milling& m) {
+    auto* rest = named(new QCheckBox(Text::tr("Only where stock is left")), "onlyLeft");
+    rest->setChecked(m.onlyLeft);
+    rest->setToolTip(Text::tr("The stock is as it stands after the operations before this one, so corners and steps that a larger tool left are found."));
+    return rest;
+}
 QDoubleSpinBox* aboveRow(QFormLayout* f, const Milling& m) {
     auto* above = named(number(m.above, 0, 1000), "startAbove");
     above->setToolTip(Text::tr("0 starts the first cut at the surface. Use more when the workpiece stands higher than the surface, or when the tool is to be on its way down before it meets the material. The depth is still from the surface."));
@@ -253,5 +289,6 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     out.read = [=](Operation& n) { n.rpm = rpm->value(); n.mill.feed = feed->value(); n.mill.plungeFeed = down->value(); n.coolants = coolants(); };
     out.follow = follow;
     out.suggest = suggested;
+    follow(); // the cutting speed and the feed for each tooth are not kept in the operation
     return out;
 }

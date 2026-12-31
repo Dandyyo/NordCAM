@@ -428,20 +428,23 @@ void Solid::cut(const Polyline& half, const Frame& f, const std::vector<Point3>&
     stampAll(changed[0]);
 }
 double Solid::touched(const Polyline& half, const Frame& f, const std::vector<Point3>& path) const {
-    double most = 0;
-    if (empty()) return most;
+    if (empty()) return 0;
     const std::vector<Piece> pieces = sweep(half, f, path, 0.08);
-    for (std::size_t i = 0; i < pieces.size(); ++i) {
-        const Piece& p = pieces[i];
-        if (i % 64 == 0) tell(static_cast<double>(i) / static_cast<double>(pieces.size()));
-        for (int axis = 0; axis < 3; ++axis) eachRay(axis, p.box, [&](int b, int c) {
+    constexpr std::size_t kTogether = 64;
+    std::vector<double> most((pieces.size() + kTogether - 1) / kTogether, 0);
+    const auto look = [&](int k) {
+        double& deepest = most[idx(k)];
+        for (std::size_t i = idx(k) * kTogether; i < std::min(pieces.size(), (idx(k) + 1) * kTogether); ++i) for (int axis = 0; axis < 3; ++axis) eachRay(axis, pieces[i].box, [&](int b, int c) {
+            const Piece& p = pieces[i];
             const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
             Hit h;
             if (!ray.count || !anyBetween(ray, reach(p.box, axis)) || !p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h)) return;
-            for (const End* e = ray.begin(); e + 1 < ray.end(); e += 2) most = std::max(most, std::min<double>(h.t1, e[1].at) - std::max<double>(h.t0, e[0].at));
+            for (const End* e = ray.begin(); e + 1 < ray.end(); e += 2) deepest = std::max(deepest, std::min<double>(h.t1, e[1].at) - std::max<double>(h.t0, e[0].at));
         });
-    }
-    return most;
+    };
+    if (most.size() < 4) for (std::size_t k = 0; k < most.size(); ++k) look(static_cast<int>(k));
+    else inParallel(static_cast<int>(most.size()), look);
+    return most.empty() ? 0 : *std::ranges::max_element(most);
 }
 Solid Solid::flipped(double length) const {
     if (empty()) return {};

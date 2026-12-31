@@ -1,4 +1,5 @@
 #include "mainwindow.hpp"
+#include "mill_form.hpp"
 #include "cad/triangles.hpp"
 #include "core/offset.hpp"
 #include "core/post.hpp"
@@ -1083,6 +1084,27 @@ template <class T> void fill(Open<T>& o, Sheet<T> sheet, const T& value, int til
 }
 } // namespace
 
+namespace {
+// A number counts as soon as it is typed, also when the cursor is still in the field.
+void settle(const QWidget* form) {
+    auto* b = qobject_cast<QDoubleSpinBox*>(form->window()->focusWidget());
+    if (b && form->isAncestorOf(b) && b->text() != b->prefix() + b->textFromValue(b->value()) + b->suffix()) b->interpretText();
+}
+// Speed and feed that nobody has changed follow the tool when it is changed.
+void followTool(State& s, int tool, const Tool& before, const Machine& machine) {
+    const Tool& now = s.tools[static_cast<std::size_t>(tool)];
+    const auto data = [](const Operation& o) { return std::tuple(o.rpm, o.mill.feed, o.mill.plungeFeed); };
+    const auto suggested = [&](Operation o, const Tool& t) { suggestMillOperation(o, t, machine, s.setup.material); return o; };
+    for (ProcessTile& p : s.processes) if (p.hasTool && p.op.toolId == tool && mills(p.op.process)) {
+        Operation fitted = p.op;
+        fitMillTool(fitted, before, machine, s.setup.material);
+        if (fitted == p.op) fitMillTool(p.op, now, machine, s.setup.material); // nothing in it was changed
+        else if (data(suggested(p.op, before)) == data(p.op)) p.op = suggested(p.op, now);
+    }
+    for (Operation& o : s.operations) if (o.toolId == tool && mills(o.process) && !o.lockData && data(suggested(o, before)) == data(o)) o = suggested(o, now);
+}
+} // namespace
+
 // ---- Keeping everything up to date ----------------------------------------------
 void MainWindow::refresh() {
     if (opened_ != doc_.opened) { // nothing of the part that was here before stays behind
@@ -1323,6 +1345,10 @@ void MainWindow::openProcess(int tile) {
     const ProcessTile p = doc_.state().processes[static_cast<std::size_t>(i)];
     if (!p.hasProcess) return;
     if (doc_.state().tools.empty() && usesTool(p.op.process)) return error(tr("Make a tool first."));
+    if (!p.hasTool && mills(p.op.process)) if (const int t = suitableTool(p.op.process); t >= 0) { // with the speed and the feed of that tool
+        placeTool(doc_.state().tools[static_cast<std::size_t>(t)].tile, tile);
+        return openProcess(tile);
+    }
     fill(process_, operationEditor(p.op, doc_.state().tools, machine_, doc_.state().setup.material, [this](Side side) { return limitsFromSelection(side); },
                                    [this](Side giver) { return transferAt(giver); },
                                    {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
@@ -1336,6 +1362,7 @@ void MainWindow::commitForms() {
     if (committing_) return;
     committing_ = true;
     bool changed = false;           // another machine definition, or changes in it
+    for (const Palette* p : {setup_.palette, tool_.palette, process_.palette, machineForm_.palette}) if (p->isVisible()) settle(p);
     if (setup_.palette->isVisible()) {
         Setup n = setup_.sheet.read();
         n.info = setup_.shown.info = doc_.state().setup.info; // belongs to the job report
@@ -1349,7 +1376,7 @@ void MainWindow::commitForms() {
     if (tool_.palette->isVisible() && toolAt(tool_.tile) >= 0) {
         Tool n = tool_.sheet.read();
         n.tile = tool_.tile;
-        if (!(n == tool_.shown)) { tool_.shown = n; doc_.edit(tr("Tool"), [&](State& s) { s.tools[static_cast<std::size_t>(toolAt(n.tile))] = n; }); }
+        if (!(n == tool_.shown)) { tool_.shown = n; doc_.edit(tr("Tool"), [&](State& s) { const int i = toolAt(n.tile); const Tool before = std::exchange(s.tools[static_cast<std::size_t>(i)], n); followTool(s, i, before, machine_); }); }
     }
     if (process_.palette->isVisible() && processAt(process_.tile) >= 0) {
         const Operation n = process_.sheet.read();
@@ -1634,9 +1661,12 @@ void MainWindow::placeTool(int from, int tile) {
     doc_.edit(tr("Tool in process"), [&](State& s) {
         if (processAt(tile) < 0) { ProcessTile p; p.tile = tile; p.op.clearance = s.setup.clearance; s.processes.push_back(p); std::ranges::sort(s.processes, {}, &ProcessTile::tile); }
         ProcessTile& p = *std::ranges::find(s.processes, tile, &ProcessTile::tile);
+        const bool other = !p.hasTool || p.op.toolId != tool;
         p.op.toolId = tool;
         p.hasTool = true;
-        fitTool(p.op, s.tools[static_cast<std::size_t>(tool)]);
+        const Tool& t = s.tools[static_cast<std::size_t>(tool)];
+        fitTool(p.op, t);
+        if (other && p.hasProcess && mills(p.op.process) && toolFits(p.op.process, t)) fitMillTool(p.op, t, machine_, s.setup.material);
     });
     processes_->select({tile});
 }
@@ -2087,7 +2117,8 @@ void MainWindow::followProcess() {
     const ProcessTile* p = nullptr;
     for (const ProcessTile& t : doc_.state().processes) if (t.hasProcess && (!p || processes_->selection().contains(t.tile))) p = &t;
     const Process k = p ? p->op.process : Process::Code;
-    viewer_->setPickFor(!p ? PickFor::Anything : atPlaces(k) ? PickFor::Holes : followsShape(k) || clearsArea(k) ? PickFor::Outlines : cutsShape(k) || k == Process::Thread || followsModel(k) ? PickFor::Faces : PickFor::Anything);
+    const bool faces = p && (cutsShape(k) || k == Process::Thread || onModel(p->op));
+    viewer_->setPickFor(!p ? PickFor::Anything : atPlaces(k) ? PickFor::Holes : faces ? PickFor::Faces : followsShape(k) || clearsArea(k) ? PickFor::Outlines : PickFor::Anything);
 }
 // The markers show while a process is waiting and one shape or model is selected.
 void MainWindow::updateMarkers() {
@@ -2147,7 +2178,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(c
         refreshArea(s, base);
         return std::vector{base};
     }
-    struct Group { std::vector<MillOutline> shapes; std::vector<int> features; Side side; };
+    struct Group { std::vector<MillOutline> shapes; std::vector<int> features; Side side; const Body* body{nullptr}; };
     std::vector<Group> groups;
     for (const Cut& c : *cuts) {
         const Side side = s.shapeAtSecond(c.features, c.model) ? Side::Sub : process.side;
@@ -2158,11 +2189,16 @@ std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(c
         if (g == groups.end()) g = groups.insert(groups.end(), Group{{}, {}, side});
         g->features.insert(g->features.end(), c.features.begin(), c.features.end());
         const Body* b = c.model && c.outline ? s.body(c.model) : nullptr; // a shape that came back with an operation has its open sides
-        if (b) findOpenSides(s, b->shape, side, *o);
+        if (b) {
+            const bool hole = std::ranges::any_of(g->shapes, [&](const MillOutline& k) { return strictlyInside({toPolyline(k.line, 0.02)}, o->line[0].a); });
+            if (base.mill.area != RoughArea::Outside) findOpenSides(s, b->shape, side, hole, *o); // around a shape, all of it stands
+            g->body = b;
+        }
         g->shapes.push_back(std::move(*o));
     }
     std::vector<Operation> out;
-    for (const Group& g : groups) {
+    for (Group& g : groups) {
+        if (g.body && base.mill.area != RoughArea::Outside) withoutHoles(s, *g.body, g.side, g.shapes);
         Operation o = base;
         o.side = g.side;
         o.features = g.features;
@@ -2379,7 +2415,7 @@ bool MainWindow::doIt(bool redo) {
                 o.simulationStop = was->simulationStop;
                 o.off = was->off;
                 o.stop = was->stop; o.textBefore = was->textBefore; o.textAfter = was->textAfter;
-                if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.mill.feed = was->mill.feed; o.coolants = was->coolants; o.comment = was->comment; }
+                if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.mill.feed = was->mill.feed; o.mill.plungeFeed = was->mill.plungeFeed; o.mill.linkFeed = was->mill.linkFeed; o.coolants = was->coolants; o.comment = was->comment; }
             } else { // more processes than before: make room
                 std::vector<int> all;
                 for (const Operation& p : n.operations) all.push_back(p.tile);

@@ -57,7 +57,8 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         const auto two = [](double v) { return std::floor(v * 100 + 1e-6) / 100; };
         o.depthOfCut = two(std::min(k.cut > 0 ? k.cut : 1e9, wide ? k.cut : ball ? t.diameter / 5 : t.diameter / 2));
         o.mill.sideStep = two(std::min((wide ? 0.7 : ball ? 0.2 : 0.5) * t.largest(), 0.95 * flat));
-        if (k.form == MillForm::Face) { o.mill.area = RoughArea::Face; o.mill.way = RoughWay::Rows; }
+        o.mill.stepUp = two(std::min(o.depthOfCut, std::max(0.5, 0.1 * t.largest())));
+        if (k.form == MillForm::Face && o.mill.area != RoughArea::Model) { o.mill.area = RoughArea::Face; o.mill.way = RoughWay::Rows; }
         o.mill.rampAngle = std::clamp(k.ramp, 0.1, 10.0);
         suggestMillOperation(o, t, machine, material);
         return;
@@ -67,6 +68,7 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         const auto two = [](double v) { return std::floor(v * 100 + 1e-6) / 100; };
         o.depthOfCut = two(std::min(k.cut > 0 ? k.cut : 1e9, 2 * t.diameter));
         o.mill.sideStep = std::max(0.01, two(0.1 * t.largest()));
+        o.mill.stepUp = two(std::max(0.5, 0.1 * t.largest()));
         o.mill.rampAngle = std::clamp(k.ramp, 0.1, 10.0);
         o.thinChips = true;
         suggestMillOperation(o, t, machine, material);
@@ -375,7 +377,8 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     for (auto* b : {work, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, *look);
     QObject::connect(plane, &QComboBox::activated, w, [=](int i) { if (i == 1 && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); });
     QObject::connect(plane, &QComboBox::currentIndexChanged, w, *look);
-    QObject::connect(tool, &QComboBox::activated, w, [=] {
+    QObject::connect(tool, &QComboBox::activated, w, [=, last = tool->currentIndex()](int i) mutable {
+        if (std::exchange(last, i) == i) return;
         Operation n = op;
         n.mill.work = static_cast<HoleWork>(work->currentIndex());
         n.mill.holeDiameter = hole->value();

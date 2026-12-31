@@ -203,6 +203,17 @@ TEST(MillDynamic, IsShorterThanLayerByLayer) { // what the first version needed 
     EXPECT_LT(feedLength(r[0].path, o, true), 0.2 * feedLength(r[0].path, o, false));
     arcsAreWhole(r[0].path);
 }
+TEST(MillDynamic, CutsAsWideAsItIsTold) { // around a square on a round bar: not in many thin layers
+    Operation o = dynamic({rectangleOf(-24, -34.5, 24, 34.5)}, 8);
+    o.mill.area = RoughArea::Outside;
+    o.mill.sideStep = 1.5;
+    Job j = bar({mill(12)}, {o});
+    j.work.part = j.work.stock = cylinderStock(100, 90, 0, 0, 0);
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    const double least = (kPi * 45 * 45 - 48 * 69) / 1.5;
+    EXPECT_LT(feedLength(r[0].path, o, false), 1.75 * least); // the layers get thin where they end
+}
 TEST(MillDynamic, StaysOutOfPlacesThatAreTooNarrow) {
     // Two rooms with a passage that is hardly wider than the tool: each room is cleared, and the passage is not cut at the full width.
     Operation o = dynamic({polygon({{-40, -12}, {-10, -12}, {-10, -5.2}, {10, -5.2}, {10, -12}, {40, -12}, {40, 12}, {10, 12}, {10, 5.2}, {-10, 5.2}, {-10, 12}, {-40, 12}})}, 5);
@@ -286,6 +297,7 @@ TEST(MillDynamic, FeedFollowsTheChip) {
 TEST(MillDynamic, OpenSidesAndTheMaterialAroundAShape) {
     // Out through one side of the plate: it starts there, and does not go down in the material.
     Operation o = dynamic({rectangleOf(20, -12, 50, 12)}, 10);
+    o.mill.openEdges = true;
     auto r = calculate(plate({mill(10)}, {o}));
     ASSERT_EQ(r[0].error, "");
     EXPECT_EQ(all(r[0].problems), "");

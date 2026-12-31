@@ -7,6 +7,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
 | [42](#rev-42) | 2026-12-31 | A small window shows how far the calculation has come | No | PR NN |
+| [41](#rev-41) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 41 |
 | [40](#rev-40) | 2026-12-31 | Smoother simulation, and the fast graphics card | No | PR 40 |
 | [39](#rev-39) | 2026-12-31 | Safer rapid moves between the cut and the tool change | Yes | PR 39 |
 | [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
@@ -54,6 +55,27 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Added:** When the operations take time to calculate, a small window shows the operation, whether its toolpath is being found or tried on the workpiece, and how far the whole has come in percent. It opens by itself when there is more than about half a second left, and closes when the work is done. The percentage also stands below the operations.
 - **Added:** The same window tells when the outline of a detailed model is read, after **Do It**, **Use as finished part** and **Use as stock**. The window of the program is drawn meanwhile, instead of hanging.
 - **Changed:** A calculation stops when something is changed, and starts over at once. Before, the old one was finished first.
+- **Changed:** The check of the shank and the holder against a milled workpiece uses all the cores of the processor, and finds the same as before.
+
+## Rev. 41
+2026-12-31 · [PR 41](https://github.com/Dandyyo/NordCam/pull/41)
+
+**Calculate milling operations from an earlier revision again and look at them before you use them.** A shape that lay at the edge of the stock was open there, and is now closed unless its lines are marked as Air. Check the spindle speed and the feed in milling operations too. The new toolpaths have not been tried on the machine, so dry-run them.
+
+- **Added:** **Directly on the model** in roughing and dynamic milling. The tool goes deep first, then up again to the level places and in steps where the faces lean, and finishes one place at a time. It works on the whole model or on some of its faces.
+- **Added:** The work on a model can be boxed in by closed geometry or edges on the model, and kept between two heights.
+- **Added:** Rest milling of what the simulation says still stands after the operations before it, in roughing and dynamic milling.
+- **Added:** Choose where the tool comes from when milling on a model: the front, the side or a tilt. A flat on the side of a flange can be milled from the front.
+- **Added:** A warning when a cut is deeper than the cutting edges are long. On a model the cuts are never deeper than that.
+- **Fixed:** With several lines marked as Air, only one of the sides could be open. All of them are open now, no matter which way they were drawn.
+- **Fixed:** With a closed shape the tool could start outside it. It now stays inside. **Sides at the edge of the stock are open** is no longer ticked by itself, also in saved documents.
+- **Fixed:** The edge around the top of a pocket or a boss on a model counted as an open side.
+- **Fixed:** Contour, rough, dynamic, 3D and thread milling showed 0 for the cutting speed and the feed per tooth when the dialog was opened again.
+- **Fixed:** Holes in a face that is milled were left standing as islands.
+- **Fixed:** In rare shapes, a hole that touched the outline made an area disappear from the work without a word. Turning, grooving and milling all use the function that was wrong.
+- **Fixed:** When the tool went down in a spiral beside material from an earlier cut, the rapid move could end inside that material.
+- **Changed:** Dynamic milling no longer makes thinner layers than the stepover without a reason. Around a square on a round bar the path is 39 % shorter.
+- **Changed:** Shorter programs, because the ways between dynamic cuts are written as arcs.
 
 ## Rev. 40
 2026-12-31 · [PR 40](https://github.com/Dandyyo/NordCam/pull/40)
@@ -65,6 +87,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Added:** **Help → About** tells which graphics card draws.
 - **Fixed:** A milled workpiece could get wrong surfaces where a line through it goes in and out of the material more than about 30 times.
 - **Fixed:** A deactivated transfer was still simulated, and the workpiece was gone at the end.
+
 ## Rev. 39
 2026-12-31 · [PR 39](https://github.com/Dandyyo/NordCam/pull/39)
 

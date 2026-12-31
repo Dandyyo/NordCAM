@@ -8,6 +8,7 @@ class QBoxLayout;
 class QCheckBox;
 class QComboBox;
 class QFormLayout;
+class QGroupBox;
 class QLabel;
 
 using CoolantRows = std::function<std::function<std::vector<nc::CoolantUse>()>(QFormLayout*)>;
@@ -40,6 +41,11 @@ struct LeadRow {
     [[nodiscard]] nc::Lead read() const;
 };
 std::array<LeadRow, 2> leadRows(QBoxLayout* to, const nc::Operation& op, const QString& entry, const QString& exit, const char* entryName, const char* exitName);
+// Work on a model: where the tool comes from, and the border around the work.
+struct AimBox { QGroupBox* box; QComboBox* plane; QDoubleSpinBox *tilt, *angle; std::function<void(nc::Operation&)> read; std::function<void()> show; };
+AimBox aimBox(const nc::Operation& op, const nc::Machine& machine);
+QComboBox* borderChoice(const nc::Milling& m);
+QCheckBox* leftChoice(const nc::Milling& m);
 QDoubleSpinBox* aboveRow(QFormLayout* f, const nc::Milling& m); // how far over the surface the first cut starts
 std::vector<double> typedDepths(const QString& text); // with a semicolon or a space between them
 void suggestMillOperation(nc::Operation& o, const nc::Tool& tool, const nc::Machine& machine, int material); // speed and feed
