@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [22](#rev-22) | 2026-12-31 | More machines, a Fanuc milling machine, rectangular stock | No | PR 19 |
 | [21](#rev-21) | 2026-12-31 | Drawn jaws, dynamic grooving, centre drills, side of the shape, simulating one operation | Yes | PR 18 |
 | [20](#rev-20) | 2026-12-31 | Toolpaths drawn on the geometry, fewer false alarms | No | PR 15 |
 | [19](#rev-19) | 2026-12-31 | 75° holders for C inserts, facing, outside and inside | Yes | PR 14 |
@@ -27,6 +28,18 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 22
+2026-12-31 · [PR 19](https://github.com/Dandyyo/NordCam/pull/19)
+
+First step towards milling. No milling operations yet.
+
+- **Added:** **Document → New machine…** makes a machine from a template or from one you have, without changing the program. The templates are the Integrex i-450H S, a lathe with one spindle, and a 3-axis milling machine with a Fanuc control. The numbers of the milling machine are common ones, not from a certain machine.
+- **Added:** The machine definition has the type of machine, travel, rapid speed, milling spindle, tool holder, magazine, table and post processor. The document only shows what the machine has, and the post processor comes with the machine.
+- **Added:** A post processor for 3-axis Fanuc machines. It writes the start, your own G-code and the end of the program for now.
+- **Added:** Rectangular stock, with a zero point you choose on a milling machine. In turning it lies in the middle of the spindle and is turned from its corners. The simulation still shows it as round.
+- **Changed:** On a milling machine the views have Z up, and **From the front** takes the place of **End face**.
+- **Added:** **Document → Machining preferences** has the choice between the edge and the centre of the cutter, for cutter compensation in the milling that comes.
 
 ## Rev. 21
 2026-12-31 · [PR 18](https://github.com/Dandyyo/NordCam/pull/18)

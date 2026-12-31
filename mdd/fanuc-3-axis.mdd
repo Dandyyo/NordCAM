@@ -1,0 +1,30 @@
+{
+    "chucks": [],
+    "coolantOff": "M9",
+    "coolants": [
+        {
+            "code": "M8",
+            "id": "flood",
+            "levels": [],
+            "name": "Flood, outside",
+            "standard": true,
+            "standardLevel": ""
+        }
+    ],
+    "format": "nordcam-mdd",
+    "kind": 2,
+    "millRpm": 10000,
+    "name": "3-axis mill, Fanuc",
+    "post": "fanuc-3-axis.lua",
+    "rapid": 30,
+    "spindleDistance": 1500,
+    "spindles": 1,
+    "tableX": 1000,
+    "tableY": 500,
+    "taper": "BT40",
+    "toolChange": 10,
+    "toolPlaces": 24,
+    "travelX": 800,
+    "travelY": 500,
+    "travelZ": 550
+}

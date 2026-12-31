@@ -3,6 +3,7 @@
 #include "core/machine.hpp"
 #include "core/tool.hpp"
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace nc {
@@ -10,6 +11,8 @@ namespace nc {
 enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer };
 // Add G-code and the utilities work without a tool.
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
+// What a machine can do. A milling machine has no turning.
+inline bool canRun(const Machine& m, Process p) { return p == Process::Code || m.turns(); }
 enum class Approach { Outside, Inside, Face };
 enum class Side { Main, Sub };
 // How a groove is opened: plunges from one side, from the middle and outwards, every other one with the ribs afterwards,
@@ -138,6 +141,25 @@ struct Workpiece {
     friend bool operator==(const Workpiece&, const Workpiece&) = default;
 };
 
+struct Box3 {
+    double x0{0}, x1{0}, y0{0}, y1{0}, z0{0}, z1{0};
+    friend bool operator==(const Box3&, const Box3&) = default;
+};
+// A rectangular stock, seen along the spindle or from above. Z comes from the same measures as for a round one.
+struct Block {
+    bool on{false};
+    double x{100}, y{60};
+    double zeroX{50}, zeroY{30}; // from the left and from the front side to the zero point; a lathe always has it in the middle
+    bool zeroBelow{false};       // Z0 is the underside of the finished part, not the top
+    [[nodiscard]] double corners() const { return std::hypot(x, y); } // diameter of the circle through the corners
+    [[nodiscard]] Block centred() const { Block b = *this; b.zeroX = x / 2; b.zeroY = y / 2; b.zeroBelow = false; return b; }
+    [[nodiscard]] Box3 box(double length, double front, double back) const {
+        const double up = zeroBelow ? length : 0;
+        return {-zeroX, x - zeroX, -zeroY, y - zeroY, up - length - back, up + front};
+    }
+    friend bool operator==(const Block&, const Block&) = default;
+};
+
 // Where the tool goes for a tool change. An axis that is off uses the normal home position of the post.
 struct Home {
     bool xOn{false}, zOn{false};
@@ -159,6 +181,8 @@ struct Job {
     // What is on the second spindle from the start, seen from there. Without a stock it gets the part from the main spindle.
     Workpiece second;
     double secondLength{100.0};
+    std::array<std::optional<Box3>, 2> blocks; // rectangular stock, each seen from its own spindle; the outline in the lathe plane goes around its corners
+    bool cutterCentre{false};   // milling with cutter compensation: the program has the path of the centre, and otherwise the shape itself
     std::vector<Tool> tools;
     std::vector<Operation> operations;
     friend bool operator==(const Job&, const Job&) = default;

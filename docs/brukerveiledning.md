@@ -206,6 +206,32 @@ Venstre velger, Ctrl eller Shift + venstre legger til, midtknappen roterer, høy
 
 M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan endres i tabellen. Endringene gjelder alle deler som bruker samme MDD.
 
+**Akser og spindel** har vandring, ilgang, fresespindel, verktøyholder og magasin. Ilgangen brukes bare til tiden, og resten er foreløpig til å slå opp i.
+
+### Legge til en maskin
+
+1. Trykk **Dokument → Ny maskin…**.
+2. Gi maskinen et navn, og velg hva den skal starte fra: Integrex i-450H S, dreiebenk med én spindel, 3-akset fres med Fanuc, eller en maskin du har fra før.
+3. Rett målene i vinduet som åpnes. Maskinen lagres som en ny fil i mappen `mdd`, og velges for delen sammen med posten sin.
+
+Dokumentet viser bare det maskinen har. På en fres er chuck og bakker, motspindel, hjemposisjon og dreieprosessene borte. Bytter du maskin på en del som har dreieoperasjoner, blir de merket røde.
+
+Tallene for Fanuc-fresen er vanlige startverdier, ikke fra en bestemt maskin. Dreiebenken bruker posten til Integrex til du velger en annen, så den må tilpasses før bruk.
+
+## Firkantemne
+
+**Dokument → Arbeidsområde → Emne** er **Rundt** eller **Firkant**.
+
+- **I dreiing** ligger firkantemnet midt i spindelen. Dreiingen starter utenfor hjørnene, så 80 × 60 mm regnes som ⌀100. Simuleringen viser foreløpig emnet som rundt med den diameteren.
+- **I fresing** velger du hvor X0, Y0 og Z0 er på emnet. **Rundt den ferdige delen…** henter målene fra modellen og legger til det du vil ha på hver side.
+
+## Senter eller kant av fresen
+
+**Dokument → Innstillinger for bearbeiding** har valget for hele delen. Det gjelder radiuskorreksjon (G41 og G42) i fresing, som ikke er laget ennå.
+
+- **Kanten av fresen**: programmet har selve formen, og verktøytabellen på maskinen skal ha hele radien.
+- **Senteret av fresen**: programmet har banen til senteret, og verktøytabellen skal bare ha avviket.
+
 ### Flytte MDD til en annen PC
 
 MDD er en vanlig fil i mappen `mdd` ved siden av programmet, for eksempel `mdd/mazak-integrex-i450hs.mdd`. Endringer i dialogen lagres i filen.
@@ -230,6 +256,6 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 - Stikking er ikke prøvd på maskinen. Hvert lag i «lag for lag» og «drei sidelengs» har samme dybde, så på skrå vegger står det igjen trapper som finkjøringen tar. Undersnitt i spor støttes ikke.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
-- Fresing er ikke laget ennå. Det er heller ikke flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
+- Fresing er ikke laget ennå, bare valg av fresemaskin og firkantemne. Det er heller ikke flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
 - Klaringsflater for Air og Rapid på geometri lagres og vises, men påvirker ikke verktøybanene.
 - Deler som ikke er runde, dreies til formen de dekker når de roterer (hull og fresinger regnes som fylte der noe av snittet har materiale).

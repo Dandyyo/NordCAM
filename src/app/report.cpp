@@ -17,6 +17,7 @@
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <algorithm>
+#include <numbers>
 #include <cmath>
 
 using namespace nc;
@@ -150,15 +151,16 @@ QString reportHtml(const State& s, const ReportData& d) {
 
     out += heading(Text::tr("Stock"));
     const std::size_t which = static_cast<std::size_t>(std::clamp(setup.material, 0, static_cast<int>(materials().size()) - 1));
-    const auto stock = [&](const Region& r, double length) {
+    const auto stock = [&](const Region& r, double length, const std::optional<Box3>& block) {
         const auto box = bounds(r);
         if (!box) return QString();
-        const double kilos = revolvedVolume(r) / 1000 * materials()[which].density / 1000;
-        return facts({{Text::tr("Material"), esc(materials()[which].name)}, {Text::tr("Size"), "⌀" + lenUnit(2 * box->xMax) + (box->xMin > 0.001 ? " / ⌀" + lenUnit(2 * box->xMin) : QString()) + " × " + lenUnit(box->zMax - box->zMin)},
-                      {Text::tr("Length of the finished part"), lenUnit(length)}, {Text::tr("In front of Z0"), lenUnit(box->zMax)}, {Text::tr("Weight, about"), num(kilos, kilos < 10 ? 2 : 1) + " kg"}});
+        const double wide = block ? block->x1 - block->x0 : 0, high = block ? block->y1 - block->y0 : 0, hole = std::numbers::pi * box->xMin * box->xMin;
+        const double kilos = (block ? (wide * high - hole) * (box->zMax - box->zMin) : revolvedVolume(r)) / 1000 * materials()[which].density / 1000;
+        return facts({{Text::tr("Material"), esc(materials()[which].name)}, {Text::tr("Size"), (block ? len(wide) + " × " + lenUnit(high) : "⌀" + lenUnit(2 * box->xMax)) + (box->xMin > 0.001 ? " / ⌀" + lenUnit(2 * box->xMin) : QString()) + " × " + lenUnit(box->zMax - box->zMin)},
+                      {Text::tr("Length of the finished part"), lenUnit(length)}, {d.job.machine.turns() ? Text::tr("In front of Z0") : Text::tr("Stock above the part"), lenUnit(box->zMax)}, {Text::tr("Weight, about"), num(kilos, kilos < 10 ? 2 : 1) + " kg"}});
     };
-    out += stock(d.job.work.stock, d.job.partLength);
-    if (const QString second = stock(d.job.second.stock, d.job.secondLength); !second.isEmpty()) out += heading(Text::tr("Stock on the second spindle")) + second;
+    out += stock(d.job.work.stock, d.job.partLength, d.job.blocks[0]);
+    if (const QString second = stock(d.job.second.stock, d.job.secondLength, d.job.blocks[1]); !second.isEmpty()) out += heading(Text::tr("Stock on the second spindle")) + second;
 
     if (!d.picture.isNull()) {
         QByteArray bytes;

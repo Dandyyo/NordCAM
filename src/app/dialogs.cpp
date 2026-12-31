@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QStackedWidget>
@@ -77,7 +78,7 @@ QWidget* rowWidget(const QList<QWidget*>& widgets) {
 }
 
 std::optional<std::vector<double>> askNumbers(QWidget* parent, const QString& title, const std::vector<NumberField>& fields, const QString& note) {
-    QDialog d(parent);
+    QDialog d(parent ? parent->window() : nullptr); // the form it was opened from can be made anew in the meantime
     d.setWindowTitle(title);
     auto* form = new QFormLayout(&d);
     if (!note.isEmpty()) { auto* l = new QLabel(note); l->setWordWrap(true); form->addRow(l); }
@@ -148,9 +149,11 @@ namespace {
 class StockPicture : public QWidget {
 public:
     std::function<SecondStock()> value;
+    bool mill{false};
     StockPicture() { setMinimumSize(300, 130); }
     void paintEvent(QPaintEvent*) override {
         const SecondStock s = value();
+        if (mill || s.block.on) return paintBlock(s);
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const double total = s.face + s.length + s.back, k = std::min((width() - 20) / std::max(1.0, total), (height() - 20) / std::max(1.0, s.diameter));
@@ -167,6 +170,41 @@ public:
         p.setPen(QPen(theme().error, 2));
         p.drawLine(QPointF(z0, 6), QPointF(z0, height() - 6));
         p.drawText(QPointF(z0 + 3, 14), "Z0");
+    }
+private:
+    // The stock along the spindle or from above on the left, and from the side on the right.
+    void paintBlock(const SecondStock& s) {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        Block b = mill ? s.block : s.block.centred();
+        if (!s.block.on) { b.x = b.y = s.diameter; b = b.centred(); }
+        const Box3 box = b.box(s.length, s.face, s.back);
+        const double high = std::max({box.z1 - box.z0, b.y, mill ? 0.0 : b.corners()}), wide = b.x + (mill ? b.x : box.z1 - box.z0);
+        const double k = std::min((width() - 80) / std::max(1.0, wide), (height() - 24) / std::max(1.0, high)), mid = height() / 2.0;
+        const QPointF zero(20 + b.zeroX * k, mid + b.y * k / 2 - b.zeroY * k);
+        const QPen edge(theme().dim, 1.5), red(theme().error, 2);
+        const QColor metal("#c4cdd5"), part("#8fb4d6");
+        p.setPen(edge);
+        p.setBrush(metal);
+        const QRectF top(20, mid - b.y * k / 2, b.x * k, b.y * k);
+        if (s.block.on) p.drawRect(top); else p.drawEllipse(top);
+        p.setBrush(Qt::NoBrush);
+        if (!mill) { p.setPen(QPen(theme().dim, 1, Qt::DashLine)); p.drawEllipse(top.center(), b.corners() * k / 2, b.corners() * k / 2); }
+        const auto cross = [&](QPointF c) { p.setPen(red); p.drawLine(c - QPointF(9, 0), c + QPointF(9, 0)); p.drawLine(c - QPointF(0, 9), c + QPointF(0, 9)); };
+        cross(zero);
+        // On a milling machine Z is up; on a lathe it is to the right.
+        const double left = 40 + b.x * k;
+        const auto side = [&](double z0, double z1, const QColor& c) {
+            p.setPen(c == part ? QPen(Qt::NoPen) : edge);
+            p.setBrush(c);
+            const double all = (box.z1 - box.z0) * k, start = mid + all / 2;
+            if (mill) p.drawRect(QRectF(left, start - (z1 - box.z0) * k, b.x * k, (z1 - z0) * k)); else p.drawRect(QRectF(left + (z0 - box.z0) * k, mid - b.y * k / 2, (z1 - z0) * k, b.y * k));
+        };
+        side(box.z0, box.z1, metal);
+        side(box.z0 + s.back, box.z1 - s.face, part);
+        p.setPen(red);
+        if (mill) { const double z = mid + (box.z1 + box.z0) * k / 2; p.drawLine(QPointF(left - 5, z), QPointF(left + b.x * k + 5, z)); p.drawText(QPointF(left + b.x * k + 7, z + 4), "Z0"); }
+        else { const double z = left - box.z0 * k; p.drawLine(QPointF(z, 6), QPointF(z, height() - 6)); p.drawText(QPointF(z + 3, 14), "Z0"); }
     }
 };
 } // namespace
@@ -188,6 +226,11 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     mdd->addItems(machineFiles());
     // One that is not here is still shown, so that opening the document does not change the part.
     for (const auto& [box, now] : {std::pair{post, s.post}, {mdd, s.machine}}) { if (box->findText(now) < 0) box->addItem(now); box->setCurrentText(now); }
+    QObject::connect(mdd, &QComboBox::currentTextChanged, post, [post](const QString& file) { // the post comes with the machine
+        const auto m = loadMachine(file);
+        if (!m || m->post.empty()) return;
+        if (const int i = post->findText(QString::fromStdString(m->post)); i >= 0) post->setCurrentIndex(i);
+    });
     auto* material = new QComboBox;
     for (const Material& m : materials()) material->addItem(m.name);
     material->setCurrentIndex(s.material);
@@ -208,7 +251,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     const auto file = [&](const QString& t, const std::function<void()>& f) { auto* b = new QPushButton(t); QObject::connect(b, &QPushButton::clicked, w, [f] { if (f) f(); }); fb->addWidget(b); };
     file(Text::tr("New…"), files.create); file(Text::tr("Open…"), files.open); file(Text::tr("Close"), files.close); file(Text::tr("Save"), files.save); file(Text::tr("Save as…"), files.saveAs); file(Text::tr("Save copy"), files.saveCopy);
     fb->addSpacing(8);
-    file(Text::tr("Edit MDD…"), files.machine);
+    file(Text::tr("Edit MDD…"), files.machine); file(Text::tr("New machine…"), files.newMachine);
     fb->addStretch(1);
     gl->addLayout(fb);
     top->addTab(general, Text::tr("General"));
@@ -219,6 +262,25 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     auto* pf = new QFormLayout(prefs);
     auto* tolerance = number(s.tolerance, 0.001, 1);
     pf->addRow(Text::tr("Tolerance for curves from models"), tolerance);
+    QComboBox* cutter = nullptr;
+    if (machine.mills()) {
+        cutter = new QComboBox;
+        cutter->setObjectName("cutterCentre");
+        cutter->addItems({Text::tr("Edge of the cutter"), Text::tr("Centre of the cutter")});
+        cutter->setCurrentIndex(s.cutterCentre);
+        cutter->setToolTip(Text::tr("What the numbers in the program are for in milling, when cutter compensation (G41 or G42) is on. It counts for the whole part."));
+        auto* about = new QLabel;
+        about->setObjectName("cutterNote");
+        about->setWordWrap(true);
+        const auto explain = [about](int i) {
+            about->setText(i ? Text::tr("With G41 and G42 the program has the path of the centre. The tool table of the machine must have only the difference from the programmed radius: 0 for a cutter of the right size.")
+                             : Text::tr("With G41 and G42 the program has the shape itself. The tool table of the machine must have the whole radius of the cutter."));
+        };
+        explain(s.cutterCentre);
+        QObject::connect(cutter, &QComboBox::currentIndexChanged, about, explain);
+        pf->addRow(Text::tr("Milling is programmed to"), cutter);
+        pf->addRow(about);
+    }
     top->addTab(prefs, Text::tr("Machining preferences"));
     all->addWidget(top);
 
@@ -226,13 +288,21 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     auto* space = new QWidget;
     auto* grid = new QGridLayout(space);
     // One page for each spindle. The numbers of the main spindle are part of the setup itself.
-    struct Page { QCheckBox *on{nullptr}, *follow{nullptr}; QDoubleSpinBox *dia{nullptr}, *bore{nullptr}, *face{nullptr}, *back{nullptr}, *len{nullptr}; };
+    struct Page { QCheckBox *on{nullptr}, *follow{nullptr}; QDoubleSpinBox *dia{nullptr}, *bore{nullptr}, *face{nullptr}, *back{nullptr}, *len{nullptr};
+        QComboBox *shape{nullptr}, *zeroX{nullptr}, *zeroY{nullptr}, *zeroZ{nullptr}; QDoubleSpinBox *x{nullptr}, *y{nullptr}, *ownX{nullptr}, *ownY{nullptr};
+        [[nodiscard]] Block block() const {
+            const auto from = [](const QComboBox* c, const QDoubleSpinBox* own, double size) { return c && c->currentIndex() == 3 ? own->value() : c ? size * c->currentIndex() / 2 : size / 2; };
+            return {shape->currentIndex() == 1, x->value(), y->value(), from(zeroX, ownX, x->value()), from(zeroY, ownY, y->value()), zeroZ && zeroZ->currentIndex() == 1};
+        }
+    };
+    const bool turns = machine.turns();
     std::array<Page, 2> pages;
     auto* stack = new QStackedWidget;
+    auto* cf = new QFormLayout;
     auto* choice = new QHBoxLayout;
     grid->addLayout(choice, 0, 0, 1, 2);
     grid->addWidget(stack, 1, 0);
-    const std::array<SecondStock, 2> sizes{SecondStock{true, s.stockDiameter, s.stockBore, s.faceAllowance, s.backAllowance, s.partLength, s.ownLength}, s.second};
+    const std::array<SecondStock, 2> sizes{SecondStock{true, s.stockDiameter, s.stockBore, s.faceAllowance, s.backAllowance, s.partLength, s.ownLength, s.block}, s.second};
     for (std::size_t k = 0; k < (machine.spindles > 1 ? 2u : 1u); ++k) {
         const SecondStock& v = sizes[k];
         Page& p = pages[k];
@@ -241,7 +311,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
         pick->setObjectName("stockSpindle" + id);
         pick->setChecked(k == 0);
         QObject::connect(pick, &QRadioButton::toggled, stack, [stack, k](bool on) { if (on) stack->setCurrentIndex(static_cast<int>(k)); });
-        choice->addWidget(pick);
+        if (machine.spindles > 1) choice->addWidget(pick); else { pick->setParent(w); pick->hide(); }
         auto* page = new QWidget;
         auto* sf = new QFormLayout(page);
         sf->setContentsMargins(0, 0, 0, 0);
@@ -258,10 +328,61 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
             p.on->setToolTip(Text::tr("Off: the second spindle gets the part from the main spindle, with Utility or by hand."));
             sf->addRow(p.on);
         }
-        sf->addRow(Text::tr("Stock diameter"), p.dia);
+        picture->mill = !turns;
+        p.shape = new QComboBox;
+        p.shape->setObjectName("stockShape" + id);
+        p.shape->addItems({Text::tr("Round"), Text::tr("Rectangular")});
+        p.shape->setCurrentIndex(v.block.on);
+        p.x = field("blockX", v.block.x, 0.1);
+        p.y = field("blockY", v.block.y, 0.1);
+        auto* corners = new QLabel;
+        corners->setWordWrap(true);
+        corners->setObjectName("corners" + id);
+        const auto zero = [&](const char* key, double at, double size) {
+            auto* c = new QComboBox;
+            c->setObjectName(key + id);
+            for (int i = 0; i < 3; ++i) c->addItem(QString());
+            c->addItem(Text::tr("Own distance"));
+            auto* own = field((std::string(key) + "Own").c_str(), at, -10000);
+            int now = 3;
+            for (int i = 0; i < 3; ++i) if (std::abs(at - size * i / 2) < 1e-6) now = i;
+            c->setCurrentIndex(now);
+            own->setEnabled(now == 3);
+            QObject::connect(c, &QComboBox::currentIndexChanged, own, [own](int i) { own->setEnabled(i == 3); });
+            return std::pair{c, own};
+        };
+        sf->addRow(Text::tr("Stock"), p.shape);
+        sf->addRow(turns ? Text::tr("Stock diameter") : Text::tr("Stock diameter, the zero point in the middle"), p.dia);
+        sf->addRow(turns ? Text::tr("Width") : Text::tr("Length in X"), p.x);
+        sf->addRow(turns ? Text::tr("Height") : Text::tr("Width in Y"), p.y);
+        if (turns) sf->addRow(corners); else corners->setParent(page), corners->hide();
+        if (!turns) {
+            std::tie(p.zeroX, p.ownX) = zero("zeroX", v.block.zeroX, v.block.x);
+            std::tie(p.zeroY, p.ownY) = zero("zeroY", v.block.zeroY, v.block.y);
+            const QStringList inX{Text::tr("Left side"), Text::tr("In the middle"), Text::tr("Right side")}, inY{Text::tr("Front side"), Text::tr("In the middle"), Text::tr("Back side")};
+            for (int i = 0; i < 3; ++i) { p.zeroX->setItemText(i, inX[i]); p.zeroY->setItemText(i, inY[i]); }
+            p.zeroZ = new QComboBox;
+            p.zeroZ->setObjectName("zeroZ" + id);
+            p.zeroZ->addItems({Text::tr("Top of the finished part"), Text::tr("Underside of the finished part")});
+            p.zeroZ->setCurrentIndex(v.block.zeroBelow);
+            cf->addRow(Text::tr("X0"), rowWidget({p.zeroX, p.ownX}));
+            cf->addRow(Text::tr("Y0"), rowWidget({p.zeroY, p.ownY}));
+            cf->addRow(Text::tr("Z0"), p.zeroZ);
+        }
         sf->addRow(Text::tr("Stock hole diameter"), p.bore);
-        sf->addRow(Text::tr("Stock in front of Z0 (Z+)"), p.face);
-        sf->addRow(Text::tr("Part length"), p.len);
+        sf->addRow(turns ? Text::tr("Stock in front of Z0 (Z+)") : Text::tr("Stock above the part"), p.face);
+        sf->addRow(turns ? Text::tr("Part length") : Text::tr("Height of the part"), p.len);
+        sf->setRowVisible(p.bore, turns);
+        const auto look = [sf, cf, p, turns, corners] {
+            const bool block = p.shape->currentIndex() == 1;
+            sf->setRowVisible(p.dia, !block);
+            for (QWidget* b : {p.x, p.y}) sf->setRowVisible(b, block);
+            if (turns) { sf->setRowVisible(corners, block); corners->setText(Text::tr("Turning starts outside the corners, at ⌀%1.").arg(lenUnit(p.block().corners()))); }
+            else { for (QWidget* b : {p.zeroX, p.zeroY}) cf->setRowVisible(b->parentWidget(), block); cf->setRowVisible(p.zeroZ, block); }
+        };
+        QObject::connect(p.shape, &QComboBox::currentIndexChanged, page, look);
+        for (auto* b : {p.x, p.y}) QObject::connect(b, &QDoubleSpinBox::valueChanged, page, look);
+        look();
         if (info[k].part) { // a typed length counts; the tick goes back to the length of the part
             p.follow = new QCheckBox(Text::tr("Follows the finished part (%1)").arg(lenUnit(info[k].partLength)));
             p.follow->setObjectName("followPart" + id);
@@ -270,8 +391,33 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
             QObject::connect(p.len, &QDoubleSpinBox::valueChanged, p.follow, [f = p.follow] { f->setChecked(false); });
             QObject::connect(p.follow, &QCheckBox::toggled, p.len, [len = p.len, l = info[k].partLength](bool on) { if (on) { const QSignalBlocker block(len); len->setValue(l); } });
         }
-        sf->addRow(Text::tr("Stock behind the part"), p.back);
-        const std::vector<QDoubleSpinBox*> size{p.dia, p.bore, p.face, p.back};
+        sf->addRow(turns ? Text::tr("Stock behind the part") : Text::tr("Stock below the part"), p.back);
+        std::vector<QWidget*> size{p.dia, p.bore, p.face, p.back, p.shape, p.x, p.y};
+        if (!turns) for (QWidget* b : {p.zeroX->parentWidget(), p.zeroY->parentWidget(), static_cast<QWidget*>(p.zeroZ)}) size.push_back(b);
+        if (!turns && info[k].size && info[k].stock.isEmpty()) {
+            auto* measure = new QPushButton(Text::tr("Around the finished part…"));
+            measure->setObjectName("aroundPart" + id);
+            measure->setToolTip(Text::tr("A rectangular stock with the measures of the finished part and an allowance on every side"));
+            QObject::connect(measure, &QPushButton::clicked, page, [w, p, part = *info[k].size] {
+                const QPointer<QWidget> alive(w);
+                const auto extra = askNumbers(w, Text::tr("Around the finished part"), {{Text::tr("On every side"), 2, 0, 1000}, {Text::tr("Stock above the part"), 1, 0, 1000}, {Text::tr("Stock below the part"), 0, 0, 1000}});
+                if (!extra || !alive) return;
+                const double side = (*extra)[0];
+                p.shape->setCurrentIndex(1);
+                p.x->setValue(part.x1 - part.x0 + 2 * side);
+                p.y->setValue(part.y1 - part.y0 + 2 * side);
+                for (auto* c : {p.zeroX, p.zeroY}) c->setCurrentIndex(3);
+                p.ownX->setValue(side - part.x0);
+                p.ownY->setValue(side - part.y0);
+                p.face->setValue((*extra)[1]);
+                p.back->setValue((*extra)[2]);
+                p.len->setValue(part.z1 - part.z0);
+                const bool below = std::abs(part.z0) < std::abs(part.z1);
+                p.zeroZ->setCurrentIndex(below);
+                if (std::abs(below ? part.z0 : part.z1) > 0.001) QMessageBox::information(w, "NordCAM", Text::tr("The top or the underside of the finished part should be at Z0. Move the model, or the stock will not lie around it."));
+            });
+            sf->addRow(measure);
+        }
         if (!info[k].stock.isEmpty()) { // the numbers do nothing then, so they are not open
             auto* why = new QLabel(Text::tr("The stock is %1, so its measures are taken from there.").arg(info[k].stock.toHtmlEscaped()));
             why->setWordWrap(true);
@@ -287,29 +433,35 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
             QObject::connect(p.on, &QCheckBox::toggled, page, enable);
             enable(v.on);
         }
-        picture->value = [p] { return SecondStock{true, p.dia->value(), p.bore->value(), p.face->value(), p.back->value(), p.len->value(), false}; };
+        picture->value = [p] { return SecondStock{true, p.dia->value(), p.bore->value(), p.face->value(), p.back->value(), p.len->value(), false, p.block()}; };
+        for (auto* c : {p.shape, p.zeroX, p.zeroY, p.zeroZ}) if (c) QObject::connect(c, &QComboBox::currentIndexChanged, picture, [picture] { picture->update(); });
+        for (auto* b : {p.x, p.y, p.ownX, p.ownY}) if (b) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, [picture] { picture->update(); });
         for (auto* b : {p.dia, p.bore, p.face, p.back, p.len}) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, [picture] { picture->update(); });
         if (p.follow) QObject::connect(p.follow, &QCheckBox::toggled, picture, [picture] { picture->update(); });
         stack->addWidget(page);
     }
     choice->addStretch(1);
-    auto* cf = new QFormLayout;
     auto* diameters = new QComboBox;
     diameters->addItems({Text::tr("Diameter"), Text::tr("Radius")});
     diameters->setCurrentIndex(s.diameters ? 0 : 1);
     auto* clearance = number(s.clearance, 0.1, 100);
     cf->addRow(Text::tr("Show X as"), diameters);
+    cf->setRowVisible(diameters, turns);
     cf->addRow(Text::tr("Clearance for new processes"), clearance);
-    auto* note = new QLabel(Text::tr("Z0 is the finished front face, and the part lies in negative Z. Rapid moves start outside the stock that is left at that moment."));
+    auto* note = new QLabel(turns ? Text::tr("Z0 is the finished front face, and the part lies in negative Z. Rapid moves start outside the stock that is left at that moment.")
+                                  : Text::tr("The zero point here is the one the operator sets on the machine (G54). X is to the right, Y is away from you, and Z is up."));
     note->setWordWrap(true);
     cf->addRow(note);
     grid->addLayout(cf, 1, 1);
     bottom->addTab(space, Text::tr("Workspace"));
     auto* chucks = new QWidget;
     auto* cl = new QVBoxLayout(chucks);
-    const auto chucking = chuckEditor(s.chucking, machine, stock);
-    cl->addWidget(chucking.widget);
-    bottom->addTab(chucks, Text::tr("Chuck and jaws"));
+    Sheet<std::array<Chucking, 2>> chucking{nullptr, [old = s.chucking] { return old; }};
+    if (turns) {
+        chucking = chuckEditor(s.chucking, machine, stock);
+        cl->addWidget(chucking.widget);
+        bottom->addTab(chucks, Text::tr("Chuck and jaws"));
+    } else delete chucks;
     auto* homeTab = new QWidget;
     auto* hf = new QFormLayout(homeTab);
     const auto axis = [&](const char* id, bool on, double v) {
@@ -329,7 +481,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     auto* homeNote = new QLabel(Text::tr("Off: the tool goes to the normal home position of the machine. On: it goes to the value, which is written after G53 as it stands, in machine coordinates. It is used at the start of the program and after every tool, so the tool must be able to change there. X moves before Z."));
     homeNote->setWordWrap(true);
     hf->addRow(homeNote);
-    bottom->addTab(homeTab, Text::tr("Home position"));
+    if (turns) bottom->addTab(homeTab, Text::tr("Home position")); else { homeTab->setParent(w); homeTab->hide(); }
     bottom->setObjectName("setupTabs");
     all->addWidget(bottom);
     const auto read = [=] {
@@ -337,9 +489,11 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
         n.inch = unit->currentIndex() == 1;
         if (!name->text().trimmed().isEmpty()) n.name = name->text().trimmed();
         const auto sizeOf = [](const Page& p, bool own) {
-            return SecondStock{p.on && p.on->isChecked(), p.dia->value(), std::min(p.bore->value(), p.dia->value() - 0.1), p.face->value(), p.back->value(), p.len->value(), p.follow ? !p.follow->isChecked() : own};
+            return SecondStock{p.on && p.on->isChecked(), p.dia->value(), std::min(p.bore->value(), (p.shape->currentIndex() ? std::min(p.x->value(), p.y->value()) : p.dia->value()) - 0.1), p.face->value(), p.back->value(), p.len->value(), p.follow ? !p.follow->isChecked() : own, p.block()};
         };
         const SecondStock one = sizeOf(pages[0], s.ownLength);
+        n.block = one.block;
+        if (cutter) n.cutterCentre = cutter->currentIndex() == 1;
         n.stockDiameter = one.diameter; n.stockBore = one.bore; n.faceAllowance = one.face; n.backAllowance = one.back; n.partLength = one.length; n.ownLength = one.ownLength;
         if (pages[1].dia) n.second = sizeOf(pages[1], s.second.ownLength);
         n.programNumber = prog->value(); n.post = post->currentText(); n.machine = mdd->currentText(); n.comment = comment->toPlainText(); n.material = material->currentIndex();
@@ -850,6 +1004,18 @@ Sheet<Machine> machineEditor(const Machine& m) {
     auto* name = new QLineEdit(QString::fromStdString(m.name));
     auto* off = new QLineEdit(QString::fromStdString(m.coolantOff));
     form->addRow(Text::tr("Machine"), name);
+    auto* kind = new QComboBox;
+    kind->setObjectName("machineKind");
+    kind->addItems({Text::tr("Turning and milling"), Text::tr("Turning only"), Text::tr("Milling, 3 axes")});
+    kind->setCurrentIndex(static_cast<int>(m.kind));
+    form->addRow(Text::tr("Type"), kind);
+    auto* post = new QComboBox;
+    post->setObjectName("machinePost");
+    post->addItems(QDir(postDir()).entryList({"*.lua"}, QDir::Files));
+    if (post->findText(QString::fromStdString(m.post)) < 0) post->addItem(QString::fromStdString(m.post));
+    post->setCurrentText(QString::fromStdString(m.post));
+    post->setToolTip(Text::tr("Chosen for a part together with this machine. Another one can still be chosen in the document."));
+    form->addRow(Text::tr("Post processor"), post);
     auto* spindles = new QComboBox;
     spindles->setObjectName("spindles");
     spindles->addItems({Text::tr("One spindle"), Text::tr("Two spindles")});
@@ -906,6 +1072,44 @@ Sheet<Machine> machineEditor(const Machine& m) {
     auto* coolantTab = new QWidget;
     tabs->addTab(coolantTab, Text::tr("Coolant"));
     tabs->addTab(chuckTab, Text::tr("Chucks"));
+    auto* axisTab = new QWidget;
+    auto* af = new QFormLayout(axisTab);
+    const auto known = [&](const char* id, double v, double hi, const QString& unit, int decimals) { auto* b = number(v, 0, hi, unit, decimals); b->setObjectName(id); b->setSpecialValueText(Text::tr("Not known")); return b; };
+    auto *tx = known("travelX", m.travel[0], 20000, " mm", 1), *ty = known("travelY", m.travel[1], 20000, " mm", 1), *tz = known("travelZ", m.travel[2], 20000, " mm", 1);
+    auto* rapid = number(m.rapid, 0.1, 200, " m/min", 1);
+    rapid->setObjectName("rapid");
+    rapid->setToolTip(Text::tr("Only used for the time. Short moves never reach the full speed, so a lower value than the one of the machine is nearer the truth."));
+    auto* rpm = known("millRpm", m.millRpm, 100000, " rpm", 0);
+    auto* taper = new QLineEdit(QString::fromStdString(m.taper));
+    taper->setObjectName("taper");
+    taper->setPlaceholderText("BT40");
+    auto* places = integer(m.toolPlaces, 0, 999);
+    places->setObjectName("toolPlaces");
+    places->setSpecialValueText(Text::tr("Not known"));
+    auto *bx = known("tableX", m.tableX, 20000, " mm", 1), *by = known("tableY", m.tableY, 20000, " mm", 1);
+    af->addRow(Text::tr("Travel in X"), tx);
+    af->addRow(Text::tr("Travel in Y"), ty);
+    af->addRow(Text::tr("Travel in Z"), tz);
+    af->addRow(Text::tr("Rapid speed"), rapid);
+    af->addRow(Text::tr("Milling spindle, at most"), rpm);
+    af->addRow(Text::tr("Tool holder"), taper);
+    af->addRow(Text::tr("Places in the magazine"), places);
+    af->addRow(Text::tr("Table, length"), bx);
+    af->addRow(Text::tr("Table, width"), by);
+    tabs->insertTab(0, axisTab, Text::tr("Axes and spindle"));
+    const auto suit = [=] {
+        const int k = kind->currentIndex();
+        const bool mill = k == static_cast<int>(MachineKind::Mill), lathe = k == static_cast<int>(MachineKind::Lathe);
+        tabs->setTabVisible(tabs->indexOf(chuckTab), !mill);
+        form->setRowVisible(spindles, !mill);
+        form->setRowVisible(between, !mill);
+        for (QWidget* b : {static_cast<QWidget*>(rpm), static_cast<QWidget*>(taper)}) af->setRowVisible(b, !lathe);
+        af->setRowVisible(ty, !lathe);
+        for (QWidget* b : {bx, by}) af->setRowVisible(b, mill);
+        if (mill) spindles->setCurrentIndex(0);
+    };
+    QObject::connect(kind, &QComboBox::currentIndexChanged, w, suit);
+    suit();
     tabs->setObjectName("machineTabs");
     all = new QVBoxLayout(coolantTab);
     form = new QFormLayout;
@@ -958,6 +1162,15 @@ Sheet<Machine> machineEditor(const Machine& m) {
     row->addStretch(1);
     const auto read = [=] {
         Machine n{name->text().trimmed().toStdString(), off->text().trimmed().toUpper().toStdString(), {}, 2, 1500, {}};
+        n.kind = static_cast<MachineKind>(kind->currentIndex());
+        n.travel = {tx->value(), ty->value(), tz->value()};
+        n.rapid = rapid->value();
+        n.millRpm = rpm->value();
+        n.taper = taper->text().trimmed().toStdString();
+        n.toolPlaces = places->value();
+        n.tableX = bx->value();
+        n.tableY = by->value();
+        n.post = post->currentText().toStdString();
         n.spindles = spindles->currentIndex() + 1;
         n.spindleDistance = between->value();
         n.toolChange = change->value();

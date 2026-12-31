@@ -51,6 +51,7 @@ struct SecondStock {            // a stock of its own on the second spindle; whe
     bool on{false};
     double diameter{100}, bore{0}, face{2}, back{30}, length{100};
     bool ownLength{false};
+    nc::Block block{};          // instead of the diameter
     friend bool operator==(const SecondStock&, const SecondStock&) = default;
 };
 struct JobInfo {                // what is only written in the job report
@@ -78,6 +79,9 @@ struct Setup {                  // the "document control" values
     QString machine{"mazak-integrex-i450hs.mdd"}; // the machine definition, a file in the folder mdd
     bool inch{false};           // inches in the fields and in the program; everything is kept in millimetres
     JobInfo info;
+    nc::Block block;            // a rectangular stock instead of the diameter
+    bool cutterCentre{false};   // milling with cutter compensation: the program has the path of the centre, and otherwise the shape
+    [[nodiscard]] QString size() const; // of the stock, to read
     friend bool operator==(const Setup&, const Setup&) = default;
 };
 // One tile in the process list: a process, a tool, or both.
@@ -137,6 +141,9 @@ struct State : Work {           // the work on the main spindle, and everything 
     [[nodiscard]] double turnLength(bool atSecond) const { return atSecond ? -secondZ : setup.partLength; }
     [[nodiscard]] gp_Trsf spindleFrame(bool atSecond) const; // from the coordinates of the spindle to the workspace
     [[nodiscard]] nc::Region stockSeen(nc::Side side) const;
+    // The rectangular stock of a spindle, seen from there; nothing when it is round or comes from geometry.
+    [[nodiscard]] std::optional<nc::Box3> stockBox(bool atSecond) const;
+    void useMachine(const nc::Machine& m, bool chosen); // what a part needs when it is made for another machine
     [[nodiscard]] bool shapeAtSecond(const std::vector<int>& features, Uid model) const;
     void placeSecond();   // moves everything at the second spindle to where that spindle is
     void refresh();       // cheap; keeps everything that comes from geometry live
@@ -226,9 +233,13 @@ std::vector<nc::Profile> closedToAxis(std::vector<nc::Profile> loops);
 // The machine definitions (MDD) are plain files in the folder mdd next to the program, like the
 // post processors, so they can be copied to another computer.
 QString& machineDir();
+QString postDir();                           // the folder with the post processors
+std::optional<nc::Box3> boxOf(const TopoDS_Shape& s);
 QStringList machineFiles();                  // the names of the files there
 QString machineFile(const QString& name);    // with its path
 std::optional<nc::Machine> loadMachine(const QString& name); // nothing when it is missing or not an MDD
+// Makes a machine of its own from another one; the name of the file, or an error text.
+std::expected<QString, QString> createMachine(const QString& name, nc::Machine from);
 QString saveMachine(const QString& name, const nc::Machine& m); // an error text or nothing
 // Up to version 0.1 changes to the MDD were kept with the settings of the user. Moves them, once, to the folder mdd.
 void adoptOldMachines(const QString& from);

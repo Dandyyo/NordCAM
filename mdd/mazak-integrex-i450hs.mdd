@@ -94,7 +94,19 @@
         }
     ],
     "format": "nordcam-mdd",
+    "kind": 0,
+    "millRpm": 12000,
     "name": "Mazak Integrex i-450H S",
+    "post": "mazak-integrex-i450hs.lua",
+    "rapid": 20,
     "spindleDistance": 1500,
-    "spindles": 2
+    "spindles": 2,
+    "tableX": 0,
+    "tableY": 0,
+    "taper": "",
+    "toolChange": 10,
+    "toolPlaces": 0,
+    "travelX": 695,
+    "travelY": 300,
+    "travelZ": 1585
 }

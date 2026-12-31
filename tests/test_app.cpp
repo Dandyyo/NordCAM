@@ -1716,6 +1716,79 @@ private slots:
         w->setPlayback(w->playbackLength() - 1);
         shot("holder_fri");
     }
+    // A machine is made from a template without changing the program, and the document follows it.
+    void newMachineAndRectangularStock() {
+        { const QString mine = machineDir(); machineDir() = NORDCAM_MDD; const auto m = loadMachine("fanuc-3-axis.mdd"); machineDir() = mine; QCOMPARE(m, std::optional(fanucMill())); }
+        for (const Machine& m : machineTemplates()) { const auto f = machineEditor(m); QCOMPARE(f.read(), m); delete f.widget; }
+        QVERIFY(!createMachine("  - ", fanucMill()));
+        const auto file = createMachine("Min fres 2", fanucMill());
+        QVERIFY(file);
+        QCOMPARE(*file, QString("min-fres-2.mdd"));
+        QVERIFY(!createMachine("min FRES 2", fanucMill()));
+        Machine mine = fanucMill();
+        mine.name = "Min fres 2";
+        QCOMPARE(loadMachine(*file), std::optional(mine));
+
+        w->openSetup();
+        auto* post = w->setupPalette()->findChild<QComboBox*>("mddFile")->parentWidget()->findChildren<QComboBox*>()[1];
+        w->setupPalette()->findChild<QComboBox*>("mddFile")->setCurrentText(*file);
+        QCOMPARE(post->currentText(), QString("fanuc-3-axis.lua")); // it comes with the machine
+        w->setupPalette()->close();
+        const Setup& s = doc.state().setup;
+        QCOMPARE(s.post, QString("fanuc-3-axis.lua"));
+        QVERIFY(s.block.on && !s.diameters);
+        QCOMPARE(doc.state().activePlane, 1);
+        doc.edit("part", [](State& n) { n.addBody("Plate", BRepPrimAPI_MakeBox(gp_Pnt(-40, -20, -25), gp_Pnt(40, 20, 0)).Shape()); n.partFrom = Source::Model; n.partId = n.bodies[0].uid; n.refreshPart(); });
+        QCoreApplication::processEvents(); // the document is opened again after a change of machine
+        w->openSetup();
+        const auto box = [&](const char* n) { return w->setupPalette()->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return w->setupPalette()->findChild<QComboBox*>(n); };
+        QVERIFY(!w->setupPalette()->findChild<QTabWidget*>("setupTabs")->isTabVisible(0) || w->setupPalette()->findChild<QTabWidget*>("setupTabs")->count() == 1);
+        QTimer::singleShot(300, [] { if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->accept(); });
+        w->setupPalette()->findChild<QPushButton*>("aroundPart0")->click();
+        QCOMPARE(box("blockX0")->value(), 84.0);
+        QCOMPARE(box("blockY0")->value(), 44.0);
+        shot("fres_emne");
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().stockBox(false), std::optional(Box3{-42, 42, -22, 22, -25, 1}));
+        w->openSetup();
+        list("zeroX0")->setCurrentIndex(0);
+        list("zeroY0")->setCurrentIndex(2);
+        list("zeroZ0")->setCurrentIndex(1);
+        box("stockBack0")->setValue(5);
+        w->setupPalette()->findChild<QTabWidget*>()->setCurrentIndex(2);
+        list("cutterCentre")->setCurrentIndex(1);
+        shot("fres_bearbeiding");
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().stockBox(false), std::optional(Box3{0, 84, -44, 0, -5, 26}));
+        QVERIFY(doc.state().setup.cutterCentre && doc.state().job().cutterCentre);
+        const QString part = dir.filePath("mill.ncam");
+        QCOMPARE(doc.save(part), QString());
+        const Setup before = doc.state().setup;
+        QCOMPARE(doc.load(part), QString());
+        QCOMPARE(doc.state().setup, before);
+        w->viewer()->fitAll();
+        shot("fres_vindu");
+
+        // Turning is not offered, and an operation that is there says why it cannot be used.
+        QVERIFY(!w->findChild<DragButton*>("function0")->isEnabled() && w->findChild<DragButton*>("function6")->isEnabled());
+        w->placeProcess(Process::Rough, 1);
+        QTRY_COMPARE(boxes.size(), 1);
+        boxes.clear();
+        QVERIFY(doc.state().processes.empty());
+        w->openMachine();
+        shot("fres_mdd");
+        w->findChild<QComboBox*>("machineKind")->window()->close();
+
+        // Back on the lathe a square bar is turned from its corners.
+        doc.edit("lathe", [](State& n) { n.setup = Setup{}; n.setup.block = {true, 80, 60, 0, 0, false}; n.setup.partLength = 50; n.setup.ownLength = true; });
+        QCOMPARE(bounds(doc.state().job().work.stock)->xMax, 50.0);
+        QCOMPARE(doc.state().stockBox(false), std::optional(Box3{-40, 40, -30, 30, -80, 2}));
+        w->openSetup();
+        shot("firkant_dreiing");
+        w->setupPalette()->close();
+        QVERIFY(QFile::remove(machineFile(*file)));
+    }
     // An MDD is a file that can be carried to another computer, and each part says which one it uses.
     void machineDefinitionIsAFile() {
         const QString standard = Setup{}.machine;

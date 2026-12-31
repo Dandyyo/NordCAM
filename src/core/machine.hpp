@@ -1,5 +1,6 @@
 // The machine definition (MDD): what this machine has, and the codes for it.
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,7 @@ struct ChuckType {
     [[nodiscard]] bool fits(int spindle) const { return spindle == 0 ? main : second; }
     friend bool operator==(const ChuckType&, const ChuckType&) = default;
 };
+enum class MachineKind { MillTurn, Lathe, Mill };
 struct Machine {
     std::string name;
     std::string coolantOff{"M9"};
@@ -33,6 +35,16 @@ struct Machine {
     double spindleDistance{1500};      // between the spindle noses, with the second spindle in its home position
     std::vector<ChuckType> chucks;
     double toolChange{10};             // seconds, for the total time; a guess until it is measured
+    MachineKind kind{MachineKind::MillTurn};
+    std::array<double, 3> travel{};    // X, Y and Z; 0 = not known
+    double rapid{20};                  // m/min, for the time; an average over short and long moves
+    double millRpm{0};                 // the fastest the milling spindle turns; 0 = not known
+    std::string taper{};               // of the milling spindle: "BT40"
+    int toolPlaces{0};
+    double tableX{0}, tableY{0};       // of a milling machine
+    std::string post{};                 // chosen together with this machine; a file in the folder posts
+    [[nodiscard]] bool turns() const { return kind != MachineKind::Mill; }
+    [[nodiscard]] bool mills() const { return kind != MachineKind::Lathe; }
     [[nodiscard]] const ChuckType* chuck(const std::string& id) const;
     [[nodiscard]] const ChuckType* standardChuck(int spindle) const; // the first one that fits
     friend bool operator==(const Machine&, const Machine&) = default;
@@ -43,5 +55,8 @@ struct CoolantUse { // a choice in one operation
 };
 std::vector<ChuckType> standardChucks(); // 8" to 15"
 Machine integrexMachine();
+Machine latheMachine();   // one spindle and no milling
+Machine fanucMill();      // an ordinary vertical machining centre with three axes
+std::vector<Machine> machineTemplates();
 
 } // namespace nc

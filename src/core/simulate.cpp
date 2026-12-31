@@ -130,12 +130,12 @@ Region threadSection(const Region& solid, const std::vector<ThreadCut>& cuts, do
     return teeth.empty() ? solid : subtract(solid, unite(teeth, {}));
 }
 
-double moveMinutes(const Operation& op, Point from, const Move& m) {
+double moveMinutes(const Operation& op, Point from, const Move& m, double rapid) {
     Polyline line{from};
     appendPoints(Segment{from, m.to, m.center, m.ccw}, 0.01, line);
     double len = 0;
     for (std::size_t i = 1; i < line.size(); ++i) len += distance(line[i - 1], line[i]);
-    if (m.kind == MoveKind::Rapid) return len / 20000.0;
+    if (m.kind == MoveKind::Rapid) return len / (1000.0 * std::max(0.1, rapid));
     const double x = std::max(0.5, (from.x + m.to.x) / 2.0);
     const double rpm = op.css ? std::min(op.maxRpm, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * x)) : op.rpm;
     return m.feed > 0 && rpm > 0 ? len / (m.feed * rpm) : 0.0;
@@ -191,7 +191,7 @@ bool holderHits(const Tool& tool, Point tip, const Region& stock) {
 }
 
 Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path, const Region& part, const Region& stockIn,
-                    const Threads& threadsIn, double from, double to) {
+                    const Threads& threadsIn, double from, double to, double rapid) {
     Simulation out;
     out.stock = stockIn;
     out.threads = threadsIn;
@@ -285,7 +285,7 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
                 out.problems.emplace_back("The tool holder hits the workpiece.");
             }
         }
-        const double time = moveMinutes(op, at, m);
+        const double time = moveMinutes(op, at, m, rapid);
         out.cuttingTime += time;
         if (m.kind == MoveKind::Rapid) out.rapidTime += time;
         at = m.to;
@@ -450,7 +450,9 @@ std::vector<OperationResult> calculate(const Job& job) {
             const auto reach = [&](std::size_t s) { const auto b = bounds(at[s].stock); return std::max(b ? b->zMax : -1e9, held[s]->front); };
             if (reach(0) + reach(1) > secondOrigin(job)) r.problems.emplace_back("The workpiece does not fit between the spindles.");
         }
-        if (single && (op.side == Side::Sub || op.process == Process::Transfer)) {
+        if (!canRun(job.machine, op.process)) {
+            r.error = "This machine cannot turn.";
+        } else if (single && (op.side == Side::Sub || op.process == Process::Transfer)) {
             r.error = "The machine has only one spindle (MDD).";
         } else if (together && works && (op.process != Process::CutOff || op.side != job.operations[*together].side)) {
             r.error = "Both chucks hold the part here. Only a cut-off on the spindle that gives the part can come before anything else.";
@@ -478,7 +480,7 @@ std::vector<OperationResult> calculate(const Job& job) {
             // Without an offset the nose is meant to cut into the shape.
             const double beside = op.past(tool->noseRadius);
             const bool on = op.onLine || beside > 0;
-            Simulation s = simulate(op, *tool, r.path, !on ? w.part : op.onLine && op.process == Process::Contour ? Region{} : inflate(w.part, -beside), w.stock, r.threadsBefore);
+            Simulation s = simulate(op, *tool, r.path, !on ? w.part : op.onLine && op.process == Process::Contour ? Region{} : inflate(w.part, -beside), w.stock, r.threadsBefore, 0, 1e12, job.machine.rapid);
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
             if (job.chucking[side].on && !job.machine.chuck(job.chucking[side].chuck)) r.problems.emplace_back("The chuck is not in the machine definition (MDD).");
