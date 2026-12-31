@@ -54,6 +54,7 @@ const char* name(Process p) {
     case Process::Code: return "code";
     case Process::Transfer: return "transfer";
     case Process::Holes: return "holes";
+    case Process::MillContour: return "mill_contour";
     }
     return "";
 }
@@ -111,7 +112,7 @@ std::string missingCoolant(const Machine& m, const Operation& op) {
 
 // A milling operation: the heights, and for every angle of the C axis the moves and the holes.
 // The frame of the post is the one of the machine with G68, where Z points at the tool.
-void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Toolpath& path, double u) {
+void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Toolpath& path, double u, bool centre) {
     const Milling& m = op.mill;
     const bool sub = op.side == Side::Sub, around = m.plane == MillPlane::Around;
     const double side = sub && around ? -1.0 : 1.0; // the second spindle holds the part the other way round
@@ -123,6 +124,10 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     set(L, "bottom", path.bottom * u);
     set(L, "over", path.retract < path.safe - 1e-6);
     set(L, "feed", m.feed * u);
+    set(L, "plunge", m.plungeFeed * u);
+    set(L, "comp_centre", path.tableRadius > 0 && centre);
+    set(L, "comp_edge", path.tableRadius > 0 && !centre);
+    set(L, "comp_radius", path.tableRadius * u);
     set(L, "dwell", m.dwell);
     set(L, "pitch", (tool ? tool->pitchMax : 0) * u);
     lua_newtable(L);
@@ -144,20 +149,25 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
         k = 0;
         Point3 at{};
         for (const MillMove& move : s.moves) {
-            lua_createtable(L, 0, 8);
-            set(L, "kind", std::string(name(move.kind)));
-            set(L, "x", side * move.to.x * u);
-            set(L, "y", side * move.to.y * u);
+            lua_createtable(L, 0, 10);
+            // With G41 and G42 the program follows the edge of the cutter, unless the document says the centre.
+            const bool edge = move.edge && !centre;
+            const Point3 to = edge ? *move.edge : move.to;
+            const std::optional<Point3>& middle = edge ? move.edgeCentre : move.centre;
+            set(L, "kind", std::string(name(middle ? move.kind : move.kind == MoveKind::Arc ? MoveKind::Feed : move.kind)));
+            set(L, "x", side * to.x * u);
+            set(L, "y", side * to.y * u);
+            if (move.compensation) set(L, "comp", std::string(move.compensation == 1 ? "left" : move.compensation == 2 ? "right" : "off"));
             set(L, "z", move.to.z * u);
             if (move.feed > 0) set(L, "f", move.feed * u);
-            if (move.centre) {
-                set(L, "r", std::hypot(move.to.x - move.centre->x, move.to.y - move.centre->y) * u);
+            if (middle) {
+                set(L, "r", std::hypot(to.x - middle->x, to.y - middle->y) * u);
                 set(L, "ccw", move.ccw);
-                set(L, "i", side * (move.centre->x - at.x) * u);
-                set(L, "j", side * (move.centre->y - at.y) * u);
+                set(L, "i", side * (middle->x - at.x) * u);
+                set(L, "j", side * (middle->y - at.y) * u);
             }
             lua_rawseti(L, -2, ++k);
-            at = move.to;
+            at = to;
         }
         lua_setfield(L, -2, "moves");
         lua_rawseti(L, -2, ++n);
@@ -255,7 +265,7 @@ int buildJob(lua_State* L) {
             if (mills(op.process)) {
                 set(L, "b", op.mill.plane == MillPlane::Around ? 90.0 : sub ? 180.0 : 0.0);
                 set(L, "rpm", static_cast<int>(std::lround(op.rpm)));
-                buildMilling(L, op, t, r.path, u);
+                buildMilling(L, op, t, r.path, u, job->cutterCentre);
             }
         }
         set(L, "sync", r.together && usesTool(op.process)); // the spindles turn together, with both chucks on the part

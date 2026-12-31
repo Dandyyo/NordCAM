@@ -31,6 +31,7 @@ struct Plane {
     [[nodiscard]] Point local(const gp_Pnt& p) const; // projected along the normal
 };
 Result<Plane> planeFrom(const TopoDS_Shape& planarFace);
+Result<Plane> planeOf(const std::vector<TopoDS_Shape>& edges, const gp_Trsf& spindle); // the plane they all lie in; a single line is in the front or on the side
 Result<Plane> planeFrom(const gp_Pnt& origin, const gp_Pnt& onH, const gp_Pnt& onV);
 
 // Revolves around the H axis of the plane; extrudes along its normal.

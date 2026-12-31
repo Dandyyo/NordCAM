@@ -32,13 +32,14 @@ return {
   cycles = { drill = "G81", dwell = "G82", chip = "G73", peck = "G83", ream = "G85", tap = "G84.2", tap_left = "G84.3" },
   tap_feed = "pitch",
 
+  compensation = { left = "G41", right = "G42", off = "G40" }, -- the radius comes from the tool table
   -- The normal home position, in machine coordinates and always in millimetres. The document can give another X and Z.
   home = { x = 0, z = 0 },
 
   titles = {
     rough = "TURN ROUGH", contour = "TURN CONTOUR", groove = "TURN GROOVE",
     thread = "TURN THREAD", drill = "TURN HOLES", cutoff = "TURN CUT OFF",
-    transfer = "TRANSFER", holes = "MILL HOLES",
+    transfer = "TRANSFER", holes = "MILL HOLES", mill_contour = "MILL CONTOUR",
   },
 
   program_start = [[
@@ -122,6 +123,8 @@ M1
 {?comment}( {comment} )
 ( TOOL ID {tool:3}: {tool_name} )
 ( {spindle.label} )
+{?mill.comp_edge}( G41/G42: CUTTER RADIUS {mill.comp_radius} IN THE TOOL TABLE )
+{?mill.comp_centre}( G41/G42: ONLY THE DIFFERENCE IN THE TOOL TABLE )
 G90G40G80
 N{sequence}T{tool:3}.{suffix:2}T{next_tool}M6
 M108
@@ -151,6 +154,8 @@ G17
 {?comment}( {comment} )
 ( TOOL ID {tool:3}: {tool_name} )
 ( {spindle.label} )
+{?mill.comp_edge}( G41/G42: CUTTER RADIUS {mill.comp_radius} IN THE TOOL TABLE )
+{?mill.comp_centre}( G41/G42: ONLY THE DIFFERENCE IN THE TOOL TABLE )
 G97S{rpm}{turn}
 {?coolant_change}{coolant_change}
 {?raise}G0{Z}

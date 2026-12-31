@@ -427,8 +427,17 @@ void Viewer::setCandidates(const std::vector<Element>& answers, const std::vecto
     }
     view_->Redraw();
 }
-gp_Pnt Viewer::markerAt(Point p) const { return {p.x, 0, markerSub_ ? -(p.z + markerLength_) : p.z}; }
-void Viewer::setMarkers(const Profile& shape, const Markers& m, bool sub, double length, const OffsetChoice& offset) {
+std::optional<Point> Viewer::onMarkers(QPoint px) const {
+    if (markerPlane_) return inPlane(px, false, *markerPlane_);
+    const auto q = inPlane(px, false, cad::Plane{});
+    return q && markerSub_ ? std::optional(Point{-(q->z + markerLength_), q->x}) : q;
+}
+gp_Pnt Viewer::markerAt(Point p) const {
+    if (markerPlane_) return markerPlane_->at(p);
+    return {p.x, 0, markerSub_ ? -(p.z + markerLength_) : p.z};
+}
+void Viewer::setMarkers(const Profile& shape, const Markers& m, bool sub, double length, const OffsetChoice& offset, const std::optional<cad::Plane>& plane) {
+    markerPlane_ = plane;
     markerShape_ = shape;
     marker_ = m;
     markerSub_ = sub;
@@ -1089,8 +1098,8 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
     if (pan) view_->Pan(p.x() - last_.x(), last_.y() - p.y());
     else if (e->buttons() & Qt::MiddleButton) view_->Rotation(p.x(), p.y());
     else if (drag_ == Drag::Start || drag_ == Drag::End) {
-        if (const auto q = inPlane(p, false, cad::Plane{})) {
-            const Point at = markerSub_ ? Point{-(q->z + markerLength_), q->x} : *q;
+        if (const auto q = onMarkers(p)) {
+            const Point at = *q;
             // The square goes to the line under the mouse; the circle moves as far as the mouse does.
             marker_ = dragMarker(markerShape_, marker_, drag_ == Drag::End, grip_ == MarkerGrip::Circle ? at + gripOffset_ : at, pixels(8), grip_);
             drawMarkers();
@@ -1154,9 +1163,9 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         }
         place_.reset();
         if (!markerShape_.empty()) {
-            std::optional<Point> at = inPlane(p, false, cad::Plane{});
-            if (const auto s = context_->MainSelector(); context_->HasDetected() && bodyIndex_.contains(context_->DetectedInteractive().get()) && s->NbPicked() > 0) { const gp_Pnt q = s->PickedPoint(1); at = Point{q.Z(), std::hypot(q.X(), q.Y())}; }
-            if (at) place_ = nearest(markerShape_, markerSub_ ? Point{-(at->z + markerLength_), at->x} : *at).p;
+            std::optional<Point> at = markerPlane_ ? onMarkers(p) : inPlane(p, false, cad::Plane{});
+            if (const auto s = context_->MainSelector(); !markerPlane_ && context_->HasDetected() && bodyIndex_.contains(context_->DetectedInteractive().get()) && s->NbPicked() > 0) { const gp_Pnt q = s->PickedPoint(1); at = Point{q.Z(), std::hypot(q.X(), q.Y())}; }
+            if (at) place_ = nearest(markerShape_, markerSub_ && !markerPlane_ ? Point{-(at->z + markerLength_), at->x} : *at).p;
         }
         emit menuRequested(e->globalPosition().toPoint());
         return;

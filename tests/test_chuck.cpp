@@ -421,7 +421,17 @@ TEST(Post, EverythingIsInTheManual) {
     drill.kind = ToolKind::Drill;
     drill.diameter = 8;
     j.tools.push_back(drill);
-    j.operations = {j.operations[0], thread, holes, transfer(Side::Main, -900)};
+    Operation wall;
+    wall.process = Process::MillContour;
+    wall.toolId = static_cast<int>(j.tools.size()) + 1;
+    wall.line = {{{10, -10}, {10, 10}, {}, false}};
+    wall.depth = 2;
+    wall.mill.compensation = true;
+    Tool end;
+    end.kind = ToolKind::Mill;
+    end.diameter = 8;
+    j.tools.push_back(end);
+    j.operations = {j.operations[0], thread, holes, wall, transfer(Side::Main, -900)};
     std::vector<OperationResult> r = calculate(j);
     for (auto& x : r) x.error.clear();
     r[0].path.moves.push_back({MoveKind::Arc, {-5, 30}, Point{-5, 25}, true, 0.1});
@@ -431,7 +441,7 @@ TEST(Post, EverythingIsInTheManual) {
             seen[path .. k] = true
             if type(v) == 'table' and k ~= 'moves' and k ~= 'stations' and k ~= 'spindle' and k ~= 'from' and k ~= 'to' and k ~= 'chucks' then walk(v, path .. k .. '.') end
           end end end
-        local function op(o) walk(o, '') for _, m in ipairs(o.mill and {} or o.moves) do walk(m, 'move.') end for _, c in ipairs(o.job.chucks) do walk(c, 'chuck.') end return '' end
+        local function op(o) walk(o, '') for _, m in ipairs(o.mill and {} or o.moves) do walk(m, 'move.') end for _, s in ipairs(o.mill and o.mill.stations or {}) do for _, m in ipairs(s.moves) do walk(m, 'mill_move.') end end for _, c in ipairs(o.job.chucks) do walk(c, 'chuck.') end return '' end
         return { tool_change = op, same_tool = op, transfer = op, cycles = { drill = 'G81' }, hole_cycle = op, mill_start = op, mill_position = op, spindles = {{open='a',close='b',sync='c',sync_off='d'},{open='a',close='b',sync='c',sync_off='d'}},
           program_end = function(job) walk(job, '') local l = {} for k in pairs(seen) do l[#l+1] = k end return table.concat(l, '\n') end })";
     const auto out = runPost(probe, "probe", j, r);

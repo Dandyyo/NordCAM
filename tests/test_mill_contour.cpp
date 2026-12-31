@@ -1,0 +1,286 @@
+#include "core/milling.hpp"
+#include "core/offset.hpp"
+#include "core/post.hpp"
+#include "core/turning.hpp"
+#include <fstream>
+#include <gtest/gtest.h>
+#include <set>
+#include <sstream>
+
+using namespace nc;
+
+namespace {
+constexpr double kPi = std::numbers::pi;
+Segment line(double x0, double y0, double x1, double y1) { return {{x0, y0}, {x1, y1}, {}, false}; }
+Profile rectangleOf(double x0, double y0, double x1, double y1) {
+    const Polyline c{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0}};
+    Profile p;
+    for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+    return p;
+}
+Profile ring(double r) { return {{{r, 0}, {-r, 0}, Point{0, 0}, true}, {{-r, 0}, {r, 0}, Point{0, 0}, true}}; }
+// A rectangle with rounded corners, against the clock from the middle of the lower side.
+Profile rounded(double a, double b, double r) {
+    return {line(0, -b, a - r, -b), {{a - r, -b}, {a, r - b}, Point{a - r, r - b}, true}, line(a, r - b, a, b - r), {{a, b - r}, {a - r, b}, Point{a - r, b - r}, true}, line(a - r, b, r - a, b),
+            {{r - a, b}, {-a, b - r}, Point{r - a, b - r}, true}, line(-a, b - r, -a, r - b), {{-a, r - b}, {r - a, -b}, Point{r - a, r - b}, true}, line(r - a, -b, 0, -b)};
+}
+Tool endMill(double d, MillForm form = MillForm::End) {
+    Tool t;
+    t.number = 8;
+    t.name = "END MILL";
+    t.kind = ToolKind::Mill;
+    t.diameter = d;
+    t.setMillForm(form);
+    t.fitHolder();
+    return t;
+}
+Operation contour(Profile shape, double depth) {
+    Operation o;
+    o.process = Process::MillContour;
+    o.depth = depth;
+    o.depthOfCut = 4;
+    o.clearance = 3;
+    o.finishStock = 0;
+    o.rpm = 3000;
+    o.mill.feed = 600;
+    o.mill.plungeFeed = 200;
+    o.line = std::move(shape);
+    return o;
+}
+Job plate(std::vector<Tool> tools, std::vector<Operation> ops) { // 100 x 80 x 20 with the zero in the middle of the top
+    Job j;
+    j.machine = fanucMill();
+    j.partLength = 20;
+    j.blocks[0] = Box3{-50, 50, -40, 40, -20, 0};
+    j.work.part = rectangle({-20, 0, 0, 50});
+    j.work.stock = cylinderStock(20, 130, 0, 0, 0);
+    j.tools = std::move(tools);
+    j.operations = std::move(ops);
+    return j;
+}
+std::string post(const Job& j, const char* file) {
+    std::ifstream f(std::string(SOURCE_DIR) + "/posts/" + file, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    const auto r = runPost(s.str(), file, j, calculate(j));
+    if (!r) return "ERROR " + r.error();
+    std::string t = r->text;
+    std::erase(t, '\r');
+    return t;
+}
+std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+double removed(const OperationResult& r) { return r.solidBefore->volume() - r.solidAfter->volume(); }
+double deepest(const OperationResult& r) { double z = 0; for (const auto& s : r.path.stations) for (const auto& m : s.moves) z = std::min(z, m.to.z); return z; }
+} // namespace
+
+TEST(Offset, KeepsLinesAndArcs) {
+    const Profile box = rectangleOf(-20, -10, 20, 10);
+    const auto in = offsetProfile(box, 3), out = offsetProfile(box, -3), sharp = offsetProfile(box, -3, false);
+    ASSERT_EQ(in.size(), 1u);
+    EXPECT_EQ(in[0].size(), 4u);
+    EXPECT_NEAR(signedArea(in[0]), 34 * 14, 1e-6);
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_EQ(out[0].size(), 8u);
+    EXPECT_NEAR(lengthOf(out[0]), 120 + 2 * kPi * 3, 1e-6);
+    ASSERT_EQ(sharp.size(), 1u);
+    EXPECT_NEAR(signedArea(sharp[0]), 46 * 26, 1e-6);
+    // The radius in a corner goes away when the tool is larger, and the lines meet.
+    const auto r = offsetProfile(rounded(20, 10, 2), 5);
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_NEAR(signedArea(r[0]), 30 * 10, 1e-6);
+    EXPECT_TRUE(offsetProfile(rounded(20, 10, 2), 10.5).empty());
+}
+TEST(Offset, SplitsWhereItIsNarrow) {
+    // Two rooms with a passage of 4 between them.
+    const Profile p{line(-30, -10, -5, -10), line(-5, -10, -5, -2), line(-5, -2, 5, -2), line(5, -2, 5, -10), line(5, -10, 30, -10), line(30, -10, 30, 10),
+                    line(30, 10, 5, 10), line(5, 10, 5, 2), line(5, 2, -5, 2), line(-5, 2, -5, 10), line(-5, 10, -30, 10), line(-30, 10, -30, -10)};
+    EXPECT_EQ(offsetProfile(p, 1.5).size(), 1u);
+    const auto two = offsetProfile(p, 3);
+    ASSERT_EQ(two.size(), 2u);
+    // Each room is 25 x 20, and only the mouth of the passage lets the tool a little further out.
+    for (const Profile& q : two) { EXPECT_GT(signedArea(q), 19 * 14); EXPECT_LT(signedArea(q), 19 * 14 + 8); }
+    // An open hook: nothing comes nearer than the distance, also around its ends.
+    const Profile hook{line(0, 0, 40, 0), line(40, 0, 40, 10), line(40, 10, 5, 10)};
+    for (const double d : {4.0, -4.0, 7.0}) for (const Profile& q : offsetProfile(hook, d)) for (const Segment& s : q) for (int i = 0; i <= 10; ++i) EXPECT_GT(distanceTo(hook, pointAt(s, i / 10.0)), std::abs(d) - 1e-4);
+}
+TEST(Offset, StretchesAndStarts) {
+    const Profile box = rectangleOf(0, 0, 10, 10);
+    EXPECT_NEAR(lengthOf(stretch(box, 5, 55)), 50, 1e-9);
+    const Profile p = startingAt(box, {10, 4});
+    EXPECT_NEAR(p.front().a.x, 4, 1e-9);
+    EXPECT_NEAR(lengthOf(p), 40, 1e-9);
+    EXPECT_TRUE(isClosed(p));
+}
+
+TEST(MillContour, AroundAnIslandInDepths) {
+    Operation o = contour(rounded(30, 20, 5), 10);
+    o.mill.nullCuts = 1;
+    const auto r = calculate(plate({endMill(12)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    EXPECT_EQ(millLevels(o, endMill(12)).size(), 3u);
+    EXPECT_NEAR(deepest(r[0]), -10, 1e-9);
+    // A frame of 12 mm around it, 10 deep. The entry takes a little more.
+    const double around = 2 * (50 + 30) + 2 * kPi * 5, frame = (around * 12 + kPi * 144) * 10;
+    EXPECT_NEAR(removed(r[0]), frame, frame * 0.06);
+    // Climb milling with the clock on the outside goes with the clock, and the centre stays 6 mm away.
+    const auto& moves = r[0].path.stations[0].moves;
+    Point3 at = moves[0].to;
+    double turned = 0;
+    for (const auto& m : moves) { if (m.kind != MoveKind::Rapid && at.z < -0.1) turned += (at.x * m.to.y - at.y * m.to.x); at = m.to; }
+    EXPECT_LT(turned, 0);
+    for (const auto& m : moves) { if (m.kind != MoveKind::Rapid && m.to.z < 0) { EXPECT_GT(distanceTo(o.line, {m.to.x, m.to.y}), 6 - 1e-6); } }
+}
+TEST(MillContour, SpiralAndOverlapInAPocket) {
+    Operation o = contour(ring(20), 9);
+    o.within = true;
+    o.mill.spiral = true;
+    o.depthOfCut = 2;
+    const auto r = calculate(plate({endMill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    const auto& moves = r[0].path.stations[0].moves;
+    // Five times down and once at the bottom, without stops on the way.
+    double down = 0, flat = 0;
+    Point3 at = moves[0].to;
+    int plunges = 0;
+    for (const auto& m : moves) {
+        if (m.kind == MoveKind::Arc && std::abs(std::hypot(m.to.x, m.to.y) - 15) < 1e-6 && std::abs(std::hypot(at.x, at.y) - 15) < 1e-6) {
+            const double a = std::abs(sweepAngle({{at.x, at.y}, {m.to.x, m.to.y}, Point{m.centre->x, m.centre->y}, m.ccw}));
+            (m.to.z < at.z - 1e-9 ? down : flat) += a / (2 * kPi);
+        }
+        plunges += m.kind == MoveKind::Feed && m.to.z < at.z - 1e-9 && std::hypot(m.to.x - at.x, m.to.y - at.y) < 1e-9;
+        at = m.to;
+    }
+    EXPECT_NEAR(down, 5, 1e-6);
+    EXPECT_NEAR(flat, 1 + 1 / (2 * kPi * 15), 1e-6);
+    EXPECT_EQ(plunges, 1);
+    // The edge moves faster than the centre in a hollow arc.
+    for (const auto& m : moves) { if (m.kind == MoveKind::Arc && std::abs(std::hypot(m.to.x, m.to.y) - 15) < 1e-6 && std::hypot(m.centre->x, m.centre->y) < 1e-9) { EXPECT_NEAR(m.feed, 450, 1e-6); } }
+}
+TEST(MillContour, CutsSidewaysAndDepthsOfOnesOwn) {
+    Operation o = contour({line(-60, -30, 60, -30)}, 8);
+    o.mill.sideCuts = 3;
+    o.mill.sideStep = 2;
+    o.mill.depths = {3, 5, 8};
+    o.within = true; // on the left of the line, which is the side of the plate
+    o.finishStock = 0.5;
+    const auto r = calculate(plate({endMill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    std::set<double> ys, zs;
+    for (const auto& m : r[0].path.stations[0].moves) if (m.kind == MoveKind::Feed) { zs.insert(std::round(m.to.z * 1e6) / 1e6); if (std::abs(m.to.x) > 59.9 && std::abs(m.to.x) < 60.1) ys.insert(std::round(m.to.y * 1e6) / 1e6); }
+    EXPECT_TRUE(ys.contains(-24.5) && ys.contains(-22.5) && ys.contains(-20.5)) << ys.size();
+    EXPECT_TRUE(zs.contains(-3) && zs.contains(-5) && zs.contains(-8));
+}
+TEST(MillContour, RampsDownWhereThereIsNoRoomBeside) {
+    Operation o = contour({line(-20, 0, 20, 0)}, 5);
+    o.onLine = true;
+    o.depthOfCut = 5;
+    o.mill.ramp = true;
+    o.mill.rampAngle = 3;
+    Tool t = endMill(10);
+    t.mill.centre = false;
+    const auto r = calculate(plate({t}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    const double slot = (40 * 10 + kPi * 25) * 5;
+    EXPECT_NEAR(removed(r[0]), slot, slot * 0.02);
+    Point3 at = r[0].path.stations[0].moves[0].to;
+    for (const auto& m : r[0].path.stations[0].moves) { if (m.kind == MoveKind::Feed && at.z < 1e-6 && m.to.z < at.z - 1e-9) { EXPECT_LE((at.z - m.to.z) / std::hypot(m.to.x - at.x, m.to.y - at.y), std::tan(radians(3)) + 1e-9); } at = m.to; }
+    // Straight down is only for a tool that cuts over its centre.
+    o.mill.ramp = false;
+    EXPECT_NE(all(calculate(plate({t}, {o}))[0].problems).find("cut over its centre"), std::string::npos);
+}
+TEST(MillContour, ChamferFollowsTheEdge) {
+    Tool t = endMill(12, MillForm::Chamfer);
+    t.mill.angle = 90;
+    t.mill.tip = 0;
+    Operation o = contour(rounded(50, 40, 5), 1);
+    o.mill.chamfer = 2;
+    o.mill.chamferBelow = 1;
+    Job j = plate({t}, {o});
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    EXPECT_NEAR(deepest(r[0]), -3, 1e-9);
+    for (const auto& m : r[0].path.stations[0].moves) { if (m.kind != MoveKind::Rapid && m.to.z < 0) { EXPECT_GT(distanceTo(o.line, {m.to.x, m.to.y}), 1 - 1e-6); } }
+    // The stock has sharp corners, so it is measured on the straight sides.
+    EXPECT_FALSE(r[0].solidAfter->contains({49, 0, -0.5}));
+    EXPECT_TRUE(r[0].solidAfter->contains({47.5, 0, -0.5}));
+    EXPECT_TRUE(r[0].solidAfter->contains({49, 0, -1.5}));
+    j.operations[0].mill.chamfer = 6;
+    EXPECT_NE(all(calculate(j)[0].problems).find("wider than the cutting edge"), std::string::npos);
+}
+TEST(MillContour, CompensationForTheEdgeOrTheCentre) {
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 4);
+    o.line = {line(0, -20, 30, -20), line(30, -20, 30, 20), line(30, 20, -30, 20), line(-30, 20, -30, -20), line(-30, -20, 0, -20)};
+    o.mill.compensation = true;
+    o.mill.overlap = 0;
+    o.entry = o.exit = {true, 4, 90, 5};
+    Job j = plate({endMill(10)}, {o});
+    const std::string edge = post(j, "fanuc-3-axis.lua");
+    // The program has the drawn shape, and the arcs around the corners are left to the control.
+    EXPECT_NE(edge.find("CUTTER RADIUS 5. IN THE TOOL TABLE"), std::string::npos) << edge;
+    EXPECT_NE(edge.find("\nG41D8X9.Y-29."), std::string::npos) << edge;
+    EXPECT_NE(edge.find("X-30.\nY20.\nX30.\nY-20.\nX0.\n"), std::string::npos) << edge;
+    EXPECT_NE(edge.find("R9."), std::string::npos) << edge; // the arc in and out, 4 + 5
+    EXPECT_NE(edge.find("G40G1"), std::string::npos) << edge;
+    j.cutterCentre = true;
+    const std::string centre = post(j, "fanuc-3-axis.lua");
+    EXPECT_NE(centre.find("ONLY THE DIFFERENCE"), std::string::npos) << centre;
+    EXPECT_NE(centre.find("X-35.Y-20.R5."), std::string::npos) << centre;
+    EXPECT_NE(centre.find("R4."), std::string::npos) << centre;
+    // Inside, the lines meet in the corner of the drawing also when it is sharp.
+    j.cutterCentre = false;
+    j.operations[0].within = true;
+    const std::string inside = post(j, "fanuc-3-axis.lua");
+    EXPECT_NE(inside.find("X30.\nY20.\nX-30.\nY-20.\nX0.\n"), std::string::npos) << inside;
+    // Without a line there is nowhere to turn it on.
+    j.operations[0].entry.length = 0;
+    EXPECT_NE(calculate(j)[0].error.find("straight line"), std::string::npos);
+    j.operations[0].mill.compensation = false;
+    EXPECT_EQ(post(j, "fanuc-3-axis.lua").find("G41"), std::string::npos);
+}
+TEST(MillContour, AroundThePartAtSeveralAngles) {
+    Job j;
+    j.machine = integrexMachine();
+    j.partLength = 60;
+    j.work.part = rectangle({-60, 0, 0, 40});
+    j.work.stock = cylinderStock(60, 80, 0, 0, 30);
+    j.tools = {endMill(10)};
+    // A pocket of 24 x 16 from the side, at four places.
+    Operation o = contour(rounded(12, 8, 6), 6);
+    for (Segment& s : o.line) { s.a.z += 25; s.b.z += 25; if (s.center) s.center->z += 25; }
+    o.within = true;
+    o.mill.plane = MillPlane::Around;
+    o.mill.top = 40;
+    o.mill.count = 4;
+    o.mill.compensation = true;
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    ASSERT_EQ(r[0].path.stations.size(), 4u);
+    for (const Point3 p : {Point3{38, 0, -31.}, Point3{0, 38, -31.}, Point3{-38, 0, -31.}}) EXPECT_FALSE(r[0].solidAfter->contains(p));
+    const std::string text = post(j, "mazak-integrex-i450hs.lua");
+    EXPECT_NE(text.find("M98H1001"), std::string::npos) << text;
+    EXPECT_NE(text.find("G41X17.5Y-.5"), std::string::npos) << text;
+    EXPECT_NE(text.find("G68X0.Y0.Z0.I0J1K0R90."), std::string::npos) << text;
+}
+TEST(MillContour, SaysWhatIsWrong) {
+    const auto error = [](Operation o, Tool t = endMill(10)) { return calculate(plate({t}, {o}))[0].error; };
+    Operation o = contour({}, 5);
+    EXPECT_EQ(error(o), "Select the shape to machine.");
+    o = contour(ring(4), 5);
+    o.within = true;
+    EXPECT_EQ(error(o), "There is no room for the tool along this shape.");
+    o = contour({line(0, 0, 10, 0)}, 5);
+    o.mill.spiral = true;
+    EXPECT_EQ(error(o), "A spiral needs a closed shape.");
+    o.mill.spiral = false;
+    o.mill.depths = {3, 2};
+    EXPECT_NE(error(o).find("deeper"), std::string::npos);
+    EXPECT_NE(error(contour(ring(20), 5), endMill(10, MillForm::Tap)), "");
+    o = contour(rounded(20, 15, 3), 5);
+    o.within = true;
+    EXPECT_NE(all(calculate(plate({endMill(10)}, {o}))[0].problems).find("hollow radius"), std::string::npos);
+}

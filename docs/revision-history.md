@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [25](#rev-25) | 2026-12-31 | Contours with the milling spindle, chamfers, radius compensation | Yes | PR 22 |
 | [24](#rev-24) | 2026-12-31 | Holes with the milling spindle, simulation of milling | Yes | PR 21 |
 | [23](#rev-23) | 2026-12-31 | Milling tools | No | PR 20 |
 | [22](#rev-22) | 2026-12-31 | More machines, a Fanuc milling machine, rectangular stock | No | PR 19 |
@@ -30,6 +31,20 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 25
+2026-12-31 · [PR 22](https://github.com/Dandyyo/NordCam/pull/22)
+
+Milling along a shape. **Nothing of it has been tried on the machine. Check the tool table against the comment about G41 and G42 in the program.**
+
+- **Added:** **Contour (mill)** mills outside, inside or on a shape, in the front or from the side, on both spindles and on milling machines. The shape is connected geometry, or faces and edges on a model.
+- **Added:** Markers in the workspace set the start, the end and the side. The arrow changes between climb and conventional milling.
+- **Added:** Depths shared evenly, a last cut of its own, or depths that you type. A closed shape can be milled down in a spiral, and a ramp along the shape replaces the plunge.
+- **Added:** Several cuts sideways, null cuts, overlap at the start, material left on the wall and the bottom, rounded or sharp outside corners, and slower feed in hollow radii.
+- **Added:** Entry and exit with a line and an arc, worked out so that they fit, or typed.
+- **Added:** Chamfers with a chamfer mill, from the width of the chamfer and how far the tip goes below it.
+- **Added:** Radius compensation with G41 and G42. The document decides whether the program has the edge or the centre of the cutter, and a comment in the program says what the tool table must hold.
+- **Changed:** The posts have `compensation` for these codes.
 
 ## Rev. 24
 2026-12-31 · [PR 21](https://github.com/Dandyyo/NordCam/pull/21)

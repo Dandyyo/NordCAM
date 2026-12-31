@@ -1,4 +1,6 @@
 #include "document.hpp"
+#include "core/milling.hpp"
+#include "core/offset.hpp"
 #include "units.hpp"
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
@@ -246,7 +248,7 @@ void State::refresh() {
         if (work(k).stockFrom == Source::Workgroup && groupOutline(*this, work(k).stockId)) refreshStock(k);
     }
     placeSecond();
-    for (Operation& o : operations) if (!o.features.empty() || o.model) refreshShape(*this, o);
+    for (Operation& o : operations) if (followsShape(o.process)) refreshMill(*this, o); else if (!o.features.empty() || o.model) refreshShape(*this, o);
     std::erase_if(dimensions, [this](const Dimension& d) { return !group(d.group) || std::ranges::any_of(d.on, [this](int id) { return id && !sketch.find(id); }); });
 }
 
@@ -399,6 +401,108 @@ cad::Result<Profile> cuttingProfile(const State& s, const Operation& op) {
     // A closed shape with a hole starts at its back, so that the markers of a groove in the front have the groove between them.
     if (p && !p->empty() && faceGroove(s.tools, op) && isClosed(*p, 1e-3)) std::ranges::rotate(*p, std::ranges::min_element(*p, {}, [](const Segment& g) { return g.a.z; }));
     return p;
+}
+namespace {
+// The plane that is worked in, from any plane of the workspace: which way the tool points, and where the shape is.
+std::expected<MillOutline, std::string> millFrameOf(const gp_Trsf& toSpindle, gp_Pnt at, gp_Dir way) {
+    at.Transform(toSpindle);
+    way.Transform(toSpindle);
+    MillOutline m;
+    if (std::abs(way.Z()) > 0.99999) { m.height = at.Z(); return m; }
+    if (std::abs(way.Z()) > 1e-4) return std::unexpected("The plane of the shape is slanted. It has to be the front, or straight in from the side.");
+    // What is drawn on the inner side of the centre line is reached from the other side.
+    double d = at.X() * way.X() + at.Y() * way.Y();
+    if (d < -1e-6) { way.Reverse(); d = -d; }
+    m.plane = MillPlane::Around;
+    m.angle = std::atan2(way.Y(), way.X()) * 180 / std::numbers::pi;
+    if (m.angle < -1e-9) m.angle += 360;
+    if (std::abs(m.angle) < 1e-9) m.angle = 0;
+    m.height = d;
+    return m;
+}
+Profile against(Profile p) { return isClosed(p, 1e-3) && signedArea(p) < 0 ? reversed(p) : p; }
+// Lines and arcs of a plane in the workspace, in the plane of the tool. A whole circle becomes two halves.
+Profile inMill(const Profile& from, const cad::Plane& plane, const cad::Plane& to) {
+    Profile out;
+    const auto map = [&](Point q) { const Point p = to.local(plane.at(q)); return Point{std::abs(p.z) < 1e-9 ? 0 : p.z, std::abs(p.x) < 1e-9 ? 0 : p.x}; };
+    const bool turned = plane.normal().Dot(to.normal()) < 0;
+    for (const Segment& g : from) {
+        Segment s{map(g.a), map(g.b), {}, g.center && g.ccw != turned};
+        if (g.center) s.center = map(*g.center);
+        if (s.center && distance(s.a, s.b) < 1e-6) { const Point other = *s.center * 2.0 - s.a; out.push_back({s.a, other, s.center, s.ccw}); out.push_back({other, s.a, s.center, s.ccw}); }
+        else out.push_back(s);
+    }
+    return against(std::move(out));
+}
+} // namespace
+cad::Plane millPlane(const State& s, Side side, const MillOutline& at) {
+    const Frame f = millFrame(at.plane, at.angle);
+    const gp_Trsf t = s.spindleFrame(side == Side::Sub);
+    cad::Plane p;
+    const Point3 o = f.z * at.height;
+    p.origin = gp_Pnt(o.x, o.y, o.z).Transformed(t);
+    p.h = gp_Dir(f.x.x, f.x.y, f.x.z).Transformed(t);
+    p.v = gp_Dir(f.y.x, f.y.y, f.y.z).Transformed(t);
+    return p;
+}
+cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, Side side) {
+    if (features.empty()) return std::unexpected("Select the shape to machine.");
+    const OrderedShape shape = s.sketch.connected(features.front());
+    for (const int f : features) if (std::ranges::find(shape.features, f) == shape.features.end()) return std::unexpected("Select one connected shape.");
+    const Element* e = s.sketch.find(features.front());
+    if (!e) return std::unexpected("Select the shape to machine.");
+    const Cs& cs = s.planeOf(*e);
+    if (cs.second && side == Side::Main) return std::unexpected("The shape is at the second spindle. Choose that spindle in the process.");
+    auto m = millFrameOf(s.spindleFrame(side == Side::Sub).Inverted(), cs.at({}).Translated(gp_Vec(cs.normal()) * e->depth), cs.normal());
+    if (!m) return std::unexpected(m.error());
+    m->line = inMill(shape.profile(), cs, millPlane(s, side, *m));
+    if (m->line.empty()) return std::unexpected("The shape is not connected. Connect its features first.");
+    return *m;
+}
+cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, Side side) {
+    const gp_Trsf toSpindle = s.spindleFrame(side == Side::Sub).Inverted();
+    std::vector<MillOutline> out;
+    std::vector<TopoDS_Shape> edges;
+    std::string why = "Select connected geometry, or flat faces and edges on a model.";
+    const auto take = [&](const std::vector<TopoDS_Shape>& picked, const cad::Plane& plane) {
+        auto m = millFrameOf(toSpindle, plane.origin, plane.normal());
+        if (!m) { why = m.error(); return; }
+        const cad::Plane to = millPlane(s, side, *m);
+        const auto e = cad::project(picked, to);
+        if (!e) { why = e.error(); return; }
+        for (const Profile& p : chain(e->segments, 1e-3)) { MillOutline one = *m; one.line = inMill(p, to, to); out.push_back(std::move(one)); }
+    };
+    for (const TopoDS_Shape& p : shapes) {
+        if (p.ShapeType() == TopAbs_EDGE) { edges.push_back(p); continue; }
+        if (p.ShapeType() != TopAbs_FACE) continue;
+        if (const auto plane = cad::planeFrom(p)) take({p}, *plane);
+    }
+    if (!edges.empty()) {
+        if (const auto plane = cad::planeOf(edges, s.spindleFrame(side == Side::Sub))) take(edges, *plane); else why = plane.error();
+    }
+    if (out.empty()) return std::unexpected(why);
+    std::ranges::stable_sort(out, std::greater{}, [](const MillOutline& m) { const auto b = bounds({toPolyline(m.line, 0.1)}); return b ? (b->zMax - b->zMin) * (b->xMax - b->xMin) : 0; });
+    return out;
+}
+Profile millLine(const Profile& outline, const Markers& m) {
+    if (!isClosed(outline, 1e-3)) return markedLine(outline, m);
+    return markedLine(startingAt(outline, m.a), m);
+}
+std::string refreshMill(const State& s, Operation& op) {
+    if (op.features.empty() && op.mill.outline.empty()) return {}; // it is chosen by Do It
+    MillOutline now{op.mill.outline, op.mill.plane, op.mill.shapeAngle, op.mill.shapeHeight};
+    if (!op.features.empty()) {
+        auto m = millOutline(s, op.features, op.side);
+        if (!m) return m.error();
+        now = std::move(*m);
+    }
+    Milling& m = op.mill;
+    m.plane = now.plane; m.shapeAngle = now.angle; m.shapeHeight = now.height;
+    double at = now.height;
+    if (now.plane == MillPlane::Around && at < 1e-6) if (const auto b = bounds(s.stockSeen(op.side))) at = b->xMax; // drawn through the centre line
+    if (m.height != MillTop::Own) m.top = at + (m.height == MillTop::Below ? op.depth : 0);
+    op.line = millLine(now.line, markersOf(op));
+    return op.line.empty() ? "The machining markers leave nothing of the shape." : "";
 }
 bool faceGroove(const std::vector<Tool>& tools, const Operation& op) {
     if (op.approach != Approach::Face) return false;
@@ -593,6 +697,7 @@ struct Writer {
     void operator()(const char* k, QString& v) { o[k] = v; }
     void operator()(const char* k, std::optional<double>& v) { if (v) o[k] = *v; }
     void operator()(const char* k, std::vector<Point>& v) { if (v.empty()) return; QJsonArray a; for (const Point p : v) a.append(json(p)); o[k] = a; }
+    void operator()(const char* k, std::vector<double>& v) { if (v.empty()) return; QJsonArray a; for (const double d : v) a.append(d); o[k] = a; }
     void operator()(const char* k, std::vector<Hole>& v) { QJsonArray a; for (const Hole& h : v) a.append(QJsonArray{h.x, h.y, h.angle}); o[k] = a; }
     template <class E> requires std::is_enum_v<E> void operator()(const char* k, E& v) { o[k] = static_cast<int>(v); }
     template <class E> void range(const char* k, E& v, int) { (*this)(k, v); }
@@ -605,6 +710,7 @@ struct Reader {
     void operator()(const char* k, std::string& v) const { v = o[QLatin1String(k)].toString(QString::fromStdString(v)).toStdString(); }
     void operator()(const char* k, QString& v) const { v = o[QLatin1String(k)].toString(v); }
     void operator()(const char* k, std::vector<Point>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) v.push_back(point(p)); }
+    void operator()(const char* k, std::vector<double>& v) const { v.clear(); for (const QJsonValue& d : o[QLatin1String(k)].toArray()) v.push_back(d.toDouble()); }
     void operator()(const char* k, std::vector<Hole>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) { const auto a = p.toArray(); v.push_back({a.at(0).toDouble(), a.at(1).toDouble(), a.at(2).toDouble()}); } }
     void operator()(const char* k, std::optional<double>& v) const { if (o.contains(QLatin1String(k))) v = o[QLatin1String(k)].toDouble(); }
     template <class E> void range(const char* k, E& v, int count) const {
@@ -629,7 +735,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f("ramp", m.ramp); f("vc", m.speed); f("fz", m.feed); f("profile", m.drawn);
 }
 template <class V> void fields(V&& f, Operation& o) {
-    f("id", o.id); f.range("process", o.process, 9); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
+    f("id", o.id); f.range("process", o.process, 10); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
     f("comment", o.comment); f("zStart", o.limits.zStart); f("zEnd", o.limits.zEnd); f("xMin", o.limits.xMin); f("xMax", o.limits.xMax);
     f("depthOfCut", o.depthOfCut); f("finishStock", o.finishStock); f("xStock", o.xStock); f("zStock", o.zStock); f("clearance", o.clearance);
     f("pullOff", o.pullOff); f("finishPass", o.finishPass); f("undercuts", o.undercuts); f("css", o.css); f("speed", o.cuttingSpeed);
@@ -649,6 +755,12 @@ template <class V> void fields(V&& f, Operation& o) {
         Milling& m = o.mill;
         f.range("plane", m.plane, 2); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
         f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
+        f("plungeFeed", m.plungeFeed);
+        if (followsShape(o.process)) {
+            f.range("height", m.height, 3); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
+            f("sideCuts", m.sideCuts); f("sideStep", m.sideStep); f("nullCuts", m.nullCuts); f("overlap", m.overlap); f("roundCorners", m.roundCorners); f("compensation", m.compensation);
+            f("ramp", m.ramp); f("rampAngle", m.rampAngle); f("innerFeed", m.innerFeed); f("millChamfer", m.chamfer); f("chamferBelow", m.chamferBelow);
+        }
     }
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);
 }
@@ -692,6 +804,7 @@ QJsonObject json(Operation o) {
         w.o["shape"] = json(o.shape); w.o["arcs"] = arcs; w.o["features"] = features;
     }
     if (!o.line.empty()) { QJsonArray line; for (const Segment& a : o.line) line.append(json(a)); w.o["line"] = line; }
+    if (!o.mill.outline.empty()) { QJsonArray line; for (const Segment& a : o.mill.outline) line.append(json(a)); w.o["outline"] = line; }
     QJsonArray coolants;
     for (const CoolantUse& c : o.coolants) coolants.append(QJsonObject{{"id", QString::fromStdString(c.id)}, {"level", QString::fromStdString(c.level)}});
     w.o["coolants"] = coolants;
@@ -706,6 +819,7 @@ Operation operation(const QJsonObject& o) {
     for (const auto a : o["arcs"].toArray()) if (const Segment g = segment(a.toObject()); g.center) p.shapeArcs.push_back(g);
     for (const auto f : o["features"].toArray()) p.features.push_back(f.toInt());
     for (const auto a : o["line"].toArray()) p.line.push_back(segment(a.toObject()));
+    for (const auto a : o["outline"].toArray()) p.mill.outline.push_back(segment(a.toObject()));
     return p;
 }
 } // namespace

@@ -8,9 +8,10 @@
 
 namespace nc {
 
-enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes };
+enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour };
 inline bool mills(Process p) { return p >= Process::Holes; } // with a tool that turns in the milling spindle
 // Add G-code and the utilities work without a tool.
+inline bool followsShape(Process p) { return p == Process::MillContour; } // milling along what is drawn or picked
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
 inline bool canRun(const Machine& m, Process p) { return p == Process::Code || (mills(p) ? m.mills() : m.turns()); }
 enum class Approach { Outside, Inside, Face };
@@ -38,6 +39,8 @@ struct Hole {
     double angle{0};            // the C axis for this one, on top of the start angle
     friend bool operator==(const Hole&, const Hole&) = default;
 };
+// Where the drawn shape lies: on the surface, at the bottom of the cut, or somewhere that has nothing to do with it.
+enum class MillTop { Shape, Below, Own };
 struct Milling {
     MillPlane plane{MillPlane::Front};
     double angle{0};            // C where the work starts
@@ -53,6 +56,25 @@ struct Milling {
     std::vector<Hole> holes;
     double holeDiameter{0};     // for the spiral
     bool toTip{false};          // the depth is to the tip, otherwise to the full diameter
+    double plungeFeed{100};     // mm/min, straight down
+    // Along a shape. `line` of the operation is what is cut, in the plane; closed shapes run against the clock.
+    MillTop height{MillTop::Shape};
+    double shapeHeight{0}, shapeAngle{0}; // where it is drawn: along the tool, and the C axis for a shape on the side
+    Profile outline;            // taken from a model; empty when it is geometry
+    double floorStock{0};
+    double lastCut{0};          // depth of the last one; 0 = as the others
+    std::vector<double> depths; // typed: from the surface; empty = shared evenly
+    bool spiral{false};         // down all the way round, and once more at the bottom
+    int sideCuts{1};
+    double sideStep{1};
+    int nullCuts{0};            // the finished measure again, without a new infeed
+    double overlap{1};          // past the start of a closed shape
+    bool roundCorners{true};
+    bool compensation{false};   // G41 and G42
+    bool ramp{false};           // down along the shape
+    double rampAngle{2};
+    bool innerFeed{true};       // slower in hollow arcs, where the edge goes faster than the centre
+    double chamfer{0}, chamferBelow{0.5}; // width, and how far the tip is under it
     [[nodiscard]] double stepAngle() const { return even ? 360.0 / std::max(1, count) : step; }
     friend bool operator==(const Milling&, const Milling&) = default;
 };
@@ -160,6 +182,9 @@ struct MillMove {               // in the plane of the operation
     std::optional<Point3> centre; // an arc in X and Y; with another Z it is a spiral
     bool ccw{};
     double feed{};              // mm/min
+    // With G41 and G42, the place on the edge of the cutter that is programmed instead of the centre.
+    std::optional<Point3> edge{}, edgeCentre{};
+    int compensation{0};        // turned on in this move: 1 = the tool is on the left, 2 = on the right; 3 = off
 };
 struct MillStation {            // everything that is done with the C axis at one angle
     double angle{0};
@@ -174,6 +199,7 @@ struct Toolpath {
     std::vector<MillStation> stations{}; // milling, instead of `moves`
     double safe{0};                   // milling: a height over everything, where the C axis can turn
     double retract{0}, bottom{0};     // the heights of a drilling cycle
+    double tableRadius{0};            // milling with G41 and G42: the radius of the cutter there
     [[nodiscard]] bool empty() const { return moves.empty() && stations.empty(); }
 };
 

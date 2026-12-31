@@ -1,4 +1,5 @@
 #include "core/sketch.hpp"
+#include "core/offset.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
 #include <functional>
@@ -419,7 +420,6 @@ Profile between(const Profile& p, Point a, Point b) {
 }
 namespace {
 bool after(const OnProfile& x, const OnProfile& y) { return x.segment > y.segment || (x.segment == y.segment && x.t > y.t); }
-double lengthOf(const Segment& s) { return s.center ? std::abs(sweepOf(s)) * s.radius() : distance(s.a, s.b); }
 // Makes the far end longer.
 void lengthen(Segment& s, double by) {
     if (!s.center) { s.b = s.b + unit(s.b - s.a) * by; return; }
@@ -433,11 +433,13 @@ std::size_t owner(const Profile& p, const OnProfile& m, bool end) {
     return m.segment;
 }
 } // namespace
+bool wholeWay(const Profile& p, const Markers& m) { return isClosed(p, 1e-3) && distance(m.a, m.b) < 1e-6; }
 Markers inOrder(const Profile& p, Markers m) {
     if (!p.empty() && after(nearest(p, m.a), nearest(p, m.b))) return {m.b, m.a, 0, 0};
     return m;
 }
 Profile markedLine(const Profile& p, const Markers& given) {
+    if (wholeWay(p, given)) return startingAt(p, given.a);
     const Markers m = inOrder(p, given);
     Profile out = between(p, m.a, m.b);
     if (out.empty()) return out;
@@ -461,6 +463,10 @@ Profile markedMaterial(const Profile& p, const Markers& given) {
 Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap, MarkerGrip grip) {
     if (p.empty()) return m;
     const OnProfile on = nearest(p, to);
+    if (!end && wholeWay(p, m)) { // the end goes with it, and it is still all the way round
+        m.a = m.b = grip == MarkerGrip::Square ? pointAt(p[on.segment], 0.5) : on.p;
+        return m;
+    }
     if (grip == MarkerGrip::Square) {
         (end ? m.b : m.a) = end ? p[on.segment].b : p[on.segment].a;
         (end ? m.beyondB : m.beyondA) = 0;

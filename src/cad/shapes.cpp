@@ -709,6 +709,28 @@ Result<Plane> planeFrom(const TopoDS_Shape& s) {
         return p;
     });
 }
+Result<Plane> planeOf(const std::vector<TopoDS_Shape>& edges, const gp_Trsf& spindle) {
+    return guarded([&]() -> Result<Plane> {
+        std::vector<gp_Pnt> points;
+        for (const TopoDS_Shape& e : edges) {
+            const BRepAdaptor_Curve c(TopoDS::Edge(e));
+            for (int i = 0; i <= 8; ++i) points.push_back(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 8));
+        }
+        const auto flat = [&](const gp_Pnt& o, const gp_Dir& n) { return std::ranges::all_of(points, [&](const gp_Pnt& p) { return std::abs(gp_Vec(o, p).Dot(gp_Vec(n))) < 1e-4; }); };
+        const auto make = [](const gp_Pnt& o, const gp_Dir& n) { const gp_Ax2 a(o, n); Plane p; p.origin = o; p.h = a.XDirection(); p.v = a.YDirection(); return p; };
+        const gp_Dir front = gp_Dir(0, 0, 1).Transformed(spindle);
+        if (flat(points[0], front)) return make(points[0], front);
+        // The normal of the largest triangle of three of the points.
+        gp_Vec best;
+        for (const gp_Pnt& a : points) for (const gp_Pnt& b : points) { const gp_Vec n = gp_Vec(points[0], a).Crossed(gp_Vec(points[0], b)); if (n.Magnitude() > best.Magnitude()) best = n; }
+        if (best.Magnitude() > 1e-6) { const gp_Dir n(best); if (flat(points[0], n)) return make(points[0], n); return std::unexpected("The edges do not lie in one plane."); }
+        // One line along the spindle: straight in from outside it.
+        gp_Vec out(gp_Pnt(0, 0, points[0].Z()), points[0]);
+        const gp_Vec along(points[0], points[8]);
+        if (out.Magnitude() < 1e-6 || std::abs(out.Dot(along)) > 1e-6) return std::unexpected("The edges do not lie in one plane.");
+        return make(points[0], gp_Dir(out));
+    });
+}
 Result<Plane> planeFrom(const gp_Pnt& o, const gp_Pnt& a, const gp_Pnt& b) {
     return guarded([&]() -> Result<Plane> {
         const gp_Vec h(o, a), w(o, b);

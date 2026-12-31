@@ -21,7 +21,8 @@ return {
   -- G84 is rigid tapping after M29, and F is mm/min there. Left-hand taps use G74.
   cycles = { drill = "G81", dwell = "G82", chip = "G73", peck = "G83", ream = "G85", tap = "G84", tap_left = "G74" },
   tap_feed = "minute",
-  titles = { holes = "HOLES" },
+  compensation = { left = "G41D{tool}", right = "G42D{tool}", off = "G40" }, -- D is the offset with the radius of the tool
+  titles = { holes = "HOLES", mill_contour = "CONTOUR" },
 
   -- G28 is always written with G91. Without it, Z goes to the zero point of the part first.
   program_start = [[
@@ -40,6 +41,8 @@ G90
 ( OPERATION {index}: {title} )
 {?comment}( {comment} )
 ( T{tool} {tool_name} )
+{?mill.comp_edge}( G41/G42: CUTTER RADIUS {mill.comp_radius} IN THE TOOL TABLE )
+{?mill.comp_centre}( G41/G42: ONLY THE DIFFERENCE IN THE TOOL TABLE )
 N{sequence}T{tool}M6
 G90{spindle.wcs}G0{X}{Y}S{rpm}{turn}
 G43{Z}H{tool}{coolant}
@@ -50,6 +53,8 @@ G43{Z}H{tool}{coolant}
 
 ( OPERATION {index}: {title} )
 {?comment}( {comment} )
+{?mill.comp_edge}( G41/G42: CUTTER RADIUS {mill.comp_radius} IN THE TOOL TABLE )
+{?mill.comp_centre}( G41/G42: ONLY THE DIFFERENCE IN THE TOOL TABLE )
 S{rpm}{turn}
 {?coolant_change}{coolant_change}
 {?raise}G0{Z}

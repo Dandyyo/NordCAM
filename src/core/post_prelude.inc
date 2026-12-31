@@ -105,16 +105,18 @@ M.move = default_move
 local function default_mill_move(m)
   local code = m.kind == "rapid" and "G0" or m.kind == "arc" and (m.ccw and "G3" or "G2") or "G1"
   local words = M.modal("X", m.x) .. M.modal("Y", m.y) .. M.modal("Z", m.z)
-  if words == "" then return end
+  local comp = m.comp and M.render((state.post.compensation or { left = "G41", right = "G42", off = "G40" })[m.comp], state.op) or ""
+  if words == "" then return comp ~= "" and comp or nil end
   if m.kind == "arc" then words = words .. "R" .. M.number(m.r) end
   local f = (m.kind ~= "rapid" and m.f) and M.modal("F", m.f) or ""
-  return M.motion(code) .. words .. f
+  return comp .. M.motion(code) .. words .. f
 end
 M.mill_move = default_mill_move
 
 -- What is written for one angle of the C axis. The tool is over the first place, at the safe height.
 local function station_body(op, s)
   local post, m, kept = state.post, op.mill, state.out
+  state.op = op
   state.out, state.last = {}, {}
   if #s.holes > 0 and post.hole_cycle then
     local code = (post.cycles or {})[m.work == "drill" and m.dwell > 0 and "dwell" or m.work == "tap" and op.ccw and "tap_left" or m.work]
