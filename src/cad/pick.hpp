@@ -76,5 +76,9 @@ Pieces withoutWalls(const Pieces& faces, const gp_Dir& front, bool sideways = tr
 // The edges at the foot of walls that hang together: of a hole, a pocket or something round that stands up.
 // Nothing for flats on the outside, what a lathe turns, and walls that end at different heights.
 Pieces footOfWalls(const Pieces& heap, const gp_Ax1& spindle);
+// The same for a tool that comes along a chosen way: the flat faces that look straight at it, and the foot of the walls along it.
+Pieces facingAlong(const Pieces& faces, const gp_Dir& up);
+Pieces footAlong(const Pieces& heap, const gp_Dir& up);
+double lowestAlong(const Pieces& shapes, const gp_Dir& up), highestAlong(const Pieces& shapes, const gp_Dir& up); // from the zero point
 
 } // namespace nc::cad

@@ -17,8 +17,11 @@ template <class W> W* named(W* w, const char* name) { w->setObjectName(name); re
 QDoubleSpinBox* millNumber(double v, double lo, double hi, const QString& unit = QStringLiteral(" mm"), int decimals = 3);
 
 // The rows every process starts with.
-struct HeadRows { QComboBox* tool{nullptr}; ToolNow toolNow; std::function<void(nc::Operation&)> read; };
-HeadRows headRows(QWidget* owner, QFormLayout* f, const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine);
+// The plane that the operation is locked to: from the selection, a coordinate system, or an angle that is typed.
+struct AimRows { QComboBox* plane{nullptr}; QDoubleSpinBox *tilt{nullptr}, *angle{nullptr}; std::function<void(nc::Operation&)> read; };
+AimRows aimRows(QWidget* owner, QFormLayout* f, const nc::Operation& op, const nc::Machine& machine, const MillAt& at, QComboBox* side);
+struct HeadRows { QComboBox* tool{nullptr}; AimRows aim; ToolNow toolNow; std::function<void(nc::Operation&)> read; };
+HeadRows headRows(QWidget* owner, QFormLayout* f, const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, const MillAt& at);
 
 struct FormPage { QWidget* widget{nullptr}; std::function<void(nc::Operation&)> read; };
 FormPage rotationPage(const nc::Operation& op, const nc::Machine& machine);
@@ -32,6 +35,9 @@ struct PlacesFor {
     std::function<double()> tilt;
     std::function<double(const HoleGroup&)> misfit;   // the group with the smallest one is chosen
     std::function<void(const HoleGroup&)> chosen;     // sets the rest of the dialog
+    std::function<nc::Operation()> now;               // with the plane it is locked to
+    [[nodiscard]] std::optional<MillLock> lock() const { return lockOf(now()); }
+    [[nodiscard]] double angle() const { const nc::Milling m = now().mill; return m.ownAim && m.aimPlane != nc::MillPlane::Front ? m.aimAngle : 0; } // of a place that is typed
 };
 PlacesPage placesPage(const nc::Operation& op, const nc::Machine& machine, const MillAt& at, const PlacesFor& use);
 // The way onto the shape and off it: a tick, a radius, an angle and a line for each.
@@ -41,9 +47,7 @@ struct LeadRow {
     [[nodiscard]] nc::Lead read() const;
 };
 std::array<LeadRow, 2> leadRows(QBoxLayout* to, const nc::Operation& op, const QString& entry, const QString& exit, const char* entryName, const char* exitName);
-// Work on a model: where the tool comes from, and the border around the work.
-struct AimBox { QGroupBox* box; QComboBox* plane; QDoubleSpinBox *tilt, *angle; std::function<void(nc::Operation&)> read; std::function<void()> show; };
-AimBox aimBox(const nc::Operation& op, const nc::Machine& machine);
+// Work on a model: the border around the work, and what is left of the stock.
 QComboBox* borderChoice(const nc::Milling& m);
 QCheckBox* leftChoice(const nc::Milling& m);
 QDoubleSpinBox* aboveRow(QFormLayout* f, const nc::Milling& m); // how far over the surface the first cut starts

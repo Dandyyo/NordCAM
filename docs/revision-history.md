@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [42](#rev-42) | 2026-12-31 | Locking the milling processes to a coordinate plane | Yes | PR 42 |
 | [41](#rev-41) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 41 |
 | [40](#rev-40) | 2026-12-31 | Smoother simulation, and the fast graphics card | No | PR 40 |
 | [39](#rev-39) | 2026-12-31 | Safer rapid moves between the cut and the tool change | Yes | PR 39 |
@@ -47,6 +48,16 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 42
+2026-12-31 · [PR 42](https://github.com/Dandyyo/NordCam/pull/42)
+
+- **Added:** **Coordinate plane** in all six milling processes. The tool comes along the depth axis of a coordinate system that you choose, or at an angle of your own, instead of straight at what is selected.
+- **Added:** With the process locked to a plane, faces that stand on it are milled with the side of the tool. Roughing and dynamic milling work directly on the model, and a contour goes from the surface of the stock and down to the foot of the faces. A flat on the side of a flange can be milled from the front this way.
+- **Added:** **Lock to coordinate plane** in the menu of the process list, for all the milling processes that are selected.
+- **Added:** An operation that is locked to a coordinate system follows it when it is turned or gets another name.
+- **Fixed:** The old dialog could show in the corner of the screen for a moment when a process, a tool or the document was opened while the dialog was already open.
+- **Changed:** The choice of direction for milling directly on a model and in 3D has moved to **Coordinate plane**. Saved documents keep their direction.
 
 ## Rev. 41
 2026-12-31 · [PR 41](https://github.com/Dandyyo/NordCam/pull/41)

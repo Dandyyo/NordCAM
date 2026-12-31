@@ -50,20 +50,22 @@ using TransferAt = std::function<nc::cad::Result<double>(nc::Side)>;
 // Holes that can be made in one operation, found in the workspace.
 struct HoleGroup { nc::MillPlane plane{nc::MillPlane::Front}; std::vector<nc::Hole> holes; double diameter{0}, top{0}, depth{0}, tilt{45}; };
 std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, nc::Side side);
+QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<MillLock>& lock); // only those that are made from that plane; an error text when none are
 // What the dialog for milling has to know about the workspace.
 struct MillAt {
     std::function<std::expected<std::vector<HoleGroup>, QString>(nc::Side)> pick;
     std::function<double(nc::Side)> stockRadius;
+    std::function<std::vector<NamedAim>(nc::Side)> aims; // the coordinate systems that an operation can be locked to
 };
 Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick,
                                     const TransferAt& transferAt = {}, const MillAt& mill = {});
 Sheet<nc::Operation> millEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                 const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
-Sheet<nc::Operation> contourEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material,
+Sheet<nc::Operation> contourEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                    const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
-Sheet<nc::Operation> roughEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material,
+Sheet<nc::Operation> roughEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                  const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
-Sheet<nc::Operation> surfaceEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material,
+Sheet<nc::Operation> surfaceEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                    const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
 Sheet<nc::Operation> threadMillEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                       const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);

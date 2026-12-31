@@ -589,7 +589,7 @@ void CsPanel::run(const QString& c) {
             const QString t = in.text("name").trimmed();
             if (t.isEmpty()) return tr("Type a name.");
             if (name && doc_.state().activePlane < kStandardPlanes) return tr("The standard coordinate systems keep their names.");
-            if (name) { doc_.edit(tr("Rename"), [&](State& s) { s.planes[static_cast<std::size_t>(s.activePlane)].name = t.toStdString(); }); return QString(); }
+            if (name) { doc_.edit(tr("Rename"), [&](State& s) { renamePlane(s, s.activePlane, t.toStdString()); }); return QString(); }
             std::vector<int> which;
             for (const auto* i : list_->selectedItems()) if (const int k = i->data(0, kNumber).toInt(); k >= 0) which.push_back(k);
             category_ = t; // the next coordinate system is made in it

@@ -157,7 +157,7 @@ private:
 };
 } // namespace
 
-Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const CoolantRows& coolantRows) {
+Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const MillAt& at, const CoolantRows& coolantRows) {
     auto* w = new QWidget;
     auto* outer = new QVBoxLayout(w);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -173,7 +173,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     auto* both = new QHBoxLayout(first);
     auto* f = new QFormLayout;
     both->addLayout(f);
-    const HeadRows head = headRows(w, f, op, tools, machine);
+    const HeadRows head = headRows(w, f, op, tools, machine, at);
     auto* area = choice({Text::tr("Inside the shape"), Text::tr("Around the shape, out to the stock"), Text::tr("Flat over the shape or the whole stock"), Text::tr("Directly on the model")}, static_cast<int>(m.area), "area");
     area->setToolTip(Text::tr("On the model it is cut deep first, and then up again to the level places and in steps where the faces lean. Only what still stands of the stock is cut."));
     auto* heights = choice({Text::tr("All of them"), Text::tr("Between these")}, m.height == MillTop::Own, "heights");
@@ -219,8 +219,6 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     auto* side = new QVBoxLayout;
     rows->addLayout(side);
     side->addWidget(cutting);
-    const AimBox aim = aimBox(op, machine);
-    side->addWidget(aim.box);
     side->addStretch(1);
     auto* way = choice({Text::tr("Rings, from the middle and out"), Text::tr("Rings, from the wall and in"), Text::tr("Rows, back and forth"), Text::tr("Rows, one way")}, static_cast<int>(m.way), "way");
     auto* climb = choice({Text::tr("Climb milling"), Text::tr("Conventional milling")}, m.climb ? 0 : 1, "climb");
@@ -309,7 +307,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         o.top = top->value(); o.above = above->value(); o.lastCut = last->value(); o.floorStock = floor->value();
         o.depths = model && !heights->currentIndex() ? std::vector<double>{} : typedDepths(depths->text());
         o.stepUp = up->value(); o.border = static_cast<BorderAt>(border->currentIndex()); o.leftOver = more->value();
-        if (model) aim.read(n); else o.onlyLeft = now->isChecked();
+        if (!model) o.onlyLeft = now->isChecked();
         if (!o.depths.empty()) n.depth = o.depths.back() + o.floorStock;
         o.sideStep = beside->value(); o.rowAngle = angle->value(); o.overlap = past->value(); o.openEdges = edges->isChecked();
         o.spiralDiameter = spiral->value(); o.rampAngle = ramp->value(); o.holeX = hx->value(); o.holeY = hy->value();
@@ -337,8 +335,6 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         f->setRowVisible(height, !model);
         for (QWidget* b : std::initializer_list<QWidget*>{heights, up, border}) f->setRowVisible(b, model);
         cf->setRowVisible(edges, !model);
-        aim.box->setVisible(model && machine.turns());
-        aim.show();
         for (QWidget* b : std::initializer_list<QWidget*>{rest, before, beforeStock, now}) rf->setRowVisible(b, !model);
         rf->setRowVisible(always, model);
         rest->setEnabled(!now->isChecked());
@@ -363,9 +359,9 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     wait->setInterval(200);
     QObject::connect(wait, &QTimer::timeout, w, look);
     const auto later = [=] { if (dynamic) wait->start(); else look(); };
-    for (auto* b : {above, depth, step, last, floor, stock, beside, angle, past, spiral, ramp, before, beforeStock, radius, lift, between, up, more, aim.tilt, aim.angle}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
+    for (auto* b : {above, depth, step, last, floor, stock, beside, angle, past, spiral, ramp, before, beforeStock, radius, lift, between, up, more}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
     for (auto* b : {area, height, heights}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look); // these change what is shown
-    for (auto* b : {way, climb, entry, border, aim.plane}) QObject::connect(b, &QComboBox::currentIndexChanged, w, later);
+    for (auto* b : {way, climb, entry, border}) QObject::connect(b, &QComboBox::currentIndexChanged, w, later);
     for (auto* b : {edges, rest, now, thin, lead[0].on, lead[1].on}) QObject::connect(b, &QCheckBox::toggled, w, later);
     for (const LeadRow& l : lead) for (auto* b : {l.radius, l.angle, l.length}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
     QObject::connect(depths, &QLineEdit::editingFinished, w, look);
