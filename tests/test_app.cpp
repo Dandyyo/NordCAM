@@ -2952,6 +2952,8 @@ private slots:
         });
         w->viewer()->fitAll();
         w->viewer()->selectBodies({doc.state().bodies.back().uid});
+        w->calculateAgain();
+        p->close(); // only for the calculation
         bool opened = false;
         int most = 0;
         QTimer look;

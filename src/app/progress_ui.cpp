@@ -40,7 +40,13 @@ void ProgressWindow::follow() {
         hide();
         return;
     }
-    if (now.progress != seen_) { seen_ = now.progress; clock_.start(); timer_.start(); }
+    if (now.progress != seen_) {
+        if (now.title != windowTitle()) unwanted_ = false; // it was another kind of work that no one wanted to see
+        setTitle(now.title);
+        seen_ = now.progress;
+        clock_.start();
+        timer_.start();
+    }
     const double done = seen_->done();
     const auto time = clock_.elapsed();
     const int percent = std::min(99, static_cast<int>(100 * done)); // all of it is when the answer is here
@@ -54,7 +60,6 @@ void ProgressWindow::follow() {
     open();
 }
 void ProgressWindow::tell(const Underway& now, int percent) {
-    setTitle(now.title);
     percent_->setText(QStringLiteral("%1 %").arg(percent));
     what_->setText(what_->fontMetrics().elidedText(now.what, Qt::ElideRight, kWidth - 60));
     detail_->setText(now.detail);

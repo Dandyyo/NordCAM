@@ -31,5 +31,5 @@ private:
     QTimer timer_;
     QElapsedTimer clock_;
     std::shared_ptr<const nc::Progress> seen_;
-    bool unwanted_{false};         // it was closed, and stays so until the work is done
+    bool unwanted_{false};         // it was closed, and stays so until the work is done or something else begins
 };
