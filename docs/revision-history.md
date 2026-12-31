@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [34](#rev-34) | 2026-12-31 | Operations can be deactivated and activated again | Yes | PR 34 |
 | [33](#rev-33) | 2026-12-31 | Milling no longer goes with rapid into stock over the surface | Yes | PR 33 |
 | [32](#rev-32) | 2026-12-31 | Milling can start above the surface, entry and exit in roughing | Yes | PR 32 |
 | [31](#rev-31) | 2026-12-31 | Milling while the C axis turns, G12.1 and G7.1 | Yes | PR 31 |
@@ -39,6 +40,15 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 34
+2026-12-31 · [PR 34](https://github.com/Dandyyo/NordCam/pull/34)
+
+Programs without deactivated operations are the same as before.
+
+- **Added:** **Deactivate** and **Activate** on the right-click menu of the operations, for one or several at a time, and Ctrl+Shift+D for the selected ones. A deactivated operation keeps its place and its settings, but it is not calculated, simulated, posted or in the job report. The operations after it are calculated as if it were not there.
+- **Added:** **Activate all**, when several operations are deactivated.
+- **Added:** **Post** lists the operations that are deactivated and not in the program.
 
 ## Rev. 33
 2026-12-31 · [PR 33](https://github.com/Dandyyo/NordCam/pull/33)

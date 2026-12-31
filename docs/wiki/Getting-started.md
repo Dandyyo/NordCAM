@@ -51,6 +51,15 @@ Double-click the operation to get its processes back, change them, and press **R
 
 New operations go last. Click the line between two operations to put new ones there instead, and click it again to turn that off. Only the toolpaths of the selected operations are shown.
 
+### Deactivate an operation
+
+Right-click an operation and choose **Deactivate** to leave it out for now, for example to try the program without it or to keep another version of it. It applies to all the selected operations. **Activate** brings it back, and **Activate all** brings all of them back.
+
+- The operation keeps its place and its settings, and is shown grey with a line through its name.
+- It is not calculated, simulated, posted or in the job report. The operations after it are calculated as if it were not there, so a finishing tool meets the full stock when the roughing is deactivated. Look for red warnings.
+- **Post** lists the operations that are deactivated and not in the program.
+- **Redo** changes a deactivated operation without activating it.
+
 ## Mouse
 
 | Action | Mouse |
@@ -69,6 +78,7 @@ New operations go last. Click the line between two operations to put new ones th
 |---|---|
 | Ctrl+D | Do It |
 | Ctrl+R | Redo the selected operations |
+| Ctrl+Shift+D | Deactivate or activate the selected operations |
 | Ctrl+I, Ctrl+E | Import and export a model |
 | Ctrl+M | Move and turn the selection |
 | Ctrl+T | Reverse an arc |

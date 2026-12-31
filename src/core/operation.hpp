@@ -196,6 +196,7 @@ struct Operation {
     int tile{0};
     int link{0};                // operations made by the same Do It
     int step{0};                // the process of that Do It; the same one can cut several shapes
+    bool off{false};            // deactivated: it stays in the list, and nothing else sees it
     bool simulationStop{false}; // the simulation waits before this one; the program is not changed
     bool lockData{false};       // Redo keeps speed, feed, coolant and comment
     int stop{0};                // 0 none, 1 optional stop, 2 program stop, after the operation

@@ -9,7 +9,7 @@
 
 ## One operation at a time
 
-Choose an operation in the **Simulate** list. The stock is drawn as it is when that operation starts, and the slider stays inside it. Choose **All operations** to go back.
+Choose an operation in the **Simulate** list. The stock is drawn as it is when that operation starts, and the slider stays inside it. Choose **All operations** to go back. To run the program without an operation, [deactivate it](Getting-started#deactivate-an-operation).
 
 ## Stops
 
