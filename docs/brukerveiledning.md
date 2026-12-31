@@ -76,12 +76,18 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - På plan starter kjøringen på største diameter. **Start ved** snur retningen.
 - Marker sporet på modellen eller i geometrien. Er bare sporet tegnet, blir materialet ved siden av stående.
 
-**Dynamisk, tynne lag med buer** er laget for dype og brede spor. Skjæret går sidelengs fram og tilbake i tynne lag, og ruller inn og ut av hvert lag på en bue i stedet for å stikke rett ned. Bruk helst et fullradiusskjær som tåler å gå sidelengs.
+**Dynamisk: åpne midten, hjørnene til slutt** er laget for dype og brede spor. Bruk helst et fullradiusskjær som tåler å gå sidelengs. Ingen kutt blir tykkere enn laget, heller ikke i hjørnene.
 
-- **Dybde på hvert lag** er tykkelsen på laget. Den settes til 15 % av bredden når du velger strategien. Er laget tykkere enn neseradien, får du en melding.
-- **Radius inn og ut av kuttet** er 1,25 ganger skjærbredden når du ikke skriver noe selv.
-- **Raskere mating for tynne spon** øker matingen så sponen blir så tykk som tallet i **Mating**, opptil tre ganger. På buen inn går det saktere, og på buen ut ved veggen går det også saktere, for der står det igjen litt mer.
-- Uten **Kjør begge veier** kuttes alle lagene i samme retning. Belastningen er jevnere, men det blir en ilgang tilbake for hvert lag.
+1. **Midten åpnes først.** Skjæret går fram og tilbake i tynne lag. Det ruller ned fra den ene veggen og opp ved den andre på en bue, og stopper før det rører dem. Hvert lag begynner og slutter med tynn spon.
+2. **Vegger og hjørner tas til slutt, én side om gangen.** Hver vegg tas ovenfra og ned i ett kutt. Hjørnet under tas så med mindre og mindre buer til det er skarpt. Disse kuttene går bare nedover veggen og ut langs bunnen, så kraften går inn i verktøyet.
+
+- **Dybde på hvert lag** er det tykkeste kuttet i hele sporet. Den settes til 15 % av bredden når du velger strategien. Er laget tykkere enn neseradien, får du en melding.
+- **Radius inn og ut av kuttet** er 1,25 ganger skjærbredden når du ikke skriver noe selv, og mindre der sporet er smalt. Hjørnene starter med samme radius.
+- **Raskere mating for tynne spon** øker matingen så sponen blir så tykk som tallet i **Mating**, opptil tre ganger. Den følger hvor mye av eggen som skjærer, så buene og hjørnene får sin egen mating.
+- Uten **Kjør begge veier** kuttes alle lagene i samme retning, med en ilgang tilbake for hvert lag.
+- Trinn og skrå vegger tas med i samme spor. Deler sporet seg, åpnes hver del for seg, og hjørnene tas fortsatt til slutt.
+- En side uten vegg kjøres rett inn og ut. Har et annet verktøy åpnet midten, gjøres den ene siden ferdig før den andre.
+- Der sporet er nesten like smalt som skjæret, stikkes det rett ned.
 - Tallene bygger på det skjærprodusenter oppgir generelt. De er ikke prøvd på maskinen, så start forsiktig og tørrkjør først.
 
 ### Senterbor

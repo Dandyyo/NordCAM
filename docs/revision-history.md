@@ -7,6 +7,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
 | [36](#rev-36) | 2026-12-31 | Dynamic milling opens up in one spiral, then takes the corners one by one | Yes | PR 36 |
+| [35](#rev-35) | 2026-12-31 | Dynamic grooving opens the middle first and takes the corners last | Yes | PR 35 |
 | [34](#rev-34) | 2026-12-31 | Operations can be deactivated and activated again | Yes | PR 34 |
 | [33](#rev-33) | 2026-12-31 | Milling no longer goes with rapid into stock over the surface | Yes | PR 33 |
 | [32](#rev-32) | 2026-12-31 | Milling can start above the surface, entry and exit in roughing | Yes | PR 32 |
@@ -54,6 +55,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Changed:** Two rooms with a passage that is too narrow for thin cuts are cleared one at a time. The passage is left, and NordCAM tells you. Before, it could be cut with the full width of the tool.
 - **Fixed:** The way back between two cuts could shave material that was still standing.
 - **Fixed:** Roughing and dynamic milling of a shape that points out past the edge of the stock could cut a little of the material beside the opening, from the outside.
+
+## Rev. 35
+2026-12-31 · [PR 35](https://github.com/Dandyyo/NordCam/pull/35)
+
+**Dry-run grooves with the dynamic strategy.** The toolpath is new, and it has not been tried on the machine. The other strategies are the same as before.
+
+- **Changed:** **Dynamic: open the middle, corners last** replaces **Dynamic, thin layers with arcs**. It first opens the middle of the groove as a bowl, with thin layers that roll in and out on arcs and stay off the walls. Then it takes the walls and the corners, one side at a time, downwards and out along the bottom.
+- **Changed:** No cut is thicker than **Depth of each layer**. Before, the arcs and the last cut in the corner were clearly thicker.
+- **Changed:** **Faster feed for thin chips** follows how much of the edge cuts in every line and arc, also in the corners.
+- **Changed:** With the same settings, a groove takes about 13 to 25 % longer than before. More even cuts can allow a higher feed or thicker layers, but try that on the machine first.
+- **Fixed:** Slanted walls and shoulders are cleaned down to the stock for finishing. Earlier versions left material there.
 
 ## Rev. 34
 2026-12-31 · [PR 34](https://github.com/Dandyyo/NordCam/pull/34)
