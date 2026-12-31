@@ -48,13 +48,15 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
   - **rundingen** flytter punktet langs linjen, også forbi enden, og også når formen er lukket
 - **Pilene** ved starten viser retningen. Den blå er den som gjelder. Klikk på den andre for å snu kuttet (Grov og Kontur). Skjæret må kunne skjære den veien; ellers blir det stående materiale. I dialogen heter valget **Retning**.
 - **Utenfor formen**: dra rundingen til start eller slutt forbi enden. Linjen fortsetter rett fram, og en bue følger sirkelen sin. Grenser du skriver selv i **Start Z** og **Slutt Z**, går foran markørene.
-- **Med et tall**: høyreklikk og velg **Flytt startpunktet til…** eller **Flytt sluttpunktet til…**. Et positivt tall går forbi enden av linjen, et negativt stopper før. Tallet virker også på en linje midt i formen. Kuttet kan da gå inn i det som ligger bak, og blir merket rødt når en ferdig del er valgt.
+- **Med et tall**: høyreklikk og velg **Flytt startpunktet til…** eller **Flytt sluttpunktet til…**. Et positivt tall går forbi enden av linjen, et negativt stopper før. Tallet virker også på en linje midt i formen. Kuttet kan da gå inn i det som ligger bak, og blir merket rødt når en ferdig del er valgt. Å gå forbi enden av delen gir ingen alarm.
 - **Forbi senter**: ved planing gir et tall på startpunktet hvor langt verktøyet går forbi senterlinjen.
 - **De store sirklene** ved formen viser hvor verktøyet går, og den blå er den som er valgt. Klikk på den andre siden for å bytte mellom utvendig og innvendig; prosessene bytter da til et verktøy som passer. Sirkelen midt på setter sentrum av neseradien på selve formen (bare Kontur), så skjæret går en neseradius forbi den. En modell har bare én side.
 - **Inngang og utgang** settes hver for seg i Kontur, med radius, vinkel og linje. Buen tangerer formen. Radius 0 gir bare en linje i vinkelen. Uten hake finner programmet korteste frie vei. Skjærer de i formen, blir operasjonen merket rød.
 
 ### Målepunkt og siste kutt
 
+- **Banene** tegnes der skjæret berører delen, så et slettekutt ligger på geometrien. NC-koden og koordinatene i simuleringen gjelder fortsatt målepunktet på verktøyet, og på buer og skråflater er det et annet sted. Grovstikking tegnes for målepunktet.
+- **Boring** inn i den ferdige delen gir ingen alarm. Kontroller selv diameter og dybde på hullet.
 - **75° holdere for C-skjær**: velg C-skjær og så holder **K** for planing (DCKNR) eller **R** for utvendig langsdreiing (DCRNR). R virker også innvendig. Skjæret snus da til 100°-hjørnet, slik det sitter i holderen. Verktøy som er lagret med 80°-hjørnet fra før, endres først når du velger holderen på nytt.
 - **Målt til** i verktøydialogen sier hva verktøyet er målt til på maskinen. **Neseradien** er det vanlige. **Krysningspunktet** er de ytterste punktene i X og Z, og brukes når verktøyet står i en vinkel der du ikke får målt på nesen. Punktet er merket i bildet. **Velg det samme som på maskinen**, ellers blir målene feil.
 - Heller skjæret framover (liten innstillingsvinkel), stopper grovkuttene før en skulder der hele eggen ville ha skåret, og du får en melding om det. Det gjelder utvendig, innvendig og på plan.

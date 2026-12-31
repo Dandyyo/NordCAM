@@ -138,6 +138,7 @@ public:
         }
         if (!done) return std::unexpected(done.error());
         if (path_.moves.empty()) return std::unexpected("Nothing to cut with these settings.");
+        touched();
         return std::move(path_);
     }
 
@@ -158,6 +159,8 @@ private:
     Region left_;           // the stock after the moves that are counted
     Polyline insert_;
     std::size_t counted_{0};
+    struct Run { std::size_t first, last; bool reverse; };
+    std::vector<Run> finished_; // the moves of every cut that finishes a groove; `reverse` is towards +z
     Point last_{};
     Toolpath path_;
 
@@ -364,6 +367,111 @@ private:
         return fitArcs(line, arcs, corners, {r_ + extra()}, 0.0025);
     }
     [[nodiscard]] Window centreWindow() const { return {window_.uEnd, window_.uStart, window_.vMin, window_.vMax}; }
+
+    // ---- What is drawn. The programmed point is beside the nose: inside the shape on arcs and slopes, and far away when
+    // it is the crossing point. So the cuts are drawn where the nose touches the work, which is on the shape itself.
+    void touched() {
+        const bool blade = tool_.groove(), turning = op_.process == Process::Contour || !blade;
+        const auto& moves = path_.moves;
+        std::vector<Segment> ways; // of the nose centre
+        Point from = frame_.map(moves.front().to) - tip_;
+        for (const Move& m : moves) {
+            Segment s{from, frame_.map(m.to) - tip_, {}, frame_.mirrors() ? !m.ccw : m.ccw};
+            if (m.center) s.center = frame_.map(*m.center) - tip_;
+            from = s.b;
+            ways.push_back(s);
+        }
+        const Point idle = op_.onLine ? Point{} : blade ? tip_ : Point{0, -r_};
+        std::vector<Polyline> lines(moves.size());
+        const auto cut = [&](Run run) {
+            Profile way(ways.begin() + static_cast<std::ptrdiff_t>(run.first), ways.begin() + static_cast<std::ptrdiff_t>(run.last));
+            if (run.reverse) way = turned(std::move(way));
+            std::vector<Polyline> out = touching(way, run.reverse);
+            if (run.reverse) { std::ranges::reverse(out); for (Polyline& p : out) std::ranges::reverse(p); }
+            std::ranges::move(out, lines.begin() + static_cast<std::ptrdiff_t>(run.first));
+        };
+        if (!op_.onLine && turning) {
+            for (std::size_t i = 0; i < moves.size();) {
+                std::size_t end = i;
+                while (end < moves.size() && moves[end].kind != MoveKind::Rapid) ++end;
+                if (end > i) cut({i, end, op_.reverse});
+                i = std::max(end, i + 1);
+            }
+        } else for (const Run& run : finished_) cut(run);
+        for (std::size_t i = 0; i < lines.size(); ++i) if (lines[i].empty()) {
+            lines[i].push_back(ways[i].a + idle);
+            appendPoints({ways[i].a + idle, ways[i].b + idle, ways[i].center ? std::optional(*ways[i].center + idle) : std::nullopt, ways[i].ccw}, 0.01, lines[i]);
+        } else { // the moves beside it meet it
+            if (i > 0 && moves[i - 1].kind == MoveKind::Rapid) lines[i - 1].back() = lines[i].front();
+            if (i + 1 < lines.size() && lines[i + 1].empty()) { lines[i + 1] = {lines[i].back(), ways[i + 1].b + idle}; ++i; }
+        }
+        for (Polyline& p : lines) p = frame_.map(std::move(p));
+        path_.shown = std::move(lines);
+    }
+    // The same for one cut, in the order from +z to -z, so that the work is to the left. One line for each segment.
+    [[nodiscard]] std::vector<Polyline> touching(const Profile& way, bool reverse) const {
+        struct Piece { Segment s; Point in, out; double from{0}, to{0}; }; // directions at both ends, and which nose of a grooving insert
+        const auto left = [&](Point d) { return Point{-d.x, d.z} * r_; };
+        const auto dot = [](Point a, Point b) { return a.z * b.z + a.x * b.x; };
+        const auto direction = [](const Segment& s, Point p) {
+            const Point d = !s.center ? s.b - s.a : s.ccw ? Point{s.center->x - p.x, p.z - s.center->z} : Point{p.x - s.center->x, s.center->z - p.z};
+            return length(d) > 1e-9 ? d * (1.0 / length(d)) : Point{};
+        };
+        std::vector<Piece> p;
+        for (const Segment& s : way) p.push_back({s, direction(s, s.a), direction(s, s.b)});
+        const std::size_t n = p.size();
+        const auto abrupt = [&](std::size_t i) { return dot(p[i - 1].out, p[i].in) < 0.9998; }; // before piece i
+        // The way in and out does not follow the shape; it is drawn beside the cut that it belongs to.
+        const bool groove = op_.process == Process::Groove, rough = op_.process == Process::Rough;
+        std::size_t begin = 0, end = n;
+        if (n > 1 && !p[n - 1].s.center && abrupt(n - 1) && (groove ? reverse : p[n - 1].in.z > 1e-6 || (!rough && !reverse))) --end;
+        if (end > 1 && !p[0].s.center && abrupt(1) && (groove ? !reverse : p[0].in.x < -1e-6 || (!rough && !reverse))) ++begin;
+        // A grooving insert touches a wall with the nose on that side, and goes from one to the other on the bottom.
+        if (tool_.groove()) {
+            const auto wall = [&](const Piece& q) { const double z = left(q.in).z + left(q.out).z; return std::abs(z) < 1e-6 ? 0 : z > 0 ? 1 : -1; };
+            for (std::size_t i = begin; i < end; ++i) {
+                std::size_t next = i;
+                while (next < end && wall(p[next]) == 0) ++next;
+                const double after = next < end ? (wall(p[next]) > 0 ? span() : 0.0) : i > begin ? p[i - 1].to : 0.0;
+                p[i].from = next == i || i == begin ? after : p[i - 1].to;
+                p[i].to = after;
+            }
+        }
+        std::vector<Polyline> out(n);
+        for (std::size_t i = begin; i < end; ++i) {
+            const Segment& s = p[i].s;
+            Polyline& line = out[i];
+            line = {s.a + left(p[i].in) + Point{p[i].from, 0}};
+            if (s.center) {
+                Polyline arc;
+                appendPoints(s, 0.005, arc);
+                for (const Point q : arc) line.push_back(q + left(direction(s, q)) + Point{p[i].to, 0});
+            } else line.push_back(s.b + left(p[i].out) + Point{p[i].to, 0});
+            if (i == begin) continue;
+            // In a corner of the shape the nose touches both lines; they are drawn until they meet. When it only turns in front
+            // of a slope or an arc, there is no such corner.
+            const Point a = p[i - 1].out, b = p[i].in;
+            bool corner = abrupt(i) && !s.center && !p[i - 1].s.center && dot(a, b) > -0.9 && dot(b, left(a)) < 0 && p[i - 1].to == p[i].from;
+            Point meet{};
+            if (corner) {
+                const Point both = (left(a) + left(b)) * (1.0 / (1.0 + dot(a, b)));
+                meet = s.a + both + Point{p[i].from, 0};
+                corner = !strictlyInside(part_, meet - both * 0.01);
+            }
+            if (corner) out[i - 1].back() = line.front() = meet;
+            else if (distance(out[i - 1].back(), line.front()) > 1e-9) out[i - 1].push_back(line.front());
+        }
+        // A roughing cut goes as far as the front of the nose, but not into the part when that is met by its side.
+        if (Piece& last = p[end - 1]; rough && end < n && std::abs(last.out.x) < 1e-6 && last.out.z < 0) {
+            Point& q = out[end - 1].back();
+            double ahead = r_;
+            while (ahead > 0 && !free(q, q + Point{-ahead, 0}, part_)) ahead -= r_ / 16;
+            q.z -= std::max(0.0, ahead);
+        }
+        if (begin > 0) { const Point off = out[begin].front() - p[0].s.b; out[0] = {p[0].s.a + off, p[0].s.b + off}; }
+        if (end < n) { const Point off = out[end - 1].back() - p[end].s.a; out[end] = {p[end].s.a + off, p[end].s.b + off}; }
+        return out;
+    }
 
     // Where the nose touches stock, without touching the part.
     [[nodiscard]] Region removable() const {
@@ -1012,8 +1120,10 @@ private:
             rapid({at_.z, std::max(at_.x, top)});
             rapid({way.front().z, at_.x});
             rapid({at_.z, top});
+            const std::size_t start = path_.moves.size();
             feed(way.front());
             follow(fit(way));
+            finished_.push_back({start, path_.moves.size(), way.front().z < way.back().z - 1e-9});
             rapid({at_.z, top});
         };
         if (first > 0 && last + 1 < line.size()) twoWalls_ = true;

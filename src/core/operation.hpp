@@ -117,6 +117,7 @@ struct Toolpath {
     std::vector<Move> moves;
     std::vector<std::string> warnings;
     std::vector<std::string> notes;   // good to know, but nothing is wrong
+    std::vector<Polyline> shown{};    // one line for each move, where the insert touches the work; empty = draw the programmed point
 };
 
 // The workpiece as seen in one setup. The chucked end is at negative z and the

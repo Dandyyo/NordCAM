@@ -263,6 +263,88 @@ TEST(Tool, MeasuredToTheCrossing) {
         for (std::size_t i = 0; i < one->moves.size(); ++i) EXPECT_NEAR(distance(one->moves[i].to + by, two->moves[i].to), 0, 1e-6) << i;
     }
 }
+TEST(Turning, PathsAreDrawnOnTheShape) {
+    // An arc, a slope, a shoulder and a face: the programmed point goes inside all but the straight ones.
+    const Profile outside{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-5, 25}, Point{-5, 20}, true}, {{-5, 25}, {-20, 28}, {}, false}, {{-20, 28}, {-20, 40}, {}, false},
+                          {{-20, 40}, {-60, 40}, {}, false}, {{-60, 40}, {-60, 0}, {}, false}, {{-60, 0}, {0, 0}, {}, false}};
+    const Profile hole{{{0, 30}, {-5, 25}, Point{-5, 30}, false}, {{-5, 25}, {-60, 25}, {}, false}, {{-60, 25}, {-60, 50}, {}, false}, {{-60, 50}, {0, 50}, {}, false}, {{0, 50}, {0, 30}, {}, false}};
+    for (const Approach a : {Approach::Outside, Approach::Inside, Approach::Face}) for (const bool crossing : {false, true}) for (const bool reverse : {false, true}) for (const Process process : {Process::Rough, Process::Contour}) {
+        const bool in = a == Approach::Inside;
+        Tool t;
+        if (in) t.kind = ToolKind::Inside;
+        t.noseRadius = 1.2;
+        t.crossing = crossing;
+        if (crossing) { t.insert = "C"; t.tipAngle = 100; t.leadAngle = a == Approach::Face ? 95 : 75; }
+        t.fitHolder();
+        Workpiece w = makeWorkpiece({in ? hole : outside}, cylinderStock(60, 100, in ? 40 : 0, 3, 0));
+        if (process == Process::Contour) w.stock = intersect(inflate(w.part, 0.5), rectangle({-60, 1, 0, 60}));
+        Operation o;
+        o.process = process; o.approach = a; o.reverse = reverse; o.finishStock = 0;
+        if (a == Approach::Face) { o.limits.zEnd = -20; o.limits.xMax = 40; }
+        const auto path = makeToolpath(o, t, w);
+        const std::string what = std::to_string(static_cast<int>(a)) + (crossing ? " crossing" : "") + (reverse ? " reverse" : "") + (process == Process::Rough ? " rough" : "");
+        ASSERT_TRUE(path) << what << ": " << path.error();
+        ASSERT_EQ(path->shown.size(), path->moves.size());
+        double inside = 0, on = 0;
+        for (std::size_t i = 0; i < path->moves.size(); ++i) {
+            const Polyline& line = path->shown[i];
+            ASSERT_GE(line.size(), 2u);
+            if (i > 0) { EXPECT_LT(distance(path->shown[i - 1].back(), line.front()), 1e-6) << what << " " << i; } // in one piece
+            if (path->moves[i].kind == MoveKind::Rapid) continue;
+            for (std::size_t k = 1; k < line.size(); ++k) {
+                const double l = distance(line[k - 1], line[k]), left = leftOver(w.part, lerp(line[k - 1], line[k], 0.5));
+                if (std::abs(left) < 0.01) on += l;
+                for (const Point p : {line[k], lerp(line[k - 1], line[k], 0.5)}) inside = std::min(inside, leftOver(w.part, p));
+            }
+        }
+        EXPECT_GT(inside, -0.01) << what;
+        if (process == Process::Contour && a != Approach::Face && !crossing) { EXPECT_NEAR(on, in ? 62.85 : 75.15, 0.3) << what; } // the whole length of the shape
+    }
+}
+TEST(Turning, GrooveFinishIsDrawnOnTheWalls) {
+    const Profile p{{{0, 0}, {0, 30}, {}, false}, {{0, 30}, {-20, 30}, {}, false}, {{-20, 30}, {-20, 25}, {}, false}, {{-20, 25}, {-30, 25}, {}, false}, {{-30, 25}, {-30, 30}, {}, false},
+                    {{-30, 30}, {-60, 30}, {}, false}, {{-60, 30}, {-60, 0}, {}, false}, {{-60, 0}, {0, 0}, {}, false}};
+    const Workpiece w = makeWorkpiece({p}, cylinderStock(60, 60, 0, 0, 0));
+    Tool t;
+    t.kind = ToolKind::Groove; t.width = 3; t.noseRadius = 0.2; t.edgeLength = 20;
+    t.fitHolder();
+    for (const GrooveFinish f : {GrooveFinish::OneCut, GrooveFinish::CornerFirst, GrooveFinish{}}) {
+        Operation o;
+        o.process = Process::Groove; o.grooveRough = GrooveRough::None; o.grooveFinish = f; o.finishStock = 0;
+        const auto path = makeToolpath(o, t, w);
+        ASSERT_TRUE(path) << path.error();
+        double right = 0, left = 0, inside = 0;
+        for (std::size_t i = 0; i < path->moves.size(); ++i) if (path->moves[i].kind != MoveKind::Rapid) {
+            const Polyline& line = path->shown[i];
+            for (std::size_t k = 1; k < line.size(); ++k) {
+                const Point a = line[k - 1], b = line[k];
+                for (const Point q : {a, b}) inside = std::min(inside, leftOver(w.part, q));
+                const double wall = std::abs(std::clamp(a.x, 25.0, 30.0) - std::clamp(b.x, 25.0, 30.0));
+                if (std::abs(a.z + 20) < 0.01 && std::abs(b.z + 20) < 0.01) right += wall;
+                if (std::abs(a.z + 30) < 0.01 && std::abs(b.z + 30) < 0.01) left += wall;
+            }
+        }
+        EXPECT_GT(inside, -0.01);
+        EXPECT_NEAR(right, 5, 0.12); // the nose rolls a little over the corner
+        EXPECT_NEAR(left, 5, 0.12);
+    }
+}
+TEST(Simulation, DrillingInThePartIsNoProblem) {
+    Tool t;
+    t.kind = ToolKind::Drill; t.diameter = 10; t.noseRadius = 0; t.edgeLength = 60;
+    t.fitHolder();
+    Job j;
+    j.partLength = 50;
+    j.work.part = cylinderStock(50, 40, 0, 0, 0); // without the hole
+    j.work.stock = cylinderStock(50, 50, 0, 2, 20);
+    j.tools = {t};
+    Operation o;
+    o.process = Process::Drill; o.depth = 30;
+    j.operations = {o};
+    const auto r = calculate(j)[0];
+    EXPECT_EQ(r.error, "");
+    EXPECT_TRUE(r.problems.empty()) << r.problems.front();
+}
 TEST(Simulation, RapidThroughStockIsReported) {
     Tool t; Operation o; Toolpath p;
     p.moves = {{MoveKind::Rapid, {5, 40}, {}, false, 0}, {MoveKind::Rapid, {-20, 10}, {}, false, 0}};
