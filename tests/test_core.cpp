@@ -63,6 +63,14 @@ TEST(Region, SweepMatchesRoundedOffset) {
     const Region square = rectangle({0, 10, 0, 10});
     EXPECT_NEAR(area(sweep(square, circle(2))), 100 + 4 * 10 * 2 + std::numbers::pi * 4, 0.01);
 }
+TEST(Region, OffsetWithAHoleAtTheVeryEdge) { // the hole reaches as far as the outline, and used to turn the offset round
+    const Region r{{{10, 20}, {10.2, 19.7}, {9.8, 19.7}}, {{0, 10}, {10, 0}, {20, 10}, {10, 20}}};
+    ASSERT_LT(area({r[0]}), 0);
+    EXPECT_NEAR(area(grown(r, -0.1)), 194.3, 0.3);
+    EXPECT_NEAR(area(grown(r, 0.1)), 205.7, 0.3);
+    EXPECT_GT(area(inflate(r, 0.1)), 205);
+    EXPECT_NEAR(area(grown({{{0, 10}, {10, 20}, {20, 10}, {10, 0}}}, -0.1)), area(grown({{{0, 10}, {10, 0}, {20, 10}, {10, 20}}}, -0.1)) * -1, 0.01); // drawn the other way
+}
 TEST(Region, Scan) {
     const Region r = subtract(rectangle({0, 10, 0, 10}), rectangle({4, 6, -1, 11}));
     const auto s = scan(r, 5);

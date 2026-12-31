@@ -6,7 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
-| [40](#rev-40) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 40 |
+| [41](#rev-41) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 41 |
 | [39](#rev-39) | 2026-12-31 | Safer rapid moves between the cut and the tool change | Yes | PR 39 |
 | [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
 | [37](#rev-37) | 2026-12-31 | Selecting faces, holes and outlines on models | Yes | PR 37 |
@@ -47,8 +47,8 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
 
-## Rev. 40
-2026-12-31 · [PR 40](https://github.com/Dandyyo/NordCam/pull/40)
+## Rev. 41
+2026-12-31 · [PR 41](https://github.com/Dandyyo/NordCam/pull/41)
 
 **Calculate milling operations from an earlier revision again and look at them before you use them.** A shape that lay at the edge of the stock was open there, and is now closed unless its lines are marked as Air. Check the spindle speed and the feed in milling operations too. The new toolpaths have not been tried on the machine, so dry-run them.
 
@@ -62,6 +62,8 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Fixed:** The edge around the top of a pocket or a boss on a model counted as an open side.
 - **Fixed:** Contour, rough, dynamic, 3D and thread milling showed 0 for the cutting speed and the feed per tooth when the dialog was opened again.
 - **Fixed:** Holes in a face that is milled were left standing as islands.
+- **Fixed:** In rare shapes, a hole that touched the outline made an area disappear from the work without a word. Turning, grooving and milling all use the function that was wrong.
+- **Fixed:** When the tool went down in a spiral beside material from an earlier cut, the rapid move could end inside that material.
 - **Changed:** Dynamic milling no longer makes thinner layers than the stepover without a reason. Around a square on a round bar the path is 39 % shorter.
 - **Changed:** Shorter programs, because the ways between dynamic cuts are written as arcs.
 

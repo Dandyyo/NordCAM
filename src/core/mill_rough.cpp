@@ -273,6 +273,11 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
             const double high = standing ? std::max(z, standing->over(p)) : from;
             return std::min(high + 0.5, high + op.clearance);
         };
+        const auto startRound = [&](Point middle, double ring) { // what stands beside the hole counts, too
+            double start = startOver(middle);
+            if (standing) for (int i = 0; i < 24; ++i) start = std::max(start, startOver(middle + Point{ring * std::cos(kPi * i / 12), ring * std::sin(kPi * i / 12)}));
+            return start;
+        };
         path.engagement = std::max(path.engagement, layers.most);
         path.engagementLimit = layers.limit;
         narrow = narrow || layers.left;
@@ -311,7 +316,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
                 go(MoveKind::Feed, {at.x, at.y, z}, m.plungeFeed);
                 back(s.route, 0);
                 break;
-            case Layer::Way::Spiral: spiralDown(s.at, s.ring, 0, startOver(s.at), z); break;
+            case Layer::Way::Spiral: spiralDown(s.at, s.ring, 0, startRound(s.at, s.ring), z); break;
             }
             shape(s.in, m.feed * thin);
             for (const auto& [p, factor] : s.cuts) shape(p, m.feed * thin * factor, factor < 1);
@@ -335,7 +340,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
                 break;
             case Enter::Spiral: {
                 const Point d = first - s.at;
-                spiralDown(s.at, s.ring, length(d) > 1e-6 ? std::atan2(d.x, d.z) : 0, startOver(s.at), z);
+                spiralDown(s.at, s.ring, length(d) > 1e-6 ? std::atan2(d.x, d.z) : 0, startRound(s.at, s.ring), z);
                 break;
             }
             case Enter::Ramp: {
