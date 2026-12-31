@@ -554,9 +554,9 @@ std::function<std::vector<CoolantUse>()> coolantRows(QFormLayout* g4, const Mach
 } // namespace
 
 Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt, const MillAt& mill) {
-    if (clearsArea(op.process)) return roughEditor(op, tools, machine, material, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
-    if (followsModel(op.process)) return surfaceEditor(op, tools, machine, material, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
-    if (op.process == Process::MillContour) return contourEditor(op, tools, machine, material, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
+    if (clearsArea(op.process)) return roughEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
+    if (followsModel(op.process)) return surfaceEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
+    if (op.process == Process::MillContour) return contourEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (op.process == Process::MillThread) return threadMillEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (mills(op.process)) return millEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     auto* w = new QWidget;

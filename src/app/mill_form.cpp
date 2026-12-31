@@ -86,28 +86,58 @@ std::array<LeadRow, 2> leadRows(QBoxLayout* to, const Operation& op, const QStri
     }
     return out;
 }
-AimBox aimBox(const Operation& op, const Machine& machine) {
+AimRows aimRows(QWidget* owner, QFormLayout* f, const Operation& op, const Machine& machine, const MillAt& at, QComboBox* side) {
+    enum { Picked = -1, Side90 = -2, Leaning = -3 }; // else the number of a coordinate system
     const Milling& m = op.mill;
-    AimBox out{};
-    out.box = new QGroupBox(Text::tr("Where the tool comes from"));
-    auto* f = new QFormLayout(out.box);
-    auto* plane = out.plane = named(new QComboBox, "plane");
-    plane->addItems({Text::tr("Automatic, from the selection"), Text::tr("The front (B0)"), Text::tr("The side (B90)"), Text::tr("Tilted")});
-    plane->setCurrentIndex(m.ownAim ? 1 + static_cast<int>(m.plane) : 0);
-    auto* tilt = out.tilt = named(takes(number(m.tilt, 0.001, 89.999, kDeg), Takes::Angle), "tilt");
-    auto* angle = out.angle = named(takes(number(m.shapeAngle, -360, 360, kDeg, 4), Takes::Angle), "aimAngle");
-    plane->setToolTip(Text::tr("Automatic looks at the selected faces from where most of them can be seen. The whole model is milled from the front. A shape around the work always decides it."));
+    auto* plane = named(new QComboBox, "aim");
+    auto* tilt = named(takes(number(m.aimTilt, 0.001, 89.999, kDeg), Takes::Angle), "aimTilt");
+    auto* angle = named(takes(number(m.aimAngle, -360, 360, kDeg, 4), Takes::Angle), "aimAngle");
+    plane->setToolTip(Text::tr("Automatic: the tool comes straight at what is selected. Locked to a coordinate system, or to an angle of your own, it always comes from there, and faces that stand on the plane are milled with the side of the tool."));
     tilt->setToolTip(Text::tr("How far the head leans from the front towards the side. On the second spindle the program has 180° minus this."));
-    f->addRow(Text::tr("Direction"), plane);
-    f->addRow(Text::tr("Tilt from the front (B)"), tilt);
-    f->addRow(Text::tr("Angle (C)"), angle);
-    out.read = [=, turns = machine.turns()](Operation& n) {
-        Milling& o = n.mill;
-        o.ownAim = turns && plane->currentIndex() > 0;
-        if (o.ownAim) { o.plane = static_cast<MillPlane>(plane->currentIndex() - 1); o.tilt = tilt->value(); o.shapeAngle = o.plane == MillPlane::Front ? 0 : angle->value(); }
+    auto known = std::make_shared<std::vector<NamedAim>>();
+    const auto fill = [=, name = m.aimName, own = m.ownAim, kind = m.aimPlane](bool first) {
+        const QString now = plane->currentText();
+        const QSignalBlocker quiet(plane);
+        plane->clear();
+        plane->addItem(Text::tr("Automatic, from the selection"), Picked);
+        *known = at.aims ? at.aims(static_cast<Side>(std::max(0, side->currentIndex()))) : std::vector<NamedAim>{};
+        for (int i = 0; i < static_cast<int>(known->size()); ++i) {
+            const NamedAim& a = (*known)[static_cast<std::size_t>(i)];
+            const QString from = a.plane == MillPlane::Front ? Text::tr("the front (B0)") : a.plane == MillPlane::Around ? Text::tr("the side (B90), C%1°").arg(num(a.angle)) : QStringLiteral("B%1° C%2°").arg(num(a.tilt), num(a.angle));
+            plane->addItem(QString::fromStdString(a.name) + QStringLiteral(": ") + from, i);
+        }
+        plane->addItem(Text::tr("Own angle on the side (B90)"), Side90);
+        plane->addItem(Text::tr("Own angle, tilted"), Leaning);
+        if (!first) { plane->setCurrentIndex(std::max(0, plane->findText(now))); return; }
+        if (!own) return;
+        auto is = std::ranges::find(*known, name, &NamedAim::name);
+        if (is == known->end() && kind == MillPlane::Front) is = std::ranges::find(*known, kind, &NamedAim::plane); // there is only one front
+        plane->setCurrentIndex(plane->findData(is != known->end() ? static_cast<int>(is - known->begin()) : kind == MillPlane::Tilted ? Leaning : Side90));
     };
-    out.show = [=] { f->setRowVisible(tilt, plane->currentIndex() == 3); f->setRowVisible(angle, plane->currentIndex() >= 2); };
-    return out;
+    fill(true);
+    if (machine.turns()) {
+        f->addRow(Text::tr("Coordinate plane"), plane);
+        f->addRow(Text::tr("Tilt from the front (B)"), tilt);
+        f->addRow(Text::tr("Angle (C)"), angle);
+    } else for (QWidget* b : std::initializer_list<QWidget*>{plane, tilt, angle}) { b->setParent(owner); b->hide(); }
+    const auto show = [=, turns = machine.turns()] {
+        if (!turns) return;
+        const int k = plane->currentData().toInt();
+        f->setRowVisible(tilt, k == Leaning);
+        f->setRowVisible(angle, k == Leaning || k == Side90);
+    };
+    show();
+    QObject::connect(side, &QComboBox::currentIndexChanged, plane, [=] { fill(false); show(); emit plane->currentIndexChanged(plane->currentIndex()); });
+    QObject::connect(plane, &QComboBox::currentIndexChanged, plane, show);
+    return {plane, tilt, angle, [=, turns = machine.turns()](Operation& n) {
+        Milling& o = n.mill;
+        const int k = plane->currentData().toInt();
+        o.ownAim = turns && k != Picked;
+        if (!o.ownAim) return;
+        if (k >= 0) { const NamedAim& a = (*known)[static_cast<std::size_t>(k)]; o.aimPlane = a.plane; o.aimAngle = a.angle; o.aimTilt = a.tilt; o.aimName = a.name; return; }
+        o.aimPlane = k == Leaning ? MillPlane::Tilted : MillPlane::Around;
+        o.aimAngle = angle->value(); o.aimTilt = tilt->value(); o.aimName.clear();
+    }};
 }
 QComboBox* borderChoice(const Milling& m) {
     auto* border = named(new QComboBox, "border");
@@ -147,7 +177,7 @@ void suggestMillOperation(Operation& o, const Tool& tool, const Machine& machine
     o.mill.feed = std::max(1.0, std::round(o.rpm * std::clamp(0.015 * t.diameter, 0.01, 0.3)));
 }
 
-HeadRows headRows(QWidget* owner, QFormLayout* f, const Operation& op, const std::vector<Tool>& tools, const Machine& machine) {
+HeadRows headRows(QWidget* owner, QFormLayout* f, const Operation& op, const std::vector<Tool>& tools, const Machine& machine, const MillAt& at) {
     auto* tool = named(new QComboBox, "tool");
     for (int i = 0; i < static_cast<int>(tools.size()); ++i) {
         const Tool& t = tools[static_cast<std::size_t>(i)];
@@ -161,9 +191,10 @@ HeadRows headRows(QWidget* owner, QFormLayout* f, const Operation& op, const std
     auto* comment = new QLineEdit(QString::fromStdString(op.comment));
     f->addRow(Text::tr("Tool"), tool);
     if (machine.turns()) f->addRow(Text::tr("Spindle"), side); else { side->setParent(owner); side->hide(); }
+    const AimRows aim = aimRows(owner, f, op, machine, at, side);
     f->addRow(Text::tr("Comment"), comment);
-    return {tool, [tools, tool] { return tools[static_cast<std::size_t>(std::clamp(tool->currentData().toInt(), 0, static_cast<int>(tools.size()) - 1))]; },
-            [=](Operation& n) { n.toolId = tool->currentData().toInt(); n.side = static_cast<Side>(std::max(0, side->currentIndex())); n.comment = comment->text().toStdString(); n.css = false; }};
+    return {tool, aim, [tools, tool] { return tools[static_cast<std::size_t>(std::clamp(tool->currentData().toInt(), 0, static_cast<int>(tools.size()) - 1))]; },
+            [=](Operation& n) { n.toolId = tool->currentData().toInt(); n.side = static_cast<Side>(std::max(0, side->currentIndex())); n.comment = comment->text().toStdString(); n.css = false; aim.read(n); }};
 }
 
 FormPage rotationPage(const Operation& op, const Machine& machine) {

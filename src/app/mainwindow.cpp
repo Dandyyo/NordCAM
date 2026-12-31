@@ -1069,7 +1069,7 @@ void MainWindow::print() {
 
 namespace {
 template <class T> void fill(Open<T>& o, Sheet<T> sheet, const T& value, int tile) {
-    if (o.sheet.widget) { o.palette->body()->removeWidget(o.sheet.widget); o.sheet.widget->setParent(nullptr); o.sheet.widget->deleteLater(); }
+    if (o.sheet.widget) { o.palette->body()->removeWidget(o.sheet.widget); o.sheet.widget->hide(); o.sheet.widget->setParent(nullptr); o.sheet.widget->deleteLater(); }
     o.sheet = std::move(sheet);
     o.shown = value;
     o.tile = tile;
@@ -1345,7 +1345,8 @@ void MainWindow::openProcess(int tile) {
     fill(process_, operationEditor(p.op, doc_.state().tools, machine_, doc_.state().setup.material, [this](Side side) { return limitsFromSelection(side); },
                                    [this](Side giver) { return transferAt(giver); },
                                    {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
-                                    [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; }}), p.op, tile);
+                                    [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; },
+                                    [this](Side side) { return millAims(doc_.state(), side); }}), p.op, tile);
     process_.palette->setTitle(tr("Process %1: %2").arg(tile).arg(processName(p.op.process)));
     processes_->select({tile});
     process_.palette->open();
@@ -1555,6 +1556,25 @@ void MainWindow::processMenu(int tile, QPoint at) {
         const ProcessTile p = doc_.state().processes[static_cast<std::size_t>(i)];
         m.addAction(tr("Open…"), this, [=, this] { openProcess(tile); })->setEnabled(p.hasProcess);
         m.addAction(tr("Open the tool…"), this, [=, this] { openTool(doc_.state().tools[static_cast<std::size_t>(p.op.toolId)].tile); })->setEnabled(p.hasTool);
+        if (p.hasProcess && mills(p.op.process) && machine_.turns()) { // for all the milling that is selected
+            auto* aim = m.addMenu(tr("Lock to coordinate plane"));
+            const auto choose = [=, this](const QString& text, std::optional<NamedAim> to) {
+                const bool now = to ? p.op.mill.ownAim && p.op.mill.aimName == to->name : !p.op.mill.ownAim;
+                auto* a = aim->addAction(text, this, [=, this] {
+                    doc_.edit(tr("Lock to coordinate plane"), [&](State& s) {
+                        for (ProcessTile& q : s.processes) if (q.hasProcess && mills(q.op.process) && (q.tile == tile || sel.contains(q.tile))) {
+                            Milling& k = q.op.mill;
+                            k.ownAim = to.has_value();
+                            if (to) { k.aimPlane = to->plane; k.aimAngle = to->angle; k.aimTilt = to->tilt; k.aimName = to->name; if (atPlaces(q.op.process)) { k.plane = to->plane; k.tilt = to->tilt; } }
+                        }
+                    });
+                });
+                a->setCheckable(true);
+                a->setChecked(now);
+            };
+            choose(tr("Automatic, from the selection"), {});
+            for (const NamedAim& a : millAims(doc_.state(), p.op.side)) choose(QString::fromStdString(a.name), a);
+        }
         m.addAction(tr("Move to…"), this, [=, this] { ask(tr("Move to"), {{Field::Number, "n", tr("Place"), 1}}, [=, this](const Input& in) { moveTiles('p', sel, std::clamp(static_cast<int>(in["n"]), 1, 90)); return QString(); }); });
         m.addAction(tr("Delete"), this, [=, this] { deleteTiles("process", QList<int>(sel.begin(), sel.end())); });
     }
@@ -1954,23 +1974,28 @@ std::vector<MainWindow::Cut> MainWindow::cuts() const {
     }
     return out;
 }
-cad::Result<std::vector<MainWindow::Cut>> MainWindow::millCuts(Side side) const {
+cad::Result<std::vector<MainWindow::Cut>> MainWindow::millCuts(const Operation& process) const {
     const State& s = doc_.state();
     const auto sel = viewer_->selection();
     std::vector<Cut> out;
     for (Cut& c : cuts()) if (!c.features.empty()) out.push_back(std::move(c));
-    if (sel.empty()) return reopened_;
+    const auto lock = lockOf(process);
+    if (sel.empty()) {
+        if (lock) for (const Cut& c : reopened_) if (c.outline && !liesIn(*lock, *c.outline)) return std::unexpected("The shape lies in another plane than the one the operation is locked to.");
+        return reopened_;
+    }
     if (!out.empty() || sel.shapes.empty()) return out;
     const bool second = !sel.bodies.empty() && s.shapeAtSecond({}, sel.bodies[0]);
-    auto lines = millOutlines(s, sel.shapes, second ? Side::Sub : side);
+    auto lines = millOutlines(s, sel.shapes, second ? Side::Sub : process.side, lock);
     if (!lines) return std::unexpected(lines.error());
+    if (const Body* b = lock && !sel.bodies.empty() ? s.body(sel.bodies[0]) : nullptr) for (MillOutline& m : *lines) besideTheWall(s, b->shape, second ? Side::Sub : process.side, m);
     for (MillOutline& m : *lines) { Cut c; c.model = sel.bodies.empty() ? 0 : sel.bodies[0]; c.outline = std::move(m); out.push_back(std::move(c)); }
     return out;
 }
 cad::Result<MainWindow::Marked> MainWindow::markMill(const State& s, const Cut& cut, const Operation& process) const {
     const bool second = s.shapeAtSecond(cut.features, cut.model);
     const Side side = second ? Side::Sub : process.side;
-    auto o = cut.outline ? cad::Result<MillOutline>(*cut.outline) : millOutline(s, cut.features, side);
+    auto o = cut.outline ? cad::Result<MillOutline>(*cut.outline) : millOutline(s, cut.features, side, lockOf(process));
     if (!o) return std::unexpected(o.error());
     Marked m{cut, side, o->line, {}, second, millPlane(s, side, *o), o->plane == MillPlane::Around};
     const bool closed = isClosed(m.line, 1e-3);
@@ -2121,7 +2146,7 @@ void MainWindow::updateMarkers() {
     const ProcessTile* p = markerProcess();
     shown_.reset();
     const bool milled = p && followsShape(p->op.process);
-    const auto all = !p ? std::vector<Cut>{} : milled ? millCuts(p->op.side).value_or(std::vector<Cut>{}) : cuts();
+    const auto all = !p ? std::vector<Cut>{} : milled ? millCuts(p->op).value_or(std::vector<Cut>{}) : cuts();
     // A very detailed model is not calculated for a click, only by Do It.
     const auto ready = [&](const Cut& c) { const TopoDS_Shape& b = s.body(c.model)->shape; return turnedModelReady(b) || cad::corners(b) < 1500; };
     if (all.size() == 1 && (milled || !all[0].model || ready(all[0]))) {
@@ -2161,10 +2186,11 @@ std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(c
     base.line.clear();
     base.mill.shapes.clear();
     base.mill.open.clear();
-    const auto cuts = millCuts(process.side);
+    const auto cuts = millCuts(process);
     if (!cuts) return std::unexpected(cuts.error());
     if (cuts->empty()) {
         if (base.mill.area != RoughArea::Face || !viewer_->selection().empty()) return std::unexpected("Select closed shapes: connected geometry, or faces and edges on a model.");
+        if (base.mill.ownAim && base.mill.aimPlane != MillPlane::Front) return std::unexpected("Select the shape or the face to clear down to. Only the front can be faced with nothing selected.");
         base.mill.plane = MillPlane::Front;
         base.mill.onCylinder = false;
         base.mill.shapeAngle = base.mill.shapeHeight = 0;
@@ -2175,7 +2201,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(c
     std::vector<Group> groups;
     for (const Cut& c : *cuts) {
         const Side side = s.shapeAtSecond(c.features, c.model) ? Side::Sub : process.side;
-        auto o = c.outline ? cad::Result<MillOutline>(*c.outline) : millOutline(s, {c.features.front()}, side);
+        auto o = c.outline ? cad::Result<MillOutline>(*c.outline) : millOutline(s, {c.features.front()}, side, lockOf(process));
         if (!o) return std::unexpected(o.error());
         if (!isClosed(o->line, 1e-3)) return std::unexpected("The shape has to be closed to clear an area.");
         auto g = std::ranges::find_if(groups, [&](const Group& k) { return k.side == side && samePlane(k.shapes[0], *o) && k.features.empty() == c.features.empty(); });
@@ -2223,6 +2249,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations
         base.side = was.side;
         base.features = was.features;
         m.faces = was.mill.faces; m.faceCount = was.mill.faceCount; m.shapes = was.mill.shapes;
+        if (const auto lock = lockOf(base); lock && !m.shapes.empty() && base.features.empty() && !liesIn(*lock, {{}, was.mill.plane, was.mill.shapeAngle, 0, {}, was.mill.tilt})) return std::unexpected("The shape lies in another plane than the one the operation is locked to.");
         if (!m.ownAim || !m.shapes.empty()) { m.plane = was.mill.plane; m.tilt = was.mill.tilt; m.shapeAngle = was.mill.shapeAngle; m.shapeHeight = was.mill.shapeHeight; }
         if (const auto e = refreshSurface(s, base); !e.empty()) return std::unexpected(e);
         return std::vector{base};
@@ -2250,7 +2277,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations
         if (!mesh) return std::unexpected("The model could not be made into triangles.");
         o.mill.faceCount = mesh->faceCount;
         if (!edges.empty()) {
-            const auto border = millOutlines(s, edges, o.side);
+            const auto border = millOutlines(s, edges, o.side, lockOf(o));
             if (!border) return std::unexpected(border.error());
             for (const MillOutline& k : *border) if (!isClosed(k.line, 1e-3)) return std::unexpected("The shape around the work has to be closed.");
             setArea(o, *border);
@@ -2300,19 +2327,28 @@ bool MainWindow::doIt(bool redo) {
     for (const Operation& o : n.operations) link = std::max(link, o.link);
     ++link;
     int step = 0;
+    bool standing = false, footed = false;
     for (const ProcessTile& p : n.processes) {
         if (!p.hasProcess || (!p.hasTool && usesTool(p.op.process))) continue;
         ++step;
         const bool milled = followsShape(p.op.process), follows = milled || cutsShape(p.op.process) || p.op.process == Process::Thread;
         std::vector<Cut> mine;
+        const auto stands = [&](const Operation& o) { const auto lock = lockOf(o); return lock && standsInPlane(n, sel.shapes, !sel.bodies.empty() && n.shapeAtSecond({}, sel.bodies[0]) ? Side::Sub : o.side, *lock); };
         if (milled) {
-            auto c = millCuts(p.op.side);
+            auto c = millCuts(p.op);
             if (!c) { error(c.error()); return false; }
             if (c->empty()) { error(tr("Select the shape to mill along: connected geometry, or faces and edges on a model.")); return false; }
             mine = std::move(*c);
         }
         if (clearsArea(p.op.process) || onModel(p.op)) {
-            const auto areas = onModel(p.op) ? surfaceOperations(n, p.op) : roughOperations(n, p.op);
+            Operation what = p.op;
+            // Faces that stand on the plane it is locked to have no outline to clear, but the model tells what to leave.
+            if (!onModel(what) && stands(what)) {
+                what.mill.area = RoughArea::Model;
+                what.mill.height = MillTop::Auto;
+                standing = true;
+            }
+            const auto areas = onModel(what) ? surfaceOperations(n, what) : roughOperations(n, what);
             if (!areas) { error(areas.error()); return false; }
             for (Operation o : *areas) { o.link = link; o.step = step; made.push_back(std::move(o)); }
             continue;
@@ -2339,6 +2375,7 @@ bool MainWindow::doIt(bool redo) {
                 o.features = todo[k].features;
                 o.model = milled ? 0 : todo[k].model;
                 if (milled) {
+                    if (todo[k].outline && o.mill.height == MillTop::Shape && stands(o)) { o.mill.height = MillTop::Auto; footed = true; } // the line is at the foot of the faces, so nothing is below it
                     o.mill.outline.clear();
                     if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.tilt = todo[k].outline->tilt; o.mill.shapeAngle = todo[k].outline->angle; o.mill.onCylinder = todo[k].outline->rolled; o.mill.shapeHeight = todo[k].outline->height; }
                     if (const auto e = refreshMill(n, o); !e.empty()) { error(e); return false; }
@@ -2362,8 +2399,9 @@ bool MainWindow::doIt(bool redo) {
             const bool threads = o.process == Process::MillThread;
             if (threads && o.mill.threadOutside && o.mill.holes.empty() && sel.empty()) o.mill.holes = {{}}; // around the centre line
             if (atPlaces(o.process) && o.mill.holes.empty()) {
-                const auto groups = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
+                auto groups = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
                 if (!groups) { error(groups.error()); return false; }
+                if (const QString e = keepLocked(*groups, lockOf(o)); !e.isEmpty()) { error(e); return false; }
                 const double d = threads ? o.threadDiameter : n.tools[static_cast<std::size_t>(o.toolId)].largest();
                 const auto best = std::ranges::find_if(*groups, [&](const HoleGroup& g) { return std::abs(g.diameter - d) < (threads ? 0.3 * o.pitch : 0.01); });
                 const HoleGroup& g = best == groups->end() ? groups->front() : *best;
@@ -2374,6 +2412,8 @@ bool MainWindow::doIt(bool redo) {
             made.push_back(std::move(o));
         }
     }
+    if (footed) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so the contour is milled from the surface of the stock and down to their foot."), 12000);
+    if (standing) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so they are milled directly on the model, with the side of the tool."), 12000);
     if (made.empty()) { error(tr("Put a tool and a machining function on the same place in the process list first.")); return false; }
     std::set<int> tiles;
     int after = 0; // the next ones follow these
@@ -2449,7 +2489,7 @@ void MainWindow::openOperation(int tile) {
         if (followsShape(o.process)) {
             if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, {}, o.mill.tilt, o.mill.onCylinder}; if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
             else if (std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
-            if (auto line = cut.outline ? cad::Result<MillOutline>(*cut.outline) : millOutline(s, o.features, o.side)) {
+            if (auto line = cut.outline ? cad::Result<MillOutline>(*cut.outline) : millOutline(s, o.features, o.side, lockOf(o))) {
                 const bool closed = isClosed(line->line, 1e-3);
                 if (!marked_[4] || o.tile == tile) marked_[4] = Marked{cut, o.side, closed ? startingAt(line->line, o.markerA) : line->line, markersOf(o), s.shapeAtSecond(cut.features, cut.model), millPlane(s, o.side, *line), line->plane == MillPlane::Around};
             }

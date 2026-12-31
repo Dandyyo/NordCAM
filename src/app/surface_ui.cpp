@@ -89,7 +89,7 @@ private:
 };
 } // namespace
 
-Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const CoolantRows& coolantRows) {
+Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const MillAt& at, const CoolantRows& coolantRows) {
     auto* w = new QWidget;
     auto* outer = new QVBoxLayout(w);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -103,7 +103,7 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     auto* both = new QHBoxLayout(first);
     auto* f = new QFormLayout;
     both->addLayout(f);
-    const HeadRows head = headRows(w, f, op, tools, machine);
+    const HeadRows head = headRows(w, f, op, tools, machine, at);
     auto* method = choice({Text::tr("Levels where it is steep, a pattern on the rest"), Text::tr("A pattern over everything"), Text::tr("Levels everywhere")}, static_cast<int>(m.surface), "surfaceWork");
     auto* way = choice({Text::tr("Rings, from the middle and out"), Text::tr("Rings, from the outside and in"), Text::tr("Rows, back and forth"), Text::tr("Rows, one way")}, static_cast<int>(m.way), "way");
     auto* climb = choice({Text::tr("Climb milling"), Text::tr("Conventional milling")}, m.climb ? 0 : 1, "climb");
@@ -154,9 +154,6 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     lf->addRow(rest);
     lf->addRow(Text::tr("More than"), more);
     left->addStretch(1);
-    const AimBox aim = aimBox(op, machine);
-    right->addWidget(aim.box);
-    aim.box->setVisible(machine.turns());
     auto* leads = new QGroupBox(Text::tr("Entry and exit"));
     auto* ll = new QVBoxLayout(leads);
     const std::array<LeadRow, 2> lead = leadRows(ll, op, Text::tr("Entry"), Text::tr("Exit"), "leadIn", "leadOut");
@@ -191,7 +188,6 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
         o.climb = climb->currentIndex() == 0;
         o.rowAngle = angle->value(); o.sideStep = beside->value(); o.steep = steep->value(); o.overlap = over->value();
         o.top = top->value(); o.slopeFrom = from->value(); o.slopeTo = to->value(); o.onlyLeft = rest->isChecked(); o.leftOver = more->value(); o.linkFeed = between->value();
-        aim.read(n);
         return n;
     };
     const auto ridges = [=](const Tool& t) { const QSignalBlocker quiet(ridge); ridge->setValue(cuspHeight(t, method->currentIndex() == 2 ? down->value() : beside->value(), true)); };
@@ -211,7 +207,6 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
         lf->setRowVisible(top, own);
         lf->setRowVisible(depth, own);
         more->setEnabled(n.mill.onlyLeft);
-        aim.show();
         picture->set(n, t);
         QStringList l;
         if (!round) l << Text::tr("A sharp corner leaves steps where the surface leans. A ball nose or a corner radius makes it smoother.");
@@ -219,14 +214,14 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
         l << Text::tr("Select a model, or only the faces on it that are to be milled. The tool stays clear of the rest of the model too. Closed geometry or edges on the model make a border around the work.");
         says->setText(l.join(" "));
     };
-    for (auto* b : {angle, beside, down, steep, over, stock, top, depth, from, to, more, aim.tilt, aim.angle, clear, between}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
+    for (auto* b : {angle, beside, down, steep, over, stock, top, depth, from, to, more, clear, between}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
     for (auto* b : {beside, down}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, [=] { ridges(head.toolNow()); });
     QObject::connect(ridge, &QDoubleSpinBox::valueChanged, w, [=](double v) {
         const double step = std::max(0.01, std::floor(cuspStep(head.toolNow(), v, true) * 1000) / 1000);
         { const QSignalBlocker a(beside), b(down); beside->setValue(step); down->setValue(step); }
         look();
     });
-    for (auto* b : {method, way, climb, height, border, aim.plane}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
+    for (auto* b : {method, way, climb, height, border}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
     QObject::connect(method, &QComboBox::currentIndexChanged, w, [=] { ridges(head.toolNow()); });
     QObject::connect(rest, &QCheckBox::toggled, w, look);
     QObject::connect(head.tool, &QComboBox::activated, w, [=, last = head.tool->currentIndex()](int i) mutable {

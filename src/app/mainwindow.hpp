@@ -205,7 +205,7 @@ private:
     struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; bool second{false}; std::optional<nc::cad::Plane> plane{}; bool around{false}; }; // the plane is for milling. `second`: drawn at the second spindle
     [[nodiscard]] std::vector<Cut> cuts() const;
     std::vector<Cut> reopened_; // shapes from a model that came back with an operation; used until something is selected
-    [[nodiscard]] nc::cad::Result<std::vector<Cut>> millCuts(nc::Side side) const; // for milling along a shape
+    [[nodiscard]] nc::cad::Result<std::vector<Cut>> millCuts(const nc::Operation& process) const; // for milling along a shape
     [[nodiscard]] std::expected<std::vector<nc::Operation>, std::string> roughOperations(const State& s, const nc::Operation& process) const; // clearing what is selected
     std::optional<nc::Operation> reopenedSurface_; // the same for milling on a model: its faces and the border around them
     [[nodiscard]] std::expected<std::vector<nc::Operation>, std::string> surfaceOperations(const State& s, const nc::Operation& process) const;

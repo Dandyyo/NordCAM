@@ -419,11 +419,19 @@ cad::Result<Profile> cuttingProfile(const State& s, const Operation& op) {
     return p;
 }
 namespace {
+constexpr const char *kOtherPlane = "The shape lies in another plane than the one the operation is locked to.", *kFacesAway = "The face looks away from the plane that the operation is locked to.";
 // The plane that is worked in, from any plane of the workspace: which way the tool points, and where the shape is.
-std::expected<MillOutline, std::string> millFrameOf(const gp_Trsf& toSpindle, gp_Pnt at, gp_Dir way, bool face = false) {
+std::expected<MillOutline, std::string> millFrameOf(const gp_Trsf& toSpindle, gp_Pnt at, gp_Dir way, bool face = false, const std::optional<MillLock>& lock = {}) {
     at.Transform(toSpindle);
     way.Transform(toSpindle);
     MillOutline m;
+    if (lock) {
+        const double along = way.X() * lock->way.x + way.Y() * lock->way.y + way.Z() * lock->way.z;
+        const bool either = !lock->exact && std::abs(lock->way.z) < 1e-4;
+        if (std::abs(along) < 1 - 1.5e-8) return std::unexpected(kOtherPlane); // 0.01 degrees
+        if (along < 0 && face && !either) return std::unexpected(kFacesAway);
+        if (along < 0 && !(face && either)) way.Reverse();
+    }
     if (std::abs(way.Z()) > 0.99999) { m.height = at.Z(); return m; }
     if (std::abs(way.Z()) > 1e-4) { // the head leans; the zero point stays where it is
         if (way.Z() < 0) {
@@ -440,7 +448,7 @@ std::expected<MillOutline, std::string> millFrameOf(const gp_Trsf& toSpindle, gp
     }
     // What is drawn on the inner side of the centre line is reached from the other side.
     double d = at.X() * way.X() + at.Y() * way.Y();
-    if (d < -1e-6) { way.Reverse(); d = -d; }
+    if (d < -1e-6 && !(lock && lock->exact)) { way.Reverse(); d = -d; }
     m.plane = MillPlane::Around;
     m.angle = std::atan2(way.Y(), way.X()) * 180 / std::numbers::pi;
     if (m.angle < -1e-9) m.angle += 360;
@@ -473,7 +481,35 @@ cad::Plane millPlane(const State& s, Side side, const MillOutline& at) {
     p.v = gp_Dir(f.y.x, f.y.y, f.y.z).Transformed(t);
     return p;
 }
-cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, Side side) {
+std::optional<MillLock> lockOf(const Operation& op) {
+    if (!mills(op.process) || !op.mill.ownAim) return {};
+    return MillLock{millFrame(op.mill.aimPlane, op.mill.aimAngle, op.mill.aimTilt).z, onModel(op)};
+}
+bool liesIn(const MillLock& lock, const MillOutline& at) {
+    const Point3 z = millFrame(at.plane, at.angle, at.tilt).z;
+    const double along = z.x * lock.way.x + z.y * lock.way.y + z.z * lock.way.z;
+    return along > 1 - 1.5e-8 || (!lock.exact && std::abs(lock.way.z) < 1e-4 && along < 1.5e-8 - 1);
+}
+std::vector<NamedAim> millAims(const State& s, Side side) {
+    std::vector<NamedAim> out;
+    const gp_Trsf toSpindle = s.spindleFrame(side == Side::Sub).Inverted();
+    for (const Cs& p : s.planes) if (p.second == (side == Side::Sub)) if (const auto m = millFrameOf(toSpindle, p.origin, p.normal())) out.push_back({p.name, m->plane, m->angle, m->tilt});
+    return out;
+}
+void followAim(const State& s, Operation& op) {
+    Milling& m = op.mill;
+    if (!mills(op.process) || !m.ownAim) return;
+    if (!m.aimName.empty()) for (const NamedAim& a : millAims(s, op.side)) if (a.name == m.aimName) { m.aimPlane = a.plane; m.aimAngle = a.angle; m.aimTilt = a.tilt; break; }
+    if (onModel(op)) { m.plane = m.aimPlane; m.shapeAngle = m.aimPlane == MillPlane::Front ? 0 : m.aimAngle; m.tilt = m.aimTilt; }
+}
+void renamePlane(State& s, int plane, const std::string& name) {
+    Cs& p = s.planes[static_cast<std::size_t>(plane)];
+    const auto follow = [&](Operation& op) { if (!p.name.empty() && op.mill.aimName == p.name && (op.side == Side::Sub) == p.second) op.mill.aimName = name; };
+    for (Operation& op : s.operations) follow(op);
+    for (ProcessTile& q : s.processes) follow(q.op);
+    p.name = name;
+}
+cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, Side side, const std::optional<MillLock>& lock) {
     if (features.empty()) return std::unexpected("Select the shape to machine.");
     const OrderedShape shape = s.sketch.connected(features.front());
     for (const int f : features) if (std::ranges::find(shape.features, f) == shape.features.end()) return std::unexpected("Select one connected shape.");
@@ -481,7 +517,7 @@ cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& fea
     if (!e) return std::unexpected("Select the shape to machine.");
     const Cs& cs = s.planeOf(*e);
     if (cs.second && side == Side::Main) return std::unexpected("The shape is at the second spindle. Choose that spindle in the process.");
-    auto m = millFrameOf(s.spindleFrame(side == Side::Sub).Inverted(), cs.at({}).Translated(gp_Vec(cs.normal()) * e->depth), cs.normal());
+    auto m = millFrameOf(s.spindleFrame(side == Side::Sub).Inverted(), cs.at({}).Translated(gp_Vec(cs.normal()) * e->depth), cs.normal(), false, lock);
     if (!m) return std::unexpected(m.error());
     m->line = inMill(shape.profile(), cs, millPlane(s, side, *m));
     if (m->line.empty()) return std::unexpected("The shape is not connected. Connect its features first.");
@@ -489,13 +525,29 @@ cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& fea
     for (std::size_t i = 0; i < shape.features.size(); ++i) if (const Element* k = s.sketch.find(shape.features[i]); k && k->air) for (const Segment& g : inMill(shape.parts[i], cs, to)) m->open.push_back(g);
     return *m;
 }
-cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, Side side) {
+namespace {
+// Which way a tool that is locked to a plane comes at some faces or edges.
+gp_Dir comesFrom(const MillLock& lock, const gp_Trsf& frame, const cad::Pieces& at) {
+    gp_Dir up(lock.way.x, lock.way.y, lock.way.z);
+    up.Transform(frame);
+    // On the side of the part it is from outside, when both sides of the plane will do.
+    if (!lock.exact && std::abs(lock.way.z) < 1e-4 && cad::facingAlong(at, up).empty() && (!cad::facingAlong(at, up.Reversed()).empty() || cad::lowestAlong(at, up) + cad::highestAlong(at, up) < -1e-6)) up.Reverse();
+    return up;
+}
+} // namespace
+bool standsInPlane(const State& s, const std::vector<TopoDS_Shape>& shapes, Side side, const MillLock& lock) {
+    cad::Pieces faces;
+    for (const TopoDS_Shape& p : shapes) if (p.ShapeType() == TopAbs_FACE) faces.push_back(p);
+    const gp_Trsf frame = s.spindleFrame(side == Side::Sub);
+    return std::ranges::any_of(cad::heaps(faces), [&](const cad::Pieces& heap) { return cad::facingAlong(heap, comesFrom(lock, frame, heap)).empty() && !cad::rolledOut(heap, frame.Inverted()); });
+}
+cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, Side side, const std::optional<MillLock>& lock) {
     const gp_Trsf toSpindle = s.spindleFrame(side == Side::Sub).Inverted();
     std::vector<MillOutline> out;
     std::vector<TopoDS_Shape> edges;
     std::string why = "Select connected geometry, or flat faces and edges on a model.";
     const auto take = [&](const std::vector<TopoDS_Shape>& picked, const cad::Plane& plane, bool face) {
-        auto m = millFrameOf(toSpindle, plane.origin, plane.normal(), face);
+        auto m = millFrameOf(toSpindle, plane.origin, plane.normal(), face, lock);
         if (!m) { why = m.error(); return; }
         const cad::Plane to = millPlane(s, side, *m);
         const auto e = cad::project(picked, to);
@@ -518,7 +570,16 @@ cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::ve
     for (const TopoDS_Shape& p : shapes) if (p.ShapeType() == TopAbs_EDGE) edges.push_back(p); else if (p.ShapeType() == TopAbs_FACE) faces.push_back(p);
     const gp_Trsf frame = s.spindleFrame(side == Side::Sub);
     const gp_Ax1 spindle = gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)).Transformed(frame);
+    const auto across = [](const gp_Dir& up, double height) { const gp_Ax2 a(gp_Pnt(0, 0, 0).Translated(gp_Vec(up) * height), up); cad::Plane p; p.origin = a.Location(); p.h = a.XDirection(); p.v = a.YDirection(); return p; };
     for (const cad::Pieces& heap : cad::heaps(faces)) {
+        if (lock) { // the faces in the plane, or else the foot of the walls that stand on it
+            const gp_Dir up = comesFrom(*lock, frame, heap);
+            if (const cad::Pieces in = cad::facingAlong(heap, up); !in.empty()) { for (const TopoDS_Shape& p : in) if (const auto plane = cad::planeFrom(p)) take({p}, *plane, true); continue; }
+            if (std::abs(lock->way.z) < 1e-4 && std::ranges::any_of(heap, [&](const TopoDS_Shape& p) { return roll({p}); })) continue;
+            if (const cad::Pieces foot = cad::footAlong(heap, up); !foot.empty()) take(foot, across(up, cad::lowestAlong(foot, up)), false);
+            else why = "The faces cannot be milled from the plane that the operation is locked to.";
+            continue;
+        }
         // Of a pocket with its walls the floor is worked, and of walls alone what is at their foot.
         cad::Pieces left = cad::withoutWalls(heap, spindle.Direction(), !s.machine || s.machine->turns());
         if (left.size() == heap.size()) if (const cad::Pieces foot = cad::footOfWalls(heap, spindle); !foot.empty())
@@ -529,7 +590,10 @@ cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::ve
         if (!round.empty()) left = std::move(round);
         for (const TopoDS_Shape& p : left) if (const auto plane = cad::planeFrom(p)) take({p}, *plane, true); else roll({p});
     }
-    if (!edges.empty()) {
+    if (!edges.empty() && lock) { // seen along the tool, with the deepest place as the bottom
+        const gp_Dir up = comesFrom(*lock, frame, edges);
+        take(edges, across(up, cad::lowestAlong(edges, up)), false);
+    } else if (!edges.empty()) {
         if (const auto plane = cad::planeOf(edges, frame)) take(edges, *plane, false); else if (!roll(edges)) why = plane.error();
     }
     if (out.empty()) return std::unexpected(why);
@@ -586,6 +650,14 @@ void findOpenSides(const State& s, const TopoDS_Shape& body, Side side, bool hol
         if (!over && !edge) m.open.push_back(m.line[i]);
     }
 }
+void besideTheWall(const State& s, const TopoDS_Shape& body, Side side, MillOutline& m) {
+    if (isClosed(m.line, 1e-3) || m.rolled || m.line.empty()) return;
+    const cad::Plane p = millPlane(s, side, m);
+    const Point at = pointAt(m.line[0], 0.5), d = directionAt(m.line[0], 0.5), left{-d.x, d.z};
+    const gp_Vec up = gp_Vec(p.normal()) * 0.05;
+    const std::vector<bool> there = cad::filled(body, {p.at(at + left * 0.05).Translated(up), p.at(at - left * 0.05).Translated(up)});
+    if (!there[0] && there[1]) m.line = reversed(m.line);
+}
 void withoutHoles(const State& s, const Body& b, Side side, std::vector<MillOutline>& shapes) {
     if (shapes.size() < 2 || shapes[0].rolled) return;
     const auto mesh = milledModel(s, b, side);
@@ -637,7 +709,7 @@ cad::Result<std::vector<MillOutline>> drawnShapes(const State& s, const Operatio
     while (!left.empty()) {
         const int first = left.front();
         const std::vector<int> one = s.sketch.connected(first).features;
-        auto o = millOutline(s, {first}, op.side);
+        auto o = millOutline(s, {first}, op.side, lockOf(op));
         if (!o) return std::unexpected(o.error());
         if (!isClosed(o->line, 1e-3)) return std::unexpected(open);
         if (!all.empty() && !samePlane(all[0], *o)) return std::unexpected("The shapes have to lie in the same plane.");
@@ -648,6 +720,7 @@ cad::Result<std::vector<MillOutline>> drawnShapes(const State& s, const Operatio
 }
 } // namespace
 std::string refreshSurface(const State& s, Operation& op) {
+    followAim(s, op);
     if (op.features.empty()) return {};
     const auto all = drawnShapes(s, op, "The shape around the work has to be closed.");
     if (!all) return all.error();
@@ -656,6 +729,7 @@ std::string refreshSurface(const State& s, Operation& op) {
 }
 std::string refreshArea(const State& s, Operation& op) {
     Milling& m = op.mill;
+    followAim(s, op);
     if (!op.features.empty()) {
         auto all = drawnShapes(s, op, "The shape has to be closed to clear an area.");
         if (!all) return all.error();
@@ -673,7 +747,8 @@ std::string refreshMill(const State& s, Operation& op) {
     if (op.features.empty() && op.mill.outline.empty()) return {}; // it is chosen by Do It
     MillOutline now{op.mill.outline, op.mill.plane, op.mill.shapeAngle, op.mill.shapeHeight, {}, op.mill.tilt, op.mill.onCylinder};
     if (!op.features.empty()) {
-        auto m = millOutline(s, op.features, op.side);
+        followAim(s, op);
+        auto m = millOutline(s, op.features, op.side, lockOf(op));
         if (!m) return m.error();
         now = std::move(*m);
     }
@@ -940,6 +1015,7 @@ template <class V> void fields(V&& f, Operation& o) {
         Milling& m = o.mill;
         f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("cTurns", m.turning); f("onCylinder", m.onCylinder); f("rolled", m.rolled); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
         f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
+        f("ownAim", m.ownAim); f.range("aimPlane", m.aimPlane, kMillPlanes); f("aimAngle", m.aimAngle); f("aimTilt", m.aimTilt); f("aimName", m.aimName);
         f("plungeFeed", m.plungeFeed); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount);
         if (followsShape(o.process) || clearsArea(o.process)) {
             f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("startAbove", m.above); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
@@ -947,7 +1023,7 @@ template <class V> void fields(V&& f, Operation& o) {
             f("ramp", m.ramp); f("rampAngle", m.rampAngle); f("innerFeed", m.innerFeed); f("millChamfer", m.chamfer); f("chamferBelow", m.chamferBelow);
         }
         if (followsModel(o.process)) {
-            f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("ownAim", m.ownAim); f.range("surface", m.surface, 3); f.range("way", m.way, 4); f("rowAngle", m.rowAngle);
+            f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f.range("surface", m.surface, 3); f.range("way", m.way, 4); f("rowAngle", m.rowAngle);
             f("sideStep", m.sideStep); f("overlap", m.overlap); f("steep", m.steep); f("slopeFrom", m.slopeFrom); f("slopeTo", m.slopeTo); f("onlyLeft", m.onlyLeft); f("leftOver", m.leftOver); f.range("border", m.border, 3); f("linkFeed", m.linkFeed);
         }
         if (o.process == Process::MillThread) {
@@ -958,7 +1034,7 @@ template <class V> void fields(V&& f, Operation& o) {
             f.range("area", m.area, 4); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("edgesOpen", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
             f("holeX", m.holeX); f("holeY", m.holeY); f("before", m.before); f("beforeStock", m.beforeStock);
             f("minRadius", m.minRadius); f("lift", m.lift); f("linkFeed", m.linkFeed);
-            f("stepUp", m.stepUp); f("onlyLeft", m.onlyLeft); f("leftOver", m.leftOver); f.range("border", m.border, 3); f("ownAim", m.ownAim);
+            f("stepUp", m.stepUp); f("onlyLeft", m.onlyLeft); f("leftOver", m.leftOver); f.range("border", m.border, 3);
         }
     }
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);
@@ -1014,6 +1090,7 @@ QJsonObject json(Operation o) {
 Operation operation(const QJsonObject& o) {
     Operation p;
     fields(Reader{o}, p);
+    if (Milling& m = p.mill; m.ownAim && !o.contains("aimPlane")) { m.aimPlane = m.plane; m.aimAngle = m.shapeAngle; m.aimTilt = m.tilt; } // from when only work on a model had it
     if (o.contains("coolants")) for (const auto c : o["coolants"].toArray()) p.coolants.push_back({c.toObject()["id"].toString().toStdString(), c.toObject()["level"].toString().toStdString()});
     else if (o["coolant"].toBool(true)) p.coolants = {{"high", "10 bar"}}; // what older files meant by "coolant"
     p.shape = region(o["shape"]);

@@ -67,7 +67,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     auto* both = new QHBoxLayout(first);
     auto* f = new QFormLayout;
     both->addLayout(f);
-    const HeadRows head = headRows(w, f, op, tools, machine);
+    const HeadRows head = headRows(w, f, op, tools, machine, at);
     auto* plane = choice({machine.turns() ? Text::tr("In the front (B0)") : Text::tr("From above"), Text::tr("From the side (B90)"), Text::tr("Tilted")}, static_cast<int>(m.plane), "plane");
     auto* tilt = named(takes(number(m.tilt, 0.001, 89.999, QStringLiteral("°")), Takes::Angle), "tilt");
     tilt->setToolTip(Text::tr("How far the head leans from the front towards the side. On the second spindle the program has 180° minus this."));
@@ -145,6 +145,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     };
     const auto calculate = [=] { deep->setValue(std::round(millThreadDepth(formNow(), pitch->value(), inside(), head.toolNow()) * 1000) / 1000); };
 
+    const auto aimNow = [=] { Operation n = op; head.read(n); return n; };
     const PlacesPage places = placesPage(op, machine, at, {
         [=] { Operation n = op; head.read(n); return n.side; }, [=] { return static_cast<MillPlane>(plane->currentIndex()); }, [=] { return tilt->value(); },
         [=](const HoleGroup& g) { return std::abs(g.diameter - major->value()); },
@@ -166,7 +167,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
             }
             if (fit) pitch->setValue(fit->pitch);
             major->setValue(fit ? threadDiameterOf(*fit, inside()) : g.diameter);
-        }});
+        }, aimNow});
     const FormPage rotation = rotationPage(op, machine);
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, false);
 
@@ -178,8 +179,8 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
         n.threadForm = formNow(); n.threadDiameter = major->value(); n.pitch = pitch->value(); n.threadDepth = deep->value(); n.threadStarts = starts->value();
         n.depth = depth->value(); n.clearance = clear->value();
         Milling& o = n.mill;
-        o.plane = static_cast<MillPlane>(plane->currentIndex());
-        o.tilt = tilt->value();
+        o.plane = o.ownAim ? o.aimPlane : static_cast<MillPlane>(plane->currentIndex());
+        o.tilt = o.ownAim ? o.aimTilt : tilt->value();
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.threadOutside = !inside(); o.threadLeft = hand->currentIndex() == 1; o.threadUp = up->currentIndex() == 0; o.evenChip = share->currentIndex() == 0;
         o.toTip = to->currentIndex() == 1; o.sideCuts = cuts->value(); o.nullCuts = null->value(); o.compensation = comp->isChecked(); o.innerFeed = slower->isChecked();
@@ -193,7 +194,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
         c->setRowVisible(top, !around);
         c->setRowVisible(outside, around);
         static_cast<QLabel*>(c->labelForField(top))->setText(n.mill.plane == MillPlane::Tilted ? Text::tr("Surface, along the tool") : Text::tr("Surface, Z"));
-        if (machine.turns()) f->setRowVisible(tilt, n.mill.plane == MillPlane::Tilted);
+        if (machine.turns()) { f->setRowVisible(plane, !n.mill.ownAim); f->setRowVisible(tilt, !n.mill.ownAim && n.mill.plane == MillPlane::Tilted); }
         share->setEnabled(n.mill.sideCuts > 1);
         slower->setEnabled(inside());
         places.look();
@@ -242,6 +243,17 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     });
     for (auto* b : {major, pitch, deep, depth, top, outside}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
     for (auto* b : {plane, kind, hand, form, up, share, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
+    const auto locked = [=] {
+        const Operation n = aimNow();
+        if (n.mill.ownAim) {
+            tilt->setValue(n.mill.aimTilt);
+            plane->setCurrentIndex(static_cast<int>(n.mill.aimPlane));
+            if (n.mill.aimPlane == MillPlane::Around && outside->value() <= 0) outside->setValue(2 * at.stockRadius(n.side));
+        }
+        look();
+    };
+    QObject::connect(head.aim.plane, &QComboBox::currentIndexChanged, w, locked);
+    for (auto* b : {head.aim.tilt, head.aim.angle}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, locked);
     for (auto* b : {cuts, null, starts}) QObject::connect(b, &QSpinBox::valueChanged, w, look);
     fill();
     look();

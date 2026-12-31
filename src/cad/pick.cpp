@@ -505,6 +505,18 @@ bool standsAlong(const TopoDS_Shape& f, const gp_Dir& axis) {
     if (s.GetType() == GeomAbs_Cylinder) return s.Cylinder().Axis().Direction().IsParallel(axis, 1e-4);
     return s.GetType() == GeomAbs_SurfaceOfExtrusion && s.Direction().IsParallel(axis, 1e-4);
 }
+// The edges at the bottom of walls, when all of them end at the same height.
+Pieces footOf(const Pieces& walls, const gp_Dir& up) {
+    double low = 1e300;
+    for (const gp_Pnt& p : cornersOf(walls)) low = std::min(low, gp_Vec(gp_Pnt(0, 0, 0), p).Dot(gp_Vec(up)));
+    Pieces foot;
+    for (const TopoDS_Shape& f : walls) {
+        bool stands = false;
+        for (TopExp_Explorer e(f, TopAbs_EDGE); e.More(); e.Next()) if (across(TopoDS::Edge(e.Current()), up, low)) { foot.push_back(e.Current()); stands = true; }
+        if (!stands) return {};
+    }
+    return foot;
+}
 } // namespace
 Pieces withoutWalls(const Pieces& faces, const gp_Dir& front, bool sideways) {
     Pieces out;
@@ -560,15 +572,26 @@ Pieces footOfWalls(const Pieces& heap, const gp_Ax1& spindle) {
     double out = up.Dot(front);
     if (std::abs(out) < 1e-4) { const gp_Vec from(spindle.Location(), corners.front()); out = from.Dot(gp_Vec(up)); }
     if (out < 0) up.Reverse();
-    double low = 1e300;
-    for (const gp_Pnt& p : corners) low = std::min(low, gp_Vec(gp_Pnt(0, 0, 0), p).Dot(gp_Vec(up)));
-    Pieces foot;
-    for (const TopoDS_Shape& f : walls) {
-        bool stands = false;
-        for (TopExp_Explorer e(f, TopAbs_EDGE); e.More(); e.Next()) if (across(TopoDS::Edge(e.Current()), up, low)) { foot.push_back(e.Current()); stands = true; }
-        if (!stands) return {}; // the walls end at different heights
-    }
-    return foot;
+    return footOf(walls, up);
 }
+Pieces facingAlong(const Pieces& faces, const gp_Dir& up) {
+    Pieces out;
+    for (const TopoDS_Shape& f : faces) if (f.ShapeType() == TopAbs_FACE && flat(f) && outOf(f).IsEqual(up, 1.7e-4)) out.push_back(f); // 0.01 degrees
+    return out;
+}
+Pieces footAlong(const Pieces& heap, const gp_Dir& up) {
+    Pieces walls; // without what is rounded or leans at the foot of them
+    for (const TopoDS_Shape& f : heap) if (standsAlong(f, up)) walls.push_back(f);
+    return walls.empty() ? walls : footOf(walls, up);
+}
+double lowestAlong(const Pieces& shapes, const gp_Dir& up) {
+    double low = 1e300;
+    for (const TopoDS_Shape& s : shapes) for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) if (const TopoDS_Edge& edge = TopoDS::Edge(e.Current()); !BRep_Tool::Degenerated(edge)) {
+        const BRepAdaptor_Curve c(edge);
+        for (int i = 0; i <= 8; ++i) low = std::min(low, gp_Vec(gp_Pnt(0, 0, 0), c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 8)).Dot(gp_Vec(up)));
+    }
+    return low;
+}
+double highestAlong(const Pieces& shapes, const gp_Dir& up) { return -lowestAlong(shapes, up.Reversed()); }
 
 } // namespace nc::cad
