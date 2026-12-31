@@ -9,7 +9,8 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Brukeren er m
 - Se etter private filer og navn før opplasting. Commits bruker noreply-adressen til GitHub, aldri e-posten.
 - Arbeidet skjer på egne grener og går inn i `main` med pull request når alle testene består.
 - Navnet på CAM-programmet som arbeidsmåten bygger på, skal ikke stå noe sted på GitHub: ikke i filer, commits, grener, pull requests eller utgivelser. Notatene og kildene bak arbeidsmåten er private og ligger i `privat/` i prosjektfilene (`/mnt/project-files/privat/`). Slå opp der før arbeidsmåten endres.
-- Er testene på GitHub grønne og endringen trygg, slås pull requesten sammen med `main` uten å spørre. Spør ved tvil. (Bestemt av brukeren 2026-12-30.)
+- Består alle testene på Linux (kjernetestene og vindustestene, i skyøkten eller på PC-en) og endringen er trygg, slås pull requesten sammen med `main` uten å spørre. Spør ved tvil. (Bestemt av brukeren 2026-12-30.)
+- GitHub bygger og tester bare når en ny versjon gis ut, ikke for hver pull request. Ikke vent på GitHub før sammenslåing. (Bestemt av brukeren 2026-12-31.)
 - Etter hver sammenslåing oppdateres mappen på PC-en til brukeren: hent `main` (bare fast-forward), bygg, og kjør kjernetestene og alle vindustestene der. De private testene kan bare kjøres der. Ingenting lokalt slettes eller overskrives.
 - Nye utgivelser lages bare når brukeren ber om det. Se «Utgivelse» nederst.
 - Kjør alle testene før noe lagres i git. Se på skjermbilder av vinduet og simuleringen før du sier at de er riktige.
@@ -50,10 +51,10 @@ tools/vindustest.sh                      # alle, mørkt tema
 tools/vindustest.sh -t light toolDialog  # én test, lyst tema
 ```
 Mangler pakkene (for eksempel i en skyøkt), lager `tools/oppsett.sh` byggemiljøet. Kjør så `source ~/.nordcam-miljo/aktiver` i hvert nytt skall.
-GitHub bygger og tester hver pull request på Linux og Windows (`.github/workflows/bygg.yml`).
+GitHub bygger og tester på Linux og Windows bare når `.github/workflows/bygg.yml` startes for hånd, til vanlig ved utgivelse. Windows prøves ikke ellers, så feil der kan dukke opp først da. Uten `release` tester den bare, også på en gren: `gh api -X POST repos/dandyyo/nordcam/actions/workflows/bygg.yml/dispatches -f ref=<gren>`.
 Nye tekster i vinduet hentes med `lupdate src/app -ts i18n/nordcam_nb.ts` og oversettes i filen (`/usr/lib/qt6/bin/lupdate` på Arch).
 
 ## Utgivelse
 Bare når brukeren ber om det:
 1. Sett `VERSION` i `CMakeLists.txt`, og få det inn i `main`.
-2. Kjør `Bygg og test` på `main` med `release` slått på (`gh api -X POST repos/dandyyo/nordcam/actions/workflows/bygg.yml/dispatches -f ref=main -F 'inputs[release]=true'`). Den tester, pakker med `tools/pakke.cmake` og legger zip-filene for Linux og Windows ut som `v<VERSION>`.
+2. Kjør `Bygg og test` på `main` med `release` slått på (`gh api -X POST repos/dandyyo/nordcam/actions/workflows/bygg.yml/dispatches -f ref=main -F 'inputs[release]=true'`). Den tester, pakker med `tools/pakke.cmake` og legger zip-filene for Linux og Windows ut som `v<VERSION>`. Feiler Linux eller Windows, blir ingenting lagt ut: rett feilen i `main` og kjør på nytt.
