@@ -1,5 +1,6 @@
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
+#include "core/progress.hpp"
 #include "core/offset.hpp"
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -494,6 +495,7 @@ Result<TurnEnvelope> turningEnvelope(const TopoDS_Shape& s, int sections) {
         if (jobs.size() >= workers || i + 1 == angles.size()) {
             for (auto& j : jobs) profiles.push_back(j.get());
             jobs.clear();
+            tell(0.95 * static_cast<double>(i + 1) / static_cast<double>(angles.size()));
         }
     }
     std::string error;

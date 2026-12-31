@@ -3,6 +3,7 @@
 // Point has X in `z` and Y in `x`, as in the shapes of milling.
 #pragma once
 #include "core/milling.hpp"
+#include "core/progress.hpp"
 #include <algorithm>
 #include <functional>
 
@@ -80,9 +81,6 @@ private:
     int nx_{0}, ny_{0};
     std::vector<std::uint32_t> from_, list_;
 };
-
-// The work is shared by the processors. Every item is on its own, so the answer does not depend on how many there are.
-void inParallel(int count, const std::function<void(int)>& f);
 
 // Around everything where `in` says yes, within `fine`. `nodes` has the answers in the grid, and what is narrower than that can be
 // missed. Without `in` the border is halfway between the nodes.

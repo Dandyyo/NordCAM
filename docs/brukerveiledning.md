@@ -19,6 +19,7 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
    Den blå linjen er det som kjøres. Dra markørene, eller høyreklikk der de skal stå, om bare en del av formen skal kjøres.
 6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
    Nye operasjoner havner sist. Klikk på streken mellom to operasjoner for å legge dem der i stedet, og en gang til for å slå det av.
+   Tar utregningen tid, viser et lite vindu hvor langt den er kommet, se [Mens operasjonene regnes](#mens-operasjonene-regnes).
    Bare banene til de valgte operasjonene vises. **Total tid** står nederst i listen, med kutting, ilgang og verktøyskift når musen hviler på den.
    En tom rute du klikker på, får farge, og **+** lager den nye der.
 7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
@@ -30,6 +31,15 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 **Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
 
 Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
+
+### Mens operasjonene regnes
+
+Alle operasjonene regnes på nytt når noe er endret. Dreiing er ferdig med en gang, mens fresing kan ta noen sekunder. Er det mer enn omtrent et halvt sekund igjen, viser et lite vindu operasjonen, hva som gjøres med den, og hvor langt alt sammen er kommet i prosent. Prosenten står også nederst i listen over operasjonene.
+
+- Du kan jobbe videre imens. Endrer eller angrer du noe, stopper utregningen og starter på nytt med endringen.
+- Programmet husker hvor lang tid hver operasjon tok, så lenge det er åpent. Første gang er det anslått, så linjen kan gå litt ujevnt.
+- Lukk vinduet hvis det er i veien. Da er det borte til utregningen er ferdig. Drar du det til et annet sted, åpnes det der neste gang.
+- Første gang **Do It** trenger omrisset av en detaljert modell, viser vinduet **Leser modellen**. Da venter programmet til det er ferdig før du kan klikke igjen.
 
 ### Velge på modellen
 

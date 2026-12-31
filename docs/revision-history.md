@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [42](#rev-42) | 2026-12-31 | A small window shows how far the calculation has come | No | PR NN |
 | [40](#rev-40) | 2026-12-31 | Smoother simulation, and the fast graphics card | No | PR 40 |
 | [39](#rev-39) | 2026-12-31 | Safer rapid moves between the cut and the tool change | Yes | PR 39 |
 | [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
@@ -46,6 +47,13 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 42
+2026-12-31 · [PR NN](https://github.com/Dandyyo/NordCam/pull/NN)
+
+- **Added:** When the operations take time to calculate, a small window shows the operation, whether its toolpath is being found or tried on the workpiece, and how far the whole has come in percent. It opens by itself when there is more than about half a second left, and closes when the work is done. The percentage also stands below the operations.
+- **Added:** The same window tells when the outline of a detailed model is read, after **Do It**, **Use as finished part** and **Use as stock**. The window of the program is drawn meanwhile, instead of hanging.
+- **Changed:** A calculation stops when something is changed, and starts over at once. Before, the old one was finished first.
 
 ## Rev. 40
 2026-12-31 · [PR 40](https://github.com/Dandyyo/NordCam/pull/40)

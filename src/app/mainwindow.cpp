@@ -221,11 +221,17 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(viewer_, &Viewer::dimensionsDropped, this, [this](const QList<int>& ids) { doc_.edit(tr("Delete"), [&](State& s) { std::erase_if(s.dimensions, [&](const Dimension& d) { return ids.contains(d.id); }); }); });
     connect(viewer_, &Viewer::filesDropped, this, [this](const QStringList& files) { for (const QString& f : files) if (!f.endsWith(".ncam", Qt::CaseInsensitive) || confirmDiscard()) openPath(f); });
     connect(&doc_, &Document::changed, this, &MainWindow::refresh);
+    progressWindow_ = new ProgressWindow(this, viewer_);
+    progressWindow_->underway = [this] { return underway(); };
+    connect(progressWindow_, &ProgressWindow::moved, this, [this](int percent) { if (waiting_ && !reading_.progress) total_->setText(tr("Calculating") + QStringLiteral(" <b>%1 %</b>").arg(percent)); });
     connect(&watcher_, &QFutureWatcherBase::finished, this, [this] {
         waiting_ = false;
-        if (again_) { again_ = false; recalculate(true); return; }
+        if (std::exchange(again_, false) || progress_->stopped()) { recalculate(true); return; }
         results_ = watcher_.result();
+        for (std::size_t i = 0; i < std::min(results_.size(), progress_->took.size()); ++i)
+            if (const Operation& o = job_.operations[i]; !o.off && results_[i].error.empty()) took_[o.tile] = {o.process, progress_->took[i]};
         showResults();
+        progressWindow_->follow();
     });
     connect(&cutter_, &QFutureWatcherBase::finished, this, [this] {
         if (!cutting_ || !cutter_.future().isFinished()) return; // it was not needed after all
@@ -290,6 +296,7 @@ MainWindow::~MainWindow() {
     for (Palette* p : findChildren<Palette*>()) p->disconnect(this);
     doc_.disconnect(this);
     watcher_.disconnect(this);
+    if (progress_) progress_->stop();
     watcher_.waitForFinished();
     cutter_.disconnect(this);
     cutter_.waitForFinished();
@@ -2165,6 +2172,15 @@ std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(c
     }
     return out;
 }
+// The selected models, or else the finished part, or the only model that is seen.
+std::vector<Uid> MainWindow::milledModels(const State& s, Side side) const {
+    std::vector<Uid> models = viewer_->selection().bodies;
+    if (!models.empty()) return models;
+    if (const Work& w = s.work(side == Side::Sub); w.partFrom == Source::Model && s.body(w.partId)) return {w.partId};
+    for (const Body& b : s.bodies) if (b.visible) models.push_back(b.uid);
+    if (models.size() > 1) models.clear();
+    return models;
+}
 // Milling on the selected models, or on the faces that are picked on them. Geometry and edges are the border around the work.
 std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations(const State& s, const Operation& process) const {
     Operation base = process;
@@ -2191,11 +2207,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations
         if (const auto e = refreshSurface(s, base); !e.empty()) return std::unexpected(e);
         return std::vector{base};
     }
-    std::vector<Uid> models = sel.bodies;
-    if (models.empty()) { // the finished part, or the only model that is seen
-        if (const Work& w = s.work(process.side == Side::Sub); w.partFrom == Source::Model && s.body(w.partId)) models = {w.partId};
-        else { for (const Body& b : s.bodies) if (b.visible) models.push_back(b.uid); if (models.size() > 1) models.clear(); }
-    }
+    const std::vector<Uid> models = milledModels(s, process.side);
     if (models.empty()) return std::unexpected("Select a model, or the faces on it that are to be milled.");
     std::vector<TopoDS_Shape> faces, edges;
     for (const TopoDS_Shape& p : sel.shapes) if (p.ShapeType() == TopAbs_FACE) faces.push_back(p); else if (p.ShapeType() == TopAbs_EDGE) edges.push_back(p);
@@ -2229,6 +2241,16 @@ std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations
 bool MainWindow::doIt(bool redo) {
     commitForms();
     updateMarkers();
+    {
+        std::vector<Uid> turning;
+        std::vector<std::pair<Uid, Side>> milling;
+        for (const ProcessTile& p : doc_.state().processes) {
+            if (!p.hasProcess || !p.hasTool) continue;
+            if (cutsShape(p.op.process) || p.op.process == Process::Thread) { if (turning.empty()) for (const Cut& c : cuts()) if (c.model) turning.push_back(c.model); }
+            else if (onModel(p.op)) for (const Uid id : milledModels(doc_.state(), p.op.side)) if (const Body* b = doc_.state().body(id)) milling.emplace_back(id, b->second ? Side::Sub : p.op.side);
+        }
+        readModels(turning, milling);
+    }
     State n = doc_.state();
     const auto works = [&](auto what) { return std::ranges::any_of(n.processes, [&](const ProcessTile& p) { return p.hasProcess && what(p.op.process); }); };
     const auto shapes = works([](Process p) { return cutsShape(p) || p == Process::Thread; }) || !works([](Process p) { return followsShape(p) || clearsArea(p) || followsModel(p); }) ? cuts() : std::vector<Cut>{};
@@ -2613,9 +2635,10 @@ void MainWindow::applyState(const QString& what, State n, const std::string& e) 
 }
 bool MainWindow::usePart() {
     const Wait wait;
-    State n = doc_.state();
     const auto [from, id] = source();
     if (from == Source::None) { error(tr("Select one model or one workgroup first.")); return false; }
+    if (from == Source::Model) readModels({id});
+    State n = doc_.state();
     const bool second = sourceAtSecond(from, id);
     n.work(second).partFrom = from;
     n.work(second).partId = id;
@@ -2628,9 +2651,10 @@ bool MainWindow::usePart() {
 }
 bool MainWindow::useStock() {
     const Wait wait;
-    State n = doc_.state();
     const auto [from, id] = source();
     if (from == Source::None) { error(tr("Select one model or one workgroup first.")); return false; }
+    if (from == Source::Model) readModels({id});
+    State n = doc_.state();
     const bool second = sourceAtSecond(from, id);
     n.work(second).stockFrom = from;
     n.work(second).stockId = id;
@@ -2722,19 +2746,68 @@ void MainWindow::recalculate(bool force) {
     next.machine = machine_;
     for (Operation& o : next.operations) o.simulationStop = false; // changes no toolpath
     if (!force && calculated_ && next == job_) { again_ = false; return; }
-    if (waiting_) { again_ = true; return; } // one at a time; the newest state wins
+    if (waiting_) { again_ = true; progress_->stop(); return; } // one at a time; the newest state wins
     settlePlayback();
     job_ = std::move(next);
     calculated_ = waiting_ = true;
-    watcher_.setFuture(QtConcurrent::run([job = job_] {
-        try { return calculate(job); }
+    progress_ = std::make_shared<Progress>();
+    for (const Operation& o : job_.operations) {
+        const auto known = took_.find(o.tile);
+        progress_->expected.push_back(!o.off && known != took_.end() && known->second.first == o.process ? known->second.second : Progress::Effort{});
+    }
+    watcher_.setFuture(QtConcurrent::run([job = job_, progress = progress_] {
+        try { return calculate(job, progress.get()); }
+        catch (const Progress::Stopped&) { return std::vector<OperationResult>{}; }
         catch (const std::exception& e) { std::vector<OperationResult> r(job.operations.size()); for (auto& o : r) o.error = e.what(); return r; }
     }));
+    progressWindow_->follow();
 }
 void MainWindow::waitForPaths() {
     commitForms();
-    while (waiting_) { watcher_.waitForFinished(); QCoreApplication::processEvents(); }
+    while (waiting_) QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents | QEventLoop::WaitForMoreEvents);
     QCoreApplication::processEvents();
+}
+Underway MainWindow::underway() const {
+    if (reading_.progress || !waiting_) return reading_;
+    Underway now{progress_, tr("Calculating"), {}, {}};
+    if (const int i = progress_->operation(); i >= 0 && static_cast<std::size_t>(i) < job_.operations.size()) {
+        now.what = operationTitle(static_cast<std::size_t>(i));
+        now.detail = progress_->trying() ? tr("Trying the toolpath on the workpiece") : tr("Finding the toolpath");
+        if (const std::size_t n = job_.operations.size(); n > 1) now.detail = tr("Operation %1 of %2").arg(i + 1).arg(n) + QStringLiteral("  ·  ") + now.detail;
+    }
+    return now;
+}
+// The window is alive meanwhile, but takes no clicks: they are for what comes after.
+void MainWindow::beside(const QString& title, const QString& what, const std::function<void()>& work) {
+    if (reading_.progress) return work();
+    const auto progress = std::make_shared<Progress>();
+    reading_ = {progress, title, what, {}};
+    QFutureWatcher<void> watcher;
+    QEventLoop loop;
+    connect(&watcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
+    watcher.setFuture(QtConcurrent::run([&] { const Telling all(Teller{progress.get()}); work(); }));
+    progressWindow_->follow();
+    if (!watcher.isFinished()) loop.exec(QEventLoop::ExcludeUserInputEvents);
+    reading_ = {};
+    progressWindow_->follow();
+    watcher.waitForFinished(); // what went wrong there goes wrong here
+}
+// What the operations need to know about the models takes time for a detailed one, and is remembered.
+void MainWindow::readModels(const std::vector<Uid>& turning, const std::vector<std::pair<Uid, Side>>& milling) {
+    const State& s = doc_.state();
+    std::vector<std::function<void()>> todo;
+    QString name;
+    const auto add = [&](const Body* b, bool known, std::function<void()> read) { if (b && !known) { todo.push_back(std::move(read)); name = b->name; } };
+    for (const Uid id : turning) { const Body* b = s.body(id); add(b, b && turnedModelReady(b->shape), [shape = b ? b->shape : TopoDS_Shape()] { turnedModel(shape); }); }
+    for (const auto& [id, side] : milling) { const Body* b = s.body(id); add(b, b && milledModelReady(s, *b, side), [s, id, side] { milledModel(s, *s.body(id), side); }); }
+    if (todo.empty()) return;
+    beside(tr("Reading the model"), name, [&todo] {
+        for (std::size_t i = 0; i < todo.size(); ++i) {
+            const auto n = static_cast<double>(todo.size());
+            const Telling part(static_cast<double>(i) / n, static_cast<double>(i + 1) / n);
+            todo[i]();
+        }
+    });
 }
 void MainWindow::showResults() {
     if (waiting_) return;

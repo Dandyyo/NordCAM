@@ -1,4 +1,5 @@
 #include "core/solid.hpp"
+#include "core/progress.hpp"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -401,13 +402,19 @@ void Solid::cut(const Polyline& half, const Frame& f, const std::vector<Point3>&
     const std::vector<Piece> pieces = sweep(half, f, path);
     std::array<Changed, 3> changed;
     changed.fill(Changed(stamps_.size()));
+    const Teller teller = Teller::here();
+    std::atomic<std::size_t> ready{0};
     const auto work = [&](int axis) {
-        for (const Piece& p : pieces) eachRay(axis, p.box, [&](int b, int c) {
-            const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
-            if (!ray.count || !anyBetween(ray, reach(p.box, axis))) return;
-            Hit h;
-            if (p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h) && (ray.end() - 1)->at > h.t0 && ray.begin()->at < h.t1) remove(edit(axis, b, c), h, tag, [&](double at) { touch(changed[idx(axis)], axis, b, c, at); });
-        });
+        std::size_t n = 0;
+        for (const Piece& p : pieces) {
+            if (++n % 64 == 0) { if (teller.stopped()) return; teller.reach(static_cast<double>(ready += 64) / static_cast<double>(3 * pieces.size())); }
+            eachRay(axis, p.box, [&](int b, int c) {
+                const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
+                if (!ray.count || !anyBetween(ray, reach(p.box, axis))) return;
+                Hit h;
+                if (p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h) && (ray.end() - 1)->at > h.t0 && ray.begin()->at < h.t1) remove(edit(axis, b, c), h, tag, [&](double at) { touch(changed[idx(axis)], axis, b, c, at); });
+            });
+        }
     };
     if (pieces.size() < 200) for (int a = 0; a < 3; ++a) work(a);
     else { // the three directions have nothing in common
@@ -416,18 +423,24 @@ void Solid::cut(const Polyline& half, const Frame& f, const std::vector<Point3>&
         x.join();
         y.join();
     }
+    tell(1);
     for (std::size_t a = 1; a < 3; ++a) for (std::size_t i = 0; i < stamps_.size(); ++i) changed[0][i] = static_cast<char>(changed[0][i] | changed[a][i]);
     stampAll(changed[0]);
 }
 double Solid::touched(const Polyline& half, const Frame& f, const std::vector<Point3>& path) const {
     double most = 0;
     if (empty()) return most;
-    for (const Piece& p : sweep(half, f, path, 0.08)) for (int axis = 0; axis < 3; ++axis) eachRay(axis, p.box, [&](int b, int c) {
-        const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
-        Hit h;
-        if (!ray.count || !anyBetween(ray, reach(p.box, axis)) || !p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h)) return;
-        for (const End* e = ray.begin(); e + 1 < ray.end(); e += 2) most = std::max(most, std::min<double>(h.t1, e[1].at) - std::max<double>(h.t0, e[0].at));
-    });
+    const std::vector<Piece> pieces = sweep(half, f, path, 0.08);
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        const Piece& p = pieces[i];
+        if (i % 64 == 0) tell(static_cast<double>(i) / static_cast<double>(pieces.size()));
+        for (int axis = 0; axis < 3; ++axis) eachRay(axis, p.box, [&](int b, int c) {
+            const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
+            Hit h;
+            if (!ray.count || !anyBetween(ray, reach(p.box, axis)) || !p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h)) return;
+            for (const End* e = ray.begin(); e + 1 < ray.end(); e += 2) most = std::max(most, std::min<double>(h.t1, e[1].at) - std::max<double>(h.t0, e[0].at));
+        });
+    }
     return most;
 }
 Solid Solid::flipped(double length) const {
