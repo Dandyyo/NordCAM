@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [28](#rev-28) | 2026-12-31 | Dynamic milling, faster simulation of milling | Yes | PR 25 |
 | [27](#rev-27) | 2026-12-31 | Thread milling, inside and outside | Yes | PR 24 |
 | [26](#rev-26) | 2026-12-31 | Roughing with the milling spindle: pockets, open sides, facing, rest milling | Yes | PR 23 |
 | [25](#rev-25) | 2026-12-31 | Contours with the milling spindle, chamfers, radius compensation | Yes | PR 22 |
@@ -33,6 +34,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 28
+2026-12-31 · [PR 25](https://github.com/Dandyyo/NordCam/pull/25)
+
+Thin cuts at the full depth. **Nothing of it has been tried on the machine. Start with a small stepover and watch the first cuts.**
+
+- **Added:** **Dynamic (mill)** clears pockets with islands, slots, open sides and the material around a shape, and takes what a larger tool left. It works on both spindles and on milling machines.
+- **Added:** Every cut starts and ends on an arc. Between the cuts the tool is lifted a little and goes back through what is already open, with its own feed.
+- **Added:** The path turns before a corner, and takes the corner in small bites. The smallest radius can be chosen.
+- **Added:** The feed is raised for thin chips, and lowered where more of the tool is in the cut. Those places are orange in the workspace, and the simulation says how many degrees of the tool the cut takes.
+- **Changed:** Simulation of milling is about four times as fast in a test with many thin cuts, with the same result.
 
 ## Rev. 27
 2026-12-31 · [PR 24](https://github.com/Dandyyo/NordCam/pull/24)

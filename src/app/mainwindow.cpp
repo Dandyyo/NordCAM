@@ -412,7 +412,8 @@ void MainWindow::buildCam() {
                           tr("Drills along the centre line."), tr("Parts the workpiece off."), tr("Your own lines of code between the operations."),
                           tr("Moves the part from one spindle to the other."), tr("Drills, taps and mills holes with the milling spindle, in the front or from the side, and at several angles of the C axis."), tr("Mills along a shape: outside, inside or on the line, in depths or in a spiral, with radius compensation and chamfers."),
                           tr("Clears an area: pockets with islands, open sides, the material around a shape, flats, and what a larger tool left."),
-                          tr("Mills threads in holes and around bosses, with a thread mill that has one tooth or several rows.")};
+                          tr("Mills threads in holes and around bosses, with a thread mill that has one tooth or several rows."),
+                          tr("Clears an area with thin cuts at the full depth. The tool is never far into the material, and turns before it reaches a corner.")};
     for (int i = 0; i < static_cast<int>(text.size()); ++i) {
         const auto p = static_cast<Process>(i);
         auto* b = new DragButton("function", i);
@@ -437,7 +438,7 @@ void MainWindow::buildCam() {
         b->setToolTip("<b>" + processName(p) + "</b><br>" + text[static_cast<std::size_t>(i)]);
         all.push_back(b);
     }
-    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4], all[8]}}, {tr("Milling"), {all[9], all[10], all[11]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
+    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4], all[8]}}, {tr("Milling"), {all[9], all[10], all[12], all[11]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
     connect(cam_, &Palette::visibilityChanged, this, [this] { updateButtons(); });
 }
 
@@ -2850,6 +2851,7 @@ void MainWindow::playMilling(std::size_t i, double n, std::array<Region, 2>& sto
     if (machine_.turns()) t += "   C" + num(at.angle, 3) + "°";
     for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
     if (tool.holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";
+    if (r.path.engagementLimit > 0) t += "   " + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
     if (compare_->isChecked()) t += "   <span style='color:#d9a441'>" + tr("The comparison is only for what is turned.") + "</span>";
     simText_->setText(t);
 }

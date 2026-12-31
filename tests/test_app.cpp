@@ -1871,6 +1871,68 @@ private slots:
         shot("gjengefres_naer");
         w->simPalette()->close();
     }
+    void dynamicMilling() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 70; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            s.activePlane = 1;
+            Profile p;
+            const std::array<Point, 5> c{{{-20, -14}, {20, -14}, {20, 14}, {-20, 14}, {-20, -14}}};
+            for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+            s.pen().shape(p);
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+        });
+        w->placeProcess(Process::MillDynamic, 1, 41);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        // A tenth of the tool to the side, and as deep as it cuts.
+        QCOMPARE(box("sideStep")->value(), 1.0);
+        QCOMPARE(box("depthOfCut")->value(), 20.0);
+        QVERIFY(form->findChild<QCheckBox*>("thinChips")->isChecked());
+        QVERIFY(form->findChild<QComboBox*>("way")->isHidden());
+        box("millDepth")->setValue(12);
+        box("wallStock")->setValue(0.2);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        box("lift")->setValue(0.3);
+        box("minRadius")->setValue(2);
+        auto* entry = form->findChild<QComboBox*>("entry");
+        QCOMPARE(entry->count(), 3);
+        entry->setCurrentIndex(2);
+        QTest::qWait(1200); // the example is drawn when the typing has stopped
+        shot("fresdyn_kutt");
+        entry->setCurrentIndex(0);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(0);
+        QTest::qWait(1200);
+        QVERIFY(form->findChild<QLabel*>("millSays")->text().contains("37°"));
+        shot("fresdyn_omraade");
+        w->processPalette()->close();
+        auto* v = w->viewer();
+        v->setView(gp_Dir(0.6, -0.5, 1), gp_Dir(1, 0, 0));
+        v->fitAll();
+        v->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const Operation o = doc.state().operations[0];
+        QCOMPARE(o.mill.lift, 0.3);
+        QCOMPARE(o.mill.minRadius, 2.0);
+        QCOMPARE(o.mill.entry, RoughEntry::Auto);
+        const OperationResult& r = w->results()[0];
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str());
+        QVERIFY(r.path.engagement > 80 && r.path.engagement < 100);
+        v->clearSelection();
+        shot("fresdyn_baner");
+        w->setPlayback(w->playbackLength() * 0.6);
+        shot("fresdyn_underveis");
+        w->setPlayback(w->playbackLength());
+        shot("fresdyn_ferdig");
+        w->simPalette()->close();
+        const auto operations = doc.state().operations;
+        const QString file = dir.filePath("dynamic.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+    }
     void roughMilling() {
         // A pocket with an island drawn on the front, and a part with an open pocket in the side.
         doc.edit("part", [&](State& s) {

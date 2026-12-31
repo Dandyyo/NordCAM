@@ -550,7 +550,7 @@ Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
 
 ## Kodene i Fanuc-posten
 
-Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konturer, grovfresing og gjenger. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
+Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konturer, grovfresing, dynamisk fresing og gjenger. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
 
 | Kode | Betydning |
 |---|---|

@@ -95,7 +95,8 @@ std::optional<std::vector<double>> askNumbers(QWidget* parent, const QString& ti
 bool toolFits(Process p, const Tool& t) {
     if (p == Process::Holes) return t.kind == ToolKind::Drill || (t.milling() && !t.threadMill() && t.mill.form != MillForm::Slot && t.mill.form != MillForm::Dovetail && t.mill.form != MillForm::Lollipop);
     if (p == Process::MillContour) return t.milling() && !t.threadMill() && t.mill.form != MillForm::Tap && t.mill.form != MillForm::Reamer && t.mill.form != MillForm::BoringHead;
-    if (p == Process::MillRough) {
+    if (clearsArea(p)) {
+        if (p == Process::MillDynamic && (t.mill.form == MillForm::Face || t.mill.form == MillForm::HighFeed)) return false; // made for thin layers
         static constexpr std::array other{MillForm::Tap, MillForm::Reamer, MillForm::BoringHead, MillForm::Chamfer, MillForm::CornerRound, MillForm::Dovetail};
         return t.milling() && !t.threadMill() && std::ranges::find(other, t.mill.form) == other.end();
     }
@@ -119,6 +120,7 @@ QString processName(Process p) {
     case Process::MillContour: return Text::tr("Contour (mill)");
     case Process::MillRough: return Text::tr("Rough (mill)");
     case Process::MillThread: return Text::tr("Thread (mill)");
+    case Process::MillDynamic: return Text::tr("Dynamic (mill)");
     }
     return {};
 }
@@ -550,7 +552,7 @@ std::function<std::vector<CoolantUse>()> coolantRows(QFormLayout* g4, const Mach
 } // namespace
 
 Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt, const MillAt& mill) {
-    if (op.process == Process::MillRough) return roughEditor(op, tools, machine, material, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
+    if (clearsArea(op.process)) return roughEditor(op, tools, machine, material, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (op.process == Process::MillContour) return contourEditor(op, tools, machine, material, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (op.process == Process::MillThread) return threadMillEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (mills(op.process)) return millEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });

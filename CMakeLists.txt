@@ -43,7 +43,7 @@ find_package(Lua REQUIRED)
 
 add_library(nordcam_core STATIC
   src/core/geometry.cpp src/core/sketch.cpp src/core/expert.cpp src/core/region.cpp src/core/tool.cpp src/core/mill.cpp src/core/solid.cpp src/core/milling.cpp src/core/mill_contour.cpp src/core/mill_rough.cpp
-  src/core/mill_thread.cpp src/core/offset.cpp src/core/catalog.cpp src/core/turning.cpp src/core/simulate.cpp src/core/post.cpp src/core/machine.cpp src/core/chuck.cpp)
+  src/core/mill_thread.cpp src/core/mill_dynamic.cpp src/core/offset.cpp src/core/catalog.cpp src/core/turning.cpp src/core/simulate.cpp src/core/post.cpp src/core/machine.cpp src/core/chuck.cpp)
 target_include_directories(nordcam_core PUBLIC src PRIVATE SYSTEM ${LUA_INCLUDE_DIR})
 target_link_libraries(nordcam_core PUBLIC nordcam_flags PRIVATE ${NORDCAM_CLIPPER} ${LUA_LIBRARIES})
 
@@ -56,7 +56,7 @@ target_link_libraries(nordcam_cad PUBLIC nordcam_core TKernel TKMath TKG2d TKG3d
 enable_testing()
 find_package(GTest REQUIRED)
 include(GoogleTest)
-add_executable(nordcam_tests tests/test_core.cpp tests/test_groove.cpp tests/test_chuck.cpp tests/test_mill.cpp tests/test_solid.cpp tests/test_milling.cpp tests/test_mill_contour.cpp tests/test_mill_rough.cpp tests/test_mill_thread.cpp tests/test_sketch.cpp tests/test_solids.cpp tests/test_cad.cpp)
+add_executable(nordcam_tests tests/test_core.cpp tests/test_groove.cpp tests/test_chuck.cpp tests/test_mill.cpp tests/test_solid.cpp tests/test_milling.cpp tests/test_mill_contour.cpp tests/test_mill_rough.cpp tests/test_mill_thread.cpp tests/test_mill_dynamic.cpp tests/test_sketch.cpp tests/test_solids.cpp tests/test_cad.cpp)
 target_link_libraries(nordcam_tests PRIVATE nordcam_cad GTest::gtest_main)
 target_compile_definitions(nordcam_tests PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(nordcam_tests DISCOVERY_TIMEOUT 60)

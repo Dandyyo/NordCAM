@@ -8,12 +8,12 @@
 
 namespace nc {
 
-enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour, MillRough, MillThread };
-inline constexpr int kProcesses = 12;
+enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour, MillRough, MillThread, MillDynamic };
+inline constexpr int kProcesses = 13;
 inline bool mills(Process p) { return p >= Process::Holes; } // with a tool that turns in the milling spindle
 // Add G-code and the utilities work without a tool.
 inline bool followsShape(Process p) { return p == Process::MillContour; } // milling along what is drawn or picked
-inline bool clearsArea(Process p) { return p == Process::MillRough; }    // milling away everything inside or beside the shapes
+inline bool clearsArea(Process p) { return p == Process::MillRough || p == Process::MillDynamic; }    // milling away everything inside or beside the shapes
 inline bool atPlaces(Process p) { return p == Process::Holes || p == Process::MillThread; } // milling at points, not along a shape
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
 inline bool canRun(const Machine& m, Process p) { return p == Process::Code || (mills(p) ? m.mills() : m.turns()); }
@@ -93,6 +93,9 @@ struct Milling {
     double spiralDiameter{0};   // of the centre of the tool; 0 = from the tool
     double holeX{0}, holeY{0};  // where there is a hole to go down in
     double before{0}, beforeStock{0}; // only what a tool of this diameter left, and what it left on the wall; 0 = everything
+    // Dynamic: thin cuts at the full depth, and quick moves back with the tool lifted a little.
+    double minRadius{0};        // of the way of the tool in corners; 0 = from the tool
+    double lift{0.5}, linkFeed{5000};
     // A thread at every hole, or around every boss, with the measures of a thread from the operation: the diameter is
     // the hole inside and the major one outside, and the depth is in radius. The length of the full thread is `depth`.
     bool threadOutside{false}, threadLeft{false};
@@ -208,6 +211,7 @@ struct MillMove {               // in the plane of the operation
     // With G41 and G42, the place on the edge of the cutter that is programmed instead of the centre.
     std::optional<Point3> edge{}, edgeCentre{};
     int compensation{0};        // turned on in this move: 1 = the tool is on the left, 2 = on the right; 3 = off
+    bool heavy{false};          // more of the tool is in the cut than on a straight wall, and the feed is lower
 };
 struct MillStation {            // everything that is done with the C axis at one angle
     double angle{0};
@@ -222,6 +226,7 @@ struct Toolpath {
     std::vector<MillStation> stations{}; // milling, instead of `moves`
     double safe{0};                   // milling: a height over everything, where the C axis can turn
     double retract{0}, bottom{0};     // the heights of a drilling cycle
+    double engagement{0}, engagementLimit{0}; // dynamic milling: how much of the tool is in the cut, degrees
     double tableRadius{0};            // milling with G41 and G42: the radius of the cutter there
     [[nodiscard]] bool empty() const { return moves.empty() && stations.empty(); }
 };

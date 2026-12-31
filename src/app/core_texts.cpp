@@ -271,6 +271,8 @@
     QT_TRANSLATE_NOOP("Core", "The stock that is left cannot be negative."),
     QT_TRANSLATE_NOOP("Core", "The stepover must be positive, and not wider than the tool."),
     QT_TRANSLATE_NOOP("Core", "The tool before this one must be larger."),
+    QT_TRANSLATE_NOOP("Core", "A dynamic cut cannot be wider than half the tool."),
+    QT_TRANSLATE_NOOP("Core", "The smallest radius and the lift cannot be negative, and the feed on the way back must be positive."),
     QT_TRANSLATE_NOOP("Core", "The shape has to be closed to clear an area."),
     QT_TRANSLATE_NOOP("Core", "The stepover is wider than the flat bottom of the tool, and leaves ridges."),
     QT_TRANSLATE_NOOP("Core", "The tool before this one left nothing that this one can reach."),

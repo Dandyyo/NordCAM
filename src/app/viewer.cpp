@@ -562,13 +562,13 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
         const bool sub = s.operations[i].side == Side::Sub;
         const auto world = [&](Point p) { return gp_Pnt(p.x, 0, sub ? s.secondZ - p.z : p.z); };
         Handle(Primitives) o = new Primitives;
-        Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0};
+        Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0}, heavy{{}, rgb(255, 190, 60), Aspect_TOL_SOLID, 2.0};
         for (const MillStation& station : results[i].path.stations) {
             const Frame f = millFrame(s.operations[i].mill.plane, station.angle);
             const auto there = [&](Point3 q) { const Point3 p = f.at(q); return sub ? gp_Pnt(p.x, -p.y, s.secondZ - p.z) : gp_Pnt(p.x, p.y, p.z); };
             Point3 from = station.moves.front().to;
             for (const MillMove& m : station.moves) {
-                auto& target = m.kind == MoveKind::Rapid ? rapid : m.kind == MoveKind::Arc ? arc : cut;
+                auto& target = m.kind == MoveKind::Rapid ? rapid : m.heavy ? heavy : m.kind == MoveKind::Arc ? arc : cut;
                 for (const Point3 p : millPoints(from, m, 0.01)) { target.points.push_back(there(from)); target.points.push_back(there(p)); from = p; }
             }
         }
@@ -582,7 +582,7 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
             for (std::size_t k = 1; k < line.size(); ++k) { target.points.push_back(world(line[k - 1])); target.points.push_back(world(line[k])); }
             at = m.to;
         }
-        o->lines = {std::move(rapid), std::move(cut), std::move(arc)};
+        o->lines = {std::move(rapid), std::move(cut), std::move(arc), std::move(heavy)};
         o->SetZLayer(pathLayer_);
         context_->Display(o, 0, -1, false);
         paths_.push_back(o);
