@@ -36,6 +36,7 @@ return {
   -- The normal home position, in machine coordinates and always in millimetres. The document can give another X and Z.
   home = { x = 0, z = 0 },
 
+  tilts = true, -- mill_start can lean the head between the front and the side
   titles = {
     rough = "TURN ROUGH", contour = "TURN CONTOUR", groove = "TURN GROOVE",
     thread = "TURN THREAD", drill = "TURN HOLES", cutoff = "TURN CUT OFF",
@@ -116,6 +117,7 @@ M1
   -- Milling with the C axis (U on the second spindle) locked. G68 turns the coordinates, so that X and Y are the plane and Z
   -- is along the tool, also from the side (B90). All measures are radius values between G10.9X0. and G10.9X1.
   -- From the front Z goes in place before X, and from the side the other way round: the last one is always X of the machine.
+  -- With a tilted head every way in the plane moves both X and Z of the machine, so they go together from home.
   -- A tool change is not allowed while G68 is on, so mill_end turns it off.
   mill_start = [[
 
@@ -140,10 +142,11 @@ G10.9X0.
 {!mill.around}G68X0.Y0.Z0.I0J1K0R{b}
 {?second_front}G68X0.Y0.Z0.I0J0K1R180.
 G17
-{!mill.around}G0G94{Y}{Z}{spindle.axis}{c}{coolant}
-{!mill.around}{X}
+{?mill.front}G0G94{Y}{Z}{spindle.axis}{c}{coolant}
+{?mill.front}{X}
 {?mill.around}G0G94{X}{Y}{spindle.axis}{c}{coolant}
 {?mill.around}{Z}
+{?mill.tilted}G0G94{X}{Y}{Z}{spindle.axis}{c}{coolant}
 {?coolant_more}{coolant_more}
 {spindle.clamp}
 ]],

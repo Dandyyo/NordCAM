@@ -122,7 +122,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     f->addRow(Text::tr("Side of the shape"), side);
     f->addRow(Text::tr("Direction"), way);
     f->addRow(Text::tr("The shape lies"), height);
-    f->addRow(m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
+    f->addRow(m.plane == MillPlane::Tilted ? Text::tr("Surface, along the tool") : m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
     f->addRow(Text::tr("Depth"), depth);
     f->addRow(Text::tr("Depth of each cut, at most"), step);
     f->addRow(Text::tr("Depth of the last cut"), last);

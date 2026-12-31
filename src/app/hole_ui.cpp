@@ -102,7 +102,7 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
 std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, Side side) {
     std::vector<HoleGroup> out;
     const gp_Trsf toSpindle = s.spindleFrame(side == Side::Sub).Inverted();
-    bool slanted = false;
+    bool away = false;
     const auto round = [](double v) { return std::abs(v) < 5e-5 ? 0.0 : std::round(v * 1e4) / 1e4; };
     const auto add = [&](gp_Pnt at, gp_Dir way, double diameter, double depth, bool free) {
         at.Transform(toSpindle);
@@ -118,9 +118,19 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
             g.plane = MillPlane::Around;
             h = {round(-at.Z()), round(-std::sin(a) * at.X() + std::cos(a) * at.Y()), round(a < -1e-9 ? a * 180 / std::numbers::pi + 360 : a * 180 / std::numbers::pi)};
             top = std::cos(a) * at.X() + std::sin(a) * at.Y();
-        } else { slanted = true; return; }
+        } else {
+            if (free && way.Z() < 0) way.Reverse();
+            if (way.Z() < 0) { away = true; return; } // from behind
+            g.plane = MillPlane::Tilted;
+            g.tilt = round(std::acos(way.Z()) * 180 / std::numbers::pi);
+            const double a = std::atan2(way.Y(), way.X()) * 180 / std::numbers::pi;
+            const Frame f = millFrame(g.plane, a, g.tilt);
+            const Point3 p = f.local({at.X(), at.Y(), at.Z()});
+            h = {round(p.x), round(p.y), round(a < -1e-9 ? a + 360 : a)};
+            top = p.z;
+        }
         g.diameter = round(diameter); g.top = round(top); g.depth = round(depth);
-        for (HoleGroup& e : out) if (e.plane == g.plane && std::abs(e.diameter - g.diameter) < 1e-3 && std::abs(e.top - g.top) < 1e-3 && std::abs(e.depth - g.depth) < 1e-3) {
+        for (HoleGroup& e : out) if (e.plane == g.plane && std::abs(e.tilt - g.tilt) < 1e-3 && std::abs(e.diameter - g.diameter) < 1e-3 && std::abs(e.top - g.top) < 1e-3 && std::abs(e.depth - g.depth) < 1e-3) {
             if (std::ranges::none_of(e.holes, [&](const Hole& o) { return std::abs(o.x - h.x) + std::abs(o.y - h.y) + std::abs(o.angle - h.angle) < 1e-3; })) e.holes.push_back(h);
             return;
         }
@@ -143,7 +153,7 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
         for (const cad::RoundHole& h : cad::roundHoles(b.shape, own)) add(h.mouth, h.out, h.diameter, h.depth, false);
         for (const TopoDS_Shape& p : own) if (p.ShapeType() == TopAbs_VERTEX) add(BRep_Tool::Pnt(TopoDS::Vertex(p)), s.plane().normal(), 0, 0, true);
     }
-    if (out.empty()) return std::unexpected(slanted ? Text::tr("These holes are slanted. Only holes along the spindle or straight in from the side can be made here.") : Text::tr("Select points, circles or holes in the model first."));
+    if (out.empty()) return std::unexpected(away ? Text::tr("These holes look away from the front, so the tool cannot reach them from this spindle.") : Text::tr("Select points, circles or holes in the model first."));
     std::ranges::stable_sort(out, std::greater{}, [](const HoleGroup& g) { return g.holes.size(); });
     // The shortest way from hole to hole is roughly the one around.
     for (HoleGroup& g : out) if (g.holes.size() > 2) {
@@ -162,7 +172,7 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
 QString holeGroupName(const HoleGroup& g) {
     QString t = QStringLiteral("%1 × ").arg(g.holes.size()) + (g.diameter > 0 ? "⌀" + len(g.diameter) : Text::tr("point"));
     if (g.depth > 0) t += ", " + Text::tr("depth %1").arg(len(g.depth));
-    return t + ", " + (g.plane == MillPlane::Around ? Text::tr("from the side") : Text::tr("in the front"));
+    return t + ", " + (g.plane == MillPlane::Tilted ? QStringLiteral("B%1°").arg(num(g.tilt, 3)) : g.plane == MillPlane::Around ? Text::tr("from the side") : Text::tr("in the front"));
 }
 
 // ---- The table of places ---------------------------------------------------------------------
@@ -215,15 +225,16 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
     });
 
     const auto look = [=] {
-        const bool around = use.plane() == MillPlane::Around;
+        const bool around = use.plane() == MillPlane::Around, tilted = use.plane() == MillPlane::Tilted;
         list->setHorizontalHeaderLabels({around ? Text::tr("X (from Z0)") : "X", "Y", "C " + kDeg});
         hint->setText(around ? Text::tr("X goes from Z0 and into the part, Y is to the side of the centre line, and C is the angle of each hole. An empty X takes the row away.")
                              : Text::tr("X and Y are measured from the centre line. X points up in the lathe plane. An empty X takes the row away."));
+        if (tilted) hint->setText(Text::tr("X and Y are measured from the zero point in the tilted plane: X points outwards and back, and Y to the side. The easiest way is to take the holes from the selection. An empty X takes the row away."));
         if (!machine.turns()) hint->setText(Text::tr("X and Y are measured from the zero point. An empty X takes the row away."));
     };
     auto groups = std::make_shared<std::vector<HoleGroup>>();
     const auto take = [=](const HoleGroup& g, bool add) {
-        if (!add || g.plane != use.plane()) holes->clear();
+        if (!add || g.plane != use.plane() || (g.plane == MillPlane::Tilted && std::abs(g.tilt - use.tilt()) > 1e-3)) holes->clear();
         for (const Hole& h : g.holes) if (std::ranges::find(*holes, h) == holes->end()) holes->push_back(h);
         fill();
         use.chosen(g);
@@ -272,14 +283,16 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     side->setCurrentIndex(static_cast<int>(op.side));
     if (machine.spindles < 2 && op.side == Side::Main) side->removeItem(1);
     auto* plane = named(new QComboBox, "plane");
-    plane->addItems({machine.turns() ? Text::tr("In the front (B0)") : Text::tr("From above"), Text::tr("From the side (B90)")});
+    plane->addItems({machine.turns() ? Text::tr("In the front (B0)") : Text::tr("From above"), Text::tr("From the side (B90)"), Text::tr("Tilted")});
     plane->setCurrentIndex(static_cast<int>(m.plane));
+    auto* tilt = named(takes(number(m.tilt, 0.001, 89.999, kDeg), Takes::Angle), "tilt");
+    tilt->setToolTip(Text::tr("How far the head leans from the front towards the side. On the second spindle the program has 180° minus this."));
     auto* work = named(new QComboBox, "work");
     for (int i = 0; i < kHoleWorks; ++i) work->addItem(holeWorkName(static_cast<HoleWork>(i)));
     work->setCurrentIndex(static_cast<int>(m.work));
     auto* comment = new QLineEdit(QString::fromStdString(op.comment));
     f->addRow(Text::tr("Tool"), tool);
-    if (machine.turns()) { f->addRow(Text::tr("Spindle"), side); f->addRow(Text::tr("Works"), plane); } else { side->setParent(w); side->hide(); plane->setParent(w); plane->hide(); }
+    if (machine.turns()) { f->addRow(Text::tr("Spindle"), side); f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else { tilt->setParent(w); tilt->hide(); side->setParent(w); side->hide(); plane->setParent(w); plane->hide(); }
     f->addRow(Text::tr("Work"), work);
     f->addRow(Text::tr("Comment"), comment);
     auto* top = named(takes(number(m.top, -5000, 5000), Takes::Z), "top");
@@ -310,11 +323,12 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     auto look = std::make_shared<std::function<void()>>();
     const auto hinted = std::make_shared<QLabel*>(nullptr);
     const PlacesPage places = placesPage(op, machine, at, {
-        [=] { return static_cast<Side>(std::max(0, side->currentIndex())); }, [=] { return static_cast<MillPlane>(plane->currentIndex()); },
+        [=] { return static_cast<Side>(std::max(0, side->currentIndex())); }, [=] { return static_cast<MillPlane>(plane->currentIndex()); }, [=] { return tilt->value(); },
         // Holes that are not of this diameter are all the same, so the first group stays.
         [=](const HoleGroup& g) { return std::abs(g.diameter - toolNow().largest()) < 0.01 ? 0.0 : 1.0; },
         [=, look = look.get()](const HoleGroup& g) { // the widgets keep it; a pointer that counts would keep itself
             plane->setCurrentIndex(static_cast<int>(g.plane));
+            if (g.plane == MillPlane::Tilted) tilt->setValue(g.tilt);
             if (g.plane == MillPlane::Around) outside->setValue(g.top > 0 ? 2 * g.top : 2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); else top->setValue(g.top);
             const bool cone = tooling(), spiral = work->currentIndex() == static_cast<int>(HoleWork::Spiral);
             if (g.depth > 0 && !cone) depth->setValue(g.depth);
@@ -335,6 +349,8 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         const bool around = plane->currentIndex() == 1, spiral = k == HoleWork::Spiral, cone = !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer), tip = tipLength(t) > 1e-6;
         f->setRowVisible(top, !around);
         f->setRowVisible(outside, around);
+        static_cast<QLabel*>(f->labelForField(top))->setText(plane->currentIndex() == 2 ? Text::tr("Surface, along the tool") : Text::tr("Surface, Z"));
+        if (machine.turns()) f->setRowVisible(tilt, plane->currentIndex() == 2);
         for (QWidget* x : std::initializer_list<QWidget*>{hole, turn, climb}) f->setRowVisible(x, spiral);
         f->setRowVisible(peck, k == HoleWork::ChipBreak || k == HoleWork::Peck);
         f->setRowVisible(dwell, !spiral && k != HoleWork::Tap);
@@ -387,6 +403,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         data.read(n);
         Milling& o = n.mill;
         o.plane = static_cast<MillPlane>(plane->currentIndex());
+        o.tilt = tilt->value();
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.work = static_cast<HoleWork>(work->currentIndex());
         o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0; o.holes = places.read();

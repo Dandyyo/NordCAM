@@ -3,10 +3,30 @@
 
 namespace nc {
 
-Frame millFrame(MillPlane plane, double angle) {
+Frame millFrame(MillPlane plane, double angle, double tilt) {
     const double c = std::cos(radians(angle)), s = std::sin(radians(angle));
+    if (plane == MillPlane::Tilted) { const double u = std::cos(radians(tilt)), v = std::sin(radians(tilt)); return {{u * c, u * s, -v}, {-s, c, 0}, {v * c, v * s, u}, {}}; }
     if (plane == MillPlane::Around) return {{0, 0, -1}, {-s, c, 0}, {c, s, 0}, {}};
     return {{c, s, 0}, {-s, c, 0}, {0, 0, 1}, {}};
+}
+
+std::string millPlaneProblem(const Milling& m, const Machine& machine) {
+    if (m.plane == MillPlane::Around && !machine.turns()) return "This machine has no C axis, so it cannot mill around the part.";
+    if (m.plane == MillPlane::Tilted && !machine.turns()) return "This machine cannot tilt the tool.";
+    if (m.plane == MillPlane::Tilted && (m.tilt < 0.001 || m.tilt > 89.999)) return "The tilt of the tool must be between 0 and 90 degrees.";
+    return {};
+}
+double highest(const Reach& s, const Milling& m) {
+    if (m.plane == MillPlane::Front) return s.front;
+    if (m.plane == MillPlane::Around) return s.radius;
+    return s.radius * std::sin(radians(m.tilt)) + s.front * std::cos(radians(m.tilt));
+}
+double highestOver(const Reach& s, const Milling& m, const Region& part, bool turns) {
+    double lo = -1e4, hi = highest(s, m);
+    const auto there = [&](double z) { return area(intersect(stockOutline(s, m, z, turns), part)) > 1e-4; };
+    if (m.plane != MillPlane::Tilted || !there(lo)) return hi;
+    while (hi - lo > 1e-4) { const double z = (lo + hi) / 2; (there(z) ? lo : hi) = z; }
+    return hi;
 }
 
 // ---- The tool ------------------------------------------------------------------------------
@@ -97,7 +117,7 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
     if (op.rpm <= 0) return std::unexpected("The spindle speed must be positive.");
     const bool tap = m.work == HoleWork::Tap, spiral = m.work == HoleWork::Spiral, around = m.plane == MillPlane::Around;
     if (!tap && m.feed <= 0) return std::unexpected("The feed must be positive.");
-    if (around && !machine.turns()) return std::unexpected("This machine has no C axis, so it cannot mill around the part.");
+    if (const std::string p = millPlaneProblem(m, machine); !p.empty()) return std::unexpected(p);
     if (tap != (tool.milling() && tool.mill.form == MillForm::Tap)) return std::unexpected(tap ? "Choose a tap for tapping." : "A tap can only be used for tapping.");
     if ((m.work == HoleWork::ChipBreak || m.work == HoleWork::Peck) && op.peck <= 0) return std::unexpected("Give the depth of each peck.");
     const double d = tool.largest(), ring = (m.holeDiameter - d) / 2;
@@ -106,7 +126,7 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
 
     Toolpath path;
     path.retract = m.top + op.clearance;
-    path.safe = std::max(around ? stock.radius : stock.front, m.top) + op.clearance;
+    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
     path.bottom = m.top - op.depth - (m.toTip || spiral ? 0 : tipLength(tool));
     // Below the surface of the stock the way to the next hole goes over it.
     const double between = path.retract < path.safe - 1e-6 ? path.safe : path.retract;
@@ -227,7 +247,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
     bool rapidHit = false, holderHit = false, coreHit = false;
     double n = 0;
     for (const MillStation& s : path.stations) {
-        const Frame frame = millFrame(op.mill.plane, s.angle);
+        const Frame frame = millFrame(op.mill, s.angle);
         Point3 at = s.moves.front().to;
         std::vector<Point3> cutting; // moves with feed that follow each other are cut in one go
         const auto flush = [&] {
@@ -292,6 +312,22 @@ ChuckHit millChuckHit(const Operation& op, const Tool& tool, const Toolpath& pat
             const double r = std::max(a.x, b.x);
             if (r < 1e-6 || b.z - a.z < 1e-9) continue;
             Box piece{};
+            if (op.mill.plane == MillPlane::Tilted) { // seen from the side, piece by piece
+                const Frame f = millFrame(op.mill.plane, 0, op.mill.tilt);
+                const double beside = std::max(0.0, std::abs(at.y) - r);
+                const auto place = [&](double x, double z) { const Point3 q = f.at({at.x + x, 0, at.z + z}); return Point{q.z, std::hypot(q.x, beside)}; };
+                const int n = std::max(1, static_cast<int>(std::ceil((b.z - a.z) / 5)));
+                for (int k = 0; k < n; ++k) {
+                    const double z0 = a.z + (b.z - a.z) * k / n, z1 = a.z + (b.z - a.z) * (k + 1) / n;
+                    for (int j = -4; j < 4; ++j) {
+                        Polyline p{place(r * j / 4, z0), place(r * (j + 1) / 4, z0), place(r * (j + 1) / 4, z1), place(r * j / 4, z1)};
+                        if (area({p}) < 0) std::ranges::reverse(p);
+                        const Box c = *bounds({p});
+                        if (c.zMin < box->zMax && c.xMin < box->xMax && area(intersect(chuck, {p})) > 0.05) return true;
+                    }
+                }
+                continue;
+            }
             if (op.mill.plane == MillPlane::Front) {
                 const double off = std::hypot(at.x, at.y);
                 piece = {at.z + a.z, at.z + b.z, std::max(0.0, off - r), off + r};

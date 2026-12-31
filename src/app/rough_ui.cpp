@@ -130,7 +130,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     last->setToolTip(Text::tr("0 makes it as deep as the others."));
     f->addRow(Text::tr("Area"), area);
     f->addRow(Text::tr("The shape lies"), height);
-    f->addRow(m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
+    f->addRow(m.plane == MillPlane::Tilted ? Text::tr("Surface, along the tool") : m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
     f->addRow(Text::tr("Depth"), depth);
     f->addRow(Text::tr("Depth of each cut, at most"), step);
     f->addRow(Text::tr("Depth of the last cut"), last);

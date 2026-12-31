@@ -8,14 +8,21 @@
 namespace nc {
 
 // The plane of an operation seen from the spindle that has the part, with the C axis at this angle.
-Frame millFrame(MillPlane plane, double angle);
+Frame millFrame(MillPlane plane, double angle, double tilt);
+inline Frame millFrame(const Milling& m, double angle) { return millFrame(m.plane, angle, m.tilt); }
+inline double toolTilt(const Milling& m) { return m.plane == MillPlane::Front ? 0 : m.plane == MillPlane::Around ? 90 : m.tilt; }
+std::string millPlaneProblem(const Milling& m, const Machine& machine); // empty when the machine can do it
 
 // How far out the workpiece reaches: in front, and to the side.
 struct Reach {
     double front{0}, radius{0}, back{-1e4};
     std::optional<Box3> block{};
 };
-// The stock in the plane of the operation, at one height.
+// The highest place of the workpiece, along the tool.
+double highest(const Reach& stock, const Milling& m);
+// The same over a part of the plane only.
+double highestOver(const Reach& stock, const Milling& m, const Region& part, bool turns);
+// The stock in the plane of the operation, at one height. In a tilted plane it is everything from there and up, seen along the tool.
 Region stockOutline(const Reach& stock, const Milling& m, double height, bool turns);
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 

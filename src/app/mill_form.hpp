@@ -25,6 +25,7 @@ struct PlacesPage { QWidget* widget{nullptr}; QLabel* hint{nullptr}; std::functi
 struct PlacesFor {
     std::function<nc::Side()> side;
     std::function<nc::MillPlane()> plane;
+    std::function<double()> tilt;
     std::function<double(const HoleGroup&)> misfit;   // the group with the smallest one is chosen
     std::function<void(const HoleGroup&)> chosen;     // sets the rest of the dialog
 };

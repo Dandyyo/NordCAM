@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [29](#rev-29) | 2026-12-31 | Milling with the head tilted | Yes | PR 26 |
 | [28](#rev-28) | 2026-12-31 | Dynamic milling, faster simulation of milling | Yes | PR 25 |
 | [27](#rev-27) | 2026-12-31 | Thread milling, inside and outside | Yes | PR 24 |
 | [26](#rev-26) | 2026-12-31 | Roughing with the milling spindle: pockets, open sides, facing, rest milling | Yes | PR 23 |
@@ -34,6 +35,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 29
+2026-12-31 · [PR 26](https://github.com/Dandyyo/NordCam/pull/26)
+
+Slanted faces and holes, with the C axis locked and the B axis between the front and the side. **Nothing of it has been tried on the machine. The milling head itself is not checked for collisions, and it is closer to the part when it leans, so dry-run it with extra care.**
+
+- **Added:** Roughing, dynamic milling, contours, holes and threads in a plane tilted from the front, on both spindles. The angles of B and C are found from a face, edges or holes on a model, or from geometry in a slanted coordinate system.
+- **Added:** **Tilted** as a direction in the dialogs for holes and threads, with the angle.
+- **Added:** With **Automatic**, the depth in a tilted plane is measured from the highest place of the stock over the shape.
+- **Added:** The Mazak post writes G68 with the angle of the head, and goes in from home with X, Y and Z together.
+- **Added:** `mill.front`, `mill.tilted`, `mill.tilt` and `tilts` for post processors. A post without `tilts` stops with a message instead of writing code for a tilted plane.
 
 ## Rev. 28
 2026-12-31 · [PR 25](https://github.com/Dandyyo/NordCam/pull/25)

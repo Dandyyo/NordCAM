@@ -108,7 +108,7 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 
 1. Legg et bor eller et freseverktøy og **Hull (fres)** på prosesslisten.
 2. Marker hullene: punkter eller sirkler i geometrien, eller hull, kanter eller hele modellen. Trykk **Fra det markerte**. Finnes det flere slags hull, velger du gruppen i listen. Den som passer til verktøyet, står først. Du kan også skrive X, Y og C i tabellen, eller la den stå tom og bare trykke **Do It** med hullene markert.
-3. Retningen er **I fronten (B0)** eller **Fra siden (B90)**. Fra siden er X avstanden fra Z0 og innover delen, og Y er avstanden til siden for senterlinjen.
+3. Retningen er **I fronten (B0)**, **Fra siden (B90)** eller **Skrått**, se [Skrått plan med B-aksen](#skrått-plan-med-b-aksen). Fra siden er X avstanden fra Z0 og innover delen, og Y er avstanden til siden for senterlinjen.
 4. Velg arbeid og dybde. Dybden er til full diameter eller til spissen. For senterbor og fasefres kan du skrive diameteren i overflaten i stedet.
 
 - **Rotasjon** gjentar alt i operasjonen på flere vinkler av C-aksen, med C-aksen låst. Oppgi første plass, **antall plasser i alt** og graden mellom dem, eller fordel dem jevnt. Bildet viser plassene sett forfra.
@@ -196,6 +196,19 @@ Kuttdata for dynamisk fresing er høyere enn for vanlig fresing. NordCAM foresl�
 - **Radiuskorreksjon** skriver G41 eller G42, så du kan stille inn gjengen i verktøytabellen. Se [Senter eller kant av fresen](#senter-eller-kant-av-fresen).
 
 En gjengefres lager sporet litt bredere enn sin egen tann, fordi den står rett mens gjengen stiger. Dialogen viser hvor mye, og programmet varsler når det blir mye. Grensen er anslått, så bruk tolk.
+
+### Skrått plan med B-aksen
+
+Skrå flater, lommer, konturer, hull og gjenger freses med hodet vippet mellom fronten og siden. C-aksen står låst.
+
+- Marker en skrå flate eller kantene på en modell, eller geometri i et skrått koordinatsystem. NordCAM finner B og C selv.
+- **Hull (fres)** og **Gjenge (fres)** har **Retning: Skrått** og **Vipping fra fronten (B)**. **Fra det markerte** finner skrå hull i modellen og fyller inn vippingen, stedene og overflaten.
+- Nullpunktet blir stående der det er. X i planet peker utover og bakover, Y til siden, og Z ut langs verktøyet.
+- **Rotasjon** gjentar arbeidet på flere vinkler av C-aksen, som ellers.
+- Med **Formen ligger: Automatisk** måles dybden fra det høyeste stedet på emnet over formen.
+- Vippingen er mellom 0 og 90°. Flater og hull som vender bort fra fronten, må tas fra den andre spindelen.
+
+I Mazak-programmet står B-vinkelen og G68 med den samme vinkelen. På andre spindel er den 180° minus vippingen, med en G68 til som i fronten. Inn fra hjemposisjon går X, Y og Z samtidig, fordi hver bevegelse i planet flytter både X og Z på maskinen. Simuleringen sjekker verktøy og holder mot emnet og chucken, men ikke selve fresehodet. Med vippet hode er det nærmere delen, så se ekstra nøye på det i tørrkjøringen.
 
 Etter fresing vises emnet i simuleringen slik det virkelig er, også hvis det dreies videre. Firkantemner vises firkantet.
 

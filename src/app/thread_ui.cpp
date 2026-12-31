@@ -68,7 +68,9 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     auto* f = new QFormLayout;
     both->addLayout(f);
     const HeadRows head = headRows(w, f, op, tools, machine);
-    auto* plane = choice({machine.turns() ? Text::tr("In the front (B0)") : Text::tr("From above"), Text::tr("From the side (B90)")}, static_cast<int>(m.plane), "plane");
+    auto* plane = choice({machine.turns() ? Text::tr("In the front (B0)") : Text::tr("From above"), Text::tr("From the side (B90)"), Text::tr("Tilted")}, static_cast<int>(m.plane), "plane");
+    auto* tilt = named(takes(number(m.tilt, 0.001, 89.999, QStringLiteral("°")), Takes::Angle), "tilt");
+    tilt->setToolTip(Text::tr("How far the head leans from the front towards the side. On the second spindle the program has 180° minus this."));
     auto* kind = choice({Text::tr("Inside, in a hole"), Text::tr("Outside, around a boss")}, m.threadOutside, "threadSide");
     auto* hand = choice({Text::tr("Right-hand"), Text::tr("Left-hand")}, m.threadLeft, "threadHand");
     auto *form = named(new QComboBox, "form"), *standard = named(new QComboBox, "standard");
@@ -78,7 +80,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     standard->setMaxVisibleItems(24);
     auto *major = named(takes(number(op.threadDiameter, 0.1, 5000), Takes::Diameter), "threadDiameter"), *pitch = named(number(op.pitch, 0.05, 100, QStringLiteral(" mm"), 4), "pitch"), *tpi = number(25.4 / op.pitch, 0.25, 600, Text::tr(" per inch")), *deep = named(number(op.threadDepth, 0.001, 50), "threadDepth");
     auto* starts = whole(op.threadStarts, 1, 12, "threadStarts");
-    if (machine.turns()) f->addRow(Text::tr("Works"), plane); else { plane->setParent(w); plane->hide(); }
+    if (machine.turns()) { f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else for (QWidget* b : std::initializer_list<QWidget*>{plane, tilt}) { b->setParent(w); b->hide(); }
     f->addRow(Text::tr("The thread is"), kind);
     f->addRow(Text::tr("Hand"), hand);
     f->addRow(Text::tr("Thread form"), form);
@@ -144,10 +146,11 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     const auto calculate = [=] { deep->setValue(std::round(millThreadDepth(formNow(), pitch->value(), inside(), head.toolNow()) * 1000) / 1000); };
 
     const PlacesPage places = placesPage(op, machine, at, {
-        [=] { Operation n = op; head.read(n); return n.side; }, [=] { return static_cast<MillPlane>(plane->currentIndex()); },
+        [=] { Operation n = op; head.read(n); return n.side; }, [=] { return static_cast<MillPlane>(plane->currentIndex()); }, [=] { return tilt->value(); },
         [=](const HoleGroup& g) { return std::abs(g.diameter - major->value()); },
         [=](const HoleGroup& g) {
             plane->setCurrentIndex(static_cast<int>(g.plane));
+            if (g.plane == MillPlane::Tilted) tilt->setValue(g.tilt);
             Operation n = op;
             head.read(n);
             if (g.plane == MillPlane::Around) outside->setValue(g.top > 0 ? 2 * g.top : 2 * at.stockRadius(n.side)); else top->setValue(g.top);
@@ -176,6 +179,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
         n.depth = depth->value(); n.clearance = clear->value();
         Milling& o = n.mill;
         o.plane = static_cast<MillPlane>(plane->currentIndex());
+        o.tilt = tilt->value();
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.threadOutside = !inside(); o.threadLeft = hand->currentIndex() == 1; o.threadUp = up->currentIndex() == 0; o.evenChip = share->currentIndex() == 0;
         o.toTip = to->currentIndex() == 1; o.sideCuts = cuts->value(); o.nullCuts = null->value(); o.compensation = comp->isChecked(); o.innerFeed = slower->isChecked();
@@ -188,6 +192,8 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
         const bool around = n.mill.plane == MillPlane::Around;
         c->setRowVisible(top, !around);
         c->setRowVisible(outside, around);
+        static_cast<QLabel*>(c->labelForField(top))->setText(n.mill.plane == MillPlane::Tilted ? Text::tr("Surface, along the tool") : Text::tr("Surface, Z"));
+        if (machine.turns()) f->setRowVisible(tilt, n.mill.plane == MillPlane::Tilted);
         share->setEnabled(n.mill.sideCuts > 1);
         slower->setEnabled(inside());
         places.look();

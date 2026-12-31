@@ -34,7 +34,9 @@ struct Limits { // the machining markers; radius values
 
 // Where a milling tool comes from: against the front face, or from the side of the part.
 // Front: X and Y as they are in the CS of the spindle. Around: X from Z0 and into the part, Y to the side, and Z out from the centre line.
-enum class MillPlane { Front, Around };
+// Tilted: between them, with the tool leaning from the front towards the side. The zero point stays where it is.
+enum class MillPlane { Front, Around, Tilted };
+inline constexpr int kMillPlanes = 3;
 enum class HoleWork { Drill, ChipBreak, Peck, Tap, Ream, Spiral };
 inline constexpr int kHoleWorks = 6;
 struct Hole {
@@ -50,6 +52,7 @@ enum class RoughWay { Rings, Inwards, Rows, OneWay }; // from the middle and out
 enum class RoughEntry { Auto, Spiral, Ramp, Straight, Hole };
 struct Milling {
     MillPlane plane{MillPlane::Front};
+    double tilt{45};            // the B axis when it is tilted, from the front: more than 0 and less than 90
     double angle{0};            // C where the work starts
     int count{1};               // places in all
     bool even{true};            // the places are spread over a full turn, otherwise `step` degrees apart

@@ -127,8 +127,8 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
     if (m.count < 1) return std::unexpected("The number of places must be at least 1.");
     if (op.rpm <= 0) return std::unexpected("The spindle speed must be positive.");
     if (m.feed <= 0 || m.plungeFeed <= 0) return std::unexpected("The feed must be positive.");
-    const bool around = m.plane == MillPlane::Around, chamfer = tool.mill.form == Chamfer && m.chamfer > 0;
-    if (around && !machine.turns()) return std::unexpected("This machine has no C axis, so it cannot mill around the part.");
+    const bool chamfer = tool.mill.form == Chamfer && m.chamfer > 0;
+    if (const std::string p = millPlaneProblem(m, machine); !p.empty()) return std::unexpected(p);
     if (!chamfer && op.depth - m.floorStock <= 0) return std::unexpected("The depth must be positive.");
     if (!chamfer && m.depths.empty() && op.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
     const std::vector<double> levels = millLevels(op, tool);
@@ -191,7 +191,7 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
 
     path.tableRadius = comp ? wall : 0;
     path.retract = m.top + op.clearance;
-    path.safe = std::max(around ? stock.radius : stock.front, m.top) + op.clearance;
+    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
     path.bottom = m.top - levels.back();
     std::vector<MillMove> moves;
     Point3 at{};
