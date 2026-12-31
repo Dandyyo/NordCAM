@@ -22,7 +22,7 @@ return {
   cycles = { drill = "G81", dwell = "G82", chip = "G73", peck = "G83", ream = "G85", tap = "G84", tap_left = "G74" },
   tap_feed = "minute",
   compensation = { left = "G41D{tool}", right = "G42D{tool}", off = "G40" }, -- D is the offset with the radius of the tool
-  titles = { holes = "HOLES", mill_contour = "CONTOUR" },
+  titles = { holes = "HOLES", mill_contour = "CONTOUR", mill_rough = "ROUGHING" },
 
   -- G28 is always written with G91. Without it, Z goes to the zero point of the part first.
   program_start = [[

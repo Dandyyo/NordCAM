@@ -8,10 +8,11 @@
 
 namespace nc {
 
-enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour };
+enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour, MillRough };
 inline bool mills(Process p) { return p >= Process::Holes; } // with a tool that turns in the milling spindle
 // Add G-code and the utilities work without a tool.
 inline bool followsShape(Process p) { return p == Process::MillContour; } // milling along what is drawn or picked
+inline bool clearsArea(Process p) { return p == Process::MillRough; }    // milling away everything inside or beside the shapes
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
 inline bool canRun(const Machine& m, Process p) { return p == Process::Code || (mills(p) ? m.mills() : m.turns()); }
 enum class Approach { Outside, Inside, Face };
@@ -40,7 +41,11 @@ struct Hole {
     friend bool operator==(const Hole&, const Hole&) = default;
 };
 // Where the drawn shape lies: on the surface, at the bottom of the cut, or somewhere that has nothing to do with it.
-enum class MillTop { Shape, Below, Own };
+// Auto takes a face on a model as the bottom, up to the surface of the stock, and geometry as the surface.
+enum class MillTop { Shape, Below, Own, Auto };
+enum class RoughArea { Inside, Outside, Face };       // a pocket, everything around the shape, or a flat over all of it
+enum class RoughWay { Rings, Inwards, Rows, OneWay }; // from the middle and out, from the outside and in, both ways, one way
+enum class RoughEntry { Auto, Spiral, Ramp, Straight, Hole };
 struct Milling {
     MillPlane plane{MillPlane::Front};
     double angle{0};            // C where the work starts
@@ -75,6 +80,17 @@ struct Milling {
     double rampAngle{2};
     bool innerFeed{true};       // slower in hollow arcs, where the edge goes faster than the centre
     double chamfer{0}, chamferBelow{0.5}; // width, and how far the tip is under it
+    // Clearing an area. The stepover is `sideStep`, and how far the tool goes past an open side is `overlap`.
+    RoughArea area{RoughArea::Inside};
+    RoughWay way{RoughWay::Rings};
+    double rowAngle{0};
+    std::vector<Profile> shapes; // all of them closed; one inside another is an island
+    Profile open;               // the sides of them without a wall
+    bool openEdges{true};       // sides at the edge of the stock are open too
+    RoughEntry entry{RoughEntry::Auto};
+    double spiralDiameter{0};   // of the centre of the tool; 0 = from the tool
+    double holeX{0}, holeY{0};  // where there is a hole to go down in
+    double before{0}, beforeStock{0}; // only what a tool of this diameter left, and what it left on the wall; 0 = everything
     [[nodiscard]] double stepAngle() const { return even ? 360.0 / std::max(1, count) : step; }
     friend bool operator==(const Milling&, const Milling&) = default;
 };

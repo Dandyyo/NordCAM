@@ -209,4 +209,38 @@ std::vector<Profile> offsetProfile(const Profile& given, double left, bool round
     return out;
 }
 
+Profile withArcs(const Polyline& line, double tolerance) {
+    Polyline p;
+    for (const Point q : line) if (p.empty() || distance(p.back(), q) > 1e-5) p.push_back(q);
+    Profile out;
+    const auto cross = [](Point a, Point b) { return a.z * b.x - a.x * b.z; };
+    // The circle through three places, when all the pieces between them lie on it and turn the same way.
+    const auto fit = [&](std::size_t from, std::size_t to) -> std::optional<Segment> {
+        const Point a = p[from], b = p[(from + to) / 2], c = p[to], u = b - a, v = c - a;
+        const double d = 2 * cross(u, v);
+        if (std::abs(d) < 1e-9) return std::nullopt;
+        const double uu = u.z * u.z + u.x * u.x, vv = v.z * v.z + v.x * v.x;
+        const Point m = a + Point{(v.x * uu - u.x * vv) / d, (u.z * vv - v.z * uu) / d};
+        const double r = distance(a, m);
+        if (r > 5000) return std::nullopt;
+        double turned = 0;
+        for (std::size_t i = from; i < to; ++i) {
+            if (std::abs(distance(p[i + 1], m) - r) > tolerance || std::abs(distance(lerp(p[i], p[i + 1], 0.5), m) - r) > tolerance) return std::nullopt;
+            const double t = cross(p[i] - m, p[i + 1] - m);
+            if ((t > 0) != (d > 0)) return std::nullopt;
+            turned += std::asin(std::clamp(std::abs(t) / (r * r), 0.0, 1.0));
+        }
+        if (turned > radians(179)) return std::nullopt;
+        return Segment{a, c, m, d > 0};
+    };
+    for (std::size_t i = 0; i + 1 < p.size();) {
+        std::optional<Segment> best;
+        std::size_t end = i + 1;
+        for (std::size_t j = i + 3; j < p.size(); ++j) { const auto s = fit(i, j); if (!s) break; best = s; end = j; }
+        out.push_back(best ? *best : Segment{p[i], p[end], {}, false});
+        i = end;
+    }
+    return out;
+}
+
 } // namespace nc

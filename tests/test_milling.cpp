@@ -241,3 +241,12 @@ TEST(Milling, PlaybackStopsInsideAMove) {
     EXPECT_GT(half.stock->volume(), rest.stock->volume());
     EXPECT_NEAR(rest.stock->volume(), r[0].solidAfter->volume(), 1);
 }
+
+TEST(Milling, TheCommentOfADrillHasThePointAngle) {
+    Job j = job();
+    j.tools[0].pointAngle = 140;
+    j.operations = {holes({{25, 0}}, 20)};
+    EXPECT_TRUE(has(post(j), "DRILL 140 DEG.")) << post(j);
+    j.tools[0].name = "DRILL 118 DEG";
+    EXPECT_FALSE(has(post(j), "140 DEG"));
+}

@@ -61,6 +61,8 @@ Sheet<nc::Operation> millEditor(const nc::Operation& op, const std::vector<nc::T
                                 const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
 Sheet<nc::Operation> contourEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material,
                                    const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
+Sheet<nc::Operation> roughEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material,
+                                 const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
 QString holeWorkName(nc::HoleWork w);
 std::vector<double> millAngles(const nc::Milling& m); // the C axis at every place, from 0 to 360
 void fitMillTool(nc::Operation& o, const nc::Tool& t, const nc::Machine& machine, int material); // the work and the cutting data for this tool

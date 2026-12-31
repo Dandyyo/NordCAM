@@ -3,6 +3,7 @@
 #include "core/milling.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include <QRegularExpression>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
@@ -62,6 +63,11 @@ QDoubleSpinBox* millNumber(double v, double lo, double hi, const QString& unit, 
 std::vector<double> millAngles(const Milling& m) {
     std::vector<double> out;
     for (int i = 0; i < m.count; ++i) { const double a = std::remainder(m.angle + i * m.stepAngle(), 360.0); out.push_back(a < -1e-9 ? a + 360 : a); }
+    return out;
+}
+std::vector<double> typedDepths(const QString& text) {
+    std::vector<double> out;
+    for (const QString& s : text.split(QRegularExpression(QStringLiteral("[;\\s]+")), Qt::SkipEmptyParts)) { bool ok = false; const double v = QString(s).replace(',', '.').toDouble(&ok); if (ok) out.push_back(typedLength(v)); }
     return out;
 }
 void suggestMillOperation(Operation& o, const Tool& tool, const Machine& machine, int material) {

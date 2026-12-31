@@ -179,7 +179,7 @@ Finnes i alle blokkene.
 |---|---|
 | `tool` | Verktøynummer |
 | `suffix` | Suffiks på verktøyet, 01 i T001.01 |
-| `tool_name` | Navnet på verktøyet |
+| `tool_name` | Navnet på verktøyet. For bor i **Hull (fres)** står spissvinkelen etter navnet, for eksempel `140 DEG.`, hvis navnet ikke har den. |
 | `next_tool` | Neste verktøy, som kan gjøres klart. Etter det siste er det det første igjen. |
 | `b` | B-vinkelen. På andre spindel er den 180 minus vinkelen i verktøyet. |
 | `nose_radius` | Neseradius |
@@ -548,7 +548,7 @@ Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
 
 ## Kodene i Fanuc-posten
 
-Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull og konturer. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
+Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konturer og grovfresing. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
 
 | Kode | Betydning |
 |---|---|

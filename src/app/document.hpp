@@ -220,13 +220,19 @@ nc::cad::Result<nc::Profile> cuttingProfile(const State& s, const nc::Operation&
 std::string refreshShape(const State& s, nc::Operation& op);
 // ---- Milling along a shape ----
 // A shape in a plane that the milling spindle can reach. Closed ones run against the clock.
-struct MillOutline { nc::Profile line; nc::MillPlane plane{nc::MillPlane::Front}; double angle{0}, height{0}; };
+struct MillOutline { nc::Profile line; nc::MillPlane plane{nc::MillPlane::Front}; double angle{0}, height{0}; nc::Profile open{}; }; // `open`: the sides without a wall
 nc::cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, nc::Side side);
 // The same out of picked faces and edges. A face gives its outline and the outlines of the holes in it.
 nc::cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, nc::Side side);
 nc::cad::Plane millPlane(const State& s, nc::Side side, const MillOutline& at); // where it is in the workspace
 nc::Profile millLine(const nc::Profile& outline, const nc::Markers& m); // the part that is cut
 std::string refreshMill(const State& s, nc::Operation& op);
+// ---- Clearing an area ----
+// Finds the sides of a shape on a model where nothing stands beside it.
+void findOpenSides(const State& s, const TopoDS_Shape& body, nc::Side side, MillOutline& m);
+bool samePlane(const MillOutline& a, const MillOutline& b);
+void setArea(nc::Operation& op, const std::vector<MillOutline>& from); // out of a model
+std::string refreshArea(const State& s, nc::Operation& op);
 // Grooves in the front face, where the markers are at the two walls.
 bool faceGroove(const std::vector<nc::Tool>& tools, const nc::Operation& op);
 nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach, bool groove = false);

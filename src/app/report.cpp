@@ -93,9 +93,14 @@ QString detailsOf(const Operation& o) {
         if (o.mill.compensation && !o.onLine) out << QStringLiteral("G41/G42");
         if (o.mill.count > 1) out << Text::tr("%1 places from C%2°").arg(o.mill.count).arg(num(o.mill.angle + o.mill.shapeAngle));
         break;
+    case Process::MillRough:
+        out << Text::tr("depth %1").arg(lenUnit(o.depth)) << Text::tr("stepover %1").arg(lenUnit(o.mill.sideStep));
+        if (o.mill.before > 0) out << Text::tr("rest after ⌀%1").arg(lenUnit(o.mill.before));
+        if (o.mill.count > 1) out << Text::tr("%1 places from C%2°").arg(o.mill.count).arg(num(o.mill.angle + o.mill.shapeAngle));
+        break;
     default: break;
     }
-    if (o.finishStock > 0 && o.process == Process::Rough) out << Text::tr("leaves %1").arg(lenUnit(o.finishStock));
+    if (o.finishStock > 0 && (o.process == Process::Rough || o.process == Process::MillRough)) out << Text::tr("leaves %1").arg(lenUnit(o.finishStock));
     if (o.stop == 1) out << Text::tr("optional stop after it");
     if (o.stop == 2) out << Text::tr("program stop after it");
     return out.join(", ");

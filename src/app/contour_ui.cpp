@@ -11,7 +11,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
-#include <QRegularExpression>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
@@ -108,7 +107,8 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     const HeadRows head = headRows(w, f, op, tools, machine);
     auto* side = choice({Text::tr("Outside, or right of an open line"), Text::tr("On the line"), Text::tr("Inside, or left of an open line")}, op.onLine ? 1 : op.within ? 2 : 0, "millSide");
     auto* way = choice({Text::tr("Climb milling"), Text::tr("Conventional milling")}, m.climb ? 0 : 1, "climb");
-    auto* height = choice({Text::tr("On the surface"), Text::tr("At the bottom of the cut"), Text::tr("Somewhere else")}, static_cast<int>(m.height), "height");
+    auto* height = choice({Text::tr("On the surface"), Text::tr("At the bottom of the cut"), Text::tr("Somewhere else"), Text::tr("Automatic")}, static_cast<int>(m.height), "height");
+    height->setItemData(3, Text::tr("A face or an edge on a model is the bottom, and the cut starts at the surface of the stock. Geometry lies on the surface."), Qt::ToolTipRole);
     auto *top = named(takes(number(m.top, -5000, 5000), Takes::Z), "top"), *depth = named(takes(number(op.depth, 0.01, 5000), Takes::Length), "millDepth"), *step = named(number(op.depthOfCut, 0.01, 1000), "depthOfCut"), *last = named(number(m.lastCut, 0, 1000), "lastCut"), *floor = named(number(m.floorStock, 0, 1000), "floorStock");
     QStringList typed;
     for (const double d : m.depths) typed << len(d);
@@ -194,11 +194,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     const FormPage rotation = rotationPage(op, machine);
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true);
 
-    const auto list = [=] {
-        std::vector<double> out;
-        for (const QString& s : depths->text().split(QRegularExpression(QStringLiteral("[;\\s]+")), Qt::SkipEmptyParts)) { bool ok = false; const double v = QString(s).replace(',', '.').toDouble(&ok); if (ok) out.push_back(typedLength(v)); }
-        return out;
-    };
+    const auto list = [=] { return typedDepths(depths->text()); };
     const auto read = [=] {
         Operation n = op;
         head.read(n);

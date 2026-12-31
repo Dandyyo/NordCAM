@@ -195,6 +195,7 @@ private:
     [[nodiscard]] std::vector<Cut> cuts() const;
     std::vector<Cut> reopened_; // shapes from a model that came back with an operation; used until something is selected
     [[nodiscard]] nc::cad::Result<std::vector<Cut>> millCuts(nc::Side side) const; // for milling along a shape
+    [[nodiscard]] std::expected<std::vector<nc::Operation>, std::string> roughOperations(const State& s, const nc::Operation& process) const; // clearing what is selected
     [[nodiscard]] nc::cad::Result<Marked> markMill(const State& s, const Cut& cut, const nc::Operation& o) const;
     [[nodiscard]] nc::cad::Result<Marked> mark(const State& s, const Cut& cut, const nc::Operation& o) const; // keeps markers that were moved
     void setMarked(std::size_t which, const nc::Markers& m);

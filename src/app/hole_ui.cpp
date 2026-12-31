@@ -49,6 +49,18 @@ QString holeWorkName(HoleWork w) {
     return {};
 }
 void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int material) {
+    if (o.process == Process::MillRough) {
+        const Mill& k = t.mill;
+        const bool wide = k.form == MillForm::Face || k.form == MillForm::HighFeed || k.form == MillForm::Shoulder, ball = k.form == MillForm::Ball || k.form == MillForm::Lollipop;
+        const double flat = t.largest() - 2 * (ball ? 0 : k.corner);
+        const auto two = [](double v) { return std::floor(v * 100 + 1e-6) / 100; };
+        o.depthOfCut = two(std::min(k.cut > 0 ? k.cut : 1e9, wide ? k.cut : ball ? t.diameter / 5 : t.diameter / 2));
+        o.mill.sideStep = two(std::min((wide ? 0.7 : ball ? 0.2 : 0.5) * t.largest(), 0.95 * flat));
+        if (k.form == MillForm::Face) { o.mill.area = RoughArea::Face; o.mill.way = RoughWay::Rows; }
+        o.mill.rampAngle = std::clamp(k.ramp, 0.1, 10.0);
+        suggestMillOperation(o, t, machine, material);
+        return;
+    }
     if (o.process == Process::MillContour) {
         const Mill& k = t.mill;
         o.mill.chamfer = k.form == MillForm::Chamfer ? std::min(1.0, 0.4 * (t.diameter - k.tip) / 2) : 0;

@@ -44,6 +44,37 @@ Region intersect(const Region& a, const Region& b) { return fromClipper(Clipper2
 Region inflate(const Region& r, double d) {
     return fromClipper(Clipper2Lib::InflatePaths(toClipper(r), d * kScale, Clipper2Lib::JoinType::Miter, Clipper2Lib::EndType::Polygon));
 }
+Region grown(const Region& r, double d) {
+    if (std::abs(d) < 1e-9) return r;
+    return fromClipper(Clipper2Lib::InflatePaths(toClipper(r), d * kScale, Clipper2Lib::JoinType::Round, Clipper2Lib::EndType::Polygon, 2.0, 0.002 * kScale));
+}
+Region strip(const std::vector<Polyline>& lines, double radius) {
+    return fromClipper(Clipper2Lib::InflatePaths(toClipper(lines), radius * kScale, Clipper2Lib::JoinType::Round, Clipper2Lib::EndType::Round, 2.0, 0.002 * kScale));
+}
+std::vector<Polyline> clipped(const std::vector<Polyline>& lines, const Region& r, bool inside) {
+    Clipper2Lib::Clipper64 c;
+    c.AddOpenSubject(toClipper(lines));
+    c.AddClip(toClipper(r));
+    Clipper2Lib::Paths64 closed, open;
+    c.Execute(inside ? Clipper2Lib::ClipType::Intersection : Clipper2Lib::ClipType::Difference, kFill, closed, open);
+    // It may turn a line round, and the direction means something here.
+    std::vector<Polyline> out = fromClipper(open);
+    for (Polyline& p : out) {
+        if (p.size() < 2) continue;
+        const Point m = lerp(p[0], p[1], 0.5), way = p[1] - p[0];
+        double best = 1e18, along = 1;
+        for (const Polyline& l : lines) for (std::size_t i = 1; i < l.size(); ++i) {
+            const Point d = l[i] - l[i - 1];
+            const double n = d.z * d.z + d.x * d.x;
+            if (n < 1e-18) continue;
+            const double t = std::clamp(((m.z - l[i - 1].z) * d.z + (m.x - l[i - 1].x) * d.x) / n, 0.0, 1.0), off = distance(m, lerp(l[i - 1], l[i], t));
+            if (off < best) { best = off; along = d.z * way.z + d.x * way.x; }
+        }
+        if (along < 0) std::ranges::reverse(p);
+    }
+    std::erase_if(out, [](const Polyline& p) { return p.size() < 2; });
+    return out;
+}
 Region rectangle(const Box& b) {
     return {{{b.zMin, b.xMin}, {b.zMax, b.xMin}, {b.zMax, b.xMax}, {b.zMin, b.xMax}}};
 }

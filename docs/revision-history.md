@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [26](#rev-26) | 2026-12-31 | Roughing with the milling spindle: pockets, open sides, facing, rest milling | Yes | PR 23 |
 | [25](#rev-25) | 2026-12-31 | Contours with the milling spindle, chamfers, radius compensation | Yes | PR 22 |
 | [24](#rev-24) | 2026-12-31 | Holes with the milling spindle, simulation of milling | Yes | PR 21 |
 | [23](#rev-23) | 2026-12-31 | Milling tools | No | PR 20 |
@@ -31,6 +32,19 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 26
+2026-12-31 · [PR 23](https://github.com/Dandyyo/NordCam/pull/23)
+
+Clearing areas with a mill. **Nothing of it has been tried on the machine.**
+
+- **Added:** **Rough (mill)** clears pockets with islands, the material around a shape, and flats, in the front or from the side, on both spindles and on milling machines.
+- **Added:** Rings from the middle and out or from the wall and in, and rows back and forth or one way, at any angle.
+- **Added:** Open sides. The tool goes past them and prefers to go down there. They are found at the edge of the stock, on faces of a model, and on geometry marked as Air.
+- **Added:** Down in a spiral, with a ramp along the cut, straight, or in a hole that is there. Automatic chooses between them.
+- **Added:** Rest milling takes only what a larger tool left.
+- **Added:** **Automatic** as the place of the shape: a face or an edge on a model is the bottom, and the depth is worked out from the stock.
+- **Changed:** The tool comment of a drill in **Holes (mill)** has the point angle, such as `140 DEG.`, when the name of the tool does not have it.
 
 ## Rev. 25
 2026-12-31 · [PR 22](https://github.com/Dandyyo/NordCam/pull/22)

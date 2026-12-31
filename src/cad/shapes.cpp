@@ -1,5 +1,6 @@
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -730,6 +731,14 @@ Result<Plane> planeOf(const std::vector<TopoDS_Shape>& edges, const gp_Trsf& spi
         if (out.Magnitude() < 1e-6 || std::abs(out.Dot(along)) > 1e-6) return std::unexpected("The edges do not lie in one plane.");
         return make(points[0], gp_Dir(out));
     });
+}
+std::vector<bool> filled(const TopoDS_Shape& s, const std::vector<gp_Pnt>& at) {
+    std::vector<bool> out(at.size(), false);
+    for (TopExp_Explorer e(s, TopAbs_SOLID); e.More(); e.Next()) {
+        BRepClass3d_SolidClassifier in(e.Current());
+        for (std::size_t i = 0; i < at.size(); ++i) if (!out[i]) { in.Perform(at[i], 1e-6); out[i] = in.State() == TopAbs_IN; }
+    }
+    return out;
 }
 Result<Plane> planeFrom(const gp_Pnt& o, const gp_Pnt& a, const gp_Pnt& b) {
     return guarded([&]() -> Result<Plane> {
