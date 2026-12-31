@@ -23,7 +23,8 @@ std::array<std::int8_t, 3> packed(Point3 n) {
 struct Slice { double from, to; Point nFrom, nTo; };
 
 // ---- Convex pieces of a sweep ---------------------------------------------------------
-// A cone between two radii, or the wedge-shaped body between two such cones that lie beside each other.
+// A cone between two radii, or the wedge-shaped body between two such cones that lie beside each other, or all that such
+// a cone passes on a straight way up or down.
 struct Solid::Piece {
     bool wedge{false};
     Point3 base, axis;                // the middle of the lower end, and the way up
@@ -31,6 +32,8 @@ struct Solid::Piece {
     Point3 way, across;               // wedge: the direction it is long in, and to the side
     double length{0};
     Box3 box;
+    bool slant{false};
+    Point3 move{};                    // slant: from the first place to the last
 
     void measure() {
         const auto reach = [](double w, double r) { return r * std::sqrt(std::max(0.0, 1 - w * w)); };
@@ -38,13 +41,70 @@ struct Solid::Piece {
             const double w = coord(axis, k), a = coord(base, k), b = a + w * height, e0 = reach(w, r0), e1 = reach(w, r1);
             double lo = std::min(a - e0, b - e1), hi = std::max(a + e0, b + e1);
             if (wedge) { const double d = coord(way, k) * length; lo += std::min(0.0, d); hi += std::max(0.0, d); }
+            if (slant) { const double d = coord(move, k); lo += std::min(0.0, d); hi += std::max(0.0, d); }
             return std::pair{lo, hi};
         };
         std::tie(box.x0, box.x1) = range(0);
         std::tie(box.y0, box.y1) = range(1);
         std::tie(box.z0, box.z1) = range(2);
     }
+    // What the cone passes is convex, so the ray goes in at the first place that is found and out at the last: in the cone at
+    // either end, in what the two rims pass, or where the side of it only touches.
+    [[nodiscard]] bool hitSlant(Point3 from, int ray, Hit& h) const {
+        Piece end = *this;
+        end.slant = false;
+        h = {kInf, -kInf, {}, {}};
+        const auto add = [&](const Hit& k) { if (k.t0 < h.t0) { h.t0 = k.t0; h.n0 = k.n0; } if (k.t1 > h.t1) { h.t1 = k.t1; h.n1 = k.n1; } };
+        Hit one;
+        if (end.hit(from, ray, one)) add(one);
+        end.base = base + move;
+        if (end.hit(from, ray, one)) add(one);
+        const Point3 d = along(ray, 1, 0, 0), p = from - base;
+        const double h0 = dot(p, axis), hd = dot(d, axis), vz = dot(move, axis), k = (r1 - r0) / height;
+        const Point3 l0 = p - axis * h0, ld = d - axis * hd, v = move - axis * vz;
+        // Where a + s * b lies between two limits, and where the circle is wide enough.
+        const auto between = [](double a, double b, double low, double high, double& lo, double& hi) {
+            if (std::abs(b) < 1e-12) { if (a < low - 1e-9 || a > high + 1e-9) hi = -kInf; return; }
+            const double x = (low - a) / b, y = (high - a) / b;
+            lo = std::max(lo, std::min(x, y));
+            hi = std::min(hi, std::max(x, y));
+        };
+        const auto round = [&](Point3 a, Point3 b, double r, double dr, double lo, double hi, auto&& normal) { // |a + s b| <= r + s dr
+            const double qa = dot(b, b) - dr * dr, qb = dot(a, b) - r * dr, qc = dot(a, a) - r * r, root = qb * qb - qa * qc;
+            if (lo >= hi) return;
+            bool low = false, high = false;
+            if (std::abs(qa) < 1e-12) {
+                if (std::abs(qb) < 1e-14) { if (qc > 0) return; }
+                else if (const double t = -qc / (2 * qb); qb > 0) { if (t < hi) { hi = t; high = true; } } else if (t > lo) { lo = t; low = true; }
+            } else if (root <= 0) { if (qa > 0) return; }
+            else {
+                const double w = std::sqrt(root), x = (-qb - w) / qa, y = (-qb + w) / qa;
+                if (qa > 0) { if (x > lo) { lo = x; low = true; } if (y < hi) { hi = y; high = true; } }
+                else if (dr > 0) { if (x > lo) { lo = x; low = true; } } // steeper than the side
+                else if (y < hi) { hi = y; high = true; }
+            }
+            if (lo >= hi || r + (lo + hi) / 2 * dr < 0) return;
+            const auto side = [&](double t) { return normal(unit(a + b * t)); };
+            const Point3 none = d * (vz > 0 ? 1 : -1);
+            add({lo, hi, low ? side(lo) : none * -1, high ? side(hi) : none});
+        };
+        if (std::abs(vz) > 1e-12) for (const auto& [at, r] : {std::pair{0.0, r0}, std::pair{height, r1}}) if (r > 1e-9) {
+            const double a = (h0 - at) / vz, b = hd / vz; // how far along the way the rim is at the height of the ray
+            double lo = -kInf, hi = kInf;
+            between(a, b, 0, 1, lo, hi);
+            round(l0 - v * a, ld - v * b, r, 0, lo, hi, [&](Point3 n) { return unit(n - axis * (dot(n, v) / vz)); });
+        }
+        if (const double e = dot(v, v) - k * k * vz * vz; e > 1e-15) {
+            const double a = (dot(l0, v) - (r0 + k * h0) * k * vz) / e, b = (dot(ld, v) - k * k * hd * vz) / e;
+            double lo = -kInf, hi = kInf;
+            between(a, b, 0, 1, lo, hi);
+            between(h0 - a * vz, hd - b * vz, 0, height, lo, hi);
+            round(l0 - v * a, ld - v * b, r0 + k * (h0 - a * vz), k * (hd - b * vz), lo, hi, [&](Point3 n) { return unit(n - axis * k); });
+        }
+        return h.t0 < h.t1;
+    }
     [[nodiscard]] bool hit(Point3 from, int ray, Hit& h) const {
+        if (slant) return hitSlant(from, ray, h);
         const Point3 d = along(ray, 1, 0, 0), p = from - base;
         h = {-kInf, kInf, {}, {}};
         const auto plane = [&](Point3 n, double limit) { // n . q <= limit
@@ -94,7 +154,7 @@ std::vector<Solid::Piece> Solid::sweep(const Polyline& half, const Frame& f, con
     std::vector<Piece> out;
     const auto cone = [&](Point3 at, double from, double to, double r0, double r1) {
         if (to - from < 1e-9 || (r0 <= 1e-9 && r1 <= 1e-9)) return;
-        Piece p{false, f.at({at.x, at.y, at.z + from}), f.z, to - from, std::max(0.0, r0), std::max(0.0, r1), {}, {}, 0, {}};
+        Piece p{false, f.at({at.x, at.y, at.z + from}), f.z, to - from, std::max(0.0, r0), std::max(0.0, r1), {}, {}, 0, {}, false, {}};
         p.measure();
         out.push_back(p);
     };
@@ -106,7 +166,17 @@ std::vector<Solid::Piece> Solid::sweep(const Polyline& half, const Frame& f, con
         for (std::size_t i = 1; i < half.size(); ++i) {
             const Point p = half[i - 1], q = half[i];
             if (q.z - p.z < 1e-9 || (p.x <= 1e-9 && q.x <= 1e-9)) continue;
-            Piece w{true, f.at({a.x, a.y, a.z + p.z}), f.z, q.z - p.z, p.x, q.x, way, cross(f.z, way), l, {}};
+            Piece w{true, f.at({a.x, a.y, a.z + p.z}), f.z, q.z - p.z, p.x, q.x, way, cross(f.z, way), l, {}, false, {}};
+            w.measure();
+            out.push_back(w);
+        }
+    };
+    const auto slope = [&](Point3 a, Point3 b) {
+        const Point3 d = b - a;
+        for (std::size_t i = 1; i < half.size(); ++i) {
+            const Point p = half[i - 1], q = half[i];
+            if (q.z - p.z < 1e-9 || (p.x <= 1e-9 && q.x <= 1e-9)) continue;
+            Piece w{false, f.at({a.x, a.y, a.z + p.z}), f.z, q.z - p.z, p.x, q.x, {}, {}, 0, {}, true, f.x * d.x + f.y * d.y + f.z * d.z};
             w.measure();
             out.push_back(w);
         }
@@ -131,18 +201,18 @@ std::vector<Solid::Piece> Solid::sweep(const Polyline& half, const Frame& f, con
             first = false;
             continue;
         }
-        if (first) stand(a);
+        const bool sloping = std::abs(down) > step;
+        if (first && !sloping) stand(a);
         first = false;
-        // A slope becomes small steps, and a long way short ones, so that few rays are looked at in vain.
-        const int steps = std::max({1, static_cast<int>(std::ceil(std::abs(down) / step)), static_cast<int>(std::ceil(across / std::max(4 * wide, 5.0)))});
-        const bool flat = std::abs(down) < 1e-9;
+        // A long way becomes short ones, so that few rays are looked at in vain.
+        const int steps = std::max(1, static_cast<int>(std::ceil(std::max(across, std::abs(down)) / std::max(4 * wide, 5.0))));
         for (int i = 0; i < steps; ++i) {
             Point3 p = lerp(a, b, static_cast<double>(i) / steps), q = lerp(a, b, static_cast<double>(i + 1) / steps);
-            if (!flat) p.z = q.z = (p.z + q.z) / 2;
+            if (sloping) { slope(p, q); continue; }
+            p.z = q.z = (p.z + q.z) / 2;
             level(p, q);
-            if (!flat && i + 1 < steps && (i % 4 == 3 || across / steps > 0.05 * wide)) stand(q);
         }
-        stand(b);
+        if (!sloping) stand(b);
     }
     return out;
 }

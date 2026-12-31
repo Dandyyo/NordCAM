@@ -42,6 +42,10 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
 std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+// How high the ridges are between two lines this far apart, on a level place or on a wall, and the other way round.
+double cuspHeight(const Tool& tool, double step, bool wall = false);
+double cuspStep(const Tool& tool, double cusp, bool wall = false);
 double millThreadDepth(ThreadForm form, double pitch, bool inside, const Tool& tool); // in radius, so that the flanks of this cutter end up in the right place
 bool threadRunsCcw(const Milling& m);                    // the way round, seen along the tool
 bool threadClimbs(const Milling& m, const Tool& tool);

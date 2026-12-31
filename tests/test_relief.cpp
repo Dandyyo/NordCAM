@@ -120,6 +120,34 @@ TEST(Relief, AreasHaveSharpAndRoundCornersWhereTheyShould) {
     EXPECT_NEAR(size(r.shadow()), 60 * 50, 0.05);
 }
 
+TEST(Relief, AreasGoRoundOuterCornersOnAnArc) {
+    // Around a block the way of the tool has arcs that bulge outwards, on a grid that is almost as coarse as they are.
+    const ModelMesh m = boxes({{{-20, -15, -10}, {20, 15, 0}}});
+    for (const double step : {0.3, 0.75, 1.5}) {
+        const Relief r(m, {}, Nose{0, 3, 90, 3});
+        const Grid g = Grid::over({-24, 24, -19, 19}, step);
+        for (const Polyline& l : r.free(g, r.heights(g), -5)) for (std::size_t i = 0; i < l.size(); ++i) for (int k = 0; k < 8; ++k) {
+            const Point q = lerp(l[i], l[(i + 1) % l.size()], k / 8.0);
+            if (std::abs(q.z) > 23.5 || std::abs(q.x) > 18.5) continue; // the edge of the grid
+            EXPECT_NEAR(std::hypot(std::max(0.0, std::abs(q.z) - 20), std::max(0.0, std::abs(q.x) - 15)), 3, 0.005) << step << ": " << q.z << " " << q.x;
+        }
+    }
+}
+
+TEST(Relief, AModelCanBeCutOffAtAHeight) {
+    const ModelMesh m = boxes({{{-20, -15, -10}, {20, 15, 0}}});
+    const Relief r(m, {}, Nose{0, 3, 90, 3});
+    const Relief::Touch wall = r.touch({22.9, 4}, kNothing, -4), top = r.touch({22.9, 4}), corner = r.touch({22, 17}, kNothing, -4);
+    EXPECT_NEAR(top.height, -3 + std::sqrt(9 - 2.9 * 2.9), 1e-9);
+    EXPECT_TRUE(top.edge);
+    EXPECT_NEAR(wall.height, top.height - 4, 1e-9);
+    EXPECT_FALSE(wall.edge);
+    EXPECT_NEAR(corner.height, -7 + std::sqrt(9 - 8), 1e-9);
+    EXPECT_LT(r.touch({22.9, 4}, kNothing, -10.5).height, -1e8);
+    EXPECT_TRUE(r.touch({21, 16}).edge); // the corner, and not the plane it belongs to
+    EXPECT_FALSE(r.touch({3, 3}).edge);
+}
+
 TEST(Relief, TwoCornersThatTouchAreToldApart) {
     const Grid g = Grid::over({-10, 10, -10, 10}, 0.5);
     const auto in = [](Point p) { return (p.z > 0.3 && p.x > 0.3 && p.z < 8 && p.x < 8) || (p.z < -0.3 && p.x < -0.3 && p.z > -8 && p.x > -8); };

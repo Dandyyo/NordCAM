@@ -1,5 +1,6 @@
 #include "core/relief.hpp"
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <thread>
 #include <unordered_map>
@@ -10,16 +11,17 @@ namespace {
 constexpr double kPi = std::numbers::pi;
 constexpr double kEdge = 0.25; // radians: a corner sharper than this is an edge that the tool rolls around
 constexpr std::size_t idx(int i) { return static_cast<std::size_t>(i); }
-// The work is shared by the processors. Every item is on its own, so the answer does not depend on how many there are.
-void shared(int count, const std::function<void(int)>& f) {
-    const int n = std::min(count, static_cast<int>(std::max(1u, std::thread::hardware_concurrency())));
-    if (n < 2) { for (int i = 0; i < count; ++i) f(i); return; }
-    std::vector<std::thread> all;
-    for (int k = 0; k < n; ++k) all.emplace_back([=, &f] { for (int i = k; i < count; i += n) f(i); });
-    for (std::thread& t : all) t.join();
-}
 double across(Point3 a, Point3 b, Point p) { return (b.x - a.x) * (p.x - a.y) - (b.y - a.y) * (p.z - a.x); } // positive on the left of a to b
 } // namespace
+void inParallel(int count, const std::function<void(int)>& f) {
+    static thread_local bool busy = false; // what is shared already is not shared again
+    const int n = busy ? 1 : std::min(count, static_cast<int>(std::max(1u, std::thread::hardware_concurrency())));
+    if (n < 2) { for (int i = 0; i < count; ++i) f(i); return; }
+    std::atomic<int> next{0};
+    std::vector<std::thread> all;
+    for (int k = 0; k < n; ++k) all.emplace_back([&] { busy = true; for (int i = next++; i < count; i = next++) f(i); });
+    for (std::thread& t : all) t.join();
+}
 
 // ---- The model ------------------------------------------------------------------------------
 ModelMesh ModelMesh::joined(const std::vector<std::array<Point3, 3>>& loose, const std::vector<int>& faces, double close) {
@@ -104,7 +106,7 @@ Relief::Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::
         const double size = length(k);
         if (size < 1e-14) continue;
         k = k * (1 / size);
-        Face one{p, k.z < 0 ? k * -1 : k, std::max({p[0].z, p[1].z, p[2].z}), std::min({p[0].z, p[1].z, p[2].z}), mesh.faces[i], {}, {}, {}, {}, {}, {}};
+        Face one{p, k.z < 0 ? k * -1 : k, std::max({p[0].z, p[1].z, p[2].z}), mesh.faces[i], {}, {}, {}, {}, {}, {}};
         const int me = static_cast<int>(faces_.size());
         for (int e = 0; e < 3; ++e) {
             const int a = t[idx(e)], b = t[idx((e + 1) % 3)];
@@ -120,7 +122,7 @@ Relief::Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::
                 x.sharp = turn > kEdge;
                 const Point3 far3 = p[idx((e + 2) % 3)] - p[idx(e)];
                 for (std::size_t j = 0; j < 3; ++j) if (used[idx(x.first)][j] == x.a) {
-                    if (sameWay && dot(out[idx(x.first)], far3) > 1e-9 * length(far3)) other.edge[j] = false; // hollow
+                    if (sameWay && (turn < 1e-6 || dot(out[idx(x.first)], far3) > 1e-9 * length(far3))) other.edge[j] = false; // in a plane, or hollow
                     other.sharp[j] = x.sharp;
                     other.border[j] = false;
                 }
@@ -196,19 +198,28 @@ Relief::Touch Relief::touch(Point p, double over, double under) const {
     for (std::uint32_t q = from_[c]; q < from_[c + 1]; ++q) {
         const Face& t = faces_[list_[q]];
         if (t.top <= best.height) break;
-        if (t.low >= under) continue;
+        if (t.top > under) { // where the face is cut off
+            std::array<Point, 3> cut;
+            std::size_t n = 0;
+            for (std::size_t k = 0; k < 3; ++k) if (const Point3 a = t.p[k], b = t.p[(k + 1) % 3]; (a.z > under) != (b.z > under)) { const Point3 c1 = lerp(a, b, (under - a.z) / (b.z - a.z)); cut[n++] = {c1.x, c1.y}; }
+            if (n < 2) continue; // all of it is higher
+            const Point w = cut[1] - cut[0], v = p - cut[0];
+            const double l = w.z * w.z + w.x * w.x;
+            const Point at = cut[0] + w * (l < 1e-18 ? 0 : std::clamp((v.z * w.z + v.x * w.x) / l, 0.0, 1.0));
+            if (const double d = distance(p, at); d <= r) take({at.z, at.x, under}, d, t.face, false, false);
+        }
         if (t.n.z > 1e-9) { // on the face itself
             const double lean = std::hypot(t.n.x, t.n.y), d = lean > 1e-9 ? nose_.reach(std::atan2(lean, t.n.z)) : 0;
             const Point at = lean > 1e-9 ? Point{p.z - t.n.x / lean * d, p.x - t.n.y / lean * d} : p;
             const double turn = across(t.p[0], t.p[1], {t.p[2].x, t.p[2].y}), s = turn > 0 ? 1 : -1, slack = -1e-12;
             if (across(t.p[0], t.p[1], at) * s >= slack && across(t.p[1], t.p[2], at) * s >= slack && across(t.p[2], t.p[0], at) * s >= slack) {
                 const double z = t.p[0].z - (t.n.x * (at.z - t.p[0].x) + t.n.y * (at.x - t.p[0].y)) / t.n.z, up = z - nose_.rise(d);
-                if (up > best.height) best = {up, {at.z, at.x, z}, t.n, t.face, false, false};
+                if (up > best.height && z <= under) best = {up, {at.z, at.x, z}, t.n, t.face, false, false};
             }
         }
         for (std::size_t k = 0; k < 3; ++k) {
             const Point3 a = t.p[k];
-            if (t.corner[k] && a.z > best.height) if (const double d = std::hypot(a.x - p.z, a.y - p.x); d <= r) take(a, d, t.face, t.sharpCorner[k], t.borderCorner[k]);
+            if (t.corner[k] && a.z > best.height && a.z <= under) if (const double d = std::hypot(a.x - p.z, a.y - p.x); d <= r) take(a, d, t.face, t.sharpCorner[k], t.borderCorner[k]);
             if (!t.edge[k]) continue;
             const Point3 b = t.p[(k + 1) % 3];
             if (std::max(a.z, b.z) <= best.height) continue;
@@ -217,7 +228,11 @@ Relief::Touch Relief::touch(Point p, double over, double under) const {
             const double foot = ((p.z - a.x) * lx + (p.x - a.y) * ly) / l, off = std::abs(across(a, b, p)) / l;
             if (off > r) continue;
             const double half = std::sqrt(std::max(0.0, r * r - off * off)), slope = (b.z - a.z) / l;
-            const double lo = std::max(-half, -foot), hi = std::min(half, l - foot); // from the place on the line that is nearest to the axis
+            double lo = std::max(-half, -foot), hi = std::min(half, l - foot); // from the place on the line that is nearest to the axis
+            if (std::max(a.z, b.z) > under) { // only the part that is left of it
+                if (std::min(a.z, b.z) > under) continue;
+                if (slope > 0) hi = std::min(hi, (under - a.z) / slope - foot); else lo = std::max(lo, (under - a.z) / slope - foot);
+            }
             if (lo > hi) continue;
             if (a.z + slope * (foot + (slope > 0 ? hi : lo)) <= best.height) continue;
             double s = 0;
@@ -231,14 +246,21 @@ Relief::Touch Relief::touch(Point p, double over, double under) const {
                 s = (x + y) / 2;
             }
             const double w = (foot + s) / l;
-            take(lerp(a, b, w), std::min(r, std::hypot(s, off)), t.face, t.sharp[k], t.border[k]);
+            const std::size_t end = w < 1e-9 ? k : (k + 1) % 3; // at an end it is what the corner is
+            const bool inner = w > 1e-9 && w < 1 - 1e-9;
+            take(lerp(a, b, w), std::min(r, std::hypot(s, off)), t.face, inner ? t.sharp[k] : t.sharpCorner[end], inner ? t.border[k] : t.borderCorner[end]);
         }
     }
     return best;
 }
+std::pair<double, double> Relief::span(Point way) const {
+    std::pair out{1e18, -1e18};
+    for (const Face& t : faces_) for (const Point3 q : t.p) { const double v = q.x * way.z + q.y * way.x; out = {std::min(out.first, v), std::max(out.second, v)}; }
+    return out;
+}
 std::vector<double> Relief::heights(const Grid& g) const {
     std::vector<double> out(g.size());
-    shared(g.ny, [&](int j) { for (int i = 0; i < g.nx; ++i) out[g.index(i, j)] = height(g.at(i, j)); });
+    inParallel(g.ny, [&](int j) { for (int i = 0; i < g.nx; ++i) out[g.index(i, j)] = height(g.at(i, j)); });
     return out;
 }
 Region Relief::free(const Grid& g, const std::vector<double>& at, double z) const {
@@ -324,7 +346,7 @@ Region outlineOf(const Grid& g, const std::vector<char>& given, const std::funct
         }
         if (p.size() > 2) rings.push_back(std::move(p));
     }
-    if (in) shared(static_cast<int>(rings.size()), [&](int r) {
+    if (in) inParallel(static_cast<int>(rings.size()), [&](int r) {
         Polyline& p = rings[idx(r)];
         const std::size_t n = p.size();
         const auto unit = [](Point d) { const double l = length(d); return l > 1e-12 ? d * (1 / l) : Point{}; };
@@ -340,7 +362,9 @@ Region outlineOf(const Grid& g, const std::vector<char>& given, const std::funct
             if (std::abs(k) > 0.2 && distance(a, b) > 0.2 * g.step && distance(c, d) > 0.2 * g.step) {
                 const double s = ((c.z - b.z) * v.x - (c.x - b.x) * v.z) / k, t = ((c.z - b.z) * u.x - (c.x - b.x) * u.z) / k;
                 const Point m = b + u * s;
-                if (s > fine && t < -fine && s < 2 * g.step && t > -2 * g.step && in(lerp(m, lerp(b, c, 0.5), std::min(0.5, 2 * fine / g.step)))) { out.push_back(lerp(m, lerp(b, c, 0.5), std::min(0.5, 2 * fine / g.step))); continue; }
+                const Point middle = lerp(b, c, 0.5), corner = lerp(m, middle, std::min(0.5, 2 * fine / g.step));
+                // An arc that bulges inwards has no such place: past it is still inside.
+                if (s > fine && t < -fine && s < 2 * g.step && t > -2 * g.step && in(corner) && !in(m + unit(m - middle) * (3 * fine))) { out.push_back(corner); continue; }
             }
             // Otherwise the line is bent until it lies on the border.
             const std::function<void(Point, Point, int)> bend = [&](Point x, Point y, int depth) {

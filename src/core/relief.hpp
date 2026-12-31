@@ -48,7 +48,7 @@ public:
     // With `faces` only those of the model are there, and nothing else is in the way.
     Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::vector<int>& faces = {});
     [[nodiscard]] double height(Point p) const { return touch(p).height; } // the tip rests on the model here
-    // Only what makes the tool stand higher than `over`, and has a part of it lower than `under`.
+    // Only what makes the tool stand higher than `over`, and as if the model was cut off at the height `under`.
     [[nodiscard]] Touch touch(Point p, double over = kNothing, double under = 1e18) const;
     [[nodiscard]] std::vector<double> heights(const Grid& g) const;
     // Where the tip can be at this height. `at` has the heights at the nodes.
@@ -56,6 +56,7 @@ public:
     // Where it cannot be. For a nose without a size this is the model itself, from the height and up.
     [[nodiscard]] Region above(const Grid& g, const std::vector<double>& at, double height) const;
     [[nodiscard]] const std::optional<Box>& bounds() const { return bounds_; } // of the model, seen along the tool
+    [[nodiscard]] std::pair<double, double> span(Point way) const; // from the first to the last of it in a direction
     [[nodiscard]] double top() const { return top_; }
     [[nodiscard]] double bottom() const { return bottom_; }
     [[nodiscard]] Region shadow() const;             // of the model, seen along the tool
@@ -65,7 +66,7 @@ private:
     struct Face {
         std::array<Point3, 3> p;
         Point3 n;                 // up
-        double top, low;
+        double top;
         int face;
         std::array<bool, 3> edge, sharp, border; // the edges that are tried here: what two faces share is tried once
         std::array<bool, 3> corner, sharpCorner, borderCorner;
@@ -79,6 +80,9 @@ private:
     int nx_{0}, ny_{0};
     std::vector<std::uint32_t> from_, list_;
 };
+
+// The work is shared by the processors. Every item is on its own, so the answer does not depend on how many there are.
+void inParallel(int count, const std::function<void(int)>& f);
 
 // Around everything where `in` says yes, within `fine`. `nodes` has the answers in the grid, and what is narrower than that can be
 // missed. Without `in` the border is halfway between the nodes.
