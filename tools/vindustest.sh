@@ -31,8 +31,10 @@ run() { # number, tests
   # Each has a home of its own, so the settings of one do not reach another.
   mkdir -p "$work/$i"
   cd "$root/build/release"
-  HOME=$work/$i QT_QPA_PLATFORM=xcb NORDCAM_THEME=$theme NORDCAM_SHOTS=$out \
-    xvfb-run -a -s "-screen 0 1440x900x24" "$test" "$@" > "$out/log-$i.txt" 2>&1
+  # Only the test gets that home. The screen closes a little later, and would write its shader cache there while the
+  # folder is being deleted.
+  MESA_SHADER_CACHE_DISABLE=true QT_QPA_PLATFORM=xcb NORDCAM_THEME=$theme NORDCAM_SHOTS=$out \
+    xvfb-run -a -s "-screen 0 1440x900x24" env -u MESA_SHADER_CACHE_DISABLE HOME="$work/$i" "$test" "$@" > "$out/log-$i.txt" 2>&1
 }
 rm -f "$out"/log-*.txt
 pids=()
