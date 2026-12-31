@@ -63,6 +63,8 @@ Sheet<nc::Operation> contourEditor(const nc::Operation& op, const std::vector<nc
                                    const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
 Sheet<nc::Operation> roughEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material,
                                  const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
+Sheet<nc::Operation> surfaceEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material,
+                                   const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
 Sheet<nc::Operation> threadMillEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                       const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
 QString milledThreadName(const nc::Operation& op); // a standard one by its name, such as M10

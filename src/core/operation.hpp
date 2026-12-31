@@ -120,6 +120,7 @@ struct Milling {
     BorderAt border{BorderAt::Inside};
     double steep{45};           // degrees from level
     double slopeFrom{0}, slopeTo{90}; // only the surfaces that lean this much
+    bool ownAim{false};         // the plane and the angle are chosen, otherwise they come from the faces that are picked
     bool onlyLeft{false};       // only where the stock stands more than `leftOver` over the finished surface
     double leftOver{0.1};
     // A thread at every hole, or around every boss, with the measures of a thread from the operation: the diameter is
@@ -220,6 +221,7 @@ struct Operation {
     std::string textBefore, textAfter;
     friend bool operator==(const Operation&, const Operation&) = default;
 };
+inline bool onModel(const Operation& o) { return followsModel(o.process); } // made on a model or its faces, with shapes as the border around them
 
 enum class MoveKind { Rapid, Feed, Arc, Thread };
 struct Move {

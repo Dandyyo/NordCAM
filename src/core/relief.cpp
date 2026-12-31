@@ -119,7 +119,7 @@ Relief::Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::
                 Face& other = faces_[idx(x.first)];
                 const bool sameWay = x.a != a; // both see the outside on the same side
                 const double turn = std::acos(std::clamp(dot(out[idx(x.first)], k) * (sameWay ? 1 : -1), -1.0, 1.0));
-                x.sharp = turn > kEdge;
+                x.sharp = one.sharp[idx(e)] = turn > kEdge;
                 const Point3 far3 = p[idx((e + 2) % 3)] - p[idx(e)];
                 for (std::size_t j = 0; j < 3; ++j) if (used[idx(x.first)][j] == x.a) {
                     if (sameWay && (turn < 1e-6 || dot(out[idx(x.first)], far3) > 1e-9 * length(far3))) other.edge[j] = false; // in a plane, or hollow
@@ -200,13 +200,17 @@ Relief::Touch Relief::touch(Point p, double over, double under) const {
         if (t.top <= best.height) break;
         if (t.top > under) { // where the face is cut off
             std::array<Point, 3> cut;
+            std::array<std::size_t, 3> side{};
             std::size_t n = 0;
-            for (std::size_t k = 0; k < 3; ++k) if (const Point3 a = t.p[k], b = t.p[(k + 1) % 3]; (a.z > under) != (b.z > under)) { const Point3 c1 = lerp(a, b, (under - a.z) / (b.z - a.z)); cut[n++] = {c1.x, c1.y}; }
+            for (std::size_t k = 0; k < 3; ++k) if (const Point3 a = t.p[k], b = t.p[(k + 1) % 3]; (a.z > under) != (b.z > under)) { const Point3 c1 = lerp(a, b, (under - a.z) / (b.z - a.z)); side[n] = k; cut[n++] = {c1.x, c1.y}; }
             if (n < 2) continue; // all of it is higher
             const Point w = cut[1] - cut[0], v = p - cut[0];
             const double l = w.z * w.z + w.x * w.x;
-            const Point at = cut[0] + w * (l < 1e-18 ? 0 : std::clamp((v.z * w.z + v.x * w.x) / l, 0.0, 1.0));
-            if (const double d = distance(p, at); d <= r) take({at.z, at.x, under}, d, t.face, false, false);
+            const double along = l < 1e-18 ? 0 : std::clamp((v.z * w.z + v.x * w.x) / l, 0.0, 1.0);
+            const Point at = cut[0] + w * along;
+            const bool end = along < 1e-9 || along > 1 - 1e-9; // on an edge of the face
+            const std::size_t k = side[along > 0.5 ? 1 : 0];
+            if (const double d = distance(p, at); d <= r) take({at.z, at.x, under}, d, t.face, end && t.sharp[k], end && t.border[k]);
         }
         if (t.n.z > 1e-9) { // on the face itself
             const double lean = std::hypot(t.n.x, t.n.y), d = lean > 1e-9 ? nose_.reach(std::atan2(lean, t.n.z)) : 0;

@@ -1,4 +1,5 @@
 #include "mainwindow.hpp"
+#include "cad/triangles.hpp"
 #include "core/offset.hpp"
 #include "core/post.hpp"
 #include "core/turning.hpp"
@@ -178,7 +179,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     });
     connect(viewer_, &Viewer::selectionChanged, this, [this] {
         const auto s = viewer_->selection();
-        if (!s.empty()) reopened_.clear();
+        if (!s.empty()) { reopened_.clear(); reopenedSurface_.reset(); }
         const auto n = s.shapes.size() + s.geometry.size() + s.dimensions.size();
         QString t = n ? tr("%1 selected").arg(n) : QString();
         if (s.geometry.size() == 1 && s.shapes.empty()) if (const Element* e = doc_.state().sketch.find(s.geometry[0])) {
@@ -1586,6 +1587,8 @@ int MainWindow::suitableTool(Process p) const {
     const auto& tools = doc_.state().tools;
     if (tools_->selection().size() == 1) if (const int i = toolAt(*tools_->selection().begin()); i >= 0 && fits(tools[static_cast<std::size_t>(i)])) return i;
     int best = -1;
+    if (followsModel(p)) for (int i = 0; i < static_cast<int>(tools.size()); ++i) if (const Tool& t = tools[static_cast<std::size_t>(i)]; fits(t) && t.mill.form == MillForm::Ball && (best < 0 || t.tile < tools[static_cast<std::size_t>(best)].tile)) best = i;
+    if (best >= 0) return best;
     for (int i = 0; i < static_cast<int>(tools.size()); ++i) if (fits(tools[static_cast<std::size_t>(i)]) && (best < 0 || tools[static_cast<std::size_t>(i)].tile < tools[static_cast<std::size_t>(best)].tile)) best = i;
     return best;
 }
@@ -1629,6 +1632,7 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
         if (mills(kind)) { o.depth = 10; o.clearance = std::max(o.clearance, 2.0); o.peck = 3; o.depthOfCut = 1; }
         if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
+        if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
         if (kind == Process::MillThread) o.threadFromShape = false;
         if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
         // A tool that cannot do this is replaced by one that can.
@@ -1779,6 +1783,7 @@ void MainWindow::makeToolFor(Process kind, int tile) {
     commitForms();
     Tool t = newTool(kind == Process::Thread ? ToolKind::Thread : kind == Process::Drill || kind == Process::Holes ? ToolKind::Drill : kind == Process::Groove || kind == Process::CutOff ? ToolKind::Groove : mills(kind) ? ToolKind::Mill : ToolKind::Outside, inches());
     if (kind == Process::MillThread) { t.setMillForm(MillForm::ThreadSingle); t.fitHolder(); }
+    if (followsModel(kind)) { t.setMillForm(MillForm::Ball); t.fitHolder(); }
     std::vector<int> used;
     t.number = 1;
     for (const Tool& o : doc_.state().tools) { used.push_back(o.tile); t.number = std::max(t.number, std::min(998, o.number) + 1); }
@@ -2125,12 +2130,73 @@ std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(c
     }
     return out;
 }
+// Milling on the selected models, or on the faces that are picked on them. Geometry and edges are the border around the work.
+std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations(const State& s, const Operation& process) const {
+    Operation base = process;
+    base.link = base.step = base.model = 0;
+    base.features.clear();
+    base.shape.clear();
+    base.shapeArcs.clear();
+    base.line.clear();
+    Milling& m = base.mill;
+    m.faces.clear();
+    m.shapes.clear();
+    m.open.clear();
+    m.faceCount = 0;
+    m.turning = m.onCylinder = false;
+    m.shapeHeight = 0;
+    const auto sel = viewer_->selection();
+    if (sel.empty() && reopenedSurface_) {
+        const Operation& was = *reopenedSurface_;
+        base.model = was.model;
+        base.side = was.side;
+        base.features = was.features;
+        m.faces = was.mill.faces; m.faceCount = was.mill.faceCount; m.shapes = was.mill.shapes;
+        if (!m.ownAim || !m.shapes.empty()) { m.plane = was.mill.plane; m.tilt = was.mill.tilt; m.shapeAngle = was.mill.shapeAngle; m.shapeHeight = was.mill.shapeHeight; }
+        if (const auto e = refreshSurface(s, base); !e.empty()) return std::unexpected(e);
+        return std::vector{base};
+    }
+    std::vector<Uid> models = sel.bodies;
+    if (models.empty()) { // the finished part, or the only model that is seen
+        if (const Work& w = s.work(process.side == Side::Sub); w.partFrom == Source::Model && s.body(w.partId)) models = {w.partId};
+        else { for (const Body& b : s.bodies) if (b.visible) models.push_back(b.uid); if (models.size() > 1) models.clear(); }
+    }
+    if (models.empty()) return std::unexpected("Select a model, or the faces on it that are to be milled.");
+    std::vector<TopoDS_Shape> faces, edges;
+    for (const TopoDS_Shape& p : sel.shapes) if (p.ShapeType() == TopAbs_FACE) faces.push_back(p); else if (p.ShapeType() == TopAbs_EDGE) edges.push_back(p);
+    for (const Cut& c : cuts()) base.features.insert(base.features.end(), c.features.begin(), c.features.end());
+    if (!base.features.empty() && !edges.empty()) return std::unexpected("Select either geometry or edges as the border around the work, not both.");
+    std::vector<Operation> out;
+    for (const Uid uid : models) {
+        const Body* b = s.body(uid);
+        if (!b) continue;
+        Operation o = base;
+        o.model = uid;
+        if (b->second) o.side = Side::Sub;
+        o.mill.faces = cad::faceNumbers(b->shape, faces);
+        if (!faces.empty() && o.mill.faces.empty()) continue; // they are on another model
+        const auto mesh = milledModel(s, *b, o.side);
+        if (!mesh) return std::unexpected("The model could not be made into triangles.");
+        o.mill.faceCount = mesh->faceCount;
+        if (!edges.empty()) {
+            const auto border = millOutlines(s, edges, o.side);
+            if (!border) return std::unexpected(border.error());
+            for (const MillOutline& k : *border) if (!isClosed(k.line, 1e-3)) return std::unexpected("The shape around the work has to be closed.");
+            setArea(o, *border);
+        } else if (const auto e = refreshSurface(s, o); !e.empty()) return std::unexpected(e);
+        if (o.mill.onCylinder) return std::unexpected("The shape around the work has to be flat.");
+        if (o.mill.shapes.empty() && !o.mill.ownAim) { const Aim a = aimAt(*mesh, o.mill.faces, machine_); o.mill.plane = a.plane; o.mill.shapeAngle = a.angle; }
+        out.push_back(std::move(o));
+    }
+    if (out.empty()) return std::unexpected("Select a model, or the faces on it that are to be milled.");
+    return out;
+}
 bool MainWindow::doIt(bool redo) {
     commitForms();
     updateMarkers();
     State n = doc_.state();
     const auto works = [&](auto what) { return std::ranges::any_of(n.processes, [&](const ProcessTile& p) { return p.hasProcess && what(p.op.process); }); };
-    const auto shapes = works([](Process p) { return cutsShape(p) || p == Process::Thread; }) || !works([](Process p) { return followsShape(p) || clearsArea(p); }) ? cuts() : std::vector<Cut>{};
+    const auto shapes = works([](Process p) { return cutsShape(p) || p == Process::Thread; }) || !works([](Process p) { return followsShape(p) || clearsArea(p) || followsModel(p); }) ? cuts() : std::vector<Cut>{};
     const auto sel = viewer_->selection();
     if (!sel.geometry.empty() && shapes.empty() && std::ranges::any_of(n.processes, [](const ProcessTile& p) { return p.hasProcess && cutsShape(p.op.process); })) { error(tr("Select a connected shape. Connect its features first.")); return false; }
     const Wait wait;
@@ -2174,8 +2240,8 @@ bool MainWindow::doIt(bool redo) {
             if (c->empty()) { error(tr("Select the shape to mill along: connected geometry, or faces and edges on a model.")); return false; }
             mine = std::move(*c);
         }
-        if (clearsArea(p.op.process)) {
-            const auto areas = roughOperations(n, p.op);
+        if (clearsArea(p.op.process) || onModel(p.op)) {
+            const auto areas = onModel(p.op) ? surfaceOperations(n, p.op) : roughOperations(n, p.op);
             if (!areas) { error(areas.error()); return false; }
             for (Operation o : *areas) { o.link = link; o.step = step; made.push_back(std::move(o)); }
             continue;
@@ -2302,9 +2368,12 @@ void MainWindow::openOperation(int tile) {
     const Wait wait;
     for (auto& m : marked_) m.reset();
     reopened_.clear();
+    reopenedSurface_.reset();
+    std::optional<Operation> surface;
     for (const Operation& o : s.operations) {
         if (o.tile != tile && (clicked.link == 0 || o.link != clicked.link)) continue;
         tiles.insert(o.tile);
+        if (onModel(o) && (!surface || o.tile == tile)) surface = o;
         Cut cut{o.features, o.features.empty() ? o.model : 0, {}, {}};
         if (followsShape(o.process)) {
             if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, {}, o.mill.tilt, o.mill.onCylinder}; if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
@@ -2314,14 +2383,14 @@ void MainWindow::openOperation(int tile) {
                 if (!marked_[4] || o.tile == tile) marked_[4] = Marked{cut, o.side, closed ? startingAt(line->line, o.markerA) : line->line, markersOf(o), s.shapeAtSecond(cut.features, cut.model), millPlane(s, o.side, *line), line->plane == MillPlane::Around};
             }
         }
-        if (clearsArea(o.process) && o.features.empty()) {
+        if (clearsArea(o.process) && !onModel(o) && o.features.empty()) {
             for (std::size_t j = 0; j < o.mill.shapes.size(); ++j) {
                 Cut one;
                 one.outline = MillOutline{o.mill.shapes[j], o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, j ? Profile{} : o.mill.open, o.mill.tilt, o.mill.onCylinder};
                 if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(one); })) reopened_.push_back(std::move(one));
             }
-        } else if (clearsArea(o.process) && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
-        const bool shaped = !followsShape(o.process) && !clearsArea(o.process) && (!cut.features.empty() || cut.model);
+        } else if (clearsArea(o.process) && !onModel(o) && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
+        const bool shaped = !followsShape(o.process) && !clearsArea(o.process) && !onModel(o) && (!cut.features.empty() || cut.model);
         if (shaped && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
         if (const auto known = steps.find(o.step); o.step > 0 && known != steps.end()) { if (o.tile == tile) open = known->second; continue; }
         ProcessTile p{static_cast<int>(list.size()) + 1, true, usesTool(o.process), o};
@@ -2343,9 +2412,11 @@ void MainWindow::openOperation(int tile) {
         p.op.off = false; // Redo asks the operation itself
         list.push_back(std::move(p));
     }
-    const Uid model = shapes.size() == 1 ? shapes[0].model : 0;
+    // A whole model can be selected again. Its faces and a border come back as they were, until something else is selected.
+    const bool whole = surface && surface->mill.faces.empty() && surface->mill.shapes.empty();
+    const Uid model = whole ? surface->model : shapes.size() == 1 ? shapes[0].model : 0;
     std::vector<int> features;
-    for (const Cut& c : shapes) features.insert(features.end(), c.features.begin(), c.features.end());
+    if (!surface) for (const Cut& c : shapes) features.insert(features.end(), c.features.begin(), c.features.end());
     loading_ = true;
     doc_.edit(tr("Open operation"), [&](State& n) {
         n.processes = std::move(list);
@@ -2354,6 +2425,7 @@ void MainWindow::openOperation(int tile) {
     if (doc_.state().body(model)) viewer_->selectBodies({model}); else if (features.empty()) viewer_->clearSelection(); else viewer_->select(features);
     loading_ = false;
     processes_->select({open});
+    if (surface && !whole) reopenedSurface_ = std::move(surface);
     updateMarkers();
     openProcess(open);
     operations_->select(tiles);

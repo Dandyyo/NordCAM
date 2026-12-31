@@ -1,6 +1,7 @@
 // The dialog for holes that are made with the milling spindle: the work, the places, the C axis and the cutting data.
 #include "cad/holes.hpp"
 #include "core/milling.hpp"
+#include "core/relief.hpp"
 #include "dialogs.hpp"
 #include "icons.hpp"
 #include "mill_form.hpp"
@@ -68,6 +69,13 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         o.mill.sideStep = std::max(0.01, two(0.1 * t.largest()));
         o.mill.rampAngle = std::clamp(k.ramp, 0.1, 10.0);
         o.thinChips = true;
+        suggestMillOperation(o, t, machine, material);
+        return;
+    }
+    if (followsModel(o.process)) { // ridges of a hundredth where there is a radius
+        const double corner = Nose::of(t).corner, step = std::clamp(corner > 0 ? cuspStep(t, 0.01, true) : 0.05 * t.largest(), 0.02, 0.5 * t.largest());
+        o.mill.sideStep = o.depthOfCut = std::max(0.01, std::floor(step * 100 + 1e-6) / 100);
+        o.entry.radius = o.exit.radius = std::max(0.2, std::round(t.largest()) / 10);
         suggestMillOperation(o, t, machine, material);
         return;
     }

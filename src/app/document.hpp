@@ -235,6 +235,7 @@ void findOpenSides(const State& s, const TopoDS_Shape& body, nc::Side side, Mill
 bool samePlane(const MillOutline& a, const MillOutline& b);
 void setArea(nc::Operation& op, const std::vector<MillOutline>& from); // out of a model
 std::string refreshArea(const State& s, nc::Operation& op);
+std::string refreshSurface(const State& s, nc::Operation& op); // the border around milling on a model
 // Grooves in the front face, where the markers are at the two walls.
 bool faceGroove(const std::vector<nc::Tool>& tools, const nc::Operation& op);
 nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach, bool groove = false);

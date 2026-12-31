@@ -251,7 +251,7 @@ void State::refresh() {
         if (work(k).stockFrom == Source::Workgroup && groupOutline(*this, work(k).stockId)) refreshStock(k);
     }
     placeSecond();
-    for (Operation& o : operations) if (followsShape(o.process)) refreshMill(*this, o); else if (clearsArea(o.process)) refreshArea(*this, o); else if (!o.features.empty() || o.model) refreshShape(*this, o);
+    for (Operation& o : operations) if (onModel(o)) refreshSurface(*this, o); else if (followsShape(o.process)) refreshMill(*this, o); else if (clearsArea(o.process)) refreshArea(*this, o); else if (!o.features.empty() || o.model) refreshShape(*this, o);
     std::erase_if(dimensions, [this](const Dimension& d) { return !group(d.group) || std::ranges::any_of(d.on, [this](int id) { return id && !sketch.find(id); }); });
 }
 
@@ -576,23 +576,38 @@ void setArea(Operation& op, const std::vector<MillOutline>& from) {
     m.open.clear();
     for (const MillOutline& o : from) { m.plane = o.plane; m.tilt = o.tilt; m.shapeAngle = o.angle; m.shapeHeight = o.height; m.onCylinder = o.rolled; m.shapes.push_back(o.line); m.open.insert(m.open.end(), o.open.begin(), o.open.end()); }
 }
+namespace {
+// The closed shapes in the geometry of an operation.
+cad::Result<std::vector<MillOutline>> drawnShapes(const State& s, const Operation& op, const char* open) {
+    std::vector<MillOutline> all;
+    std::vector<int> left = op.features;
+    while (!left.empty()) {
+        const int first = left.front();
+        const std::vector<int> one = s.sketch.connected(first).features;
+        auto o = millOutline(s, {first}, op.side);
+        if (!o) return std::unexpected(o.error());
+        if (!isClosed(o->line, 1e-3)) return std::unexpected(open);
+        if (!all.empty() && !samePlane(all[0], *o)) return std::unexpected("The shapes have to lie in the same plane.");
+        all.push_back(std::move(*o));
+        std::erase_if(left, [&](int f) { return f == first || std::ranges::find(one, f) != one.end(); });
+    }
+    return all;
+}
+} // namespace
+std::string refreshSurface(const State& s, Operation& op) {
+    if (op.features.empty()) return {};
+    const auto all = drawnShapes(s, op, "The shape around the work has to be closed.");
+    if (!all) return all.error();
+    setArea(op, *all);
+    return {};
+}
 std::string refreshArea(const State& s, Operation& op) {
     Milling& m = op.mill;
     if (!op.features.empty()) {
-        std::vector<MillOutline> all;
-        std::vector<int> left = op.features;
-        while (!left.empty()) {
-            const int first = left.front();
-            const std::vector<int> one = s.sketch.connected(first).features;
-            auto o = millOutline(s, {first}, op.side);
-            if (!o) return o.error();
-            if (!isClosed(o->line, 1e-3)) return "The shape has to be closed to clear an area.";
-            if (!all.empty() && !samePlane(all[0], *o)) return "The shapes have to lie in the same plane.";
-            if (m.area == RoughArea::Face) o->open = o->line; // nothing stands around a flat that is drawn
-            all.push_back(std::move(*o));
-            std::erase_if(left, [&](int f) { return f == first || std::ranges::find(one, f) != one.end(); });
-        }
-        setArea(op, all);
+        auto all = drawnShapes(s, op, "The shape has to be closed to clear an area.");
+        if (!all) return all.error();
+        if (m.area == RoughArea::Face) for (MillOutline& o : *all) o.open = o.line; // nothing stands around a flat that is drawn
+        setArea(op, *all);
     } else if (m.shapes.empty() && m.area != RoughArea::Face) return {}; // it is chosen by Do It
     double at = m.shapeHeight;
     if (m.plane == MillPlane::Around && at < 1e-6) if (const auto b = bounds(s.stockSeen(op.side))) at = b->xMax;
@@ -877,6 +892,10 @@ template <class V> void fields(V&& f, Operation& o) {
             f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("startAbove", m.above); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
             f("sideCuts", m.sideCuts); f("sideStep", m.sideStep); f("nullCuts", m.nullCuts); f("overlap", m.overlap); f("roundCorners", m.roundCorners); f("compensation", m.compensation);
             f("ramp", m.ramp); f("rampAngle", m.rampAngle); f("innerFeed", m.innerFeed); f("millChamfer", m.chamfer); f("chamferBelow", m.chamferBelow);
+        }
+        if (followsModel(o.process)) {
+            f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("ownAim", m.ownAim); f.range("surface", m.surface, 3); f.range("way", m.way, 4); f("rowAngle", m.rowAngle);
+            f("sideStep", m.sideStep); f("overlap", m.overlap); f("steep", m.steep); f("slopeFrom", m.slopeFrom); f("slopeTo", m.slopeTo); f("onlyLeft", m.onlyLeft); f("leftOver", m.leftOver); f.range("border", m.border, 3); f("linkFeed", m.linkFeed);
         }
         if (o.process == Process::MillThread) {
             f("threadOutside", m.threadOutside); f("threadLeft", m.threadLeft); f("threadUp", m.threadUp); f("evenChip", m.evenChip);

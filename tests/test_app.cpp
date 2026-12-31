@@ -21,6 +21,8 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <TopExp_Explorer.hxx>
 #include <QMenuBar>
 #include <QScrollBar>
@@ -2067,6 +2069,109 @@ private slots:
         QCOMPARE(doc.save(file), QString());
         QCOMPARE(doc.load(file), QString());
         QCOMPARE(doc.state().operations, operations);
+    }
+    void surfaceMilling() {
+        // A bar with a domed front, and a hollow along the side at C90.
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 60; s.setup.partLength = 50; s.setup.faceAllowance = 0.2;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 12; end.name = "D12 END"; end.fitMill(); end.fitHolder();
+            Tool ball = end; ball.number = ball.tile = 42; ball.setMillForm(MillForm::Ball); ball.diameter = 10; ball.name = "D10 BALL"; ball.fitMill(); ball.fitHolder();
+            s.tools.push_back(end); s.tools.push_back(ball);
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 30, 50).Shape();
+            const TopoDS_Shape domed = BRepAlgoAPI_Common(bar, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -200), 200).Shape()).Shape();
+            s.addBody("Domed bar", BRepAlgoAPI_Cut(domed, BRepPrimAPI_MakeCylinder(gp_Ax2({0, 46, -80}, gp_Dir(0, 0, 1)), 18, 100).Shape()).Shape());
+        });
+        const Uid body = doc.state().bodies.back().uid;
+        auto* v = w->viewer();
+        v->setView(gp_Dir(0.3, 1, 0.8), gp_Dir(1, 0, 0));
+        v->fitAll();
+        w->placeProcess(Process::Mill3D, 1); // a ball nose is the first choice
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        QCOMPARE(doc.state().processes[0].op.toolId, static_cast<int>(doc.state().tools.size()) - 1);
+        // The stepover and the height of the ridges follow each other.
+        QCOMPARE(box("sideStep")->value(), 0.63);
+        QVERIFY(std::abs(box("ridge")->value() - 0.01) < 2e-4);
+        box("ridge")->setValue(0.05);
+        QVERIFY(std::abs(box("sideStep")->value() - 1.41) < 0.01 && std::abs(box("depthOfCut")->value() - 1.41) < 0.01);
+        box("sideStep")->setValue(1.5);
+        QVERIFY(std::abs(box("ridge")->value() - 0.0566) < 2e-4);
+        shot("fres3d_flater");
+        list("surfaceWork")->setCurrentIndex(1);
+        QVERIFY(box("depthOfCut")->isHidden() && box("steep")->isHidden() && !box("sideStep")->isHidden());
+        list("surfaceWork")->setCurrentIndex(0);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        QVERIFY(box("top")->isHidden() && box("aimAngle")->isHidden());
+        shot("fres3d_grenser");
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(0);
+        w->processPalette()->close();
+        const auto fine = [&] { w->waitForPaths(); const OperationResult& r = w->results().back(); return QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])); };
+
+        // The hollow is only seen from the side, so the tool comes from there.
+        const auto pick = [&](const gp_Pnt& p) { v->setPickMode(PickMode::Faces); QTest::qWait(200); QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(p)); };
+        pick(gp_Pnt(0, 28, -25));
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+        const Operation hollow = doc.state().operations.back();
+        QCOMPARE(hollow.model, body);
+        QCOMPARE(hollow.mill.faces.size(), 1u);
+        QCOMPARE(hollow.mill.plane, MillPlane::Around);
+        QVERIFY(std::abs(hollow.mill.shapeAngle - 90) < 1e-6);
+        const auto gone = [&](std::size_t k) { const OperationResult& r = w->results()[k]; return r.solidBefore->volume() - r.solidAfter->volume(); };
+        // What the circle of 18 takes out of the one of 30: 17.745 mm² along 50 mm, and a little into the bar behind it.
+        QVERIFY2(gone(0) > 17.745 * 50 && gone(0) < 17.745 * 54, qPrintable(QString::number(gone(0))));
+        v->clearSelection();
+        shot("fres3d_side");
+        w->setPlayback(w->playbackLength() * 6 / 10);
+        shot("fres3d_underveis");
+        w->simPalette()->close();
+
+        // It comes back with its face, and a Redo without a new selection gives the same.
+        w->openOperation(1);
+        QVERIFY(form->findChild<QLabel*>("millSays")->text().contains("1"));
+        QCOMPARE(list("plane")->currentIndex(), 0);
+        QVERIFY(w->doIt(true));
+        QCOMPARE(fine(), QString());
+        Operation again = doc.state().operations[0];
+        again.link = hollow.link;
+        QVERIFY(doc.state().operations.size() == 1 && again == hollow);
+
+        w->processPalette()->close();
+        // The dome from the front, kept inside a shape that is drawn there.
+        doc.edit("border", [](State& s) {
+            s.activePlane = 1;
+            Profile p;
+            const std::array<Point, 5> c{{{-20, -20}, {20, -20}, {20, 10}, {-20, 10}, {-20, -20}}};
+            for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+            s.pen().shape(p);
+        });
+        v->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+        const Operation dome = doc.state().operations.back();
+        QCOMPARE(dome.model, body); // the only one there is
+        QVERIFY(dome.mill.faces.empty() && dome.mill.shapes.size() == 1);
+        QCOMPARE(dome.mill.plane, MillPlane::Front);
+        for (const MillMove& m : w->results()[1].path.stations[0].moves) QVERIFY(std::abs(m.to.x) < 15.01 && m.to.y > -15.01 && m.to.y < 5.01);
+        v->clearSelection();
+        shot("fres3d_ramme");
+        w->setPlayback(w->playbackLength());
+        shot("fres3d_ferdig");
+        w->simPalette()->close();
+
+        const auto operations = doc.state().operations;
+        const QString file = dir.filePath("surface.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+        w->waitForPaths();
+        QVERIFY(w->results()[0].error.empty() && w->results()[1].error.empty());
+        // Without the model there is nothing to follow.
+        doc.edit("remove", [&](State& s) { s.removeBody(body); });
+        w->waitForPaths();
+        QVERIFY(QString::fromStdString(w->results()[0].error).startsWith("The model of this operation is gone"));
     }
     void tiltedMilling() {
         // A bar with a flat across the corner of the front, 40 degrees over, and a hole straight into the flat.

@@ -199,6 +199,15 @@ QIcon processIcon(Process process) {
             p.setPen(QPen(kDark, 3)); p.setBrush(kInsert); p.drawEllipse(QPointF(68, 48), 10, 10);
             return;
         }
+        if (process == Process::Mill3D) { // a ball nose on its way over a hill
+            QPainterPath hill; hill.moveTo(2, 90); hill.lineTo(2, 74); hill.cubicTo(24, 74, 26, 44, 48, 44); hill.cubicTo(70, 44, 72, 74, 94, 74); hill.lineTo(94, 90); hill.closeSubpath();
+            p.drawPath(hill);
+            p.setPen(QPen(cutColour(), 4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
+            for (int k = 1; k < 3; ++k) { QPainterPath go; const double y = 11.0 * k; go.moveTo(6 + 7 * k, 76 + 0.4 * y); go.cubicTo(30, 74 + 0.3 * y, 32, 48 + y, 48, 48 + y); go.cubicTo(64, 48 + y, 66, 74 + 0.3 * y, 90 - 7 * k, 76 + 0.4 * y); p.drawPath(go); }
+            p.setPen(QPen(kDark, 3)); p.setBrush(kInsert);
+            QPainterPath ball; ball.moveTo(35, 4); ball.lineTo(35, 29); ball.arcTo(QRectF(35, 16, 26, 26), 180, 180); ball.lineTo(61, 4); ball.closeSubpath(); p.drawPath(ball);
+            return;
+        }
         if (process == Process::MillThread) { // a cut through the hole, with the cutter in it
             p.drawRect(4, 14, 88, 74);
             QPolygonF hole{{26, 13}};
