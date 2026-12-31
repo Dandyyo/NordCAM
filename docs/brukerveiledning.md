@@ -34,7 +34,7 @@ Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen
 
 ### Mens operasjonene regnes
 
-Alle operasjonene regnes på nytt når noe er endret. Dreiing er ferdig med en gang, mens fresing kan ta noen sekunder. Er det mer enn omtrent et halvt sekund igjen, viser et lite vindu operasjonen, hva som gjøres med den, og hvor langt alt sammen er kommet i prosent. Prosenten står også nederst i listen over operasjonene.
+Alle operasjonene regnes på nytt når noe er endret. Dreiing er ferdig med en gang, mens fresing kan ta noen sekunder, og fresing direkte på en modell lenger. Er det mer enn omtrent et halvt sekund igjen, viser et lite vindu operasjonen, hva som gjøres med den, og hvor langt alt sammen er kommet i prosent. Prosenten står også nederst i listen over operasjonene.
 
 - Du kan jobbe videre imens. Endrer eller angrer du noe, stopper utregningen og starter på nytt med endringen.
 - Programmet husker hvor lang tid hver operasjon tok, så lenge det er åpent. Første gang er det anslått, så linjen kan gå litt ujevnt.

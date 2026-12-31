@@ -57,7 +57,7 @@ New operations go last. Click the line between two operations to put new ones th
 
 ### While it is calculated
 
-All operations are calculated again when something is changed. Turning is done at once, and milling can take some seconds. When there is more than about half a second left, a small window shows the operation, what is done with it, and how far the whole has come in percent. The percentage also stands below the operations.
+All operations are calculated again when something is changed. Turning is done at once, and milling can take some seconds, or longer directly on a model. When there is more than about half a second left, a small window shows the operation, what is done with it, and how far the whole has come in percent. The percentage also stands below the operations.
 
 ![The window that shows how far the calculation has come](images/progress.png)
 

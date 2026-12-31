@@ -2394,7 +2394,7 @@ private slots:
         connect(&look, &QTimer::timeout, this, [&] {
             if (!p->isVisible()) return;
             opened = true;
-            if (bar->value() < before && w->results().size() < 2) ++back; // the first time; later on it starts over
+            if (bar->value() < before) ++back;
             if (bar->value() != before) ++seen;
             before = bar->value();
         });
@@ -2429,6 +2429,7 @@ private slots:
         QCOMPARE(doc.state().operations.size(), 2u);
         QTRY_VERIFY_WITH_TIMEOUT(p->isVisible(), 20000);
         QTRY_VERIFY_WITH_TIMEOUT(says("D10 BALL") && says(MainWindow::tr("Operation %1 of %2").arg(1).arg(2)), 20000);
+        seen = before = back = 0; // the second Do It has begun it again
         const QRect all(w->viewer()->mapToGlobal(QPoint()), w->viewer()->size());
         QVERIFY(all.contains(p->geometry()) && std::abs(p->geometry().center().x() - all.center().x()) < 3);
         QTRY_VERIFY_WITH_TIMEOUT(bar->value() > 20, 60000);

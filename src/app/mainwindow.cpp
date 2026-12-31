@@ -2816,6 +2816,7 @@ Underway MainWindow::underway() const {
 // The window is alive meanwhile, but takes no clicks: they are for what comes after.
 void MainWindow::beside(const QString& title, const QString& what, const std::function<void()>& work) {
     if (reading_.progress) return work();
+    const Wait wait;
     const auto progress = std::make_shared<Progress>();
     reading_ = {progress, title, what, {}};
     QFutureWatcher<void> watcher;
@@ -2835,7 +2836,7 @@ void MainWindow::readModels(const std::vector<Uid>& turning, const std::vector<s
     QString name;
     const auto add = [&](const Body* b, bool known, std::function<void()> read) { if (b && !known) { todo.push_back(std::move(read)); name = b->name; } };
     for (const Uid id : turning) { const Body* b = s.body(id); add(b, b && turnedModelReady(b->shape), [shape = b ? b->shape : TopoDS_Shape()] { turnedModel(shape); }); }
-    for (const auto& [id, side] : milling) { const Body* b = s.body(id); add(b, b && milledModelReady(s, *b, side), [s, id, side] { milledModel(s, *s.body(id), side); }); }
+    for (const auto& m : milling) { const Body* b = s.body(m.first); add(b, b && milledModelReady(s, *b, m.second), [s, m] { milledModel(s, *s.body(m.first), m.second); }); }
     if (todo.empty()) return;
     beside(tr("Reading the model"), name, [&todo] {
         for (std::size_t i = 0; i < todo.size(); ++i) {
