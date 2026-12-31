@@ -48,7 +48,7 @@ using PickLimits = std::function<std::optional<nc::Box>(nc::Side)>;
 // Works out where the second spindle starts to press, for a transfer from the given spindle.
 using TransferAt = std::function<nc::cad::Result<double>(nc::Side)>;
 // Holes that can be made in one operation, found in the workspace.
-struct HoleGroup { nc::MillPlane plane{nc::MillPlane::Front}; std::vector<nc::Hole> holes; double diameter{0}, top{0}, depth{0}; };
+struct HoleGroup { nc::MillPlane plane{nc::MillPlane::Front}; std::vector<nc::Hole> holes; double diameter{0}, top{0}, depth{0}, tilt{45}; };
 std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, nc::Side side);
 // What the dialog for milling has to know about the workspace.
 struct MillAt {

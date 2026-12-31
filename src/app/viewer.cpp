@@ -564,7 +564,7 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
         Handle(Primitives) o = new Primitives;
         Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0}, heavy{{}, rgb(255, 190, 60), Aspect_TOL_SOLID, 2.0};
         for (const MillStation& station : results[i].path.stations) {
-            const Frame f = millFrame(s.operations[i].mill.plane, station.angle);
+            const Frame f = millFrame(s.operations[i].mill, station.angle);
             const auto there = [&](Point3 q) { const Point3 p = f.at(q); return sub ? gp_Pnt(p.x, -p.y, s.secondZ - p.z) : gp_Pnt(p.x, p.y, p.z); };
             Point3 from = station.moves.front().to;
             for (const MillMove& m : station.moves) {

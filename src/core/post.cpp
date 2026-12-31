@@ -1,4 +1,5 @@
 #include "core/post.hpp"
+#include "core/milling.hpp"
 #include <format>
 #include <algorithm>
 #include <clocale>
@@ -122,6 +123,9 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     const double side = sub && around ? -1.0 : 1.0; // the second spindle holds the part the other way round
     lua_newtable(L);
     set(L, "around", around);
+    set(L, "tilted", m.plane == MillPlane::Tilted);
+    set(L, "front", m.plane == MillPlane::Front);
+    set(L, "tilt", toolTilt(m));
     set(L, "work", std::string(name(m.work)));
     set(L, "safe", path.safe * u);
     set(L, "retract", path.retract * u);
@@ -269,7 +273,7 @@ int buildJob(lua_State* L) {
             }
             set(L, "rpm", static_cast<int>(rpm + 1e-9));
             if (mills(op.process)) {
-                set(L, "b", op.mill.plane == MillPlane::Around ? 90.0 : sub ? 180.0 : 0.0);
+                set(L, "b", sub ? 180.0 - toolTilt(op.mill) : toolTilt(op.mill));
                 set(L, "rpm", static_cast<int>(std::lround(op.rpm)));
                 buildMilling(L, op, t, r.path, u, job->cutterCentre);
             }

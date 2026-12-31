@@ -5,6 +5,37 @@
 namespace nc {
 using namespace clearing;
 
+namespace {
+Polyline hullOf(std::vector<Point> p) { // against the clock
+    std::ranges::sort(p, {}, [](Point q) { return std::pair{q.z, q.x}; });
+    Polyline out;
+    for (int turn = 0; turn < 2; ++turn, std::ranges::reverse(p)) {
+        const std::size_t first = out.size();
+        for (const Point q : p) {
+            while (out.size() >= first + 2) { const Point a = out[out.size() - 1] - out[out.size() - 2], b = q - out.back(); if (a.z * b.x - a.x * b.z > 0) break; out.pop_back(); }
+            out.push_back(q);
+        }
+        out.pop_back();
+    }
+    return out;
+}
+// What stands above a height in a tilted plane, seen along the tool. The workpiece is a prism along the spindle.
+Polyline above(const Polyline& across, const Reach& s, double tilt, double height) {
+    const double u = std::cos(radians(tilt)), v = std::sin(radians(tilt));
+    std::vector<Point3> low, all;
+    for (const Point q : across) for (const double z : {s.front, s.back}) low.push_back({u * q.z - v * z, q.x, v * q.z + u * z});
+    const std::size_t n = low.size();
+    const auto edge = [&](Point3 a, Point3 b) { if ((a.z - height) * (b.z - height) < 0) all.push_back(lerp(a, b, (height - a.z) / (b.z - a.z))); };
+    for (std::size_t i = 0; i < n; ++i) {
+        if (low[i].z >= height) all.push_back(low[i]);
+        edge(low[i], low[(i + 2) % n]);
+        if (i % 2 == 0) edge(low[i], low[i + 1]);
+    }
+    std::vector<Point> flat;
+    for (const Point3 q : all) flat.push_back({q.x, q.y});
+    return flat.size() < 3 ? Polyline{} : hullOf(std::move(flat));
+}
+} // namespace
 Region stockOutline(const Reach& s, const Milling& m, double height, bool turns) {
     Polyline seen;
     if (s.block) seen = {{s.block->x0, s.block->y0}, {s.block->x1, s.block->y0}, {s.block->x1, s.block->y1}, {s.block->x0, s.block->y1}};
@@ -16,6 +47,7 @@ Region stockOutline(const Reach& s, const Milling& m, double height, bool turns)
         const Point o = turns ? Point{} : Point{m.centreX, m.centreY};
         Polyline p;
         for (const Point q : seen) p.push_back(Point{c * (q.z - o.z) + d * (q.x - o.x), -d * (q.z - o.z) + c * (q.x - o.x)} + o);
+        if (m.plane == MillPlane::Tilted) { if (Polyline q = above(p, s, m.tilt, height); q.size() > 2) out = unite(out, {std::move(q)}); continue; }
         if (m.plane == MillPlane::Front) { out = unite(out, {p}); continue; }
         if (const auto b = bounds(intersect({p}, rectangle({std::max(height, 0.0), 1e5, -1e5, 1e5})))) side = std::max({side, -b->xMin, b->xMax});
     }
@@ -38,7 +70,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     if (m.count < 1) return std::unexpected("The number of places must be at least 1.");
     if (op.rpm <= 0) return std::unexpected("The spindle speed must be positive.");
     if (m.feed <= 0 || m.plungeFeed <= 0) return std::unexpected("The feed must be positive.");
-    if (m.plane == MillPlane::Around && !machine.turns()) return std::unexpected("This machine has no C axis, so it cannot mill around the part.");
+    if (const std::string p = millPlaneProblem(m, machine); !p.empty()) return std::unexpected(p);
     if (op.depth - m.floorStock <= 0) return std::unexpected("The depth must be positive.");
     if (m.depths.empty() && op.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
     if (op.finishStock < 0 || m.floorStock < 0) return std::unexpected("The stock that is left cannot be negative.");
@@ -64,9 +96,8 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     for (const Segment& s : m.open) open.push_back(toPolyline({s}, kFine));
 
     Toolpath path;
-    const bool around = m.plane == MillPlane::Around;
     path.retract = m.top + op.clearance;
-    path.safe = std::max(around ? stock.radius : stock.front, m.top) + op.clearance;
+    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
     path.bottom = m.top - levels.back();
     const double round = tool.mill.form == Ball || tool.mill.form == Lollipop ? r : std::min(r, tool.mill.corner), flat = std::max(r - round, 0.4 * r);
     if (m.sideStep > 2 * (r - round) && round < r) path.warnings.emplace_back("The stepover is wider than the flat bottom of the tool, and leaves ridges.");

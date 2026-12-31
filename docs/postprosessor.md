@@ -60,6 +60,7 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 | `compensation` | Radiuskorreksjon i fresing: `left`, `right` og `off`. Er maler, så Fanuc kan ha `G41D{tool}`. Uten den brukes G41, G42 og G40. |
 | `cycles` | Koden for hver borsyklus, se [Fresing](#fresing) |
 | `tap_feed` | Hva F betyr ved gjengetapping: `"pitch"` for stigningen, `"minute"` for mm/min |
+| `tilts` | `true` når `mill_start` kan vippe hodet mellom fronten og siden. Uten den stopper NordCAM ved skrå plan. |
 | `sub_lines` | Så mange like linjer må det være ved hver vinkel før de blir et underprogram |
 | `sub_first` | Nummeret til det første underprogrammet |
 | `optional_stop` | Kode for valgfri stopp etter en operasjon. Uten den brukes `M1`. |
@@ -97,7 +98,7 @@ Hver spindel i `spindles` har:
 | `thread_cycle` | Én gang for hver inngang når gjengesyklusen er valgt. Uten blokken skrives gjengen med G32. |
 | `tool_end` | Etter siste operasjon med verktøyet |
 | `transfer` | For en overføring mellom spindlene (Utility) |
-| `mill_start` | Som `tool_change`, for en freseoperasjon. Også når samme verktøy går fra front til omkrets. |
+| `mill_start` | Som `tool_change`, for en freseoperasjon. Også når samme verktøy går fra front til omkrets eller får en annen vipping. |
 | `mill_same_tool` | Når en freseoperasjon fortsetter med samme verktøy og i samme plan |
 | `mill_position` | Før hver av de neste vinklene i en operasjon |
 | `hole_cycle` | Det første hullet ved en vinkel. Uten blokken skrives boringen med G0 og G1. |
@@ -256,9 +257,12 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `c` | Vinkelen til rotasjonsaksen, fra 0 til 360. For andre spindel er den regnet om til U. |
 | `turned` | Vinkelen er en annen enn den forrige |
 | `raise` | Verktøyet må opp før det flyttes, for denne operasjonen har en høyere sikker høyde |
-| `second_front` | Operasjonen er i fronten på andre spindel, og trenger to G68 |
+| `second_front` | Operasjonen er i fronten eller skrått på andre spindel, og trenger to G68 |
 | `sub_number` | Nummeret på underprogrammet, i `sub_call` og `subprogram` |
-| `mill.around` | Fra siden (B90), ellers i fronten |
+| `mill.around` | Fra siden (B90) |
+| `mill.front` | I fronten |
+| `mill.tilted` | Med hodet vippet mellom fronten og siden. Posten må ha `tilts = true`, ellers stopper NordCAM. |
+| `mill.tilt` | Vippingen fra fronten, fra 0 til 90. `b` er vinkelen til maskinen. |
 | `mill.work` | `drill`, `chip`, `peck`, `tap`, `ream` eller `spiral` |
 | `mill.safe` | Høyden over alt, der aksen kan dreies |
 | `mill.retract` | Høyden der matingen starter |
@@ -585,6 +589,7 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konture
 | Maskinen har bare én spindel (MDD) | Flytt operasjonen til hovedspindelen, eller rett antallet i MDD |
 | Det står alt en del i spindelen som tar imot | Slå av det egne emnet til spindelen i dokumentet, eller overfør delen som står der, først |
 | Kjølingen finnes ikke i maskindefinisjonen (MDD) | Velg en annen kjøling i prosessen, eller legg den inn i MDD |
+| `the post processor cannot tilt the milling head` | Operasjonen er i et skrått plan. Ta med linjen med `mill.tilted` i `mill_start` fra Mazak-posten, bytt `{!mill.around}` med `{?mill.front}` på bevegelsene der, og sett `tilts = true`. |
 | `the post processor has no blocks for milling` | Posten er laget for bare dreiing. Kopier `milling`, `cycles`, `mill_…`, `hole_…`, `sub_…` og `subprogram`, og de nye kodene i `spindles`, fra Mazak-posten. |
 | `the post processor has no cycle for …` | Legg koden inn i `cycles` |
 | `the post processor ran for too long` | En funksjon i posten går i ring |

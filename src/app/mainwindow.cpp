@@ -2178,7 +2178,7 @@ bool MainWindow::doIt(bool redo) {
                 o.model = milled ? 0 : todo[k].model;
                 if (milled) {
                     o.mill.outline.clear();
-                    if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.shapeAngle = todo[k].outline->angle; o.mill.shapeHeight = todo[k].outline->height; }
+                    if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.tilt = todo[k].outline->tilt; o.mill.shapeAngle = todo[k].outline->angle; o.mill.shapeHeight = todo[k].outline->height; }
                     if (const auto e = refreshMill(n, o); !e.empty()) { error(e); return false; }
                 } else if (cutsShape(o.process)) {
                     if (const auto e = refreshShape(n, o); !e.empty()) { error(e); return false; }
@@ -2206,7 +2206,7 @@ bool MainWindow::doIt(bool redo) {
                 const auto best = std::ranges::find_if(*groups, [&](const HoleGroup& g) { return std::abs(g.diameter - d) < (threads ? 0.3 * o.pitch : 0.01); });
                 const HoleGroup& g = best == groups->end() ? groups->front() : *best;
                 const auto radius = bounds(n.stockSeen(o.side));
-                o.mill.plane = g.plane; o.mill.holes = g.holes;
+                o.mill.plane = g.plane; o.mill.tilt = g.tilt; o.mill.holes = g.holes;
                 o.mill.top = g.plane == MillPlane::Around && g.top <= 0 && radius ? radius->xMax : g.top;
             }
             made.push_back(std::move(o));
@@ -2281,7 +2281,7 @@ void MainWindow::openOperation(int tile) {
         tiles.insert(o.tile);
         Cut cut{o.features, o.features.empty() ? o.model : 0, {}, {}};
         if (followsShape(o.process)) {
-            if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight}; if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
+            if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, {}, o.mill.tilt}; if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
             else if (std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
             if (auto line = cut.outline ? cad::Result<MillOutline>(*cut.outline) : millOutline(s, o.features, o.side)) {
                 const bool closed = isClosed(line->line, 1e-3);
@@ -2291,7 +2291,7 @@ void MainWindow::openOperation(int tile) {
         if (clearsArea(o.process) && o.features.empty()) {
             for (std::size_t j = 0; j < o.mill.shapes.size(); ++j) {
                 Cut one;
-                one.outline = MillOutline{o.mill.shapes[j], o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, j ? Profile{} : o.mill.open};
+                one.outline = MillOutline{o.mill.shapes[j], o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, j ? Profile{} : o.mill.open, o.mill.tilt};
                 if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(one); })) reopened_.push_back(std::move(one));
             }
         } else if (clearsArea(o.process) && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
@@ -2838,7 +2838,7 @@ void MainWindow::playMilling(std::size_t i, double n, std::array<Region, 2>& sto
     threads[other] = r.threads[other];
     shownSub_ = side == 1;
     const MillPlaceNow at = millPosition(r.path, n);
-    const Frame frame = millFrame(op.mill.plane, at.angle);
+    const Frame frame = millFrame(op.mill, at.angle);
     Toolpath here;
     here.stations = {{at.angle, {{MoveKind::Rapid, at.at, {}, false, 0}}, {}}};
     const ChuckHit hit = r.held[side].on ? millChuckHit(op, tool, here, r.held[side].swept()) : ChuckHit{};
@@ -2849,6 +2849,7 @@ void MainWindow::playMilling(std::size_t i, double n, std::array<Region, 2>& sto
     viewer_->lookAtSpindle(shownSub_);
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool.number);
     if (machine_.turns()) t += "   C" + num(at.angle, 3) + "°";
+    if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
     for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
     if (tool.holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";
     if (r.path.engagementLimit > 0) t += "   " + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));

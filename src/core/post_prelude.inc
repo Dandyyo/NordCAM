@@ -207,6 +207,7 @@ return function(post, job)
     op.spindle = post.spindles and post.spindles[op.sub and 2 or 1] or {}
     op.turn = op.ccw and op.spindle.ccw or op.spindle.cw
     op.milling = post.milling or {}
+    if op.mill and op.mill.tilted and not post.tilts then error("the post processor cannot tilt the milling head", 0) end
     op.second_front = op.mill and op.sub and not op.mill.around
     if op.mill then op.turn = op.ccw and op.milling.ccw or op.milling.cw end
     op.title = (post.titles or {})[op.process] or op.process:upper()
@@ -226,7 +227,7 @@ return function(post, job)
   for i, op in ipairs(real) do
     local before = real[i - 1]
     op.same_tool = before ~= nil and before.tool == op.tool and before.suffix == op.suffix and before.sub == op.sub
-      and (before.mill and before.mill.around) == (op.mill and op.mill.around)
+      and (before.mill and before.mill.tilt) == (op.mill and op.mill.tilt)
       and before.turn == op.turn and not before.sync and not op.sync and ops[op.index - 1] == before
   end
   local sequence = 0

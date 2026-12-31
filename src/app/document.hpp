@@ -220,7 +220,7 @@ nc::cad::Result<nc::Profile> cuttingProfile(const State& s, const nc::Operation&
 std::string refreshShape(const State& s, nc::Operation& op);
 // ---- Milling along a shape ----
 // A shape in a plane that the milling spindle can reach. Closed ones run against the clock.
-struct MillOutline { nc::Profile line; nc::MillPlane plane{nc::MillPlane::Front}; double angle{0}, height{0}; nc::Profile open{}; }; // `open`: the sides without a wall
+struct MillOutline { nc::Profile line; nc::MillPlane plane{nc::MillPlane::Front}; double angle{0}, height{0}; nc::Profile open{}; double tilt{45}; }; // `open`: the sides without a wall
 nc::cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, nc::Side side);
 // The same out of picked faces and edges. A face gives its outline and the outlines of the holes in it.
 nc::cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, nc::Side side);

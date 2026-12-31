@@ -54,7 +54,7 @@ Solid stockSolid(const Job& job, const std::function<Solid(int rays)>& make) {
 
 std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine) {
     const Milling& m = op.mill;
-    const bool inside = !m.threadOutside, around = m.plane == MillPlane::Around, comp = m.compensation;
+    const bool inside = !m.threadOutside, comp = m.compensation;
     if (!tool.threadMill()) return std::unexpected("Choose a thread mill.");
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (m.holes.empty()) return std::unexpected("Choose where the threads are.");
@@ -65,7 +65,7 @@ std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const T
     if (m.feed <= 0) return std::unexpected("The feed must be positive.");
     if (op.pitch <= 0 || op.threadDepth <= 0 || op.threadDiameter <= 0) return std::unexpected("The diameter, the pitch and the depth of the thread must be positive.");
     if (m.sideCuts < 1 || m.nullCuts < 0) return std::unexpected("The number of cuts is not valid.");
-    if (around && !machine.turns()) return std::unexpected("This machine has no C axis, so it cannot mill around the part.");
+    if (const std::string p = millPlaneProblem(m, machine); !p.empty()) return std::unexpected(p);
     const bool rowed = tool.mill.form == MillForm::ThreadMulti;
     if (rowed && std::abs(tool.pitchMax - op.pitch) > 0.001) return std::unexpected("The pitch of the thread mill is not the pitch of the thread.");
     const double r = tool.diameter / 2, taper = threadShape(op.threadForm).taper, sign = inside ? 1 : -1;
@@ -103,7 +103,7 @@ std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const T
     const auto ring = [&](double tip, double deep) { return crest(tip + tooth) + sign * (deep - r); };
     if (inside && (2 * r > 2 * crest(low + tooth) - 0.02 || ring(low, cuts.front()) < 0.01)) return std::unexpected("The thread mill does not fit in the hole.");
     path.retract = m.top + op.clearance;
-    path.safe = std::max(around ? stock.radius : stock.front, m.top) + op.clearance;
+    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
     path.bottom = low - std::abs(rise) * sweep;
     path.tableRadius = comp ? r : 0;
 
