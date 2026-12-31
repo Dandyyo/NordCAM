@@ -66,12 +66,19 @@ In **Contour (mill)**, **Rough (mill)** and **Dynamic (mill)**, **Start above th
 
 ## Dynamic milling
 
-**Dynamic (mill)** clears the same areas with thin cuts. The tool enters and leaves every cut on an arc, lifts a little, and goes back through what is already open. The path turns before the corners and takes them in small bites.
+**Dynamic (mill)** clears the same areas with thin cuts at the full depth. It works in this order:
+
+1. **Opens up.** From the way down, the tool stays in the cut in one long spiral that goes over from a circle to the shape of the area. Around a shape, and from open sides, the spiral goes in from the outside. The rest of the room follows, one thin layer at a time.
+2. **Takes the corners one by one.** Each corner is finished before the next one, with smaller and smaller curves.
+3. **Goes along the walls** where the layers left small ridges.
+
+Between the cuts the tool leaves on an arc, lifts a little, and swings back to the next cut through what is already open, without sharp turns.
 
 - **Stepover** starts at 10 % of the tool. The depth is suggested to the cutting length, but not more than twice the diameter.
 - **Faster feed for thin chips** raises the feed until the chip is as thick as in a cut on half the tool. With 10 % stepover that is 1.67 times.
 - The simulation shows how many degrees of the tool are in the material. Where it is more, in corners and tight turns, the feed is lowered and the path is orange.
-- Places narrower than 1.1 times the tool are left, and NordCAM tells you.
+- **Smallest radius** is how sharp the path can turn before the corners are taken. **from the tool** is half its diameter. A larger radius is gentler, and leaves more for the corners.
+- Places narrower than 1.1 times the tool are left, and NordCAM tells you. This also goes for a narrow passage between two rooms, and each room is then cleared on its own.
 
 NordCAM does not raise the cutting speed for dynamic milling. Start with a small stepover and watch the first cuts.
 

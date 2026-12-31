@@ -141,6 +141,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         const double all = nc::lengthOf(p);
         double done = 0;
         for (const Segment& s : p) {
+            if (std::hypot(at.x - s.a.z, at.y - s.a.x) > 0.002) go(MoveKind::Feed, {s.a.z, s.a.x, at.z}, m.feed); // an arc is only right from where it starts
             done += nc::lengthOf(s);
             const double z = from + (to - from) * done / std::max(1e-12, all);
             MillMove k{s.center ? MoveKind::Arc : MoveKind::Feed, {s.b.z, s.b.x, z}, {}, s.ccw, m.feed};
@@ -202,6 +203,15 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
             cut = true;
             switch (s.way) {
             case Layer::Way::Stay: break;
+            case Layer::Way::Swing: { // up and down on the way
+                const std::size_t first = moves.size();
+                const double all = nc::lengthOf(s.swing), rise = std::min(all / 3, 6 * m.lift);
+                along(stretch(s.swing, 0, rise), z, z + m.lift);
+                along(stretch(s.swing, rise, all - rise), z + m.lift, z + m.lift);
+                along(stretch(s.swing, all - rise, all), z + m.lift, z);
+                for (std::size_t i = first; i < moves.size(); ++i) moves[i].feed = m.linkFeed;
+                break;
+            }
             case Layer::Way::Route:
                 go(MoveKind::Feed, {at.x, at.y, z + m.lift}, m.linkFeed);
                 for (const Point p : s.route) go(MoveKind::Feed, {p.z, p.x, z + m.lift}, m.linkFeed);

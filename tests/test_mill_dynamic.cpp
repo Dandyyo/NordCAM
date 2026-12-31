@@ -1,6 +1,7 @@
 #include "core/milling.hpp"
 #include "core/offset.hpp"
 #include "core/post.hpp"
+#include "core/region.hpp"
 #include "core/turning.hpp"
 #include <fstream>
 #include <gtest/gtest.h>
@@ -96,7 +97,7 @@ Seen follow(const Toolpath& path, const Operation& o, double r, double z) {
     const auto flush = [&](std::size_t keep) { if (late.size() <= keep) return; const auto end = late.end() - static_cast<std::ptrdiff_t>(keep); for (auto p = late.begin(); p != end; ++p) s.cut(*p, r); late.erase(late.begin(), end); };
     Point3 at = path.stations[0].moves[0].to;
     for (const MillMove& m : path.stations[0].moves) {
-        const bool link = m.kind == MoveKind::Feed && m.feed == o.mill.linkFeed, low = std::max(at.z, m.to.z) < z + 0.6, cutting = low && !link && std::max(at.z, m.to.z) < z + 1e-6;
+        const bool link = m.kind != MoveKind::Rapid && m.feed == o.mill.linkFeed, low = std::max(at.z, m.to.z) < z + 0.6, cutting = low && !link && std::max(at.z, m.to.z) < z + 1e-6;
         if (!cutting) flush(0);
         out.links += link && low;
         for (const Point3 p : millPoints(at, m, 0.01)) {
@@ -120,8 +121,115 @@ Seen follow(const Toolpath& path, const Operation& o, double r, double z) {
     out.mean /= std::max(1e-9, length);
     return out;
 }
+// The direction at the start and at the end of a move, seen from above.
+std::pair<Point, Point> ways(Point3 from, const MillMove& m) {
+    if (!m.centre) { const Point d{m.to.x - from.x, m.to.y - from.y}; return {d * (1 / length(d)), d * (1 / length(d))}; }
+    const auto along = [&](Point3 p) { const Point d{p.x - m.centre->x, p.y - m.centre->y}; return (m.ccw ? Point{-d.x, d.z} : Point{d.x, -d.z}) * (1 / length(d)); };
+    return {along(from), along(m.to)};
+}
+double turn(Point a, Point b) { return degrees(std::acos(std::clamp(a.z * b.z + a.x * b.x, -1.0, 1.0))); }
+bool isLink(const Operation& o, const MillMove& m) { return m.kind != MoveKind::Rapid && m.feed == o.mill.linkFeed; }
+double feedLength(const Toolpath& p, const Operation& o, bool links) {
+    double sum = 0;
+    Point3 at = p.stations[0].moves[0].to;
+    for (const MillMove& m : p.stations[0].moves) { if (m.kind != MoveKind::Rapid && isLink(o, m) == links) for (Point3 a = at; const Point3 q : millPoints(at, m, 0.01)) { sum += distance(a, q); a = q; } at = m.to; }
+    return sum;
+}
+// An arc is only right from where it starts: with another start it can go almost all the way round.
+void arcsAreWhole(const Toolpath& p) {
+    Point3 at = p.stations[0].moves[0].to;
+    for (const MillMove& m : p.stations[0].moves) { if (m.kind == MoveKind::Arc) { EXPECT_NEAR(std::hypot(at.x - m.centre->x, at.y - m.centre->y), std::hypot(m.to.x - m.centre->x, m.to.y - m.centre->y), 0.01); } at = m.to; }
+}
 } // namespace
 
+TEST(MillDynamic, OpensUpInOneCutAndThenTakesTheCorners) {
+    const Operation o = dynamic({rectangleOf(-25, -15, 25, 15)}, 5);
+    const auto r = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    const auto& moves = r[0].path.stations[0].moves;
+    // The first cut goes on without a break until the middle is open.
+    double first = 0;
+    Point3 at = moves[0].to;
+    std::size_t i = 0;
+    Squares s;
+    for (; i < moves.size() && !isLink(o, moves[i]); ++i) { for (const Point3 q : millPoints(at, moves[i], 0.01)) { if (at.z < -4.9) { first += distance(at, q); const int n = std::max(1, static_cast<int>(distance(at, q) / 0.3)); for (int k = 1; k <= n; ++k) s.cut(lerp(at, q, static_cast<double>(k) / n), 5); } at = q; } }
+    EXPECT_GT(first, 300);
+    for (const Point c : {Point{0, 0}, {10, 0}, {-10, 0}, {0, 10}, {0, -10}}) EXPECT_FALSE(s.at(c.z, c.x));
+    for (const Point c : {Point{23, 13}, {-23, 13}, {-23, -13}, {23, -13}}) EXPECT_TRUE(s.at(c.z, c.x));
+    // After that every corner is finished before the next one.
+    std::vector<int> order;
+    for (; i < moves.size(); ++i) {
+        if (const Point3 q = moves[i].to; moves[i].kind != MoveKind::Rapid && !isLink(o, moves[i]) && std::abs(q.x) > 18.5 && std::abs(q.y) > 8.5) if (const int k = (q.x > 0) + 2 * (q.y > 0); order.empty() || order.back() != k) order.push_back(k);
+    }
+    EXPECT_GE(order.size(), 4u);
+    EXPECT_LE(order.size(), 9u); // once more for the wall, all the way round
+    arcsAreWhole(r[0].path);
+}
+TEST(MillDynamic, GoesBackWithoutSharpTurns) {
+    for (const Profile& shape : {rectangleOf(-25, -15, 25, 15), polygon({{-30, -20}, {30, -20}, {30, -4}, {-10, -4}, {-10, 25}, {-30, 25}}), rectangleOf(-25, -8, 25, 8)}) {
+        const Operation o = dynamic({shape}, 5);
+        const auto r = calculate(plate({mill(10)}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        const auto& moves = r[0].path.stations[0].moves;
+        arcsAreWhole(r[0].path);
+        int links = 0, sharp = 0;
+        Point3 at = moves[0].to;
+        std::optional<Point> way;
+        for (std::size_t i = 0; i < moves.size(); ++i) {
+            const MillMove& m = moves[i];
+            if (std::hypot(m.to.x - at.x, m.to.y - at.y) < 1e-6 || m.kind == MoveKind::Rapid) { way.reset(); at = m.to; continue; }
+            const auto [a, b] = ways(at, m);
+            const bool link = isLink(o, m), was = i > 0 && isLink(o, moves[i - 1]);
+            if (link && !was) ++links;
+            if ((link || was) && (!way || turn(*way, a) > 6)) ++sharp;
+            way = b;
+            at = m.to;
+        }
+        EXPECT_GT(links, 10);
+        EXPECT_LT(sharp, links / 4) << links;
+    }
+}
+TEST(MillDynamic, IsShorterThanLayerByLayer) { // what the first version needed for the same
+    const auto minutes = [](const Operation& o, double d) { const auto r = calculate(plate({mill(d)}, {o})); EXPECT_EQ(r[0].error, ""); double sum = 0; for (std::size_t i = 0; i < r[0].path.stations[0].moves.size(); ++i) sum += millMinutes(r[0].path, i); return sum; };
+    EXPECT_LT(minutes(dynamic({rectangleOf(-25, -15, 25, 15)}, 10), 10), 2.7);
+    EXPECT_LT(minutes(dynamic({polygon({{-10, -30}, {10, -30}, {10, -10}, {35, -10}, {35, 10}, {10, 10}, {10, 30}, {-10, 30}, {-10, 10}, {-35, 10}, {-35, -10}, {-10, -10}})}, 10), 10), 5.4);
+    // Around a boss it goes in from the outside, in one spiral as long as it can.
+    Operation o = dynamic({ring(12)}, 6);
+    o.mill.area = RoughArea::Outside;
+    o.mill.sideStep = 2;
+    const auto r = calculate(plate({mill(20)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_LT(feedLength(r[0].path, o, true), 0.2 * feedLength(r[0].path, o, false));
+    arcsAreWhole(r[0].path);
+}
+TEST(MillDynamic, StaysOutOfPlacesThatAreTooNarrow) {
+    // Two rooms with a passage that is hardly wider than the tool: each room is cleared, and the passage is not cut at the full width.
+    Operation o = dynamic({polygon({{-40, -12}, {-10, -12}, {-10, -5.2}, {10, -5.2}, {10, -12}, {40, -12}, {40, 12}, {10, 12}, {10, 5.2}, {-10, 5.2}, {-10, 12}, {-40, 12}})}, 5);
+    const auto r = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    EXPECT_FALSE(r[0].path.notes.empty());
+    EXPECT_LT(r[0].path.engagement, 110);
+    double least = 1e9;
+    for (const MillMove& m : r[0].path.stations[0].moves) if (m.to.z < -0.01) least = std::min(least, std::abs(m.to.x));
+    EXPECT_GT(least, 9);
+    const double want = (2 * 30 * 24 - corners(5, 8)) * 5;
+    EXPECT_GT(removed(r[0]), 0.97 * want);
+}
+TEST(MillDynamic, OnlyGoesOutWhereASideIsOpen) {
+    // A shape that points out past the edge of the plate. Nothing beside it is touched.
+    const Profile shape = polygon({{10, -14}, {34, -14}, {62, 0}, {34, 14}, {10, 14}});
+    const Operation o = dynamic({shape}, 5);
+    const auto r = calculate(plate({mill(8)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    Point3 at = r[0].path.stations[0].moves[0].to;
+    const Region outside = subtract(rectangle({-50, 50, -40, 40}), {[&] { Polyline l = toPolyline(shape, 0.01); l.pop_back(); return l; }()});
+    std::vector<Polyline> line;
+    for (const MillMove& m : r[0].path.stations[0].moves) { Polyline l{{at.x, at.y}}; for (const Point3 q : millPoints(at, m, 0.005)) l.push_back({q.x, q.y}); if (std::min(at.z, m.to.z) < -0.01) line.push_back(l); at = m.to; }
+    EXPECT_LT(area(intersect(strip(line, 4 - 0.02), outside)), 0.05);
+}
 TEST(MillDynamic, ClearsAPocketWithThinCuts) {
     Operation o = dynamic({rectangleOf(-25, -15, 25, 15)}, 10);
     const auto r = calculate(plate({mill(10)}, {o}));
@@ -138,13 +246,15 @@ TEST(MillDynamic, ClearsAPocketWithThinCuts) {
     EXPECT_LT(p.engagement, 100);
     EXPECT_LT(seen.mean, 1.1 * p.engagementLimit);
     // Between the cuts it goes where everything is gone, and lifted from the bottom.
-    EXPECT_GT(seen.links, 50);
+    EXPECT_GT(seen.links, 20);
     EXPECT_LT(seen.linked, 30); // not more than slivers of 0.3 mm²
     int rapids = 0;
+    double highest = -10;
     for (const MillMove& m : p.stations[0].moves) {
         rapids += m.kind == MoveKind::Rapid;
-        if (m.feed == o.mill.linkFeed && m.kind == MoveKind::Feed) { EXPECT_TRUE(std::abs(m.to.z + 9.5) < 1e-6 || std::abs(m.to.z + 10) < 1e-6); }
+        if (m.feed == o.mill.linkFeed && m.kind != MoveKind::Rapid) { EXPECT_GE(m.to.z, -10 - 1e-6); highest = std::max(highest, m.to.z); }
     }
+    EXPECT_NEAR(highest, -9.5, 1e-6);
     EXPECT_LE(rapids, 6);
 }
 TEST(MillDynamic, NothingIsCutPastTheShape) {
@@ -181,7 +291,7 @@ TEST(MillDynamic, OpenSidesAndTheMaterialAroundAShape) {
     EXPECT_EQ(all(r[0].problems), "");
     double want = (30 * 24 - corners(5, 2)) * 10;
     EXPECT_NEAR(removed(r[0]), want, want * 0.015);
-    for (const MillMove& m : r[0].path.stations[0].moves) if (m.kind == MoveKind::Arc && m.centre) { EXPECT_NEAR(m.to.z, -10, 1e-6); }
+    for (const MillMove& m : r[0].path.stations[0].moves) if (m.kind == MoveKind::Arc && m.feed != o.mill.linkFeed) { EXPECT_NEAR(m.to.z, -10, 1e-6); }
     // Around a boss, out to the edges of the plate.
     o = dynamic({ring(32)}, 6);
     o.mill.area = RoughArea::Outside;

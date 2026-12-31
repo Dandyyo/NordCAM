@@ -1,6 +1,7 @@
-// Dynamic milling: thin cuts at the full depth. The place where the centre of the tool can be without cutting grows by
-// one layer at a time, and every layer is cut in one sweep from open space to open space. The corners of that place
-// are kept round, so the tool turns before a corner and takes it in small bites.
+// Dynamic milling: thin cuts at the full depth. First everything is opened up: from the way down the tool stays in the cut
+// in one long spiral that goes over from a circle to the shape of the room, and then on through the rest of it with one
+// thin layer at a time, in soft curves. After that the corners are taken one by one, each of them all the way.
+// What is kept here is the place where the centre of the tool can be without cutting. It grows with every cut.
 #include "core/mill_area.hpp"
 
 namespace nc::clearing {
@@ -130,152 +131,514 @@ std::optional<Polyline> route(const Region& free, Point a, Point b) {
     }
     return best;
 }
-} // namespace
 
-Layers dynamicLayers(Planner& p) {
-    const Milling& m = p.op.mill;
-    const double r = p.r, d = 2 * r, step = p.stepover;
-    const bool forward = p.forward(); // the way round a loop, with the open on its left
-    Layers all;
-    all.limit = std::acos(std::clamp(1 - step / r, -1.0, 1.0)) * 180 / kPi;
-    if (p.centres.empty() || (p.rest && p.rest->empty())) return all;
-    std::optional<Point> at;
+// ---- The spiral that opens up --------------------------------------------------------------------
+// A room seen from its middle, as the way to its border in every direction.
+struct Rays {
+    std::vector<double> r;
+    [[nodiscard]] int size() const { return static_cast<int>(r.size()); }
+    [[nodiscard]] double at(int i) const { const int n = size(); return r[static_cast<std::size_t>(((i % n) + n) % n)]; }
+};
+Rays raysTo(const Region& room, Point c, int n) {
+    Rays out{std::vector<double>(static_cast<std::size_t>(n), 1e9)};
+    const double turn = 2 * kPi / n;
+    for (const Polyline& l : room) for (std::size_t i = 0, j = l.size() - 1; i < l.size(); j = i++) {
+        const Point a = l[j] - c, d = l[i] - l[j], b = a + d;
+        const double from = std::atan2(a.x, a.z), sweep = std::remainder(std::atan2(b.x, b.z) - from, 2 * kPi), lo = std::min(from, from + sweep), hi = std::max(from, from + sweep);
+        for (int k = static_cast<int>(std::ceil(lo / turn - 1e-9)); k * turn <= hi + 1e-9; ++k) {
+            const double co = std::cos(k * turn), si = std::sin(k * turn), q = co * d.x - si * d.z;
+            if (std::abs(q) < 1e-15) continue;
+            const double t = (a.z * d.x - a.x * d.z) / q;
+            double& r = out.r[static_cast<std::size_t>(((k % n) + n) % n)];
+            if (t > 0) r = std::min(r, t);
+        }
+    }
+    return out;
+}
+void soften(Rays& r, double steepest) { // no direction reaches much further than the ones beside it
+    const double k = std::exp(steepest * 2 * kPi / r.size());
+    const int n = r.size();
+    for (int i = 1; i < 2 * n; ++i) { double& v = r.r[static_cast<std::size_t>(i % n)]; v = std::min(v, r.at(i - 1) * k); }
+    for (int i = 2 * n; i > 0; --i) { double& v = r.r[static_cast<std::size_t>(i % n)]; v = std::min(v, r.at(i + 1) * k); }
+}
+Polyline loopOf(const Rays& r, Point c) { // against the clock
+    Polyline out;
+    for (int i = 0; i < r.size(); ++i) { const double a = 2 * kPi * i / r.size(); out.push_back(c + Point{r.at(i) * std::cos(a), r.at(i) * std::sin(a)}); }
+    return out;
+}
+// How much of the tool is in a cut of this width when it goes round a hollow with this radius, degrees.
+double engagedInHollow(double way, double wide, double r) {
+    const double wall = way - wide + r;
+    return std::acos(std::clamp((wall * wall - way * way - r * r) / (2 * way * r), -1.0, 1.0)) * 180 / kPi;
+}
+// The loops from the circle of the way down to the last one. The fine parts of the shape come in last, so that the way is soft.
+struct Morph {
+    double ring, mean{0};
+    Rays end;
+    std::vector<std::pair<std::vector<double>, double>> waves; // each with the power that it grows with
+    Morph(double ring0, Rays to) : ring(ring0), end(std::move(to)) {
+        const int n = end.size();
+        std::vector<double> left = end.r;
+        for (const double v : left) mean += v / n;
+        for (double& v : left) v -= mean;
+        for (int k = 1; k <= 24; ++k) {
+            double c = 0, s = 0;
+            for (int i = 0; i < n; ++i) { const double a = 2 * kPi * k * i / n; c += end.at(i) * std::cos(a) * 2 / n; s += end.at(i) * std::sin(a) * 2 / n; }
+            std::vector<double> w(static_cast<std::size_t>(n));
+            for (int i = 0; i < n; ++i) { const double a = 2 * kPi * k * i / n; w[static_cast<std::size_t>(i)] = c * std::cos(a) + s * std::sin(a); left[static_cast<std::size_t>(i)] -= w[static_cast<std::size_t>(i)]; }
+            waves.emplace_back(std::move(w), 1 + 0.5 * std::log2(k));
+        }
+        waves.emplace_back(std::move(left), 4);
+    }
+    [[nodiscard]] Rays at(double t, const Rays& before) const {
+        if (t >= 1) return end;
+        Rays out{std::vector<double>(end.r.size(), ring + (mean - ring) * t)};
+        for (const auto& [w, power] : waves) { const double k = std::pow(t, power); for (std::size_t i = 0; i < w.size(); ++i) out.r[i] += w[i] * k; }
+        for (std::size_t i = 0; i < out.r.size(); ++i) out.r[i] = std::clamp(out.r[i], before.r[i], std::max(before.r[i], end.r[i]));
+        return out;
+    }
+};
+bool gentle(const Rays& before, const Rays& now, double step, double most, double r) {
+    const int n = now.size();
+    const double turn = 2 * kPi / n;
+    for (int i = 0; i < n; ++i) {
+        const double v = now.at(i), thick = v - before.at(i);
+        if (thick < 0.05 * step) continue;
+        const int k = std::clamp(static_cast<int>(std::lround(0.35 * r / (v * turn))), 1, n / 24);
+        const double d1 = (now.at(i + k) - now.at(i - k)) / (2 * k * turn), d2 = (now.at(i + k) - 2 * v + now.at(i - k)) / (k * turn * k * turn), q = v * v + d1 * d1;
+        const double wide = thick * v / std::sqrt(q), bend = (v * v + 2 * d1 * d1 - v * d2) / (q * std::sqrt(q));
+        if (wide > step || (bend > 1e-4 && engagedInHollow(1 / bend, wide, r) > most)) return false;
+    }
+    return true;
+}
+struct Opening { std::vector<Polyline> loops; Region room; double way{0}; }; // the loops are closed, the first one is where it starts
+// `reach` is how far from the middle it goes, and `round` is the smallest radius of the last loop.
+Opening openedUp(const Region& room, Point c, double ring, double reach, double round, double step, double most, double r) {
+    const int n = std::clamp(static_cast<int>(std::ceil(2 * kPi * reach / 0.5)), 360, 1440);
+    const auto shape = [&](const Region& in) { Rays s = raysTo(in, c, n); for (double& v : s.r) v = std::min(v, reach); soften(s, 1.2); return s; };
+    Rays end = shape(room);
+    for (const Region& k : components(opened({loopOf(end, c)}, round))) if (within(k, c)) { end = shape(k); break; }
+    for (double& v : end.r) v = std::max(v, ring);
+    const Morph all(ring, end);
+    Opening out;
+    Rays now{std::vector<double>(static_cast<std::size_t>(n), ring)};
+    const auto add = [&](const Rays& k) { Polyline l = loopOf(k, c); l.push_back(l.front()); out.way += lengthOf(l); out.loops.push_back(std::move(l)); };
+    add(now);
+    for (double t = 0; t < 1 && out.loops.size() < 5000;) {
+        double lo = t, hi = 1;
+        Rays next = all.at(1, now);
+        if (!gentle(now, next, step, most, r)) {
+            for (int i = 0; i < 12; ++i) { const double mid = (lo + hi) / 2; (gentle(now, all.at(mid, now), step, most, r) ? lo : hi) = mid; }
+            next = all.at(lo = std::max(lo, t + 5e-4), now);
+        } else lo = 1;
+        t = lo;
+        now = std::move(next);
+        add(now);
+    }
+    out.room = {loopOf(end, c)};
+    return out;
+}
+Point nearestOn(const Polyline& line, Point q) {
+    double best = 1e18;
+    Point out = line.front();
+    for (std::size_t i = 1; i < line.size(); ++i) {
+        const Point d = line[i] - line[i - 1];
+        const double n = d.z * d.z + d.x * d.x, t = n < 1e-18 ? 0 : std::clamp(((q.z - line[i - 1].z) * d.z + (q.x - line[i - 1].x) * d.x) / n, 0.0, 1.0);
+        if (const Point c = lerp(line[i - 1], line[i], t); distance(c, q) < best) { best = distance(c, q); out = c; }
+    }
+    return out;
+}
+// Once around, from one loop over to the next one. It starts at `at`, which is on the first of them.
+Polyline lap(const Polyline& loop, const Polyline& to, Point at, double step) {
+    // The way over is seen from the loop that lies outside, because the nearest place on the other one then moves without a jump.
+    std::optional<Polyline> best;
+    double least = 1e18;
+    for (const bool ahead : {true, false}) {
+        const std::vector<Point> dots = samples(from(ahead ? to : loop, at), step);
+        const double all = lengthOf(dots);
+        Polyline out{at};
+        double done = 0, jump = 0;
+        for (std::size_t i = 0; i < dots.size(); ++i) {
+            if (i) done += distance(dots[i - 1], dots[i]);
+            const double t = all > 0 ? done / all : 1;
+            const Point other = nearestOn(ahead ? loop : to, dots[i]), q = ahead ? lerp(other, dots[i], t) : lerp(dots[i], other, t);
+            if (const double l = distance(out.back(), q); l > 1e-6) { jump = std::max(jump, l); out.push_back(q); }
+        }
+        if (jump < least) { least = jump; best = std::move(out); }
+    }
+    return std::move(*best);
+}
 
-    const auto arcAt = [&](const Region& free, Point q, Point way, bool exit) -> Profile { // a quarter that touches the cut
+// ---- The cuts ------------------------------------------------------------------------------------
+Point unit(Point d) { const double l = length(d); return l > 1e-12 ? d * (1 / l) : Point{1, 0}; }
+struct Turn { Point touch, way, centre; double radius; }; // a circle that touches the cut, on the open side
+
+class Dynamic {
+public:
+    explicit Dynamic(Planner& planner) : p(planner), m(planner.op.mill), r(planner.r), d(2 * planner.r), step(planner.stepover), forward(planner.forward()) { all.limit = std::acos(std::clamp(1 - step / r, -1.0, 1.0)) * 180 / kPi; }
+    Layers run() {
+        std::vector<Region> places;
+        for (const Region& k : components(p.centres)) for (Region& c : apart(k)) places.push_back(std::move(c));
+        while (!places.empty()) {
+            const std::size_t next = nearest(places);
+            const Region k = std::move(places[next]);
+            places.erase(places.begin() + static_cast<std::ptrdiff_t>(next));
+            clear(k);
+        }
+        return std::move(all);
+    }
+
+private:
+    Planner& p;
+    const Milling& m;
+    const double r, d, step;
+    const bool forward; // the way round a loop, with the open on its left
+    Layers all{};
+    std::optional<Point> at{};
+    std::optional<Turn> leaves{}; // the circle that the last cut ended on
+    Region room{}, allowed{}, free{};
+    Region beyond{};              // clear of the stock, where the room does not go: a front that ends there has no corner
+    double part{1};               // of the stepover, for the layer that comes
+
+    [[nodiscard]] double most() const { return 1.45 * all.limit; }
+    [[nodiscard]] double away(const Region& c) const { double best = 1e18; if (!at) return 0; for (const Point q : c[0]) best = std::min(best, distance(q, *at)); return best; }
+    [[nodiscard]] std::size_t nearest(const std::vector<Region>& of) const {
+        std::size_t best = 0;
+        double least = 1e18;
+        for (std::size_t i = 0; i < of.size(); ++i) if (const double a = away(of[i]); a < least) { least = a; best = i; }
+        return best;
+    }
+    [[nodiscard]] bool worth(const Region& centres, double least) const { return area(intersect(intersect(grown(centres, r), p.solid), p.part)) > least; }
+
+    // The rooms on each side of a place that is too narrow to go through with anything but the full width of the tool.
+    [[nodiscard]] std::vector<Region> apart(const Region& k) {
+        const std::vector<Region> wide = components(opened(k, 0.05 * d));
+        if (wide.size() < 2) return {k};
+        Region all0, necks;
+        for (const Region& c : wide) all0 = unite(all0, c);
+        for (const Region& c : components(subtract(k, all0))) {
+            const Region near_ = grown(c, 0.01);
+            if (std::ranges::count_if(wide, [&](const Region& w) { return !intersect(near_, w).empty(); }) > 1 && worth(c, 0.05)) necks = unite(necks, near_);
+        }
+        if (necks.empty()) return {k};
+        all.left = true;
+        return components(subtract(k, necks));
+    }
+
+    // A part of a circle that touches the cut: the first quarter after it, or the last one before it.
+    [[nodiscard]] Segment arc(const Turn& t, double angle, bool exit) const {
+        const double a = std::atan2(t.touch.x - t.centre.x, t.touch.z - t.centre.z) + (exit == forward ? angle : -angle);
+        const Point end = t.centre + Point{t.radius * std::cos(a), t.radius * std::sin(a)};
+        return exit ? Segment{t.touch, end, t.centre, forward} : Segment{end, t.touch, t.centre, forward};
+    }
+    [[nodiscard]] std::optional<Turn> turnAt(const Region& open, Point q, Point way, bool exit) const {
         const Point n = forward ? Point{-way.x, way.z} : Point{way.x, -way.z}; // towards the open
-        for (const double k : {0.5, 0.3, 0.15, 0.07}) {
-            const double a = k * r;
-            const Point c = q + n * a, end = c + way * (exit ? a : -a);
-            const Segment s = exit ? Segment{q, end, c, forward} : Segment{end, q, c, forward};
-            if (clipped({toPolyline({s}, kFine)}, free, false).empty()) return {s};
+        for (const double k : {0.35, 0.2, 0.12, 0.07}) {
+            const Turn t{q, way, q + n * (k * r), k * r};
+            if (clipped({toPolyline({arc(t, kPi / 2, exit)}, kFine)}, open, false).empty()) return t;
         }
-        return {};
-    };
-    Region allowed; // where the centre can be
-    const auto cut = [&](Polyline line, const Region& before, const Region& after) {
-        if (!forward) std::ranges::reverse(line);
-        const Region freeBefore = intersect(grown(before, 0.01), allowed), freeAfter = intersect(grown(after, 0.01), allowed);
-        if (closedLine(line) && at) line = from(line, *at);
+        return std::nullopt;
+    }
+    // Back to the next cut without a corner anywhere: round a circle, straight over, and round another one. The circles are
+    // the ones that the tool leaves and comes in on, or ones that turn the other way right after and before them.
+    // `near_` is the same as `ways` with what the cut has already begun to take, for the end of it.
+    struct Bend { Profile first{}; Point touch{}, way{}, centre{}; double radius{0}, side{1}; };
+    [[nodiscard]] std::array<Bend, 2> bends(const Turn& t, bool exit) const {
+        const double side = forward ? 1 : -1;
+        const Segment quarter = arc(t, kPi / 2, exit);
+        const Point way = exit ? directionAt(quarter, 1) : directionAt(quarter, 0), end = exit ? quarter.b : quarter.a;
+        return {Bend{{}, t.touch, t.way, t.centre, t.radius, side}, Bend{{quarter}, end, way, end + (end - t.centre), t.radius, -side}};
+    }
+    [[nodiscard]] bool swing(Layer& s, const Turn& from, const Turn& to, const Region& ways, const Region& near_) {
+        const auto smaller = [](const Turn& t, double by) { return Turn{t.touch, t.way, lerp(t.touch, t.centre, by), t.radius * by}; };
+        for (const double by : {1.0, 0.6, 0.35, 0.2}) if (std::min(from.radius, to.radius) * by > 0.04 * r && swingOf(s, smaller(from, by), smaller(to, by), ways, near_)) return true;
+        return false;
+    }
+    [[nodiscard]] bool swingOf(Layer& s, const Turn& from, const Turn& to, const Region& ways, const Region& near_) {
+        // The feed of the cut only until the tool is clear of what the layer took.
+        const auto clear_ = [&](const Turn& t, double angle) { return std::min(angle, std::clamp(std::acos(std::clamp(1 - 1.3 * step / t.radius, 0.0, 1.0)), 0.5, kPi / 2)) * t.radius; };
+        std::optional<std::array<Profile, 3>> best;
+        double least = 1e18;
+        for (const Bend& u : bends(from, true)) for (const Bend& v : bends(to, false)) {
+            const Point c = v.centre - u.centre;
+            const double way = length(c), k = u.side * u.radius - v.side * v.radius;
+            if (way < 1e-3 || std::abs(k) >= way) continue;
+            const double h = std::atan2(c.x, c.z) + std::asin(k / way);
+            const auto sweep = [&](Point a, Point b, double side) { const double t = std::fmod(side * (std::atan2(b.x, b.z) - std::atan2(a.x, a.z)), 2 * kPi), w = t < 0 ? t + 2 * kPi : t; return w > 2 * kPi - 0.01 ? 0 : w; };
+            const Point over{std::cos(h), std::sin(h)};
+            const double one = sweep(u.way, over, u.side), two = sweep(over, v.way, v.side);
+            if ((u.first.empty() && one < 0.35) || (v.first.empty() && two < 0.35)) continue; // it has to come away from the wall
+            const auto at_ = [&](const Bend& b) { return b.centre + Point{b.side * over.x, -b.side * over.z} * b.radius; };
+            Profile whole = u.first;
+            const Point a0 = one > 0.01 ? at_(u) : u.touch, b0 = two > 0.01 ? at_(v) : v.touch;
+            if (one > 0.01) whole.push_back({u.touch, a0, u.centre, u.side > 0});
+            if (distance(a0, b0) > 1e-6) whole.push_back({a0, b0, {}, false});
+            if (two > 0.01) whole.push_back({b0, v.touch, v.centre, v.side > 0});
+            whole.insert(whole.end(), v.first.begin(), v.first.end());
+            const double a = clear_(from, u.first.empty() ? one : kPi / 2), b = clear_(to, v.first.empty() ? two : kPi / 2), l = nc::lengthOf(whole);
+            if (l >= least || l - a - b < 0.1) continue;
+            std::array<Profile, 3> parts{stretch(whole, 0, a), stretch(whole, a, l - b), stretch(whole, l - b, l)};
+            if (!clipped({toPolyline(parts[0], kFine), toPolyline(parts[1], kFine)}, ways, false).empty() || !clipped({toPolyline(parts[2], kFine)}, near_, false).empty()) continue;
+            least = l;
+            best = std::move(parts);
+        }
+        if (!best) return false;
+        all.list.back().out = std::move((*best)[0]);
+        s.way = Layer::Way::Swing;
+        s.swing = std::move((*best)[1]);
+        s.in = std::move((*best)[2]);
+        return true;
+    }
+    // To the start of a cut. `ways` is where the tool can go without cutting.
+    void reach(Layer& s, Point begin, const std::optional<Turn>& in, const Region& ways, const Region& near_) {
+        if (at && leaves && in && swing(s, *leaves, *in, ways, near_)) return;
+        if (in) begin = s.in.emplace_back(arc(*in, kPi / 2, false)).a;
+        if (at && distance(*at, begin) < 1e-6) { s.way = Layer::Way::Stay; return; }
+        if (!within(ways, begin)) { // the last bit is in what the cut takes
+            Point q = begin;
+            double least = 1e18;
+            for (const Polyline& l : loops(ways)) if (const Point c = nearestOn(l, begin); distance(c, begin) < least) { least = distance(c, begin); q = c; }
+            if (least > 1e-6 && least < 1e17) { s.in.insert(s.in.begin(), {q, begin, {}, false}); begin = q; }
+        }
+        if (auto go = at ? route(ways, *at, begin) : std::nullopt) { s.way = Layer::Way::Route; s.route = std::move(*go); return; }
+        // Down where it stands clear of everything, and from there to the cut.
+        s.way = Layer::Way::Down;
+        s.at = begin;
+        s.slow = true;
+        double least = 1e18;
+        for (const Region& c : components(subtract(ways, grown(p.solid, r + 0.1)))) for (const Point q : c[0]) if (distance(q, begin) < least) if (auto w = route(ways, q, begin)) { least = distance(q, begin); s.at = q; s.route = std::move(*w); s.slow = false; }
+    }
+    // Slower where more of the tool is in the cut than on a straight wall, so that the chip stays as thick.
+    void feed(Layer& s, const Polyline& line) {
         const std::vector<Point> dots = samples(line, 0.12 * r);
-        Layer s;
-        const auto way = [](Point a, Point b) { const double l = distance(a, b); return l > 1e-12 ? (b - a) * (1 / l) : Point{1, 0}; };
-        const bool whole = closedLine(line); // then the arc goes in through the layer
-        s.in = arcAt(whole ? freeAfter : freeBefore, line.front(), way(line[0], line[1]), false);
-        if (whole && !s.in.empty() && !within(freeBefore, s.in.front().a)) s.in.clear();
-        s.out = arcAt(freeAfter, line.back(), way(line[line.size() - 2], line.back()), true);
-        const Point begin = s.in.empty() ? line.front() : s.in.front().a;
-        const Region ways = intersect(grown(before, 0.03), allowed);
-        const auto go = at ? route(ways, *at, begin) : std::nullopt;
-        if (at && distance(*at, begin) < 1e-6) s.way = Layer::Way::Stay;
-        else if (go) { s.way = Layer::Way::Route; s.route = *go; }
-        else { // down where it stands clear of everything, and from there to the cut
-            s.way = Layer::Way::Down;
-            s.at = begin;
-            s.slow = true;
-            double nearest = 1e18;
-            for (const Region& c : components(subtract(ways, grown(p.solid, r + 0.1)))) for (const Point q : c[0]) if (distance(q, begin) < nearest) if (auto w = route(ways, q, begin)) { nearest = distance(q, begin); s.at = q; s.route = std::move(*w); s.slow = false; }
-        }
-        // Slower where more of the tool is in the cut than on a straight wall, so that the chip stays as thick.
-        std::vector<double> part;
+        std::vector<double> parts;
         std::optional<Point> asked;
         for (std::size_t i = 0; i < dots.size(); ++i) {
             const Point q = dots[i];
-            if (asked && distance(*asked, q) < 0.08 * r) { part.push_back(part.back()); continue; } // short lines in a curve
+            if (asked && distance(*asked, q) < 0.08 * r) { parts.push_back(parts.back()); continue; } // short lines in a curve
             asked = q;
             const double w = engaged(p.solid, dots, i, r);
             all.most = std::max(all.most, w);
             const double f = w <= 1.12 * all.limit ? 1 : std::sin(radians(std::min(90.0, all.limit))) / std::sin(radians(std::min(90.0, w)));
-            part.push_back(f > 0.9 ? 1 : f > 0.7 ? 0.8 : f > 0.5 ? 0.6 : 0.4);
+            parts.push_back(f > 0.9 ? 1 : f > 0.7 ? 0.8 : f > 0.5 ? 0.6 : 0.4);
         }
         std::size_t start = 0;
         for (std::size_t i = 1; i < dots.size(); ++i) {
-            if (i + 1 < dots.size() && (std::max(part[i], part[i + 1]) == part[start] || i - start < 3)) { part[start] = std::min(part[start], std::max(part[i - 1], part[i])); continue; }
+            if (i + 1 < dots.size() && (std::max(parts[i], parts[i + 1]) == parts[start] || i - start < 3)) { parts[start] = std::min(parts[start], std::max(parts[i - 1], parts[i])); continue; }
             Polyline piece(dots.begin() + static_cast<std::ptrdiff_t>(start), dots.begin() + static_cast<std::ptrdiff_t>(i) + 1);
-            s.cuts.emplace_back(withArcs(piece), part[start]);
+            s.cuts.emplace_back(withArcs(piece), parts[start]);
             start = i;
         }
-        at = s.out.empty() ? line.back() : s.out.back().b;
-        all.list.push_back(std::move(s));
         p.solid = simplified(subtract(p.solid, strip({thinned(line, 0.001)}, r)), 0.001);
-    };
-
-    std::vector<Region> places = components(p.centres);
-    while (!places.empty()) {
-        const auto next = std::ranges::min_element(places, {}, [&](const Region& c) { double best = at ? 1e18 : 0; if (at) for (const Point q : c[0]) best = std::min(best, distance(q, *at)); return best; });
-        const Region room = std::move(*next);
-        places.erase(next);
-        allowed = grown(room, 0.002);
-        if (area(intersect(intersect(grown(room, r), p.solid), p.part)) < 0.05) continue;
-        const double wide = inradius(room);
-        double round = std::min(m.minRadius > 0 ? m.minRadius : 0.15 * d, 0.85 * wide);
-        const auto blocked = grown(p.solid, r - 0.005);
-        Region free = opened(subtract(room, blocked), 0.02);
-        bool fresh = true; // the tool is somewhere else
-        if (wide < 0.05 * d) { all.left = true; continue; } // it would cut with its full width
-        if (area(free) < 1e-3) {
-            Layer s;
-            if (m.entry == RoughEntry::Hole) { s.way = Layer::Way::Down; s.slow = true; s.at = {m.holeX, m.holeY}; free = grown({Planner::circle(s.at, 0.05 * r)}, 0); }
-            else {
-                s.way = Layer::Way::Spiral;
-                const double normal = m.spiralDiameter > 0 ? m.spiralDiameter / 2 : p.tool.mill.centre ? 0.3 * d : 0.48 * d;
-                s.ring = std::min(normal, 0.9 * wide);
-                if (!p.tool.mill.centre && s.ring < 0.4 * d) { all.left = true; continue; } // it would leave a core
-                s.at = middle(grown(room, -0.98 * wide).front());
-                free = {Planner::circle(s.at, s.ring)};
-            }
-            p.solid = subtract(p.solid, grown(free, r));
-            at = s.at + (s.way == Layer::Way::Spiral ? Point{s.ring, 0} : Point{});
-            all.list.push_back(std::move(s));
-            fresh = false;
+    }
+    [[nodiscard]] Region inside(const Region& k, double more = 0.01) const { return intersect(grown(k, more), allowed); }
+    void leave(Layer& s, const Polyline& line, const Region& after) {
+        leaves = turnAt(inside(after), line.back(), unit(line.back() - line[line.size() - 2]), true);
+        if (leaves) s.out = {arc(*leaves, kPi / 2, true)};
+        at = s.out.empty() ? line.back() : s.out.back().b;
+    }
+    // One cut from open space to open space, or all the way round.
+    void cut(Polyline line, const Region& before, const Region& after) {
+        if (!forward) std::ranges::reverse(line);
+        const bool whole = closedLine(line); // then the arc goes in through the layer
+        if (whole && at) line = from(line, *at);
+        Layer s;
+        const double begun = 0.01 + 0.05 * step; // the line starts where the layer is this thick
+        std::optional<Turn> in = turnAt(whole ? inside(after) : inside(before, begun), line.front(), unit(line[1] - line[0]), false);
+        if (whole && in && !within(inside(before), arc(*in, kPi / 2, false).a)) in.reset();
+        reach(s, line.front(), in, inside(before), inside(before, 0.02 + begun));
+        feed(s, line);
+        leave(s, line, after);
+        all.list.push_back(std::move(s));
+    }
+    // Loops outside or inside each other in one go. The first one is where nothing is left, and the last one goes all the way round.
+    void spiral(Layer s, std::vector<Polyline> loops, const Region& before, const Region& after) {
+        if (!forward) for (Polyline& l : loops) std::ranges::reverse(l);
+        if (s.way != Layer::Way::Spiral && s.way != Layer::Way::Down) {
+            const Point start = at ? from(loops.front(), *at).front() : loops.front().front();
+            reach(s, start, std::nullopt, inside(before), inside(before, 0.03));
+            at = start;
         }
-        if (fresh) at.reset();
-        double part = 1;
+        for (std::size_t i = 1; i < loops.size(); ++i) {
+            const Polyline line = lap(loops[i - 1], loops[i], *at, 0.12 * r);
+            feed(s, line);
+            at = line.back();
+        }
+        const Polyline last = from(loops.back(), *at);
+        feed(s, last);
+        leave(s, last, after);
+        all.list.push_back(std::move(s));
+    }
+
+    struct Front {
+        Region after, piece;
+        std::vector<Polyline> lines;
+        Polyline was{};           // the border of the open where it is a whole loop too
+        double most{0};
+        [[nodiscard]] bool edge(const Box& b) const { return std::ranges::any_of(piece[0], [&](Point q) { return q.z < b.zMin + 1e-3 || q.z > b.zMax - 1e-3 || q.x < b.xMin + 1e-3 || q.x > b.xMax - 1e-3; }); }
+    };
+    // `free0` is the open near the place that is worked on, which is enough to know and much faster.
+    [[nodiscard]] std::optional<Front> advance(const Region& free0, const Region& goal, double by, double round) const {
+        const Region ahead = intersect(subtract(opened(unite(intersect(grown(free0, by), goal), beyond), round), free0), goal);
+        std::vector<Region> pieces = components(ahead);
+        std::erase_if(pieces, [&](const Region& c) { return area(c) < 1e-4 || grown(c, -0.1 * by).empty(); });
+        if (pieces.empty()) return std::nullopt;
+        Front f;
+        const Region& piece = f.piece = std::move(pieces[nearest(pieces)]);
+        f.after = unite(free0, piece);
+        // The outside corners of the material are kept round too, so that the tool never has to turn sharply there.
+        const Region here = rectangle(around(piece, 2 * r + 3 * by)), open0 = intersect(unite(f.after, beyond), here); // what is further away means nothing
+        const Region softer = intersect(intersect(grown(grown(open0, r), -r), grown(intersect(free0, here), 2.2 * by)), goal);
+        for (const Region& k : components(subtract(softer, free0))) if (area(intersect(k, piece)) > 1e-4) f.after = unite(f.after, k);
+        const Region close = grown(free0, 0.04 * by);
+        f.lines = joined(clipped(loops(f.after), close, false));
+        std::erase_if(f.lines, [&](const Polyline& l) { return lengthOf(l) < 0.05 * r; });
+        if (f.lines.size() == 1 && closedLine(f.lines[0])) for (const Region& k : components(subtract(f.after, free0))) if (k.size() == 2 && area(intersect(k, piece)) > 1e-4) { // a ring: what it goes on from is its other border
+            const double a = std::abs(area({f.lines[0]}));
+            f.was = std::abs(std::abs(area({k[0]})) - a) < std::abs(std::abs(area({k[1]})) - a) ? k[1] : k[0];
+            std::ranges::reverse(f.was);
+            f.was.push_back(f.was.front());
+        }
+        for (const Polyline& l : f.lines) {
+            std::optional<Point> asked;
+            const std::vector<Point> dots = samples(l, 0.3 * r);
+            for (std::size_t i = 0; i < dots.size(); ++i) if (!asked || distance(*asked, dots[i]) > 0.2 * r) { asked = dots[i]; f.most = std::max(f.most, engaged(p.solid, dots, i, r)); }
+        }
+        return f;
+    }
+    // The front goes on as far as it can without a sharper turn than this.
+    void open(const Region& goal, double round, const std::optional<Box>& place = {}) {
         bool take = false; // there is only this layer, thick or not
+        std::vector<Polyline> loops; // whole ones that follow each other are cut in one go
+        Region before, solid;
+        const auto flush = [&] {
+            if (loops.empty()) return;
+            p.solid = std::move(solid);
+            spiral({}, std::exchange(loops, {}), before, free);
+        };
+        // Only the open near the last layer, which is much faster. Without a front there it looks everywhere.
+        std::optional<Box> window = place;
+        Region part0 = window ? intersect(goal, rectangle(*window)) : goal;
         for (int guard = 0; guard < 20000; ++guard) {
-            const auto advance = [&](double by) -> std::optional<Region> {
-                const Region ahead = subtract(opened(intersect(grown(free, by), room), round), free);
-                std::optional<Region> best;
-                double nearest = 1e18;
-                for (Region& c : components(ahead)) {
-                    if (area(c) < 1e-4 || grown(c, -0.1 * by).empty()) continue;
-                    double far_ = 1e18;
-                    if (at) for (const Point q : c[0]) far_ = std::min(far_, distance(q, *at)); else far_ = 0;
-                    if (far_ < nearest) { nearest = far_; best = std::move(c); }
-                }
-                return best;
-            };
-            auto piece = advance(step * part);
-            if (!piece) {
+            auto f = advance(window ? intersect(free, rectangle(*window)) : free, part0, step * part, round);
+            if (window && window != place && (!f || f->edge(*window))) { window = place; part0 = window ? intersect(goal, rectangle(*window)) : goal; continue; }
+            if (!f) {
                 if (part < 0.99) { part = 1; take = true; continue; }
-                take = false;
-                round *= 0.5;
-                if (round < 0.02 * r) break;
-                continue;
+                flush();
+                return;
             }
-            const Region nearFree = grown(free, 0.04 * step * part);
-            Region after = unite(free, *piece);
-            auto lines = joined(clipped(loops(after), nearFree, false));
-            std::erase_if(lines, [&](const Polyline& l) { return lengthOf(l) < 0.05 * r; });
-            // A thinner layer where the front is hollow and more of the tool gets into the cut.
-            double most = 0;
-            for (const Polyline& l : lines) {
-                std::optional<Point> asked;
-                const std::vector<Point> dots = samples(l, 0.3 * r);
-                for (std::size_t i = 0; i < dots.size(); ++i) if (!asked || distance(*asked, dots[i]) > 0.2 * r) { asked = dots[i]; most = std::max(most, engaged(p.solid, dots, i, r)); }
+            if (f->most > most() && part > 0.3 && !take) { part *= 0.7; continue; }
+            if (window) f->after = unite(free, f->after);
+            if (f->was.empty()) { flush(); for (Polyline& l : f->lines) cut(std::move(l), free, f->after); }
+            else {
+                if (loops.empty()) { loops.push_back(f->was); before = free; solid = p.solid; }
+                p.solid = simplified(subtract(p.solid, strip(f->lines, r)), 0.001);
+                loops.push_back(std::move(f->lines[0]));
             }
-            if (most > 1.35 * all.limit && part > 0.3 && !take) { part *= 0.7; continue; }
-            for (Polyline& l : lines) cut(std::move(l), free, after);
-            free = simplified(after, 0.001);
+            free = simplified(f->after, 0.001);
             part = std::min(1.0, part * 1.2);
             take = false;
-        }
-        // The walls themselves, where the layers left small ridges.
-        for (Polyline& l : p.around(room, false)) {
-            if (area(intersect(intersect(strip({l}, r), p.solid), p.part)) < 0.02) continue;
-            cut(std::move(l), free, room);
+            if (!place) { window = around(f->piece, 2.5 * round + r); part0 = intersect(goal, rectangle(*window)); }
         }
     }
-    return all;
+    [[nodiscard]] static Box around(const Region& k, double by) { const Box b = *bounds(k); return {b.zMin - by, b.zMax + by, b.xMin - by, b.xMax + by}; }
+    [[nodiscard]] std::vector<Region> left(const Region& goal) const {
+        std::vector<Region> out = components(opened(subtract(goal, free), 0.004));
+        std::erase_if(out, [&](const Region& c) { return !worth(c, 0.02); });
+        return out;
+    }
+    // One place at a time, and all of it before the next one.
+    void finish(const Region& place, double round) {
+        if (round < 0.02 * r) return;
+        part = 1;
+        open(intersect(unite(free, grown(place, 0.002)), room), round, around(place, 2.5 * round + r)); // without a slit between them
+        for (std::vector<Region> places = left(place); !places.empty();) {
+            const std::size_t next = nearest(places);
+            const Region k = std::move(places[next]);
+            places.erase(places.begin() + static_cast<std::ptrdiff_t>(next));
+            finish(k, 0.55 * round);
+        }
+    }
+
+    void clear(const Region& here) {
+        room = here;
+        allowed = grown(room, 0.002);
+        if (!worth(room, 0.05)) return;
+        const double wide = inradius(room);
+        if (wide < 0.05 * d) { all.left = true; return; } // it would cut with its full width
+        double round = m.minRadius > 0 ? m.minRadius : 0.5 * d;
+        beyond.clear();
+        if (p.air) beyond = subtract(subtract(grown(p.stock, r + p.margin + 2.5 * round), grown(p.stock, r + p.margin - 0.02)), strip(p.walls, r + p.op.finishStock));
+        free = opened(subtract(room, grown(p.solid, r - 0.005)), 0.02);
+        part = 1;
+        if (area(free) < 1e-3) {
+            round = std::min(round, 0.85 * wide);
+            if (!start(wide, round)) { all.left = true; return; } // it would leave a core
+        } else { at.reset(); leaves.reset(); } // the tool is somewhere else
+        // Everything that is wider than a corner first.
+        Region goal = free;
+        for (const Region& c : components(intersect(subtract(opened(unite(room, beyond), round), free), room))) if (!grown(c, -0.15 * d).empty()) goal = unite(goal, c);
+        open(goal, round);
+        // Then the corners. The walls come last, all the way round where the layers left small ridges on them, or else only at each corner.
+        const std::vector<Polyline> walls = p.around(room, false);
+        std::vector<Region> places = left(room);
+        Region corners;
+        for (const Region& k : places) corners = unite(corners, grown(k, 0.2 * r));
+        const bool ridges = !places.empty() && area(intersect(intersect(strip(clipped(walls, corners, false), r), p.solid), subtract(p.part, grown(corners, r)))) > 0.02;
+        while (!places.empty()) {
+            const std::size_t next = nearest(places);
+            const Region k = std::move(places[next]);
+            places.erase(places.begin() + static_cast<std::ptrdiff_t>(next));
+            finish(k, round);
+            if (!ridges) for (const Polyline& l : joined(clipped(walls, grown(k, 0.2 * r)))) wall(l);
+        }
+        for (const Polyline& l : walls) wall(l);
+        all.left = all.left || std::ranges::any_of(left(room), [&](const Region& c) { return worth(c, 0.3); });
+    }
+    void wall(const Polyline& line) { // but not into what no layer came to
+        for (Polyline& l : joined(clipped({line}, grown(free, 0.1 * r)))) lastCut(std::move(l));
+    }
+    void lastCut(Polyline line) {
+        if (line.size() < 2 || area(intersect(intersect(strip({line}, r), p.solid), p.part)) < 0.02) return;
+        const Region band = strip({line}, 0.05 * r), stands = subtract(intersect(p.solid, rectangle(around(band, 1.1 * r))), strip({line}, r));
+        const Region after = unite(free, intersect(subtract(band, grown(stands, r - 0.005)), room));
+        cut(std::move(line), free, after);
+        free = simplified(after, 0.001);
+    }
+    bool start(double wide, double round) {
+        Layer s;
+        double ring = 0.05 * r;
+        if (m.entry == RoughEntry::Hole) { s.way = Layer::Way::Down; s.slow = true; s.at = {m.holeX, m.holeY}; }
+        else {
+            s.way = Layer::Way::Spiral;
+            const double normal = m.spiralDiameter > 0 ? m.spiralDiameter / 2 : p.tool.mill.centre ? 0.3 * d : 0.48 * d;
+            s.ring = ring = std::min(normal, 0.9 * wide);
+            if (!p.tool.mill.centre && ring < 0.4 * d) return false;
+            s.at = middle(grown(room, -0.98 * wide).front());
+        }
+        // As far as it pays to go all the way round. What is outside takes more time for each square millimetre.
+        std::optional<Opening> best;
+        double least = 1e18;
+        const double all0 = area(room), here = grown(room, -1e-3).empty() ? 0 : wide;
+        for (const double reach_ : {1.0, 1.3, 1.6, 2.0, 2.5}) for (const double soft : {0.35, 0.6, 0.9}) {
+            Opening o = openedUp(room, s.at, ring, reach_ * here, std::max(round, soft * wide), step, most(), r);
+            if (const double cost = o.way + 1.5 * (all0 - area(o.room)) / step; cost < least) { least = cost; best = std::move(o); }
+        }
+        at = s.at + Point{ring, 0};
+        leaves.reset();
+        const Region ringed = {Planner::circle(s.at, ring)};
+        p.solid = subtract(p.solid, grown(ringed, r));
+        const Region after = intersect(best->room, room);
+        spiral(std::move(s), std::move(best->loops), ringed, after);
+        free = after;
+        return true;
+    }
+};
+} // namespace
+
+Layers dynamicLayers(Planner& p) {
+    if (p.centres.empty() || (p.rest && p.rest->empty())) return {{}, 0, std::acos(std::clamp(1 - p.stepover / p.r, -1.0, 1.0)) * 180 / kPi, false};
+    return Dynamic(p).run();
 }
 
 } // namespace nc::clearing

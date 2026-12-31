@@ -7,7 +7,7 @@ namespace nc {
 
 using Region = std::vector<Polyline>; // outer loops counter-clockwise, holes clockwise
 
-struct Box { double zMin, zMax, xMin, xMax; };
+struct Box { double zMin, zMax, xMin, xMax; friend bool operator==(const Box&, const Box&) = default; };
 
 Region normalized(const Region& r);
 Region unite(const Region& a, const Region& b);
