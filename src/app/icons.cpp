@@ -191,6 +191,18 @@ QIcon processIcon(Process process) {
             p.setPen(QPen(kDark, 3)); p.setBrush(kInsert); p.drawEllipse(QPointF(38, 48), 10, 10);
             return;
         }
+        if (process == Process::MillThread) { // a cut through the hole, with the cutter in it
+            p.drawRect(4, 14, 88, 74);
+            QPolygonF hole{{26, 13}};
+            for (int y = 18; y < 78; y += 12) hole << QPointF(26, y) << QPointF(18, y + 6);
+            hole << QPointF(26, 82) << QPointF(70, 82);
+            for (int y = 76; y > 16; y -= 12) hole << QPointF(70, y) << QPointF(78, y - 6);
+            hole << QPointF(70, 13);
+            p.setBrush(kDark); p.drawPolygon(hole);
+            p.setBrush(kInsert); p.drawPolygon(QPolygonF({{34, 2}, {52, 2}, {52, 48}, {60, 48}, {66, 54}, {60, 60}, {26, 60}, {20, 54}, {26, 48}, {34, 48}}));
+            p.setPen(QPen(cutColour(), 5, Qt::SolidLine, Qt::RoundCap)); p.drawArc(30, 64, 34, 14, 200 * 16, 260 * 16);
+            return;
+        }
         if (process == Process::Drill) { p.drawRect(4, 20, 80, 56); p.setBrush(kInsert); p.drawPolygon(QPolygonF({{26, 48}, {40, 36}, {94, 36}, {94, 60}, {40, 60}})); return; }
         p.drawPath(part);
         p.setBrush(Qt::NoBrush); p.setPen(QPen(cutColour(), 5, Qt::SolidLine, Qt::RoundCap));

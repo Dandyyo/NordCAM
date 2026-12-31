@@ -1795,6 +1795,82 @@ private slots:
         QVERIFY2(text.contains("G81") && text.contains("M98H1") && text.contains("C120.") && text.contains("G68"), qPrintable(text));
         w->simPalette()->close();
     }
+    void threadMilling() {
+        // Four holes for M10 in the front, and a thread around the whole part.
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 30, 40).Shape();
+        for (int i = 0; i < 4; ++i) { const double a = i * std::numbers::pi / 2; part = BRepAlgoAPI_Cut(part, BRepPrimAPI_MakeCylinder(gp_Ax2({18 * std::cos(a), 18 * std::sin(a), 1}, gp_Dir(0, 0, -1)), 4.25, 23).Shape()).Shape(); }
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 60; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Flange", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool drill; drill.number = drill.tile = 40; drill.kind = ToolKind::Drill; drill.name = "D8.5"; drill.diameter = 8.5; drill.edgeLength = 45; drill.fitHolder();
+            Tool in; in.number = in.tile = 41; in.kind = ToolKind::Mill; in.diameter = 7; in.setMillForm(MillForm::ThreadMulti); in.pitchMin = in.pitchMax = 1.5; in.mill.rows = 10; in.fitThreadMill(); in.fitMill(); in.fitHolder(); in.name = "D7 P1.5";
+            Tool out = in; out.number = out.tile = 42; out.diameter = 16; out.setMillForm(MillForm::ThreadSingle); out.mill.outside = true; out.pitchMin = 1; out.pitchMax = 4; out.fitThreadMill(); out.fitMill(); out.fitHolder(); out.name = "D16 P1-4";
+            s.tools.push_back(drill); s.tools.push_back(in); s.tools.push_back(out);
+        });
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        w->placeProcess(Process::Holes, 1, 40);
+        w->processPalette()->findChild<QDoubleSpinBox*>("holeDepth")->setValue(22);
+        w->processPalette()->close();
+        w->placeProcess(Process::MillThread, 2, 41);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        QCOMPARE(list("standard")->currentText(), QString("M10"));
+        QVERIFY(std::abs(box("threadDepth")->value() - 0.812) < 1e-6);
+        form->findChild<QPushButton*>("pickHoles")->click();
+        QCOMPARE(form->findChild<QTableWidget*>("holes")->rowCount(), 5);
+        QCOMPARE(list("standard")->currentText(), QString("M10")); // a hole of 8.5 is the one for M10
+        QCOMPARE(box("holeDepth")->value(), 22.0);
+        box("holeDepth")->setValue(12);
+        shot("gjengefres_gjenge");
+        // The other hand turns the way as well, so that it is still climb milling.
+        list("threadHand")->setCurrentIndex(1);
+        emit list("threadHand")->activated(1);
+        QCOMPARE(list("threadUp")->currentIndex(), 1);
+        list("threadHand")->setCurrentIndex(0);
+        emit list("threadHand")->activated(0);
+        form->findChild<QSpinBox*>("nullCuts")->setValue(1);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        shot("gjengefres_steder");
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        doc.edit("next", [](State& s) { s.processes.clear(); });
+        w->viewer()->clearSelection();
+        w->placeProcess(Process::MillThread, 1, 42);
+        form = w->processPalette();
+        QCOMPARE(list("threadSide")->currentIndex(), 1);
+        const int m60 = list("standard")->findText("M60x4");
+        box("pitch")->setValue(4);
+        box("threadDiameter")->setValue(60);
+        box("threadDepth")->setValue(2.454);
+        box("holeDepth")->setValue(20);
+        QVERIFY(m60 < 0 || list("standard")->currentIndex() > 0);
+        shot("gjengefres_utvendig");
+        w->processPalette()->close();
+        QVERIFY(w->doIt()); // nothing is selected: around the centre line
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 3u);
+        for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str()); }
+        const auto operations = doc.state().operations;
+        QCOMPARE(operations[1].mill.holes.size(), 4u);
+        QCOMPARE(operations[2].mill.holes, std::vector<Hole>({Hole{}}));
+        const QString file = dir.filePath("thread.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+        w->waitForPaths();
+        w->viewer()->setView(gp_Dir(0.6, -0.5, 1), gp_Dir(1, 0, 0));
+        w->viewer()->fitAll();
+        w->setPlayback(w->playbackLength());
+        shot("gjengefres_ferdig");
+        // The threads themselves, with a quarter of the part cut away.
+        w->viewer()->setView(gp_Dir(0.5, -1, 0.55), gp_Dir(1, 0, 0));
+        w->viewer()->fitAll();
+        w->setPlayback(w->playbackLength() - 1);
+        shot("gjengefres_naer");
+        w->simPalette()->close();
+    }
     void roughMilling() {
         // A pocket with an island drawn on the front, and a part with an open pocket in the side.
         doc.edit("part", [&](State& s) {

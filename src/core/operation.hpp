@@ -8,11 +8,13 @@
 
 namespace nc {
 
-enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour, MillRough };
+enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour, MillRough, MillThread };
+inline constexpr int kProcesses = 12;
 inline bool mills(Process p) { return p >= Process::Holes; } // with a tool that turns in the milling spindle
 // Add G-code and the utilities work without a tool.
 inline bool followsShape(Process p) { return p == Process::MillContour; } // milling along what is drawn or picked
 inline bool clearsArea(Process p) { return p == Process::MillRough; }    // milling away everything inside or beside the shapes
+inline bool atPlaces(Process p) { return p == Process::Holes || p == Process::MillThread; } // milling at points, not along a shape
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
 inline bool canRun(const Machine& m, Process p) { return p == Process::Code || (mills(p) ? m.mills() : m.turns()); }
 enum class Approach { Outside, Inside, Face };
@@ -91,6 +93,11 @@ struct Milling {
     double spiralDiameter{0};   // of the centre of the tool; 0 = from the tool
     double holeX{0}, holeY{0};  // where there is a hole to go down in
     double before{0}, beforeStock{0}; // only what a tool of this diameter left, and what it left on the wall; 0 = everything
+    // A thread at every hole, or around every boss, with the measures of a thread from the operation: the diameter is
+    // the hole inside and the major one outside, and the depth is in radius. The length of the full thread is `depth`.
+    bool threadOutside{false}, threadLeft{false};
+    bool threadUp{true};        // from the bottom and out, otherwise down from the surface
+    bool evenChip{true};        // several cuts take the same amount each, otherwise the same depth
     [[nodiscard]] double stepAngle() const { return even ? 360.0 / std::max(1, count) : step; }
     friend bool operator==(const Milling&, const Milling&) = default;
 };

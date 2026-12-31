@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [27](#rev-27) | 2026-12-31 | Thread milling, inside and outside | Yes | PR 24 |
 | [26](#rev-26) | 2026-12-31 | Roughing with the milling spindle: pockets, open sides, facing, rest milling | Yes | PR 23 |
 | [25](#rev-25) | 2026-12-31 | Contours with the milling spindle, chamfers, radius compensation | Yes | PR 22 |
 | [24](#rev-24) | 2026-12-31 | Holes with the milling spindle, simulation of milling | Yes | PR 21 |
@@ -32,6 +33,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 27
+2026-12-31 · [PR 24](https://github.com/Dandyyo/NordCam/pull/24)
+
+Threads with the milling spindle. **Nothing of it has been tried on the machine. Check the first thread with a gauge.**
+
+- **Added:** **Thread (mill)** mills threads in holes and around bosses, right-hand and left-hand, straight and tapered, with one or several starts.
+- **Added:** Thread mills with one tooth go down or up in a spiral. Those with several rows cut the whole length in one turn, or in several heights.
+- **Added:** Cuts with the same chip or the same depth, null cuts, G41 and G42, and entry and exit on an arc that follows the pitch.
+- **Added:** The simulation shows milled threads as they become, with the extra that a thread mill takes on the flanks. The dialog shows how much that is.
+- **Changed:** The tooth of a new thread mill for inside metric and unified threads has a flat of 1/8 of the pitch, so that it is programmed to the major diameter.
 
 ## Rev. 26
 2026-12-31 · [PR 23](https://github.com/Dandyyo/NordCam/pull/23)

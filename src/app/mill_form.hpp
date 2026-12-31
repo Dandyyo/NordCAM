@@ -5,6 +5,7 @@
 
 class QComboBox;
 class QFormLayout;
+class QLabel;
 
 using CoolantRows = std::function<std::function<std::vector<nc::CoolantUse>()>(QFormLayout*)>;
 using ToolNow = std::function<nc::Tool()>;
@@ -19,5 +20,14 @@ struct FormPage { QWidget* widget{nullptr}; std::function<void(nc::Operation&)> 
 FormPage rotationPage(const nc::Operation& op, const nc::Machine& machine);
 struct SpeedPage : FormPage { std::function<void()> follow, suggest; }; // after another tool or another work
 SpeedPage speedPage(const nc::Operation& op, const ToolNow& toolNow, const nc::Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge);
+// The table of places, and the button that takes them from the workspace.
+struct PlacesPage { QWidget* widget{nullptr}; QLabel* hint{nullptr}; std::function<std::vector<nc::Hole>()> read; std::function<void()> look; }; // look: after another plane
+struct PlacesFor {
+    std::function<nc::Side()> side;
+    std::function<nc::MillPlane()> plane;
+    std::function<double(const HoleGroup&)> misfit;   // the group with the smallest one is chosen
+    std::function<void(const HoleGroup&)> chosen;     // sets the rest of the dialog
+};
+PlacesPage placesPage(const nc::Operation& op, const nc::Machine& machine, const MillAt& at, const PlacesFor& use);
 std::vector<double> typedDepths(const QString& text); // with a semicolon or a space between them
 void suggestMillOperation(nc::Operation& o, const nc::Tool& tool, const nc::Machine& machine, int material); // speed and feed

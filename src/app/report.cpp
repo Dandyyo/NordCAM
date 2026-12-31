@@ -93,6 +93,11 @@ QString detailsOf(const Operation& o) {
         if (o.mill.compensation && !o.onLine) out << QStringLiteral("G41/G42");
         if (o.mill.count > 1) out << Text::tr("%1 places from C%2°").arg(o.mill.count).arg(num(o.mill.angle + o.mill.shapeAngle));
         break;
+    case Process::MillThread:
+        out << milledThreadName(o) << Text::tr("%n holes", nullptr, static_cast<int>(o.mill.holes.size()) * o.mill.count) << Text::tr("depth %1").arg(lenUnit(o.depth));
+        if (o.mill.compensation) out << QStringLiteral("G41/G42");
+        if (o.mill.count > 1) out << Text::tr("%1 places from C%2°").arg(o.mill.count).arg(num(o.mill.angle));
+        break;
     case Process::MillRough:
         out << Text::tr("depth %1").arg(lenUnit(o.depth)) << Text::tr("stepover %1").arg(lenUnit(o.mill.sideStep));
         if (o.mill.before > 0) out << Text::tr("rest after ⌀%1").arg(lenUnit(o.mill.before));

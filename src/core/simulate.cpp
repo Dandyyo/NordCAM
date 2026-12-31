@@ -401,7 +401,7 @@ std::vector<OperationResult> calculate(const Job& job) {
     struct Place { Workpiece base; Region stock; Threads threads; double length; };
     std::array<Place, 2> at{Place{job.work, job.work.stock, {}, job.partLength}, Place{job.second, job.second.stock, {}, job.secondLength}};
     std::array<std::shared_ptr<const Solid>, 2> solid;
-    for (const std::size_t s : {0u, 1u}) if (job.blocks[s] && !at[s].stock.empty()) solid[s] = std::make_shared<const Solid>(Solid::block(*job.blocks[s]));
+    for (const std::size_t s : {0u, 1u}) if (job.blocks[s] && !at[s].stock.empty()) solid[s] = std::make_shared<const Solid>(stockSolid(job, [&](int rays) { return Solid::block(*job.blocks[s], rays); }));
     std::array<std::optional<Held>, 2> held;
     std::array<Region, 2> chuck;
     const std::array<Region, 2> expected{job.work.stock, secondStock(job)};
@@ -491,7 +491,7 @@ std::vector<OperationResult> calculate(const Job& job) {
             if (auto path = makeMillPath(op, *tool, reach, job.machine)) {
                 r.path = std::move(*path);
                 r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
-                if (!r.solidBefore) r.solidBefore = std::make_shared<const Solid>(Solid::revolved(here.stock));
+                if (!r.solidBefore) r.solidBefore = std::make_shared<const Solid>(stockSolid(job, [&](int rays) { return Solid::revolved(here.stock, rays); }));
                 MillRun run = mill(op, *tool, r.path, r.solidBefore, 0, 1e12, job.machine.rapid);
                 r.solidAfter = solid[side] = run.stock;
                 r.problems.insert(r.problems.end(), run.problems.begin(), run.problems.end());

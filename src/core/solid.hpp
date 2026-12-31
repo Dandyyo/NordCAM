@@ -57,7 +57,7 @@ private:
     using Rows = std::vector<std::shared_ptr<Row>>;       // shared between copies until one of them is changed
     struct Hit { double t0, t1; Point3 n0, n1; };         // the normals point out of what is removed
     struct Piece;                                         // a part of a sweep that is convex
-    static std::vector<Piece> sweep(const Polyline& half, const Frame& f, const std::vector<Point3>& path);
+    static std::vector<Piece> sweep(const Polyline& half, const Frame& f, const std::vector<Point3>& path, double step = 0.02);
 
     std::array<std::shared_ptr<Rows>, 3> rows_;           // [axis][c][b]; b and c are the two axes that follow
     std::array<double, 3> o_{};
