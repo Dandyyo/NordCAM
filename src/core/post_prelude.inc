@@ -274,10 +274,13 @@ return function(post, job)
     end
     if not toolless[op.process] then real[#real + 1] = op end
   end
+  -- The tool stays at the work only when it can go straight on: the head stands at the same angle, nothing is in the way
+  -- (from_home), and there is no stop, where the spindle stands still and the tool has to be out of the way.
   for i, op in ipairs(real) do
     local before = real[i - 1]
     op.same_tool = before ~= nil and before.tool == op.tool and before.suffix == op.suffix and before.sub == op.sub
       and (before.mill and before.mill.tilt) == (op.mill and op.mill.tilt)
+      and before.b == op.b and not op.from_home and (before.stop or 0) == 0
       and before.turn == op.turn and not before.sync and not op.sync and ops[op.index - 1] == before
   end
   local sequence = 0
@@ -290,7 +293,7 @@ return function(post, job)
     end
     local after = real[i + 1]
     op.last_of_tool = not (after and after.same_tool)
-    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn) or op.sync
+    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn and op.stop ~= 2) or op.sync
   end
 
   emit("program_start", job)
@@ -310,8 +313,9 @@ return function(post, job)
       -- The approach goes to the Z of the first point, then to X.
       op.x, op.z = first.x, first.z
       local cycle = op.thread and op.thread.cycle and post.thread_cycle
+      local entry -- inside a hole the tool goes in along Z before the cycle, and out again after it
       if cycle then
-        op.z = op.thread.start
+        if second and second.z ~= first.z then entry = first.z else op.z = op.thread.start end
         op.thread.taper_word = math.abs(op.thread.taper) > 0.0005 * job.scale and "R" .. M.number(op.thread.taper) or ""
       end
       local skip = 1
@@ -321,9 +325,10 @@ return function(post, job)
       emit(op.same_tool and "same_tool" or "tool_change", op)
       if cycle then
         for k = 1, op.thread.starts do
-          if k > 1 then raw("G0Z" .. M.number(op.z + (k - 1) * op.thread.distance)) end
+          if k > 1 or entry then raw("G0Z" .. M.number(op.thread.start + (k - 1) * op.thread.distance)) end
           emit("thread_cycle", op)
         end
+        if entry then raw("G0Z" .. M.number(entry)) end
         state.last = {}
       else
         for i = skip + 1, #op.moves do
@@ -335,7 +340,15 @@ return function(post, job)
       if op.last_of_tool then emit("tool_end", op) end
     end
     raw(op.text_after)
-    if op.stop and op.stop > 0 then raw(op.stop == 2 and (post.program_stop or "M0") or (post.optional_stop or "M1")) end
+    if op.stop and op.stop > 0 then
+      -- A tool change ends with an optional stop of its own. One is enough.
+      local optional, n = post.optional_stop or "M1", #state.out
+      if n > 0 and state.out[n]:match("[^\n]*$") == optional then
+        state.out[n] = state.out[n]:sub(1, -#optional - 1):gsub("\n$", "")
+        if state.out[n] == "" then state.out[n] = nil end
+      end
+      raw(op.stop == 2 and (post.program_stop or "M0") or optional)
+    end
   end
   emit("program_end", job)
   for _, sub in ipairs(state.subs) do emit("subprogram", sub) end

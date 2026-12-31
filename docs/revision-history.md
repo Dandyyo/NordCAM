@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [39](#rev-39) | 2026-12-31 | Safer rapid moves between the cut and the tool change | Yes | PR 39 |
 | [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
 | [37](#rev-37) | 2026-12-31 | Selecting faces, holes and outlines on models | Yes | PR 37 |
 | [36](#rev-36) | 2026-12-31 | Dynamic milling opens up in one spiral, then takes the corners one by one | Yes | PR 36 |
@@ -44,6 +45,18 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 39
+2026-12-31 · [PR 39](https://github.com/Dandyyo/NordCam/pull/39)
+
+**Programs made with an earlier revision can have rapid moves that go through the part. Post them again before you use them, and dry-run them.** It is about the four cases under **Fixed**. They were found by reading the code, and the new code has not been tried on the machine.
+
+- **Fixed:** A groove or a thread inside a hole, with a start some way in. The program went to that Z first and then straight down in X, through the wall, and home in X first on the way out. An inside tool now always begins and ends in front of the workpiece.
+- **Fixed:** Two operations with the same turning tool, one on each side of a collar. The rapid move in Z between them went through the collar. The tool now goes home in between when the stock, the chuck or the jaws are in the way.
+- **Fixed:** The same turning tool at a new B angle in the next operation. The program had no G0B, so the head stayed at the old angle.
+- **Fixed:** A stop after an operation, when the next one goes on with the same tool. The tool stayed at the work, and the program did not start the spindle again. The tool now goes home before the stop, and the next operation starts like after a tool change.
+- **Added:** An operation turns red when the straight way out from its first or last point goes through the stock, the chuck or the jaws.
+- **Changed:** A program stop (M0) also stops the spindle, and M1 is no longer written right before M0 or another M1.
 
 ## Rev. 38
 2026-12-31 · [PR 38](https://github.com/Dandyyo/NordCam/pull/38)

@@ -15,7 +15,7 @@
 ## Not checked for collisions
 
 - The milling head
-- The moves to and from tool changes and home
+- The moves to and from tool changes and home. For turning tools, only the straight way out from the first and the last point is checked against the stock, the chuck and the jaws.
 - Tools without holder measures
 - Drilling into the finished part
 

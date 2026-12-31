@@ -132,7 +132,12 @@ public:
         safe_ = {sb->zMax + op_.clearance + ahead, sb->xMax + op_.clearance + below};
         if (op_.approach == Approach::Inside && sb->xMax > -tool_.noseRadius)
             return std::unexpected("Inside turning needs a hole. Drill the stock first.");
+        // A tool change puts Z in place before X on the way in, and takes X home first on the way out. A tool that works
+        // inside a hole therefore begins and ends in front of the workpiece, also when the cut starts further in.
+        const double front = op_.approach == Approach::Inside ? safe_.z : -kFar;
         if (op_.limits.zStart && op_.approach != Approach::Face && tool_.groove()) safe_.z = std::min(safe_.z, *op_.limits.zStart);
+        if (front > safe_.z + 1e-6) rapid({front, safe_.x});
+        const std::size_t none = path_.moves.size();
 
         std::expected<void, Error> done;
         switch (op_.process) {
@@ -142,7 +147,8 @@ public:
         default: done = std::unexpected("This process does not use a contour."); break;
         }
         if (!done) return std::unexpected(done.error());
-        if (path_.moves.empty()) return std::unexpected("Nothing to cut with these settings.");
+        if (path_.moves.size() <= none) return std::unexpected("Nothing to cut with these settings.");
+        if (front > at_.z + 1e-6) rapid({front, at_.x});
         touched();
         return std::move(path_);
     }
@@ -1323,6 +1329,17 @@ std::expected<Toolpath, Error> thread(const Operation& op, const Tool& tool, con
         }
     }
     t.moves.push_back({MoveKind::Rapid, {z0, clear}, {}, false, 0});
+    // Inside a hole the tool has to begin and end in front of the workpiece: a tool change moves Z before X in, and X before Z out.
+    if (const auto sb = bounds(work.stock); in && sb) {
+        double ahead = 0;
+        for (const Polyline& edge : {tool.shape(), tool.body()}) for (const Point p : edge) ahead = std::max(ahead, -p.z);
+        const double touching = sb->zMax + ahead + tool.tipOffset().z;
+        if (z0 < touching + std::min(op.clearance, 1.0)) {
+            const Move front{MoveKind::Rapid, {touching + op.clearance, clear}, {}, false, 0};
+            t.moves.insert(t.moves.begin(), front);
+            t.moves.push_back(front);
+        }
+    }
     return t;
 }
 

@@ -199,9 +199,14 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     lua_setfield(L, -2, "mill");
 }
 
+struct Input {
+    const Job* job;
+    const std::vector<OperationResult>* results;
+    std::vector<char> home; // for each operation: something is in the way from the one before with the same tool
+};
 // Protected: every Lua API call that can raise an error happens in here.
 int buildJob(lua_State* L) {
-    const auto& [job, results] = *static_cast<const std::pair<const Job*, const std::vector<OperationResult>*>*>(lua_touserdata(L, 1));
+    const auto& [job, results, home] = *static_cast<const Input*>(lua_touserdata(L, 1));
     // Lengths, feeds and speeds are given in the unit of the program.
     const double u = job->inch ? 1 / 25.4 : 1.0;
     lua_newtable(L);
@@ -251,6 +256,7 @@ int buildJob(lua_State* L) {
         set(L, "text_before", op.textBefore);
         set(L, "text_after", op.textAfter);
         set(L, "stop", op.stop);
+        set(L, "from_home", home[i] != 0);
         set(L, "code", op.code);
         set(L, "css", op.css);
         // The first coolant can share the line of the approach; the others get lines of their own.
@@ -444,7 +450,13 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
     if (luaL_loadbufferx(L, source.data(), source.size(), name.c_str(), "t") != LUA_OK || lua_pcall(L, 0, 1, 0) != LUA_OK)
         return std::unexpected(message(L));
     if (!lua_istable(L, -1)) return std::unexpected("The post processor file must return a table.");
-    std::pair<const Job*, const std::vector<OperationResult>*> input{&job, &results};
+    Input input{&job, &results, std::vector<char>(job.operations.size(), 0)};
+    for (std::size_t i = 1; i < job.operations.size() && i < results.size(); ++i) {
+        const Operation &a = job.operations[i - 1], &b = job.operations[i];
+        const Tool *s = findTool(job, a), *t = findTool(job, b);
+        if (!s || !t || !usesTool(a.process) || !usesTool(b.process) || mills(a.process) || mills(b.process) || a.side != b.side || s->number != t->number || s->suffix != t->suffix) continue;
+        input.home[i] = !sameToolGoesOn(*t, results[i - 1], results[i], b.side == Side::Sub ? 1 : 0);
+    }
     lua_pushcfunction(L, buildJob);
     lua_pushlightuserdata(L, &input);
     if (lua_pcall(L, 1, 1, 0) != LUA_OK) return std::unexpected(message(L));
