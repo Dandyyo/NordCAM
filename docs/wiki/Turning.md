@@ -19,8 +19,8 @@ Double-click an empty place in the process list to choose one. You can also open
 
 The model must be aligned with the spindle, with the front at Z0.
 
-- **The whole model**: click it. Outside tools follow the outside, and inside tools follow the hole.
-- **Only some faces**: choose **Select faces** under **View**, and click the faces, with Ctrl for more. The markers are set around them.
+- **The whole model**: click it three times. Outside tools follow the outside, and inside tools follow the hole.
+- **Only some faces**: click the faces, with Ctrl for more. The markers are set around them. See [Select on a model](Geometry-and-models#select-on-a-model).
 - The operation remembers the model. If the model changes, the shape is calculated again, but start and end in Z stay until you press **Redo**.
 - The model also becomes the finished part, unless you have already chosen one.
 

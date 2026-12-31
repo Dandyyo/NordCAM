@@ -6,6 +6,7 @@
 #include "dialogs.hpp"
 #include "geometry_ui.hpp"
 #include "panels.hpp"
+#include "pick_ui.hpp"
 #include "report.hpp"
 #include "viewer.hpp"
 #include <QFutureWatcher>
@@ -89,6 +90,8 @@ public:
     nc::cad::Result<double> transferAt(nc::Side giver);      // suggested W for a transfer
     void setLevel(int level);
     [[nodiscard]] GeometryUi* geometry() const { return geometry_; }
+    [[nodiscard]] PickBar* pickBar() const { return picks_; }
+    [[nodiscard]] PartList* partList() const { return partList_; }
     [[nodiscard]] GroupPanel* groups() const { return groups_; }
     [[nodiscard]] CsPanel* systems() const { return systems_; }
     [[nodiscard]] BodyBag* bag() const { return bag_; }
@@ -237,6 +240,9 @@ private:
     QString machineName_;
     std::function<void()> saveData_;    // the operation data form
     QToolBar* bar_;
+    PickBar* picks_;
+    PartList* partList_;
+    void followProcess();               // a click on a model takes what the process that waits can use
     std::vector<QAction*> levelTwo_;
     QAction *undo_, *redo_, *paths_;
     QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;

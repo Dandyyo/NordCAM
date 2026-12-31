@@ -949,7 +949,7 @@ void GeometryUi::build() {
         {"f_length", tr("Chamfer by its length"), tr("The length of the chamfer itself."), [=, this] { cornerForm("f_length", tr("Chamfer"), tr("Length"), 3); }},
     });
     sub("solidgeo", tr("Geometry from solids"), {
-        {"g_extract", tr("Faces, edges and points"), tr("Copies what is selected on the model into the current coordinate system. Choose what a click selects in the floating toolbar."), [this] { take(Take::Picked); }},
+        {"g_extract", tr("Faces, edges and points"), tr("Copies what is selected on the model into the current coordinate system. Choose what a click selects in the bar over the workspace."), [this] { take(Take::Picked); }},
         {"g_holes", tr("Holes"), tr("A circle and a centre point for every hole along the depth axis."), [this] { take(Take::Holes); }},
         {"g_section", tr("Section"), tr("The outline where the plane of the coordinate system cuts the model."), [this] { take(Take::Section); }},
         {"g_spun", tr("Turned outline"), tr("The outline of the model spun around the horizontal axis."), [this] { take(Take::Spun); }},
