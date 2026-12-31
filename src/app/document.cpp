@@ -1,4 +1,5 @@
 #include "document.hpp"
+#include "cad/pick.hpp"
 #include "cad/triangles.hpp"
 #include "core/milling.hpp"
 #include "core/offset.hpp"
@@ -512,13 +513,23 @@ cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::ve
         for (const Profile& p : chain(r->segments, 2e-3)) { MillOutline one = m; one.line = against(p); out.push_back(std::move(one)); }
         return true;
     };
-    for (const TopoDS_Shape& p : shapes) {
-        if (p.ShapeType() == TopAbs_EDGE) { edges.push_back(p); continue; }
-        if (p.ShapeType() != TopAbs_FACE) continue;
-        if (const auto plane = cad::planeFrom(p)) take({p}, *plane, true); else roll({p});
+    cad::Pieces faces;
+    for (const TopoDS_Shape& p : shapes) if (p.ShapeType() == TopAbs_EDGE) edges.push_back(p); else if (p.ShapeType() == TopAbs_FACE) faces.push_back(p);
+    const gp_Trsf frame = s.spindleFrame(side == Side::Sub);
+    const gp_Ax1 spindle = gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)).Transformed(frame);
+    for (const cad::Pieces& heap : cad::heaps(faces)) {
+        // Of a pocket with its walls the floor is worked, and of walls alone what is at their foot.
+        cad::Pieces left = cad::withoutWalls(heap, spindle.Direction(), !s.machine || s.machine->turns());
+        if (left.size() == heap.size()) if (const cad::Pieces foot = cad::footOfWalls(heap, spindle); !foot.empty())
+            if (const auto plane = cad::planeOf(foot, frame)) { take(foot, *plane, false); continue; }
+        // The floor can also be round about the spindle.
+        cad::Pieces round;
+        for (const TopoDS_Shape& p : left) if (!cad::planeFrom(p) && cad::rolledOut({p}, toSpindle)) round.push_back(p);
+        if (!round.empty()) left = std::move(round);
+        for (const TopoDS_Shape& p : left) if (const auto plane = cad::planeFrom(p)) take({p}, *plane, true); else roll({p});
     }
     if (!edges.empty()) {
-        if (const auto plane = cad::planeOf(edges, s.spindleFrame(side == Side::Sub))) take(edges, *plane, false); else if (!roll(edges)) why = plane.error();
+        if (const auto plane = cad::planeOf(edges, frame)) take(edges, *plane, false); else if (!roll(edges)) why = plane.error();
     }
     if (out.empty()) return std::unexpected(why);
     std::ranges::stable_sort(out, std::greater{}, [](const MillOutline& m) { const auto b = bounds({toPolyline(m.line, 0.1)}); return b ? (b->zMax - b->zMin) * (b->xMax - b->xMin) : 0; });

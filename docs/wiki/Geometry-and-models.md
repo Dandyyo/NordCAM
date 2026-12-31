@@ -10,6 +10,40 @@ The simulated stock can be made into a model too, and used as stock in the next 
 
 **Body bag** holds models you have put away, with a picture of each. **Properties…** shows size, volume, weight, surface and centre of gravity.
 
+## Select on a model
+
+![Selecting a pocket on a model](images/selecting.png)
+
+Hold the mouse over the model. What a click takes lights up, and the text beside the mouse tells what it is, with its measures.
+
+| Mouse | Selects |
+|---|---|
+| Click | A face, a whole hole or an edge |
+| Double-click | What belongs together: all the holes that are alike, a pocket with its walls, or the whole outline |
+| Three clicks | The whole model |
+| Ctrl or Shift + click | One more, or one less |
+| Tab | The next thing under the mouse, also behind the model. Click to take it |
+| Drag a box to the right | What is all inside the box |
+| Drag a box to the left | Also what the box touches |
+
+After a moment the status bar tells what a double-click would take.
+
+The bar over the workspace chooses what a click takes. **Auto** follows the process that waits:
+
+| Process | A click takes |
+|---|---|
+| **Holes (mill)**, **Thread (mill)** | Whole holes, also by their edge |
+| **Contour (mill)**, **Rough (mill)**, **Dynamic (mill)** | Faces, holes, and the whole outline when you point at an edge |
+| Turning | Faces |
+| None | Faces, holes and edges |
+
+Choose **Faces**, **Holes**, **Outlines**, **Edges**, **Points** or **Models** to take only that. What is selected stays when you change. **Add** is the same as holding Ctrl, and the text to the right tells what is selected.
+
+- **On the model…** lists all the holes, flat faces, diameters and radii, sorted by size. Hold the mouse over a line to see where it is, and click it to select.
+- **Right-click** has **Under the mouse**, with everything that lies there, and **Select with it**, with what belongs together.
+- Geometry in another workgroup is grey. Double-click it to make that workgroup the current one.
+- **Delete** removes only models that are selected as a whole.
+
 ## Draw
 
 The keys 1 to 9 follow the buttons in the geometry palette. **Enter** makes the element, **Shift+Enter** makes it and goes on, and **Esc** goes back.

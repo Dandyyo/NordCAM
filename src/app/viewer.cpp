@@ -127,6 +127,8 @@ Viewer::Viewer(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(320, 240);
+    rest_.setSingleShot(true);
+    connect(&rest_, &QTimer::timeout, this, [this] { if (!hover_.empty()) emit hoveredFor(true); });
     init();
 }
 Viewer::~Viewer() {
@@ -196,8 +198,10 @@ void Viewer::clear(std::vector<Handle(AIS_InteractiveObject)>& list) {
 void Viewer::activate(const Handle(AIS_InteractiveObject)& o) {
     context_->Deactivate(o);
     if (taking_ && !geoIndex_.contains(o.get())) { for (const TopAbs_ShapeEnum t : {TopAbs_VERTEX, TopAbs_EDGE, TopAbs_FACE}) context_->Activate(o, AIS_Shape::SelectionMode(t)); return; }
-    const TopAbs_ShapeEnum type = mode_ == PickMode::Faces ? TopAbs_FACE : mode_ == PickMode::Edges ? TopAbs_EDGE : mode_ == PickMode::Points ? TopAbs_VERTEX : TopAbs_SHAPE;
-    context_->Activate(o, geoIndex_.contains(o.get()) ? 0 : AIS_Shape::SelectionMode(type));
+    if (geoIndex_.contains(o.get()) || mode_ == PickMode::Bodies) { context_->Activate(o, 0); return; }
+    if (mode_ == PickMode::Points) { context_->Activate(o, AIS_Shape::SelectionMode(TopAbs_VERTEX)); return; }
+    if (mode_ != PickMode::Edges) context_->Activate(o, AIS_Shape::SelectionMode(TopAbs_FACE));
+    if (mode_ != PickMode::Faces) context_->Activate(o, AIS_Shape::SelectionMode(TopAbs_EDGE));
 }
 
 Viewer::Object Viewer::label(const QString& text, const gp_Pnt& at, const Quantity_Color& c, double height) {
@@ -214,11 +218,16 @@ Viewer::Object Viewer::label(const QString& text, const gp_Pnt& at, const Quanti
 
 void Viewer::show(const State& s) {
     const auto keepGeometry = picked_;
+    dropHover();
+    rightClicked_.clear();
     clear(geometry_);
     clear(dimensions_);
     geoIndex_.clear();
+    geoShape_.clear();
+    elsewhere_.clear();
     snaps_.clear();
     plane_ = s.plane();
+    lathePlane_ = s.lathe();
     clear(axes_);
     const auto axes = [this](const cad::Plane& p, double size, const Quantity_Color& c, bool lathe) {
         Handle(AIS_Trihedron) a = new AIS_Trihedron(new Geom_Axis2Placement(gp_Ax2(p.origin, p.normal(), p.h)));
@@ -256,7 +265,7 @@ void Viewer::show(const State& s) {
         a->Attributes()->SetFaceBoundaryDraw(true);
         a->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(rgb(20, 28, 36), Aspect_TOL_SOLID, 1.0));
         bodyIndex_[a.get()] = b.uid;
-        bodies_[b.uid] = {b.shape, b.colour, a};
+        bodies_[b.uid] = {b.shape, b.colour, a, {}, {}};
         if (!simulating_) { context_->Display(a, AIS_Shaded, 0, false); activate(a); }
     }
     double reach = 300;
@@ -296,9 +305,11 @@ void Viewer::show(const State& s) {
         if (e.kind == Kind::Line && !trimmed) a->SetInfiniteState(true); // not part of "show all"
         a->SetZLayer(Graphic3d_ZLayerId_Top);
         geoIndex_[a.get()] = e.id;
+        geoShape_[e.id] = shape;
+        if (!current) elsewhere_.insert(e.id);
         // Mode 0, not -1: Open CASCADE never makes an object selectable that was displayed with -1.
         context_->Display(a, AIS_WireFrame, 0, false);
-        if (current) activate(a); else context_->Deactivate(a);
+        activate(a); // in the other workgroups too, so that a click can tell where it is
         geometry_.push_back(a);
         if (labels_ && current) {
             const Profile p = s.sketch.segments(e.id);
@@ -311,6 +322,7 @@ void Viewer::show(const State& s) {
     std::vector<int> still;
     for (const int id : keepGeometry) if (const Element* e = s.sketch.find(id); e && e->group == s.activeGroup) still.push_back(id);
     if (!still.empty()) select(still, true);
+    showChosen();
     activePlane_ = s.activePlane;
     drawDimensions(s);
     if (first_ && !(bodies_.empty() && geometry_.empty())) { first_ = false; fitAll(); }
@@ -595,6 +607,8 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
                        const std::array<std::shared_ptr<const Solid>, 2>& solids) {
     simulating_ = true;
     clear(outlines_);
+    dropHover();
+    clear(chosenEdges_);
     for (std::size_t i = 0; i < 2; ++i) {
         // The comparison is with the turned outline, and that is about the round workpiece.
         const bool solid = solids[i] && !solids[i]->empty() && finished_[i].empty();
@@ -754,6 +768,7 @@ void Viewer::hideStock() {
     tool_.Nullify();
     holder_.Nullify();
     for (const auto& [uid, b] : bodies_) if (!context_->IsDisplayed(b.object)) { context_->Display(b.object, AIS_Shaded, 0, false); activate(b.object); }
+    showChosen();
     lookAtSpindle(workAtSecond_);
     redraw();
 }
@@ -900,14 +915,6 @@ void Viewer::showMillingTool(const Tool& tool, const Frame& frame, Point3 tip, b
     redraw();
 }
 
-void Viewer::setPickMode(PickMode m) {
-    mode_ = m;
-    picked_.clear();
-    context_->ClearSelected(false);
-    for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) activate(b.object);
-    redraw();
-    emit selectionChanged();
-}
 void Viewer::setView(const gp_Dir& eye, const gp_Dir& up) {
     view_->SetProj(eye.X(), eye.Y(), eye.Z());
     view_->SetUp(up.X(), up.Y(), up.Z());
@@ -974,7 +981,7 @@ Viewer::Selection Viewer::selection() const {
         if (o.IsNull()) continue;
         if (const auto b = bodyIndex_.find(o.get()); b != bodyIndex_.end()) {
             if (std::ranges::find(out.bodies, b->second) == out.bodies.end()) out.bodies.push_back(b->second);
-            if (context_->HasSelectedShape()) out.shapes.push_back(context_->SelectedShape());
+            if (context_->HasSelectedShape()) { out.shapes.push_back(context_->SelectedShape()); out.owner.push_back(b->second); }
         }
     }
     return out;
@@ -982,11 +989,13 @@ Viewer::Selection Viewer::selection() const {
 void Viewer::clearSelection() {
     picked_.clear();
     if (!dimPicked_.empty()) { dimPicked_.clear(); colourDimensions(); }
-    context_->ClearSelected(true);
+    context_->ClearSelected(false);
+    clear(chosenEdges_);
+    redraw();
     emit selectionChanged();
 }
 void Viewer::select(const std::vector<int>& ids, bool add) {
-    if (!add) { picked_.clear(); context_->ClearSelected(false); }
+    if (!add) { picked_.clear(); context_->ClearSelected(false); clear(chosenEdges_); }
     for (const auto& o : geometry_) {
         const auto g = geoIndex_.find(o.get());
         if (g != geoIndex_.end() && std::ranges::find(ids, g->second) != ids.end() && !context_->IsSelected(o)) context_->AddOrRemoveSelected(o, false);
@@ -1004,6 +1013,7 @@ void Viewer::selectBodies(const std::vector<Uid>& uids) {
         context_->AddOrRemoveSelected(b->second.object, false);
         if (mode_ != PickMode::Bodies) context_->Deactivate(b->second.object, 0);
     }
+    clear(chosenEdges_);
     redraw();
     emit selectionChanged();
 }
@@ -1048,6 +1058,8 @@ void Viewer::detect(QPoint p) {
 void Viewer::setTaking(bool on) {
     if (on == taking_) return;
     taking_ = on;
+    dropHover();
+    context_->ClearDetected(false);
     for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) activate(b.object);
     if (!on) clear(coordinate_);
     setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
@@ -1062,7 +1074,7 @@ std::optional<std::pair<cad::Reading, bool>> Viewer::readAt(QPoint p) {
     const gp_Pnt at = s->PickedPoint(1);
     return std::pair{cad::read(owner->Shape(), at), at.Z() > secondZ_ / 2};
 }
-void Viewer::leaveEvent(QEvent*) { if (taking_ && !once_) setTaking(false); }
+void Viewer::leaveEvent(QEvent*) { if (taking_ && !once_) setTaking(false); dropHover(); redraw(); }
 void Viewer::mousePressEvent(QMouseEvent* e) {
     last_ = pressed_ = pixel(e->position());
     if (e->button() == Qt::LeftButton && (e->modifiers() & Qt::AltModifier) && mayTake && mayTake()) setTaking(true); // also when the mouse has not moved since
@@ -1073,6 +1085,13 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
     mayPan_ = e->button() == Qt::LeftButton && (e->modifiers() & Qt::ControlModifier);
     if (e->button() == Qt::MiddleButton && !(e->modifiers() & Qt::ShiftModifier)) view_->StartRotation(last_.x(), last_.y());
     if (e->button() != Qt::LeftButton || drawing_ || !answers_.empty()) return;
+    // The third click in a row takes the whole model.
+    if (widened_.isValid() && widened_.elapsed() < QApplication::doubleClickInterval() && (widenedAt_ - pressed_).manhattanLength() < 6) {
+        widened_.invalidate();
+        doubled_ = true;
+        widen(pressed_, multi_ || adding_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)), true);
+        return;
+    }
     const auto close = [this](const gp_Pnt& p, int reach) { return (pixel(p) - pressed_).manhattanLength() < reach; };
     if (const Handle_* h = handleAt(pressed_)) {
         drag_ = h->drag;
@@ -1080,8 +1099,7 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
         if (drag_ != Drag::Turn) gripOffset_ = markerEnds_[drag_ == Drag::End ? 1 : 0] - h->at;
     } else if (std::ranges::any_of(circles_, [&](const auto& c) { return close(markerAt(c.second), 20); })) drag_ = Drag::Circle;
     else if (!measuring_) {
-        detect(pressed_);
-        if (const int id = dimensionAt(pressed_, !context_->HasDetected())) { drag_ = Drag::Dimension; dragged_ = id; moved_.reset(); }
+        if (const int id = dimensionAt(pressed_, underPixel(pressed_, 1).empty())) { drag_ = Drag::Dimension; dragged_ = id; moved_.reset(); }
     }
 }
 void Viewer::mouseMoveEvent(QMouseEvent* e) {
@@ -1130,24 +1148,23 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
         if (!drawing_ && answers_.empty() && (p - pressed_).manhattanLength() >= 6) {
             int w = 0, h = 0;
             view_->Window()->Size(w, h);
+            dropHover();
             band_->SetRectangle(pressed_.x(), h - pressed_.y(), p.x(), h - p.y());
+            band_->SetLineType(p.x() < pressed_.x() ? Aspect_TOL_DASH : Aspect_TOL_SOLID); // to the left it also takes what it touches
             if (context_->IsDisplayed(band_)) context_->Redisplay(band_, false); else context_->Display(band_, 0, -1, false);
             redraw();
         }
     } else {
-        detect(p);
-        view_->RedrawImmediate();
+        if (drawing_) { detect(p); view_->RedrawImmediate(); } else if (!simulating_) hover(p);
         if (drawing_) showCoordinates(here);
         else if (simulating_ && !(finished_[0].empty() && finished_[1].empty())) {
             clear(coordinate_);
             if (const auto at = leftAt(p)) labelAt(at->first, lenUnit(at->second));
             redraw();
         } else {
-            // Points tell where they are before they are clicked.
-            const Element* at = nullptr;
-            if (const auto g = context_->HasDetected() ? geoIndex_.find(context_->DetectedInteractive().get()) : geoIndex_.end(); g != geoIndex_.end() && elementOf) at = elementOf(g->second);
-            showCoordinates(at && at->kind == Kind::Point ? std::optional(at->p) : std::nullopt);
-            setCursor(!measuring_ && (handleAt(p) || !markerHint(e->position().toPoint()).isEmpty()) ? Qt::PointingHandCursor : !measuring_ && dimensionAt(p, !context_->HasDetected()) ? Qt::SizeAllCursor : measuring_ ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            const bool handle = !measuring_ && (handleAt(p) || !markerHint(e->position().toPoint()).isEmpty());
+            if (handle && !hover_.empty()) { dropHover(); redraw(); } // the click is for the marker
+            setCursor(handle ? Qt::PointingHandCursor : !measuring_ && dimensionAt(p, hover_.empty()) ? Qt::SizeAllCursor : measuring_ ? Qt::PointingHandCursor : Qt::ArrowCursor);
         }
     }
     last_ = p;
@@ -1163,8 +1180,8 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     if (e->button() == Qt::RightButton && click) {
         if (std::exchange(once_, false)) { setTaking(false); redraw(); return; }
         if (drawing_ || measuring_) { emit drawingFinished(); return; }
-        detect(p);
-        if (const int id = dimensionAt(p, !context_->HasDetected()); id && std::ranges::find(dimPicked_, id) == dimPicked_.end()) { // the menu is for what was clicked
+        rightClicked_ = underPixel(p, 9);
+        if (const int id = dimensionAt(p, rightClicked_.empty()); id && std::ranges::find(dimPicked_, id) == dimPicked_.end()) { // the menu is for what was clicked
             picked_.clear();
             context_->ClearSelected(false);
             dimPicked_ = {id};
@@ -1175,9 +1192,12 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         place_.reset();
         if (!markerShape_.empty()) {
             std::optional<Point> at = markerPlane_ ? onMarkers(p) : inPlane(p, false, cad::Plane{});
-            if (const auto s = context_->MainSelector(); !markerPlane_ && context_->HasDetected() && bodyIndex_.contains(context_->DetectedInteractive().get()) && s->NbPicked() > 0) { const gp_Pnt q = s->PickedPoint(1); at = Point{q.Z(), std::hypot(q.X(), q.Y())}; }
+            if (!markerPlane_ && !rightClicked_.empty() && rightClicked_[0].body) { const gp_Pnt q = rightClicked_[0].at; at = Point{q.Z(), std::hypot(q.X(), q.Y())}; }
             if (at) place_ = nearest(markerShape_, markerSub_ && !markerPlane_ ? Point{-(at->z + markerLength_), at->x} : *at).p;
         }
+        // The menu is about what is selected, and with nothing selected about what was clicked.
+        if (selection().empty() && !rightClicked_.empty()) choose({rightClicked_[0]}, Choose::Replace);
+        dropHover();
         emit menuRequested(e->globalPosition().toPoint());
         return;
     }
@@ -1229,36 +1249,26 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
         }
         return;
     }
-    const bool add = multi_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
-    if (!add && !dimPicked_.empty()) { dimPicked_.clear(); colourDimensions(); }
-    const auto scheme = add ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace;
-    if (click) {
-        detect(p);
-        // A click on nothing must not lose a long selection made without Ctrl.
-        if (context_->HasDetected() || !multi_) context_->SelectDetected(scheme);
-    } else {
-        context_->SelectRectangle(Graphic3d_Vec2i(std::min(p.x(), pressed_.x()), std::min(p.y(), pressed_.y())), Graphic3d_Vec2i(std::max(p.x(), pressed_.x()), std::max(p.y(), pressed_.y())), view_, scheme);
-        const QRect box = QRect(pressed_, p).normalized();
-        for (const ShownDim& d : dims_) if (box.contains(pixel(d.plane.at(d.d.at))) && std::ranges::find(dimPicked_, d.d.id) == dimPicked_.end()) dimPicked_.push_back(d.d.id);
-        colourDimensions();
-    }
-    std::vector<int> now;
-    for (context_->InitSelected(); context_->MoreSelected(); context_->NextSelected()) if (const auto g = geoIndex_.find(context_->SelectedInteractive().get()); g != geoIndex_.end()) now.push_back(g->second);
-    std::erase_if(picked_, [&](int id) { return std::ranges::find(now, id) == now.end(); });
-    for (const int id : now) if (std::ranges::find(picked_, id) == picked_.end()) picked_.push_back(id);
-    context_->UpdateCurrentViewer();
-    emit selectionChanged();
+    const bool add = multi_ || adding_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
+    if (!click) return chooseInside(pressed_, p, add);
+    const auto all = underPixel(p, 9);
+    if (overCube_) { context_->SelectDetected(AIS_SelectionScheme_Replace); context_->UpdateCurrentViewer(); return; }
+    if (all.empty()) { if (!add) clearSelection(); return; } // a click on nothing must not lose a long selection
+    const Target t = all == hover_ ? all[turn_] : all[0]; // Tab went on to something behind the first one
+    if (t.elsewhere) { emit elsewhereClicked(t.geometry, false); return; }
+    wasChosen_ = isChosen(t);
+    clear(hoverObjects_); // now the selection is what to look at, until the mouse finds something else
+    clear(hoverLabel_);
+    hoverText_.clear();
+    choose({t}, add ? Choose::Toggle : Choose::Replace);
 }
 void Viewer::mouseDoubleClickEvent(QMouseEvent* e) {
     const QPoint p = pixel(e->position());
     doubled_ = true;
     if (e->button() != Qt::LeftButton) return;
     if (drawing_) { emit drawingFinished(); return; }
-    detect(p);
-    if (!context_->HasDetected()) return;
-    const auto o = context_->DetectedInteractive();
-    if (const auto g = geoIndex_.find(o.get()); g != geoIndex_.end()) emit featureDoubleClicked(g->second);
-    else if (const auto b = bodyIndex_.find(o.get()); b != bodyIndex_.end()) emit bodyDoubleClicked(b->second);
+    if (taking_ || !answers_.empty() || handleAt(p)) return;
+    widen(p, multi_ || adding_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)), false);
 }
 void Viewer::wheelEvent(QWheelEvent* e) {
     const QPoint p = pixel(e->position());

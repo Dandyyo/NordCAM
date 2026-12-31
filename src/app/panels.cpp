@@ -721,7 +721,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
         const auto sel = viewer_->selection();
         std::vector<TopoDS_Shape> picked;
         for (const auto& s : sel.shapes) if (s.ShapeType() == TopAbs_EDGE) picked.push_back(s);
-        if (picked.empty() || sel.bodies.size() != 1) return report(tr("Choose Edges in the floating toolbar and select edges on one model."));
+        if (picked.empty() || sel.bodies.size() != 1) return report(tr("Select edges on one model. Choose Edges over the workspace to pick them one by one."));
         form({round ? tr("Round edges") : tr("Chamfer edges"), {}, false, {{F::Number, "r", round ? tr("Radius") : tr("Size"), 1}}, [=, this](const Input& in) {
             change(round ? tr("Round edges") : tr("Chamfer edges"), [&](const TopoDS_Shape& s) { return round ? cad::fillet(s, picked, in["r"]) : cad::chamfer(s, picked, in["r"]); });
             return QString();

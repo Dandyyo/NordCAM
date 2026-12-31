@@ -1,18 +1,36 @@
 // 3D workspace on top of the Open CASCADE viewer.
 #pragma once
 #include "document.hpp"
+#include "cad/pick.hpp"
 #include "core/milling.hpp"
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
 #include <AIS_Triangulation.hxx>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QWidget>
 #include <AIS_RubberBand.hxx>
 #include <Graphic3d_ClipPlane.hxx>
+#include <SelectMgr_EntityOwner.hxx>
+#include <TopTools_DataMapOfShapeInteger.hxx>
 #include <V3d_View.hxx>
 #include <map>
 #include <set>
 
-enum class PickMode { Bodies, Faces, Edges, Points };
+// What a click on a model takes. Auto takes faces, whole holes and edges, and follows the process that waits.
+enum class PickMode { Auto, Faces, Holes, Outlines, Edges, Points, Bodies };
+enum class PickFor { Anything, Holes, Outlines, Faces }; // what that process can use
+// Something under the mouse: a model, some pieces of one, or one element of the geometry.
+struct Target {
+    Uid body{0};
+    nc::cad::Pieces shapes{};           // nothing here is the whole model
+    int geometry{0};
+    bool elsewhere{false};              // the geometry is in a workgroup that is only shown
+    gp_Pnt at{};
+    friend bool operator==(const Target& a, const Target& b);
+};
+Q_DECLARE_METATYPE(Target)
+enum class Choose { Replace, Toggle, Add, Remove };
 
 // The circles beside the marked shape: where the tool runs, and what can be chosen with a click.
 enum class Offset { Outer, On, Inner };
@@ -49,6 +67,19 @@ public:
     [[nodiscard]] std::size_t solidSlices() const { return slices_[0].size() + slices_[1].size(); } // for tests
     void setPickMode(PickMode m);
     [[nodiscard]] PickMode pickMode() const { return mode_; }
+    void setPickFor(PickFor f);
+    void setAdding(bool on) { adding_ = on; } // the user wants every click to add
+    // What can be picked at a place in the widget, the nearest first.
+    [[nodiscard]] std::vector<Target> under(QPoint p);
+    [[nodiscard]] const std::vector<Target>& rightClicked() const { return rightClicked_; }
+    void choose(const std::vector<Target>& what, Choose how);
+    void highlight(const std::vector<Target>& what, bool through = true); // as if the mouse were there, also behind the model
+    bool nextUnder(bool back);           // goes to what is behind the thing under the mouse
+    [[nodiscard]] bool manyUnder() const { return hover_.size() > 1; }
+    [[nodiscard]] std::optional<Target> hovered() const { return hover_.empty() ? std::nullopt : std::optional(hover_[turn_]); }
+    [[nodiscard]] std::shared_ptr<const nc::cad::PartMap> partMap(Uid body) const; // nothing when it is not shown
+    [[nodiscard]] std::vector<gp_Dir> ways() const; // the planes to look for outlines in, the most important first
+    std::function<QString(const Target&)> nameOf;   // shown at the mouse
     void setBodiesVisible(bool on) { bodiesVisible_ = on; }
     void setLabels(bool on) { labels_ = on; }
     void setView(const gp_Dir& eye, const gp_Dir& up);
@@ -85,7 +116,8 @@ public:
     [[nodiscard]] std::optional<nc::Point> markerPlace() const { return place_; }
 
     struct Selection {
-        std::vector<TopoDS_Shape> shapes;  // from solids
+        std::vector<TopoDS_Shape> shapes;  // from solids; a model that is selected as a whole is one of them
+        std::vector<Uid> owner;            // the model of each shape
         std::vector<Uid> bodies;
         std::vector<int> geometry;         // element ids, in the order they were clicked
         std::vector<int> dimensions;
@@ -109,6 +141,9 @@ signals:
     void deletePressed();
     void cursorMoved(nc::Point p);
     void selectionChanged();
+    void pickModeChanged(PickMode m);
+    void hoveredFor(bool on);            // the mouse has rested on something, or left it
+    void elsewhereClicked(int id, bool twice); // geometry in a workgroup that is only shown
     void featureDoubleClicked(int id);
     void bodyDoubleClicked(int uid);
     void menuRequested(QPoint global);
@@ -146,6 +181,17 @@ private:
     void setTaking(bool on);
     [[nodiscard]] std::optional<std::pair<nc::cad::Reading, bool>> readAt(QPoint p);
     void activate(const Object& o);
+    [[nodiscard]] std::vector<Target> underPixel(QPoint px, std::size_t want);
+    [[nodiscard]] std::optional<Target> unit(Uid body, const TopoDS_Shape& picked, const gp_Pnt& at) const; // what one click takes there
+    [[nodiscard]] Handle(SelectMgr_EntityOwner) ownerOf(Uid body, const TopoDS_Shape& s);
+    [[nodiscard]] bool isChosen(const Target& t);
+    void hover(QPoint px);
+    void showHover(const std::vector<Target>& what, bool through);
+    void dropHover();
+    void showChosen();                   // the edges of what is selected, seen through the model
+    void widen(QPoint px, bool add, bool whole);
+    [[nodiscard]] bool allInside(const TopoDS_Shape& s, const QRect& box) const;
+    void chooseInside(QPoint a, QPoint b, bool add);
     int flatLayer_{0}, pathLayer_{0}, lineLayer_{0}; // the handles, over the toolpaths, over the line between the markers
     Handle(AIS_InteractiveObject) cube_;    // the directions, in the corner
     void drawMarkers();
@@ -163,9 +209,11 @@ private:
     Handle(V3d_Viewer) viewer_;
     Handle(V3d_View) view_;
     Handle(AIS_InteractiveContext) context_;
-    struct Shown { TopoDS_Shape shape; QString colour; Object object; };
+    struct Owners { TopTools_DataMapOfShapeInteger number; std::vector<Handle(SelectMgr_EntityOwner)> owner; };
+    struct Shown { TopoDS_Shape shape; QString colour; Object object; mutable std::shared_ptr<const nc::cad::PartMap> map; std::map<int, Owners> owners; };
     std::map<Uid, Shown> bodies_;
     std::vector<Object> geometry_, paths_, preview_, candidates_, markers_, dimensions_;
+    std::map<int, TopoDS_Shape> geoShape_;
     std::map<const Standard_Transient*, int> bodyIndex_, geoIndex_;
     std::vector<int> picked_;           // geometry in click order
     std::vector<nc::Element> answers_;
@@ -215,7 +263,20 @@ private:
     nc::MarkerGrip grip_{};
     nc::Point gripOffset_;                      // from the handle to the marker it moves
     [[nodiscard]] const Handle_* handleAt(QPoint p) const;
-    PickMode mode_{PickMode::Faces};
+    PickMode mode_{PickMode::Auto};
+    PickFor for_{PickFor::Anything};
+    std::vector<Target> hover_, rightClicked_; // under the mouse, the nearest first
+    std::size_t turn_{0};                       // which of them, after Tab
+    QPoint hoverAt_;
+    QString hoverText_;
+    std::vector<Target> hoverShown_;
+    std::vector<Object> hoverObjects_, hoverLabel_, chosenEdges_;
+    std::set<int> elsewhere_;                   // elements in workgroups that are only shown
+    bool lathePlane_{true};
+    QTimer rest_;
+    QElapsedTimer widened_;                     // since a double click, for the third one
+    QPoint widenedAt_;
+    bool wasChosen_{false}, adding_{false}, overCube_{false};
     bool bodiesVisible_{true}, drawing_{false}, first_{true}, labels_{false}, multi_{false}, doubled_{false}, measuring_{false}, onWhite_{false};
     bool mayPan_{false}, panning_{false}, taking_{false}, once_{false}; // Ctrl was down when the left button was pressed; the picture is being moved with it
     double grid_{0.5};

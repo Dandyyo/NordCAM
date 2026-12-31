@@ -109,7 +109,7 @@ private slots:
         QCoreApplication::setApplicationName("NordCAMTest");
         QLocale::setDefault(QLocale::c());
         QVERIFY(nb.load(NORDCAM_QM));
-        qApp->installTranslator(&nb);
+        if (qgetenv("NORDCAM_LANG") != "en") qApp->installTranslator(&nb); // English for pictures to the wiki
         applyTheme(*qApp, qEnvironmentVariable("NORDCAM_THEME", "dark"));
         // The tests change the MDD, so they have a folder of their own.
         machineDir() = dir.filePath("mdd");
@@ -613,6 +613,202 @@ private slots:
             if (z > z0 - 1e-6 && z < z1 + 1e-6 && r > r0 - 1e-6 && r < r1 + 1e-6) return e.Current();
         }
         return {};
+    }
+    // A block with a pocket, four holes that are alike and a wider one, with its top at Z0.
+    static TopoDS_Shape block() {
+        const auto away = [](const TopoDS_Shape& a, const TopoDS_Shape& b) { return BRepAlgoAPI_Cut(a, b).Shape(); };
+        const auto bar = [](double x, double y, double r, double deep) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1.0 - deep}, gp_Dir(0, 0, 1)), r, deep).Shape(); };
+        TopoDS_Shape s = BRepPrimAPI_MakeBox(gp_Pnt(-50, -40, -30), 100, 80, 30).Shape();
+        s = away(s, *cad::extrude({rectangleShape({0, 0}, 40, 30, 5)}, 20, cad::Plane{"XY", {0, 0, -10}, {1, 0, 0}, {0, 1, 0}}));
+        for (const double x : {-40.0, 40.0}) for (const double y : {-30.0, 30.0}) s = away(s, bar(x, y, 4, 16));
+        return away(s, bar(0, 28, 6, 40));
+    }
+    void pickingOnAModel() {
+        doc.edit("model", [](State& s) { s.setup.stockDiameter = 130; s.addBody("Block", block()); });
+        const Uid uid = doc.state().bodies[0].uid;
+        auto* v = w->viewer();
+        v->clearSelection();
+        v->setPickMode(PickMode::Auto);
+        v->setView(gp_Dir(0.3, -0.25, 1), gp_Dir(0, 1, 0));
+        v->fitAll();
+        QTest::qWait(200);
+        const auto move = [&](const gp_Pnt& p) { QTest::mouseMove(v, v->onScreen(p) + QPoint(3, 0)); QTest::mouseMove(v, v->onScreen(p)); QTest::qWait(20); };
+        const auto click = [&](const gp_Pnt& p, Qt::KeyboardModifiers m = {}) { move(p); QTest::mouseClick(v, Qt::LeftButton, m, v->onScreen(p)); };
+        const auto twice = [&](const gp_Pnt& p) { click(p); QTest::mouseDClick(v, Qt::LeftButton, {}, v->onScreen(p)); };
+        const auto shapes = [&] { return v->selection().shapes; };
+        const auto text = [&] { return w->pickBar()->text(); };
+        const gp_Pnt floor(5, 0, -10), wall(-43.8, 30, -3), top(30, 5, 0), nothing(0, 60, 0);
+
+        // Before the click it tells what it is, and after a moment what more there is.
+        move(floor);
+        QVERIFY(v->hovered() && v->hovered()->shapes.size() == 1);
+        QTest::qWait(300);
+        shot("valg_mus");
+        // One click is the face, two the pocket and three the model.
+        click(floor);
+        QCOMPARE(shapes().size(), 1u);
+        QVERIFY2(text().contains("Z -10") || text().contains(QString::fromUtf8("Z −10")), qPrintable(text()));
+        shot("valg_flate");
+        twice(floor);
+        QCOMPARE(shapes().size(), 9u);
+        shot("valg_lomme");
+        // The process gets the floor of the pocket, and nothing of its walls.
+        for (const bool walls : {false, true}) {
+            auto picked = shapes();
+            if (walls) std::erase_if(picked, [](const TopoDS_Shape& f) { const auto p = cad::planeFrom(f); return p && p->normal().Z() > 0.9; });
+            QCOMPARE(picked.size(), walls ? 8u : 9u);
+            const auto lines = millOutlines(doc.state(), picked, Side::Main);
+            QVERIFY(lines);
+            QCOMPARE(lines->size(), 1u);
+            QVERIFY2(isClosed((*lines)[0].line, 1e-3) && std::abs((*lines)[0].height + 10) < 1e-6, qPrintable(QString("%1 %2").arg((*lines)[0].line.size()).arg((*lines)[0].height)));
+        }
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        twice(floor);
+        QTest::mouseClick(v, Qt::LeftButton, {}, v->onScreen(floor));
+        QCOMPARE(v->selection().bodies, std::vector<Uid>{uid});
+        QVERIFY(shapes().size() == 1 && shapes()[0].ShapeType() < TopAbs_FACE);
+
+        // A whole hole, and then the ones that are like it.
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        click(wall);
+        QVERIFY2(text().contains(QString::fromUtf8("⌀8")), qPrintable(text()));
+        const std::size_t one = shapes().size();
+        twice(wall);
+        QCOMPARE(shapes().size(), 4 * one);
+        QVERIFY2(text().startsWith("4 "), qPrintable(text()));
+        shot("valg_like_hull");
+        const auto holes = millOutlines(doc.state(), shapes(), Side::Main);
+        QVERIFY(holes);
+        QCOMPARE(holes->size(), 4u);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        // Ctrl, or Add in the bar, puts one more to it and takes it away again.
+        click(top, Qt::ControlModifier);
+        QCOMPARE(shapes().size(), 4 * one + 1);
+        w->pickBar()->adding()->setChecked(true);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        click(top);
+        QCOMPARE(shapes().size(), 4 * one);
+        w->pickBar()->adding()->setChecked(false);
+        // A new mode keeps what is selected, and a face is not the model: Delete must leave it.
+        w->pickBar()->action(PickMode::Edges)->trigger();
+        QCOMPARE(v->pickMode(), PickMode::Edges);
+        QCOMPARE(shapes().size(), 4 * one);
+        QTest::keyClick(v, Qt::Key_Delete);
+        QCOMPARE(doc.state().bodies.size(), 1u);
+        w->pickBar()->action(PickMode::Auto)->trigger();
+        click(nothing);
+        QVERIFY(v->selection().empty());
+        QCOMPARE(text(), QString());
+
+        // Tab goes through what is behind, and the click takes that one.
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        move(top);
+        QVERIFY(v->manyUnder());
+        const Target first = *v->hovered();
+        QTest::keyClick(v, Qt::Key_Tab);
+        QVERIFY(v->hovered() && !(*v->hovered() == first));
+        QTest::qWait(250);
+        shot("valg_bak");
+        const Target behind = *v->hovered();
+        QTest::mouseClick(v, Qt::LeftButton, {}, v->onScreen(top));
+        QVERIFY(shapes().size() == behind.shapes.size() && shapes()[0].IsSame(behind.shapes[0]));
+
+        // What waits decides what a click takes: the outline of the pocket for milling, only holes for drilling.
+        w->placeProcess(Process::MillContour, 1);
+        for (Palette* p : w->findChildren<Palette*>()) p->close();
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        click(gp_Pnt(0, -15, 0));
+        QCOMPARE(shapes().size(), 8u);
+        for (const TopoDS_Shape& e : shapes()) QCOMPARE(e.ShapeType(), TopAbs_EDGE);
+        shot("valg_kontur");
+        w->clearProcesses();
+
+        // A box to the right takes what is all inside it, and to the left also what it touches.
+        v->setView(gp_Dir(0, 0, 1), gp_Dir(0, 1, 0));
+        v->fitAll();
+        QTest::qWait(200);
+        w->pickBar()->action(PickMode::Holes)->trigger();
+        const auto box = [&](const gp_Pnt& a, const gp_Pnt& b) {
+            const QPoint from = v->onScreen(a), to = v->onScreen(b);
+            QTest::mousePress(v, Qt::LeftButton, {}, from);
+            QTest::mouseMove(v, (from + to) / 2);
+            QTest::mouseMove(v, to);
+            shot("valg_boks");
+            QTest::mouseRelease(v, Qt::LeftButton, {}, to);
+        };
+        box({-47, 37, 0}, {-33, -37, 0});
+        QCOMPARE(shapes().size(), 2 * one);
+        box({-38, 37, 0}, {-49, -37, 0});
+        QCOMPARE(shapes().size(), 2 * one);
+        box({-49, 37, 0}, {-38, -37, 0});
+        QCOMPARE(shapes().size(), 0u);
+
+        // The list of what the model has.
+        w->pickBar()->findChild<QToolBar*>()->actions().last()->trigger();
+        auto* tree = w->partList()->tree();
+        QVERIFY(w->partList()->isVisible());
+        QTreeWidgetItem* line = nullptr;
+        for (QTreeWidgetItemIterator i(tree); *i; ++i) if ((*i)->text(0).contains(QString::fromUtf8("⌀8"))) { line = *i; break; }
+        QVERIFY(line);
+        QCOMPARE(line->text(1), QString("4"));
+        QCOMPARE(line->childCount(), 4);
+        line->setExpanded(true);
+        v->setView(gp_Dir(0.3, -0.25, 1), gp_Dir(0, 1, 0));
+        v->fitAll();
+        tree->setCurrentItem(line);
+        QCOMPARE(shapes().size(), 4 * one);
+        shot("valg_liste");
+        tree->setCurrentItem(line->child(1));
+        QCOMPARE(shapes().size(), one);
+        w->partList()->close();
+        w->pickBar()->action(PickMode::Auto)->trigger();
+
+        // A right click offers what is under the mouse, and what belongs together with it.
+        v->clearSelection();
+        QStringList with;
+        QTimer::singleShot(400, w.get(), [&] {
+            auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!m) return;
+            if (auto* many = m->findChild<QMenu*>("selectWith")) {
+                for (const QAction* a : many->actions()) with << a->text();
+                m->setActiveAction(many->menuAction());
+                QTest::qWait(300);
+                many->setActiveAction(many->actions().first());
+                shot("valg_meny");
+                many->actions().first()->trigger();
+            }
+            m->close();
+        });
+        move(floor);
+        QTest::mouseClick(v, Qt::RightButton, {}, v->onScreen(floor));
+        QVERIFY(with.size() >= 2);
+        QCOMPARE(shapes().size(), 9u);
+        v->clearSelection();
+    }
+    void geometryInAnotherWorkgroup() {
+        w->newGroup("Next setup");
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});
+        doc.edit("eye", [](State& s) { s.group(2)->visible = true; });
+        w->selectGroup(1);
+        auto* v = w->viewer();
+        v->setPickMode(PickMode::Auto);
+        v->setView(gp_Dir(0, 1, 0), gp_Dir(1, 0, 0));
+        v->fitAll();
+        QTest::qWait(200);
+        const QPoint at = v->onScreen(gp_Pnt(20, 0, -15));
+        QTest::mouseMove(v, at + QPoint(2, 0));
+        QTest::mouseMove(v, at);
+        QVERIFY(v->hovered() && v->hovered()->elsewhere);
+        shot("valg_annen_gruppe");
+        QTest::mouseClick(v, Qt::LeftButton, {}, at);
+        QTest::qWait(50);
+        QCOMPARE(doc.state().activeGroup, 1);
+        QVERIFY(v->selection().empty());
+        QTest::mouseDClick(v, Qt::LeftButton, {}, at);
+        QTest::qWait(100);
+        QCOMPARE(doc.state().activeGroup, 2);
+        QCOMPARE(v->selection().geometry.size(), 2u);
+        w->selectGroup(1);
     }
     void turningDirectlyOnAModel() {
         doc.edit("model", [](State& s) { s.setup.stockDiameter = 75; s.setup.stockBore = 18; s.addBody("Bushing", bushing()); });

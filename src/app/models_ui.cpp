@@ -136,8 +136,8 @@ BodyBag::BodyBag(Document& doc, QWidget* owner) : Palette(tr("Body bag"), owner,
     list_->setEditTriggers(QAbstractItemView::EditKeyPressed);
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
     list_->setMinimumSize(300, 140);
-    setBalloon(list_, tr("<b>Body bag</b><br>Models that are put away from the workspace. Double-click to take one out again. A double-click on a model in the workspace puts it here. F2 gives it another name, and a right-click has the rest."));
-    empty_ = new QLabel(tr("The bag is empty. Double-click a model in the workspace to put it here."));
+    setBalloon(list_, tr("<b>Body bag</b><br>Models that are put away from the workspace. Double-click to take one out again. With Models chosen over the workspace, a double-click on a model puts it here. F2 gives it another name, and a right-click has the rest."));
+    empty_ = new QLabel(tr("The bag is empty. Choose Models over the workspace, and double-click a model to put it here."));
     empty_->setWordWrap(true);
     setLook(empty_, "dim");
     body()->addWidget(empty_);
