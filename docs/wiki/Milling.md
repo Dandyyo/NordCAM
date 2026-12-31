@@ -19,6 +19,8 @@ They work in three directions: **in the front (B0)**, **from the side (B90)** an
 
 **Rotation** repeats the work at several angles of the C axis. Give the first place, the number of places in all, and the degrees between them, or spread them evenly over a full turn.
 
+**When the stock stands higher than the surface**, for example because the front is not faced yet, NordCAM starts the work up at the stock and tells you. The extra height is shared into the cuts, and the depth is still from the surface. A higher wall beside the cut does not count.
+
 **Suggested speeds and feeds are estimates.** Use the numbers from the tool manufacturer when you have them.
 
 ## Holes

@@ -388,6 +388,7 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 
 - Program i tommer, krysningspunktet og snudd kutteretning er ikke prøvd på maskinen. Tørrkjør dem først.
 - I tommer skrives lengder og mating med opptil 5 desimaler.
+- Står emnet høyere enn overflaten der du freser, for eksempel fordi fronten ikke er plandreid, starter arbeidet oppe ved emnet. Det gjelder **Hull**, **Kontur**, **Grov**, **Dynamisk** og **Gjenge (fres)**, og operasjonen sier fra. Den ekstra høyden fordeles på kuttene, og dybden måles fortsatt fra overflaten. Med **Egne dybder** beholdes dybdene, så det første kuttet blir dypere. En høyere vegg ved siden av kuttet teller ikke med. En gjenge freses ikke i det som står over overflaten.
 - Ilgang som ville gått gjennom emne som står igjen, stopper foran det og fortsetter med mating. Operasjonen sier fra når det skjer.
 - Holderen kontrolleres i dreieplanet mot emnet slik det er i øyeblikket, med målene i verktøydialogen. Målene som fylles inn av seg selv, er typiske standardmål; sjekk dem mot holderen. Verktøy uten mål kontrolleres ikke, og det står da i simuleringen.
 - Chuck og bakker kontrolleres mot skjæret og holderen når de er slått på i dokumentet, som om bakkene roterer. Målene på chuck og bakker er typiske; segmentbakkene er anslått. Fresehodet og kjøringen til og fra verktøyskift kontrolleres ikke.

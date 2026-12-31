@@ -21,7 +21,14 @@ std::string millPlaneProblem(const Milling& m, const Machine& machine); // empty
 struct Reach {
     double front{0}, radius{0}, back{-1e4};
     std::optional<Box3> block{};
+    const Solid* solid{nullptr}; // as it is when the operation starts
 };
+// Where the work of an operation starts, at the surface or higher: at the material that stands over a part of its plane, at
+// each of the angles.
+double startHeight(const Operation& op, const Reach& stock, const Machine& machine, double surface, const Region& part, const std::vector<double>& angles);
+inline constexpr double kBeside = 0.07; // a wall this near the edge of the part is not in the way
+std::vector<double> placeAngles(const Milling& m); // of a shape or an area
+inline constexpr const char* kStartsHigher = "The stock stands higher than the surface here, so the work starts up at the stock.";
 // The highest place of the workpiece, along the tool.
 double highest(const Reach& stock, const Milling& m);
 // The same over a part of the plane only.

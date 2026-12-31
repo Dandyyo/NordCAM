@@ -41,6 +41,16 @@ public:
     [[nodiscard]] double volume() const;
     [[nodiscard]] bool contains(Point3 p) const;          // by the nearest ray along Z
     [[nodiscard]] double step() const { return h_; }
+    // Every place where a ray goes in or out of the material.
+    template <class F> void eachEnd(F&& f) const {
+        if (empty()) return;
+        for (int a = 0; a < 3; ++a) for (int c = 0; c < n_[static_cast<std::size_t>((a + 2) % 3)]; ++c) for (int b = 0; b < n_[static_cast<std::size_t>((a + 1) % 3)]; ++b) {
+            const Ray& r = (*(*rows_[static_cast<std::size_t>(a)])[static_cast<std::size_t>(c)])[static_cast<std::size_t>(b)];
+            if (!r.count) continue;
+            const double p = place((a + 1) % 3, b), q = place((a + 2) % 3, c);
+            for (const End* e = r.begin(); e < r.end(); ++e) f(a == 0 ? Point3{e->at, p, q} : a == 1 ? Point3{q, e->at, p} : Point3{p, q, e->at});
+        }
+    }
     [[nodiscard]] bool empty() const { return !rows_[0]; }
 
 private:
