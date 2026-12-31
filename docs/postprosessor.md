@@ -20,7 +20,7 @@ Postprosessoren gjør operasjonene om til et NC-program. Dette dokumentet forkla
 
 ## Hvor postene ligger
 
-Postene er vanlige tekstfiler i mappen `posts/` ved siden av programmet. Posten velges under **Dokument → Postprosessor**. Mazak-posten er `posts/mazak-integrex-i450hs.lua`. Filen er skrevet i Lua, men de fleste endringer gjøres i maler som ser ut som koden selv. Ta en kopi før du endrer, og velg kopien i dokumentet for å prøve den.
+Postene er vanlige tekstfiler i mappen `posts/` ved siden av programmet. Posten velges under **Dokument → Postprosessor**. Mazak-posten er `posts/mazak-integrex-i450hs.lua`. Filen er skrevet i Lua, men de fleste endringer gjøres i maler som ser ut som koden selv. Ta en kopi før du endrer, og velg kopien i dokumentet for å prøve den. Posten for en 3-akset fres med Fanuc er `posts/fanuc-3-axis.lua`. Hver maskin sier i MDD hvilken post som velges sammen med den.
 
 Skriptet har ikke tilgang til filer eller systemet, og det stoppes hvis det kjører for lenge.
 
@@ -418,6 +418,24 @@ Avstikket er et vanlig verktøyskift med dette i tillegg:
 | M901, M902 | Velger hoved- og andre spindel |
 
 Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
+
+## Kodene i Fanuc-posten
+
+Posten er for en vanlig fres med tre akser. Foreløpig skriver den starten, egen G-kode og slutten av programmet. Fresingen kommer i neste versjoner. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
+
+| Kode | Betydning |
+|---|---|
+| `%` og O-nummer | Start og slutt på filen, og programnummeret med minst fire siffer |
+| G17 | XY-planet |
+| G20, G21 | Tommer og millimeter |
+| G40, G49, G80 | Slår av radiuskorreksjon, lengdekorreksjon og borsyklus |
+| G90, G91 | Absolutte og inkrementelle mål |
+| G94 | Mating per minutt |
+| G28 | Til referansepunktet. Skrives alltid med G91: uten den går Z først til nullpunktet på delen. |
+| G54 | Nullpunktet på delen |
+| M3, M4, M5 | Spindel med og mot klokken, og stopp |
+| M9 | Kjøling av |
+| M30 | Slutt på programmet |
 
 ## Feilmeldinger
 

@@ -632,12 +632,17 @@ void Viewer::labelAt(const gp_Pnt& at, const QString& text) {
     const double k = view_->Convert(14);
     coordinate_.push_back(label(text, at.Translated(gp_Vec(right) * k + gp_Vec(up) * k), rgb(255, 240, 150), 18));
 }
-void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double length) {
+void Viewer::showStockOutlines(const std::array<Region, 2>& stocks, double length, const std::array<std::optional<Box3>, 2>& boxes) {
     clear(outlines_);
     if (simulating_) return;
     Handle(Primitives) o = new Primitives;
     Primitives::Lines l{{}, rgb(170, 185, 200), Aspect_TOL_DASH, 1.0};
-    for (std::size_t i = 0; i < 2; ++i) for (const Polyline& p : i ? seenFromOther(stocks[i], length) : stocks[i]) for (std::size_t k = 0; k < p.size(); ++k) {
+    for (std::size_t i = 0; i < 2; ++i) if (boxes[i]) { // its twelve edges
+        const Box3& b = *boxes[i];
+        const auto at = [&](int k) { const gp_Pnt p(k & 1 ? b.x1 : b.x0, k & 2 ? b.y1 : b.y0, k & 4 ? b.z1 : b.z0); return i ? gp_Pnt(p.X(), -p.Y(), -(p.Z() + length)) : p; };
+        for (int k = 0; k < 8; ++k) for (const int axis : {1, 2, 4}) if (!(k & axis)) { l.points.push_back(at(k)); l.points.push_back(at(k | axis)); }
+    }
+    for (std::size_t i = 0; i < 2; ++i) if (!boxes[i]) for (const Polyline& p : i ? seenFromOther(stocks[i], length) : stocks[i]) for (std::size_t k = 0; k < p.size(); ++k) {
         const Point a = p[k], b = p[(k + 1) % p.size()];
         for (const double side : {1.0, -1.0}) { l.points.emplace_back(side * a.x, 0, a.z); l.points.emplace_back(side * b.x, 0, b.z); }
     }

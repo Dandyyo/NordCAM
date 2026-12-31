@@ -111,9 +111,9 @@ QString withEnding(const QString& file, const QString& filters, const QString& c
 QString shortText(const QString& file) {
     QFile f(file);
     if (!f.open(QIODevice::ReadOnly)) return {};
-    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object(), s = o["setup"].toObject();
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object(), s = o["setup"].toObject(), block = s["block"].toObject();
     if (o["format"].toString() != "nordcam") return {};
-    return "<b>" + s["name"].toString().toHtmlEscaped() + "</b><br>⌀" + num(s["stockDiameter"].toDouble()) + " × " + num(s["length"].toDouble()) + "<br>"
+    return "<b>" + s["name"].toString().toHtmlEscaped() + "</b><br>" + (block["on"].toBool() ? num(block["x"].toDouble()) + " × " + num(block["y"].toDouble()) : "⌀" + num(s["stockDiameter"].toDouble())) + " × " + num(s["length"].toDouble()) + "<br>"
         + MainWindow::tr("%1 tools, %2 operations").arg(o["tools"].toArray().size()).arg(o["operations"].toArray().size()) + "<p>" + s["comment"].toString().toHtmlEscaped().replace('\n', "<br>");
 }
 } // namespace
@@ -235,7 +235,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
             if (k >= steps(i)) { played_ = std::floor(played_) + 1; continue; }
             const double done = n - static_cast<double>(k);
             // The rapid speed of W is a guess.
-            const double time = transfer ? std::abs(op.transferW.value_or(0)) / 30000 : k == 0 ? 0.0 : moveMinutes(job_.operations[i], path.moves[k - 1].to, path.moves[k]);
+            const double time = transfer ? std::abs(op.transferW.value_or(0)) / 30000 : k == 0 ? 0.0 : moveMinutes(job_.operations[i], path.moves[k - 1].to, path.moves[k], machine_.rapid);
             const double rest = time * (1.0 - done);
             if (rest <= left) { left -= rest; played_ = std::floor(played_ + 1e-9) + 1; } else { played_ += left / time; left = 0; }
         }
@@ -282,7 +282,7 @@ QString MainWindow::askFile(bool save, const QString& title, const QString& filt
     if (!f.isEmpty()) s.setValue("folder", QFileInfo(f).path());
     return f;
 }
-QString MainWindow::postDir() const { return QCoreApplication::applicationDirPath() + "/posts"; }
+QString MainWindow::postDir() const { return ::postDir(); }
 QString MainWindow::defaultsFile() const { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/default.ncam"; }
 
 // ---- Building the window --------------------------------------------------
@@ -412,6 +412,7 @@ void MainWindow::buildCam() {
     for (int i = 0; i < static_cast<int>(text.size()); ++i) {
         const auto p = static_cast<Process>(i);
         auto* b = new DragButton("function", i);
+        b->setObjectName(QStringLiteral("function%1").arg(i));
         b->setIcon(processIcon(p));
         b->setIconSize({34, 34});
         b->setText(processName(p));
@@ -634,9 +635,10 @@ void MainWindow::buildPalettes() {
     const auto toggle = [&](const char* icon, const QString& name, const QString& balloon, bool on, auto f) { auto* b = button(icon, name, balloon, [] {}); b->setCheckable(true); b->setChecked(on); connect(b, &QToolButton::toggled, this, f); return b; };
     button("view_fit", tr("Show everything (F)"), tr("Zooms so that everything is seen."), [this] { viewer_->fitAll(); });
     button("view_plane", tr("Straight at the coordinate system"), tr("Turns the view to the current coordinate system."), [this] { viewer_->lookAt(doc_.state().plane()); });
-    button("view_face", tr("End face"), tr("Looks along the spindle."), [this] { viewer_->setView(gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)); });
-    button("view_top", tr("From above"), tr("Looks down along X."), [this] { viewer_->setView(gp_Dir(1, 0, 0), gp_Dir(0, -1, 0)); });
-    button("view_iso", tr("Isometric"), tr("Looks from a corner."), [this] { viewer_->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0)); });
+    button("view_face", tr("End face"), tr("Looks along the spindle."), [this] { viewer_->setView(gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)); })->setObjectName("viewEnd");
+    button("view_face", tr("From the front"), tr("Looks along Y."), [this] { viewer_->setView(gp_Dir(0, -1, 0), gp_Dir(0, 0, 1)); })->setObjectName("viewFront");
+    button("view_top", tr("From above"), tr("Looks down on the part."), [this] { if (machine_.turns()) viewer_->setView(gp_Dir(1, 0, 0), gp_Dir(0, -1, 0)); else viewer_->setView(gp_Dir(0, 0, 1), gp_Dir(0, 1, 0)); });
+    button("view_iso", tr("Isometric"), tr("Looks from a corner."), [this] { lookFromCorner(); });
     toggle("labels", tr("Labels"), tr("Shows the number of each line, circle and point."), false, [this](bool on) { viewer_->setLabels(on); viewer_->show(doc_.state()); });
     auto* picks = new QButtonGroup(this);
     const auto pick = [&](const char* icon, const QString& name, PickMode m, bool on) {
@@ -787,7 +789,7 @@ void MainWindow::buildMenus() {
     view->addAction(tr("Zoom in"), QKeySequence("Ctrl++"), this, [this] { viewer_->zoom(1.25); });
     view->addAction(tr("Zoom out"), QKeySequence("Ctrl+-"), this, [this] { viewer_->zoom(0.8); });
     view->addAction(tr("Straight at the coordinate system"), QKeySequence("Ctrl+H"), this, [this] { viewer_->lookAt(doc_.state().plane()); });
-    view->addAction(tr("Isometric"), QKeySequence("Ctrl+Shift+I"), this, [this] { viewer_->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0)); });
+    view->addAction(tr("Isometric"), QKeySequence("Ctrl+Shift+I"), this, [this] { lookFromCorner(); });
     view->addSeparator();
     const auto check = [&](const QString& t, bool on, auto f) { auto* a = view->addAction(t); a->setCheckable(true); a->setChecked(on); connect(a, &QAction::toggled, this, f); return a; };
     check(tr("Show models"), true, [this](bool on) { viewer_->setBodiesVisible(on); viewer_->show(doc_.state()); });
@@ -1017,7 +1019,7 @@ void MainWindow::print() {
     const QRect page = paint.viewport();
     const int line = paint.fontMetrics().height();
     const Setup& s = doc_.state().setup;
-    paint.drawText(0, line, s.name + "   ⌀" + lenUnit(s.stockDiameter) + "   " + s.comment.section('\n', 0, 0));
+    paint.drawText(0, line, s.name + "   " + s.size() + "   " + s.comment.section('\n', 0, 0));
     const QSize size = image.size().scaled(page.width(), page.height() - 2 * line, Qt::KeepAspectRatio);
     paint.drawImage(QRect(QPoint((page.width() - size.width()) / 2, 2 * line), size), image);
 }
@@ -1057,6 +1059,10 @@ void MainWindow::refresh() {
         if (machineForm_.palette->isVisible()) fill(machineForm_, machineEditor(machine_), machine_, 0);
     }
     doc_.setMachine(machine_);
+    if (seenTurning_ != machine_.turns()) { seenTurning_ = machine_.turns(); lookFromCorner(); } // Z is up on a milling machine
+    if (auto* end = view_->findChild<QToolButton*>("viewEnd")) end->setVisible(machine_.turns());
+    if (auto* front = view_->findChild<QToolButton*>("viewFront")) front->setVisible(!machine_.turns());
+    for (int i = 0; auto* b = cam_->findChild<DragButton*>(QStringLiteral("function%1").arg(i)); ++i) b->setEnabled(canRun(machine_, static_cast<Process>(i)));
     if (doc_.state().setup.inch != inches()) {
         setInches(doc_.state().setup.inch);
         for (Palette* p : findChildren<Palette*>()) if (p != tool_.palette) showUnits(p, inches());
@@ -1073,6 +1079,10 @@ void MainWindow::refresh() {
     showSetting();
     updateMarkers();
     recalculate();
+}
+void MainWindow::lookFromCorner() {
+    if (machine_.turns()) viewer_->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
+    else viewer_->setView(gp_Dir(0.5, -1, 0.7), gp_Dir(0, 0, 1));
 }
 void MainWindow::refreshTiles() {
     const State& s = doc_.state();
@@ -1148,7 +1158,7 @@ void MainWindow::openSetup() {
     commitForms();
     const auto later = [this](auto f) { return [this, f] { QMetaObject::invokeMethod(this, f, Qt::QueuedConnection); }; };
     const FileButtons files{later([this] { newPart(); }), later([this] { openFile(); }), later([this] { if (confirmDiscard()) doc_.begin(defaultsFile()); }),
-                            later([this] { save(false); }), later([this] { save(true); }), later([this] { saveCopy(); }), later([this] { openMachine(); })};
+                            later([this] { save(false); }), later([this] { save(true); }), later([this] { saveCopy(); }), later([this] { openMachine(); }), later([this] { newMachine(); })};
     const Setup& s = doc_.state().setup;
     std::array<StockInfo, 2> info;
     for (const bool k : {false, true}) {
@@ -1160,6 +1170,7 @@ void MainWindow::openSetup() {
         const auto box = bounds(work.part);
         i.part = box.has_value();
         if (box) i.partLength = box->zMax - box->zMin;
+        if (const Body* b = work.partFrom == Source::Model ? now.body(work.partId) : nullptr) i.size = boxOf(b->shape);
         i.useNumbers = later([this, k] {
             commitForms();
             doc_.edit(tr("Stock"), [k](State& n) { n.work(k).stockFrom = Source::Cylinder; n.work(k).stock.clear(); });
@@ -1214,6 +1225,23 @@ void MainWindow::openMachine() {
     machineForm_.palette->open();
     machineForm_.palette->activateWindow();
 }
+void MainWindow::newMachine() {
+    commitForms();
+    std::vector<Machine> from = machineTemplates();
+    QStringList names;
+    for (const Machine& m : from) names << coreText(m.name);
+    for (const QString& f : machineFiles()) if (const auto m = loadMachine(f); m && std::ranges::find(from, m->name, &Machine::name) == from.end()) { names << QString::fromStdString(m->name); from.push_back(*m); }
+    ask(tr("New machine"), {{Field::Text, "name", tr("Name")}, {Field::Choice, "from", tr("Start from"), 2, names}}, [this, from](const Input& in) {
+        const auto file = createMachine(in.text("name"), from[static_cast<std::size_t>(std::clamp(static_cast<int>(in["from"]), 0, static_cast<int>(from.size()) - 1))]);
+        if (!file) return file.error();
+        QMetaObject::invokeMethod(this, [this, name = *file] {
+            if (const auto m = loadMachine(name)) doc_.edit(tr("Machine"), [&](State& s) { s.setup.machine = name; s.useMachine(*m, true); });
+            openMachine();
+            openSetup();
+        }, Qt::QueuedConnection);
+        return QString();
+    });
+}
 void MainWindow::openTool(int tile) {
     commitForms();
     if (toolAt(tile) < 0) {
@@ -1254,7 +1282,8 @@ void MainWindow::commitForms() {
         if (!(n == setup_.shown)) {
             changed = n.machine != setup_.shown.machine;
             setup_.shown = n;
-            doc_.edit(tr("Document control"), [&](State& s) { s.setup = n; });
+            const auto other = changed ? loadMachine(n.machine) : std::nullopt;
+            doc_.edit(tr("Document control"), [&](State& s) { s.setup = n; if (other) s.useMachine(*other, false); });
         }
     }
     if (tool_.palette->isVisible() && toolAt(tool_.tile) >= 0) {
@@ -1275,6 +1304,7 @@ void MainWindow::commitForms() {
     if (machineForm_.palette->isVisible()) {
         const Machine n = machineForm_.sheet.read();
         if (!(n == machineForm_.shown)) {
+            if (n.turns() != machine_.turns()) doc_.edit(tr("Machine"), [&](State& s) { s.useMachine(n, false); });
             machineForm_.shown = machine_ = n;
             doc_.setMachine(n);
             changed = true;
@@ -1551,6 +1581,7 @@ void MainWindow::makeRoom(int tile, int count) {
 void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
     commitForms();
     if (tile < 1 || tile > 99) return;
+    if (!canRun(machine_, kind)) return error(tr("%1 cannot do this. Choose another machine in the document, or another process.").arg(QString::fromStdString(machine_.name)));
     const int chosen = toolAt(toolTile), found = chosen >= 0 ? chosen : suitableTool(kind);
     doc_.edit(processName(kind), [&](State& s) {
         auto i = std::ranges::find(s.processes, tile, &ProcessTile::tile);
@@ -1605,7 +1636,7 @@ void MainWindow::newProcess(int tile) {
         b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         b->setAutoRaise(true);
         b->setMinimumWidth(92);
-        b->setEnabled(!given || !usesTool(p) || toolFits(p, *given));
+        b->setEnabled(canRun(machine_, p) && (!given || !usesTool(p) || toolFits(p, *given)));
         connect(b, &QToolButton::clicked, this, [this, p, tile, has = given != nullptr] {
             if (has || !usesTool(p)) { new_->close(); placeProcess(p, tile); } else chooseTool(p, tile);
         }, Qt::QueuedConnection);
@@ -1993,7 +2024,7 @@ bool MainWindow::doIt(bool redo) {
             const auto line = cuttingProfile(n, look);
             const auto box = line ? bounds({toPolyline(*line, 0.05)}) : std::nullopt;
             SecondStock& own = n.setup.second;
-            if (!own.on) own = {true, n.setup.stockDiameter, 0, n.setup.faceAllowance, n.setup.backAllowance, n.second.part.empty() ? 0.1 : own.length, own.ownLength};
+            if (!own.on) own = {true, n.setup.stockDiameter, 0, n.setup.faceAllowance, n.setup.backAllowance, n.second.part.empty() ? 0.1 : own.length, own.ownLength, n.setup.block};
             if (box) { own.diameter = std::max(own.diameter, std::ceil(2 * box->xMax)); if (n.second.part.empty()) own.length = std::max(own.length, -box->zMin); }
             ownStock = true;
         }
@@ -2516,7 +2547,7 @@ void MainWindow::showSetting() {
         stocks[1] = !job.second.stock.empty() ? job.second.stock : arrived();
     }
     viewer_->showChucks(held, doc_.state().turnLength(true), false, -1, true);
-    viewer_->showStockOutlines(stocks, doc_.state().turnLength(true));
+    viewer_->showStockOutlines(stocks, doc_.state().turnLength(true), {doc_.state().stockBox(false), machine_.spindles > 1 ? doc_.state().stockBox(true) : std::nullopt});
 }
 void MainWindow::showPlayback() {
     if (waiting_) return; // it is shown when the paths are there

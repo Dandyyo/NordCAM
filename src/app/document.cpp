@@ -1,5 +1,7 @@
 #include "document.hpp"
 #include "units.hpp"
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 #include <TopLoc_Location.hxx>
 #include <gp_Quaternion.hxx>
 #include <numbers>
@@ -12,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <algorithm>
 #include <deque>
@@ -29,19 +32,45 @@ nc::Job State::job() const {
     j.partLength = setup.partLength;
     j.work.part = part;
     j.work.arcs = partArcs;
-    j.work.stock = !stock.empty() ? stock : cylinderStock(setup.partLength, setup.stockDiameter, setup.stockBore, setup.faceAllowance, setup.backAllowance);
+    j.work.stock = !stock.empty() ? stock : cylinderStock(setup.partLength, setup.block.on ? setup.block.corners() : setup.stockDiameter, setup.stockBore, setup.faceAllowance, setup.backAllowance);
     j.second.part = second.part;
     j.second.arcs = second.partArcs;
     const SecondStock& own = setup.second;
     j.secondLength = own.length;
     if (!second.stock.empty()) j.second.stock = second.stock;
-    else if (own.on) j.second.stock = cylinderStock(own.length, own.diameter, own.bore, own.face, own.back);
+    else if (own.on) j.second.stock = cylinderStock(own.length, own.block.on ? own.block.corners() : own.diameter, own.bore, own.face, own.back);
+    j.blocks = {stockBox(false), stockBox(true)};
+    j.cutterCentre = setup.cutterCentre;
     if (machine) j.machine = *machine;
     j.home = setup.home;
-    j.chucking = setup.chucking;
+    if (j.machine.turns()) j.chucking = setup.chucking;
     j.tools = tools;
     j.operations = operations;
     return j;
+}
+QString Setup::size() const {
+    const QString length = " × " + lenUnit(faceAllowance + partLength + backAllowance);
+    return block.on ? len(block.x) + " × " + len(block.y) + length : "⌀" + lenUnit(stockDiameter) + length;
+}
+std::optional<Box3> State::stockBox(bool atSecond) const {
+    const Work& w = work(atSecond);
+    if (w.stockFrom != Source::Cylinder || !w.stock.empty()) return {};
+    const bool turns = !machine || machine->turns();
+    if (atSecond) { const SecondStock& o = setup.second; return o.on && o.block.on ? std::optional(o.block.centred().box(o.length, o.face, o.back)) : std::nullopt; }
+    if (!setup.block.on) return {};
+    return (turns ? setup.block.centred() : setup.block).box(setup.partLength, setup.faceAllowance, setup.backAllowance);
+}
+void State::useMachine(const Machine& m, bool chosen) {
+    const bool before = machine ? machine->turns() : true;
+    if (chosen && !m.post.empty()) setup.post = QString::fromStdString(m.post);
+    if (m.turns() == before) return;
+    setup.diameters = m.turns();
+    if (m.turns()) { setup.block.on = false; if (plane().name == planes[1].name) activePlane = 0; return; }
+    // A milling machine starts with a rectangular stock, drawn from above.
+    if (setup.second.on) setup.second.on = false;
+    setup.block.on = true;
+    setup.backAllowance = 0;
+    activePlane = 1;
 }
 QString num(double v, int decimals) {
     QString s = QString::number(v, 'f', decimals);
@@ -620,11 +649,18 @@ template <class V> void fields(V&& f, JawShape& j) {
     f("name", j.name); f("comment", j.comment); f("length", j.length); f("width", j.width); f("height", j.height); f("inner", j.inner);
     f("endRadius", j.endRadius); f("noseWidth", j.noseWidth); f("noseAngle", j.noseAngle); f("chamfer", j.chamfer);
 }
+template <class V> void fields(V&& f, Block& b) { f("on", b.on); f("x", b.x); f("y", b.y); f("zeroX", b.zeroX); f("zeroY", b.zeroY); f("zeroBelow", b.zeroBelow); }
+QJsonObject json(Block b) { Writer w; fields(w, b); return w.o; }
+Block block(const QJsonValue& v) { const QJsonObject o = v.toObject(); Block b; fields(Reader{o}, b); return b; }
 template <class V> void fields(V&& f, JobInfo& i) {
     f("customer", i.customer); f("order", i.order); f("drawing", i.drawing); f("revision", i.revision); f("quantity", i.quantity);
     f("programmer", i.programmer); f("date", i.date); f("clamping", i.clamping); f("notes", i.notes);
 }
 template <class V> void fields(V&& f, JawPlace& p) { f("radius", p.radius); f("angle", p.angle); }
+template <class V> void fields(V&& f, Machine& m) { // what came with milling; the rest is read and written by hand
+    f.range("kind", m.kind, 3); f("travelX", m.travel[0]); f("travelY", m.travel[1]); f("travelZ", m.travel[2]); f("rapid", m.rapid); f("millRpm", m.millRpm);
+    f("taper", m.taper); f("toolPlaces", m.toolPlaces); f("tableX", m.tableX); f("tableY", m.tableY); f("post", m.post);
+}
 template <class V> void fields(V&& f, ChuckType& c) { f("id", c.id); f("name", c.name); f("diameter", c.diameter); f("height", c.height); f("bore", c.bore); f("main", c.main); f("second", c.second); }
 template <class V> void fields(V&& f, Element& e) {
     f("id", e.id); f.range("kind", e.kind, 4); f("group", e.group); f("plane", e.plane); f("depth", e.depth); f("h", e.p.z); f("v", e.p.x);
@@ -705,6 +741,15 @@ QString saveJaw(const QString& name, const JawShape& given) {
 }
 
 QString& machineDir() { static QString dir = QCoreApplication::applicationDirPath() + "/mdd"; return dir; }
+QString postDir() { return QCoreApplication::applicationDirPath() + "/posts"; }
+std::optional<Box3> boxOf(const TopoDS_Shape& s) {
+    Bnd_Box b;
+    BRepBndLib::AddOptimal(s, b, false, false);
+    if (b.IsVoid()) return {};
+    Box3 o;
+    b.Get(o.x0, o.y0, o.z0, o.x1, o.y1, o.z1);
+    return o;
+}
 QStringList machineFiles() { return QDir(machineDir()).entryList({"*.mdd"}, QDir::Files); }
 QString machineFile(const QString& name) { return machineDir() + "/" + QFileInfo(name).fileName(); }
 namespace {
@@ -725,6 +770,7 @@ std::optional<Machine> readMachine(const QString& file) {
         m.chucks.clear();
         for (const auto v : o["chucks"].toArray()) { const QJsonObject c = v.toObject(); fields(Reader{c}, m.chucks.emplace_back()); }
     }
+    fields(Reader{o}, m);
     for (const auto v : o["coolants"].toArray()) {
         const QJsonObject c = v.toObject();
         CoolantType t{text(c["id"]), text(c["name"]), text(c["code"]), {}, c["standard"].toBool(), text(c["standardLevel"])};
@@ -757,9 +803,22 @@ QString saveMachine(const QString& name, const Machine& m) {
     QDir().mkpath(QFileInfo(file).path());
     QSaveFile f(file);
     if (!f.open(QIODevice::WriteOnly)) return QDir::toNativeSeparators(file) + "\n" + f.errorString();
-    f.write(QJsonDocument(QJsonObject{{"format", "nordcam-mdd"}, {"name", q(m.name)}, {"coolantOff", q(m.coolantOff)}, {"coolants", coolants},
-        {"spindles", m.spindles}, {"spindleDistance", m.spindleDistance}, {"toolChange", m.toolChange}, {"chucks", chucks}}).toJson());
+    Writer w{QJsonObject{{"format", "nordcam-mdd"}, {"name", q(m.name)}, {"coolantOff", q(m.coolantOff)}, {"coolants", coolants},
+        {"spindles", m.spindles}, {"spindleDistance", m.spindleDistance}, {"toolChange", m.toolChange}, {"chucks", chucks}}};
+    { Machine own = m; fields(w, own); }
+    f.write(QJsonDocument(w.o).toJson());
     return f.commit() ? QString() : QDir::toNativeSeparators(file) + "\n" + f.errorString();
+}
+
+std::expected<QString, QString> createMachine(const QString& name, Machine from) {
+    QString base = name.trimmed().toLower().replace(QRegularExpression("[^\\p{L}\\p{N}]+"), "-");
+    base = base.replace(QRegularExpression("^-+|-+$"), "");
+    if (base.isEmpty()) return std::unexpected(Document::tr("Give the machine a name."));
+    const QString file = base + ".mdd";
+    if (machineFiles().contains(file, Qt::CaseInsensitive)) return std::unexpected(Document::tr("There is already a machine with this name."));
+    from.name = name.trimmed().toStdString();
+    if (const QString e = saveMachine(file, from); !e.isEmpty()) return std::unexpected(e);
+    return file;
 }
 
 QString Document::save(const QString& file) {
@@ -767,7 +826,7 @@ QString Document::save(const QString& file) {
     QJsonObject root{{"format", "nordcam"}, {"version", 2}};
     root["setup"] = QJsonObject{{"name", s.setup.name}, {"number", s.setup.programNumber}, {"stockDiameter", s.setup.stockDiameter},
         {"stockBore", s.setup.stockBore}, {"face", s.setup.faceAllowance}, {"back", s.setup.backAllowance}, {"length", s.setup.partLength}, {"post", s.setup.post}, {"mdd", s.setup.machine},
-        {"comment", s.setup.comment}, {"material", s.setup.material}, {"diameters", s.setup.diameters}, {"clearance", s.setup.clearance}, {"tolerance", s.setup.tolerance}, {"inch", s.setup.inch}};
+        {"comment", s.setup.comment}, {"material", s.setup.material}, {"diameters", s.setup.diameters}, {"clearance", s.setup.clearance}, {"tolerance", s.setup.tolerance}, {"inch", s.setup.inch}, {"cutterCentre", s.setup.cutterCentre}, {"block", json(s.setup.block)}};
     { Writer w; fields(w, s.setup.info); root["info"] = w.o; }
     QJsonArray chucking;
     for (Chucking& c : s.setup.chucking) {
@@ -810,7 +869,7 @@ QString Document::save(const QString& file) {
     const SecondStock& own = s.setup.second;
     QJsonArray secondArcs;
     for (const Segment& a : s.second.partArcs) secondArcs.append(json(a));
-    root["second"] = QJsonObject{{"on", own.on}, {"diameter", own.diameter}, {"bore", own.bore}, {"face", own.face}, {"back", own.back}, {"length", own.length}, {"ownLength", own.ownLength},
+    root["second"] = QJsonObject{{"on", own.on}, {"diameter", own.diameter}, {"bore", own.bore}, {"face", own.face}, {"back", own.back}, {"length", own.length}, {"ownLength", own.ownLength}, {"block", json(own.block)},
         {"partFrom", static_cast<int>(s.second.partFrom)}, {"partId", s.second.partId}, {"stockFrom", static_cast<int>(s.second.stockFrom)}, {"stockId", s.second.stockId},
         {"part", json(s.second.part)}, {"arcs", secondArcs}, {"stock", json(s.second.stock)}};
     QSaveFile f(file); // the old file survives if anything goes wrong
@@ -869,7 +928,7 @@ QString Document::load(const QString& file) {
     const QJsonObject u = root["setup"].toObject();
     s->setup = {u["name"].toString(), u["number"].toInt(1), u["stockDiameter"].toDouble(100), u["stockBore"].toDouble(), u["face"].toDouble(),
                 u["back"].toDouble(), u["length"].toDouble(100), u["ownLength"].toBool(), u["post"].toString(), u["comment"].toString(), u["material"].toInt(), u["diameters"].toBool(true),
-                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}, {}, u["mdd"].toString(), u["inch"].toBool(), {}};
+                u["clearance"].toDouble(2), u["tolerance"].toDouble(0.01), {}, {}, {}, u["mdd"].toString(), u["inch"].toBool(), {}, block(u["block"]), u["cutterCentre"].toBool()};
     { const QJsonObject info = root["info"].toObject(); fields(Reader{info}, s->setup.info); }
     if (s->setup.machine.isEmpty()) { // older files used the MDD with the name of the post processor
         const QString same = QFileInfo(s->setup.post).completeBaseName() + ".mdd";
@@ -973,7 +1032,7 @@ QString Document::load(const QString& file) {
     s->setup.ownLength = root["ownLength"].toBool();
     const QJsonObject two = root["second"].toObject();
     if (!two.isEmpty()) {
-        s->setup.second = {two["on"].toBool(), two["diameter"].toDouble(100), two["bore"].toDouble(), two["face"].toDouble(2), two["back"].toDouble(30), two["length"].toDouble(100), two["ownLength"].toBool()};
+        s->setup.second = {two["on"].toBool(), two["diameter"].toDouble(100), two["bore"].toDouble(), two["face"].toDouble(2), two["back"].toDouble(30), two["length"].toDouble(100), two["ownLength"].toBool(), block(two["block"])};
         Work& w = s->second;
         w.partFrom = static_cast<Source>(std::clamp(two["partFrom"].toInt(), 0, 3));
         w.stockFrom = static_cast<Source>(std::clamp(two["stockFrom"].toInt(1), 0, 3));

@@ -373,6 +373,30 @@ TEST(Post, HomePositionIsChosenPerAxis) {
     j.operations = {transfer(Side::Main, -900)};
     EXPECT_NE(program(j).find("G40G80\nG0G53X0.Y0.\nG53Z0.\nM901"), std::string::npos);
 }
+TEST(Machine, AMillCannotTurn) {
+    Job j = job();
+    j.machine = fanucMill();
+    const auto r = calculate(j);
+    ASSERT_FALSE(r.empty());
+    EXPECT_EQ(r[0].error, "This machine cannot turn.");
+    // Its post works by itself, and never writes G28 without G91.
+    j.operations = {Operation{}};
+    j.operations[0].process = Process::Code;
+    j.operations[0].code = "M0";
+    const auto out = runPost(read("posts/fanuc-3-axis.lua"), "fanuc", j, calculate(j));
+    ASSERT_TRUE(out) << out.error();
+    EXPECT_NE(out->text.find("G21\r\nG17G40G49G80G90G94\r\nG91G28Z0.\r\nG90\r\n"), std::string::npos) << out->text;
+    EXPECT_NE(out->text.find("M30\r\n%\r\n"), std::string::npos) << out->text;
+    EXPECT_EQ(out->extension, "nc");
+}
+TEST(Machine, ARectangularStockHasItsZeroPointWhereItIsPut) {
+    const Block b{true, 100, 60, 10, 60, false};
+    EXPECT_EQ(b.box(30, 1, 4), (Box3{-10, 90, -60, 0, -34, 1}));
+    Block below = b;
+    below.zeroBelow = true;
+    EXPECT_EQ(below.box(30, 1, 4), (Box3{-10, 90, -60, 0, -4, 31}));
+    EXPECT_NEAR((Block{true, 80, 80, 0, 0, false}).corners(), 113.137, 1e-3);
+}
 // docs/postprosessor.md is the manual of the post. Whatever a post can use has to be in it.
 TEST(Post, EverythingIsInTheManual) {
     const std::string manual = read("docs/postprosessor.md"), post = read("posts/mazak-integrex-i450hs.lua"), prelude = read("src/core/post_prelude.inc");
@@ -412,6 +436,6 @@ TEST(Post, EverythingIsInTheManual) {
     for (const std::string& n : all(prelude, "\n(?:function )?M\\.([a-z_]+)")) names.insert("api." + n);
     for (const std::string& n : all(post, "[ {]([a-z]+) = \"[MGR]\\d+")) names.insert("spindle." + n);
     for (const std::string& n : names) EXPECT_NE(manual.find("`" + n + "`"), std::string::npos) << n << " is not in docs/postprosessor.md";
-    // Every M and G code of the post is explained too.
-    for (const std::string& code : all(post, "(?:^|[^A-Z0-9a-z])?((?:M|G)\\d+(?:\\.\\d)?)")) EXPECT_NE(manual.find(code), std::string::npos) << code << " is not in docs/postprosessor.md";
+    // Every M and G code of the posts is explained too.
+    for (const std::string& code : all(post + read("posts/fanuc-3-axis.lua"), "(?:^|[^A-Z0-9a-z])?((?:M|G)\\d+(?:\\.\\d)?)")) EXPECT_NE(manual.find(code), std::string::npos) << code << " is not in docs/postprosessor.md";
 }

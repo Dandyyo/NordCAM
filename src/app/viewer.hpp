@@ -38,7 +38,7 @@ public:
     [[nodiscard]] const nc::Comparison& comparison(std::size_t spindle) const { return compared_[spindle]; }
     // The active chuck turns red when the tool is inside it. Outside the simulation they can be seen through.
     void showChucks(const std::array<nc::Held, 2>& held, double length, bool section, int hit = -1, bool translucent = false);
-    void showStockOutlines(const std::array<nc::Region, 2>& stocks, double length); // thin lines, outside the simulation
+    void showStockOutlines(const std::array<nc::Region, 2>& stocks, double length, const std::array<std::optional<nc::Box3>, 2>& boxes = {}); // thin lines, outside the simulation
     void lookAtSpindle(bool second); // the view follows along when the work changes spindle
     // The holder turns red where it is inside the stock.
     void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength, bool holderHit = false);

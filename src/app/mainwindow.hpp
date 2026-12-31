@@ -80,7 +80,8 @@ public:
     void openTool(int tile);
     void openProcess(int tile);
     void openSetup();
-    void openMachine();                   // the machine definition (MDD)
+    void openMachine();
+    void newMachine();                                   // from a template or another machine                   // the machine definition (MDD)
     void commitForms();
     [[nodiscard]] nc::Region stockFor(int spindle) const;    // what a spindle takes hold of, seen from it
     nc::cad::Result<double> transferAt(nc::Side giver);      // suggested W for a transfer
@@ -132,6 +133,7 @@ private:
     void buildPost();
     void refresh();
     void refreshTiles();
+    void lookFromCorner();
     void refreshForms();
     void recalculate(bool force = false);
     void showResults();
@@ -221,6 +223,7 @@ private:
     Open<Setup> setup_;
     Open<nc::Machine> machineForm_;
     nc::Machine machine_;               // the MDD chosen in the document
+    bool seenTurning_{true};            // the way the view was last turned
     QString machineName_;
     std::function<void()> saveData_;    // the operation data form
     QToolBar* bar_;
