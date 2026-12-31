@@ -322,6 +322,34 @@ ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck) {
     }
     return out;
 }
+namespace {
+bool wayHits(const Tool& tool, const Polyline& tips, const Region& stock) {
+    const Point toCentre = tool.tipOffset() * -1.0;
+    Polyline line;
+    for (const Point p : tips) line.push_back(p + toCentre);
+    Region all;
+    for (const Polyline& piece : tool.pieces()) for (Polyline& hull : intersect(stock, sweepAlong(line, piece))) all.push_back(std::move(hull));
+    return solidHit(all) || solidHit(holderOverlap(tool.holderShape(), line, stock));
+}
+// Far enough out that the tool is clear of everything on its way home.
+Polyline homeward(Point p, const Region& stock, const Region& chuck) {
+    double top = p.x;
+    for (const Region* r : {&stock, &chuck}) if (const auto b = bounds(*r)) top = std::max(top, b->xMax);
+    return {p, {p.z, top + 100}};
+}
+} // namespace
+bool sameToolGoesOn(const Tool& tool, const OperationResult& before, const OperationResult& now, std::size_t side) {
+    const auto &last = before.path.moves, &next = now.path.moves;
+    if (last.empty() || next.empty()) return true;
+    // A thread cycle can start at the end of the path instead, where the last pass began.
+    const Point from = last.back().to, to{std::min(next.front().to.z, next.back().to.z), next.front().to.x};
+    const Polyline way{from, {to.z, from.x}, to};
+    if (wayHits(tool, way, now.before.stock)) return false;
+    Toolpath path;
+    for (const Point p : way) path.moves.push_back({MoveKind::Rapid, p, {}, false, 0});
+    const ChuckHit hit = chuckHit(tool, path, now.held[side].swept());
+    return !hit.insert && !hit.holder;
+}
 bool chuckHits(const Tool& tool, Point tip, const Region& chuck) {
     const ChuckHit h = chuckHit(tool, {{{MoveKind::Rapid, tip, {}, false, 0}}, {}, {}}, chuck);
     return h.insert || h.holder;
@@ -529,10 +557,17 @@ std::vector<OperationResult> calculate(const Job& job) {
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
             if (job.chucking[side].on && !job.machine.chuck(job.chucking[side].chuck)) r.problems.emplace_back("The chuck is not in the machine definition (MDD).");
-            ChuckHit hit = chuckHit(*tool, r.path, chuck[side]);
+            // At a tool change Z is in place before X on the way in, and X goes home first on the way out.
+            const Polyline in = homeward(r.path.moves.front().to, w.stock, chuck[side]), away = homeward(r.path.moves.back().to, w.stock, chuck[side]);
+            if (wayHits(*tool, in, w.stock) || wayHits(*tool, away, s.stock)) r.problems.emplace_back("The rapid move between the cut and the tool change goes through the stock.");
+            Toolpath way;
+            way.moves.push_back({MoveKind::Rapid, in.back(), {}, false, 0});
+            way.moves.insert(way.moves.end(), r.path.moves.begin(), r.path.moves.end());
+            way.moves.push_back({MoveKind::Rapid, away.back(), {}, false, 0});
+            ChuckHit hit = chuckHit(*tool, way, chuck[side]);
             r.together = together.has_value();
             if (r.together) { // the other chuck is on the part too
-                const ChuckHit there = chuckHit(*tool, r.path, seenFromOther(chuck[other], here.length));
+                const ChuckHit there = chuckHit(*tool, way, seenFromOther(chuck[other], here.length));
                 hit = {hit.insert || there.insert, hit.holder || there.holder};
             }
             if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");

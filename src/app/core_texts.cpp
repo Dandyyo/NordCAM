@@ -61,6 +61,7 @@
     QT_TRANSLATE_NOOP("Core", "No turned surfaces were found."),
     QT_TRANSLATE_NOOP("Core", "Nothing to cut with these settings."),
     QT_TRANSLATE_NOOP("Core", "Rapid move through the stock."),
+    QT_TRANSLATE_NOOP("Core", "The rapid move between the cut and the tool change goes through the stock."),
     QT_TRANSLATE_NOOP("Core", "Select a flat face."),
     QT_TRANSLATE_NOOP("Core", "Select edges and give a positive size."),
     QT_TRANSLATE_NOOP("Core", "Select edges, faces or points in the model first."),

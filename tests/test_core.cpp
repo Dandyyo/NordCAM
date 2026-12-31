@@ -855,6 +855,157 @@ TEST(Thread, CycleStartsClearOfTheMaterial) {
     EXPECT_NE(text(j).find("G276P010030"), std::string::npos);
 }
 
+// ---- The way between the tool change and the work ----------------------------------------------
+namespace {
+// Follows the rapid moves of a turning program from home and back, and returns the lines where the insert goes through what is left.
+std::vector<std::string> rapidsThrough(const std::string& program, const Tool& tool, const Region& stock) {
+    const Point home{900, 900};
+    Point at = home;
+    std::string motion = "0";
+    bool threading = false;
+    std::vector<std::string> out;
+    std::istringstream in(stripCr(program));
+    for (std::string l; std::getline(in, l);) {
+        if (l.empty() || l.front() == '(' || l.starts_with("O") || l.starts_with("G276") || l.starts_with("G10")) continue;
+        std::smatch m;
+        if (std::regex_search(l, m, std::regex("G([0123]|32)(?![0-9])"))) motion = m[1];
+        Point to = at;
+        if (std::regex_search(l, m, std::regex("X(-?[0-9]*\\.[0-9]*)"))) to.x = l.find("G53") != std::string::npos ? home.x : std::stod(m[1]) / 2;
+        if (std::regex_search(l, m, std::regex("Z(-?[0-9]*\\.[0-9]*)"))) to.z = l.find("G53") != std::string::npos ? home.z : std::stod(m[1]);
+        const bool leaving = std::exchange(threading, motion == "32"); // straight out of the groove it has just cut
+        if (motion == "0" && !leaving && distance(at, to) > 1e-9) {
+            const Point c = tool.tipOffset() * -1.0;
+            const Region hit = intersect(stock, sweepAlong({at + c, to + c}, tool.shape()));
+            if (!hit.empty() && area(inflate(hit, -0.01)) > 0.005) out.push_back(l);
+        }
+        at = to;
+    }
+    return out;
+}
+std::string mazak(const Job& j, const std::vector<OperationResult>& r) {
+    const auto out = runPost(read("posts/mazak-integrex-i450hs.lua"), "mazak", j, r);
+    EXPECT_TRUE(out) << (out ? "" : out.error());
+    return out ? stripCr(out->text) : std::string();
+}
+std::size_t count(const std::string& text, const std::string& what) {
+    std::size_t n = 0;
+    for (std::size_t i = text.find(what); i != std::string::npos; i = text.find(what, i + 1)) ++n;
+    return n;
+}
+}
+// Z is in place before X on the way in, and X goes home before Z on the way out. An inside tool that begins or ends inside the
+// hole would go through the wall.
+TEST(Approach, AnInsideToolGoesInAndOutInFront) {
+    for (const bool cycle : {true, false}) for (const int starts : {1, 2}) {
+        Job j = threadJob("16IR 1.5 ISO", 30, 1.5, ThreadForm::Metric, 28.376);
+        Operation& o = j.operations[0];
+        o.limits.zStart = -15; o.limits.zEnd = -35;
+        const double hole = 28.376 / 2; // the thread begins in a relief, behind the same hole
+        j.work.stock = unite({{{0, hole}, {0, 30}, {-60, 30}, {-60, hole}, {-15, hole}, {-15, 17}, {-4, 17}, {-4, hole}}}, {});
+        o.threadCycle = cycle; o.threadStarts = starts;
+        const auto r = calculate(j);
+        ASSERT_EQ(r[0].error, "");
+        for (const auto& p : r[0].problems) ADD_FAILURE() << p;
+        EXPECT_GT(r[0].path.moves.front().to.z, 0);
+        EXPECT_GT(r[0].path.moves.back().to.z, 0);
+        const std::string t = mazak(j, r);
+        for (const auto& l : rapidsThrough(t, j.tools[0], r[0].stockAfter)) ADD_FAILURE() << l << "\n" << t;
+        if (cycle && starts == 1) EXPECT_NE(t.find("G0Z-12.\nG276"), std::string::npos) << t; // in front of the thread, as before
+    }
+    for (const Process process : {Process::Groove, Process::Contour, Process::Rough}) {
+        Job j;
+        Tool g; g.kind = ToolKind::GrooveInside; g.noseRadius = 0.2; g.width = 3;
+        j.tools = {g};
+        j.work.stock = cylinderStock(60, 100, 60, 0, 20);
+        j.work.part = {{{0, 30}, {0, 50}, {-60, 50}, {-60, 30}, {-30, 30}, {-30, 35}, {-20, 35}, {-20, 30}}};
+        j.work.part = unite(j.work.part, {});
+        Operation o; o.process = process; o.approach = Approach::Inside; o.depthOfCut = 1;
+        o.limits.zStart = -20; o.limits.zEnd = -30;
+        j.operations = {o};
+        const auto r = calculate(j);
+        ASSERT_EQ(r[0].error, "") << static_cast<int>(process);
+        for (const auto& p : r[0].problems) ADD_FAILURE() << p;
+        ASSERT_EQ(r[0].path.shown.size(), r[0].path.moves.size());
+        const std::string t = mazak(j, r);
+        for (const auto& l : rapidsThrough(t, g, r[0].stockAfter)) ADD_FAILURE() << l << "\n" << t;
+        EXPECT_LT(revolvedVolume(r[0].stockAfter), revolvedVolume(j.work.stock) - 1000);
+    }
+}
+// Between two operations with the same tool, Z moves first and then X. A collar between them sends the tool home instead.
+TEST(Approach, TheSameToolGoesHomeWhenSomethingIsInTheWay) {
+    for (const double collar : {29.0, 60.0}) {
+        Job j = threadJob("16ER 1.5 ISO", 30, 1.5, ThreadForm::Metric);
+        j.work.stock = {{{0, 0}, {0, 15}, {-28, 15}, {-28, collar / 2}, {-32, collar / 2}, {-32, 13}, {-60, 13}, {-60, 15}, {-100, 15}, {-100, 0}}};
+        j.work.stock = unite(j.work.stock, {});
+        Operation o = j.operations[0];
+        o.limits.zStart = -60; o.limits.zEnd = -80;
+        j.operations.push_back(o);
+        const auto r = calculate(j);
+        for (const auto& op : r) { ASSERT_EQ(op.error, ""); for (const auto& p : op.problems) ADD_FAILURE() << p; }
+        const std::string t = mazak(j, r);
+        EXPECT_EQ(count(t, "M6\n"), collar > 30 ? 3u : 2u) << t; // T0M6 at the end is one of them
+        for (const auto& l : rapidsThrough(t, j.tools[0], r[1].stockAfter)) ADD_FAILURE() << l << "\n" << t;
+        // Left out, the first one does not count.
+        j.operations[0].off = true;
+        EXPECT_EQ(count(mazak(j, calculate(j)), "M6\n"), 2u);
+    }
+}
+TEST(Approach, AWayThroughTheWorkIsAProblem) {
+    const std::string problem = "The rapid move between the cut and the tool change goes through the stock.";
+    const auto told = [&](const OperationResult& r) { return std::ranges::find(r.problems, problem) != r.problems.end(); };
+    // The start is behind a collar that is right in front of the thread, so the tool comes down on it.
+    Job j = threadJob("16ER 1.5 ISO", 30, 1.5, ThreadForm::Metric);
+    j.work.stock = {{{0, 0}, {0, 15}, {-20, 15}, {-20, 40}, {-32, 40}, {-32, 15}, {-80, 15}, {-80, 0}}};
+    j.work.stock = unite(j.work.stock, {});
+    j.operations[0].limits.zStart = -33; j.operations[0].limits.zEnd = -60;
+    EXPECT_TRUE(told(calculate(j)[0]));
+    j.operations[0].limits.zStart = -40;
+    EXPECT_FALSE(told(calculate(j)[0]));
+}
+// The same tool at another angle needs a turn of the head, and that is only done at home.
+TEST(Approach, ANewAngleOfTheSameToolIsWritten) {
+    for (const Side side : {Side::Main, Side::Sub}) {
+        Job j;
+        Tool a, b; a.bAxis = 90; b = a; b.bAxis = 45;
+        j.tools = {a, b, a};
+        j.work.stock = cylinderStock(60, 80, 0, 0, 20);
+        j.second.stock = j.work.stock;
+        j.partLength = j.secondLength = 60;
+        Operation o; o.limits.zEnd = -20; o.limits.xMin = 37; o.side = side;
+        j.operations = {o, o, o};
+        j.operations[1].toolId = 1; j.operations[1].limits.xMin = 34;
+        j.operations[2].toolId = 2; j.operations[2].limits.xMin = 31;
+        const auto r = calculate(j);
+        for (const auto& op : r) ASSERT_EQ(op.error, "");
+        const std::string t = mazak(j, r);
+        const std::string other = side == Side::Main ? "G0B45." : "G0B135.";
+        EXPECT_EQ(count(t, "G0B90.\n"), 2u) << t;
+        EXPECT_EQ(count(t, other + "\n"), 1u) << t;
+        j.tools[1].bAxis = 90;
+        EXPECT_EQ(count(mazak(j, calculate(j)), "G0B90.\n"), 1u); // the same angle goes on as before
+    }
+}
+// At a stop the tool is home and the spindle stands still, and the next operation starts it again.
+TEST(Approach, AStopSendsTheToolHome) {
+    Job j;
+    j.tools = {Tool{}};
+    j.work.stock = cylinderStock(60, 80, 0, 0, 20);
+    Operation o; o.limits.zEnd = -20; o.limits.xMin = 37;
+    j.operations = {o, o};
+    j.operations[1].limits.xMin = 34;
+    EXPECT_EQ(count(mazak(j, calculate(j)), "M203"), 1u);
+    j.operations[0].stop = 2;
+    std::string t = mazak(j, calculate(j));
+    EXPECT_EQ(count(t, "M203"), 2u) << t;
+    EXPECT_NE(t.find("G97\nM205\nG53X0.Y0.\nG53Z0.\n"), std::string::npos) << t;
+    EXPECT_NE(t.find("\nM0\n\n( OPERATION 2"), std::string::npos) << t;
+    EXPECT_EQ(t.find("M1\nM0"), std::string::npos) << t; // one stop, not two
+    j.operations[0].stop = 1;
+    t = mazak(j, calculate(j));
+    EXPECT_EQ(count(t, "M203"), 2u) << t;
+    EXPECT_EQ(t.find("M1\nM1"), std::string::npos) << t;
+}
+
 // ---- Holders ---------------------------------------------------------------------------
 namespace {
 const std::string kHolderHit = "The tool holder hits the workpiece.";

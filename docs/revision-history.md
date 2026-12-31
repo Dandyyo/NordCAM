@@ -6,6 +6,8 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [40](#rev-40) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 40 |
+| [39](#rev-39) | 2026-12-31 | Safer rapid moves between the cut and the tool change | Yes | PR 39 |
 | [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
 | [37](#rev-37) | 2026-12-31 | Selecting faces, holes and outlines on models | Yes | PR 37 |
 | [36](#rev-36) | 2026-12-31 | Dynamic milling opens up in one spiral, then takes the corners one by one | Yes | PR 36 |
@@ -44,6 +46,36 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 40
+2026-12-31 · [PR 40](https://github.com/Dandyyo/NordCam/pull/40)
+
+**Calculate milling operations from an earlier revision again and look at them before you use them.** A shape that lay at the edge of the stock was open there, and is now closed unless its lines are marked as Air. Check the spindle speed and the feed in milling operations too. The new toolpaths have not been tried on the machine, so dry-run them.
+
+- **Added:** **Directly on the model** in roughing and dynamic milling. The tool goes deep first, then up again to the level places and in steps where the faces lean, and finishes one place at a time. It works on the whole model or on some of its faces.
+- **Added:** The work on a model can be boxed in by closed geometry or edges on the model, and kept between two heights.
+- **Added:** Rest milling of what the simulation says still stands after the operations before it, in roughing and dynamic milling.
+- **Added:** Choose where the tool comes from when milling on a model: the front, the side or a tilt. A flat on the side of a flange can be milled from the front.
+- **Added:** A warning when a cut is deeper than the cutting edges are long. On a model the cuts are never deeper than that.
+- **Fixed:** With several lines marked as Air, only one of the sides could be open. All of them are open now, no matter which way they were drawn.
+- **Fixed:** With a closed shape the tool could start outside it. It now stays inside. **Sides at the edge of the stock are open** is no longer ticked by itself, also in saved documents.
+- **Fixed:** The edge around the top of a pocket or a boss on a model counted as an open side.
+- **Fixed:** Contour, rough, dynamic, 3D and thread milling showed 0 for the cutting speed and the feed per tooth when the dialog was opened again.
+- **Fixed:** Holes in a face that is milled were left standing as islands.
+- **Changed:** Dynamic milling no longer makes thinner layers than the stepover without a reason. Around a square on a round bar the path is 39 % shorter.
+- **Changed:** Shorter programs, because the ways between dynamic cuts are written as arcs.
+
+## Rev. 39
+2026-12-31 · [PR 39](https://github.com/Dandyyo/NordCam/pull/39)
+
+**Programs made with an earlier revision can have rapid moves that go through the part. Post them again before you use them, and dry-run them.** It is about the four cases under **Fixed**. They were found by reading the code, and the new code has not been tried on the machine.
+
+- **Fixed:** A groove or a thread inside a hole, with a start some way in. The program went to that Z first and then straight down in X, through the wall, and home in X first on the way out. An inside tool now always begins and ends in front of the workpiece.
+- **Fixed:** Two operations with the same turning tool, one on each side of a collar. The rapid move in Z between them went through the collar. The tool now goes home in between when the stock, the chuck or the jaws are in the way.
+- **Fixed:** The same turning tool at a new B angle in the next operation. The program had no G0B, so the head stayed at the old angle.
+- **Fixed:** A stop after an operation, when the next one goes on with the same tool. The tool stayed at the work, and the program did not start the spindle again. The tool now goes home before the stop, and the next operation starts like after a tool change.
+- **Added:** An operation turns red when the straight way out from its first or last point goes through the stock, the chuck or the jaws.
+- **Changed:** A program stop (M0) also stops the spindle, and M1 is no longer written right before M0 or another M1.
 
 ## Rev. 38
 2026-12-31 · [PR 38](https://github.com/Dandyyo/NordCam/pull/38)

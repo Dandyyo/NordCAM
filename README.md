@@ -97,7 +97,7 @@ On Windows, use vcpkg and `--preset windows`. GitHub builds NordCAM on Windows a
 - Part transfer happens with both spindles stopped.
 - Turned left-hand threads, left-hand turning holders, taps along the centre line, API threads and undercuts in grooves are not supported.
 - Sizes that are filled in for holders, chucks, jaws and thread inserts are typical values. Check them against your own.
-- The milling head and the moves to and from tool changes are not checked for collisions.
+- The milling head is not checked for collisions, and of the moves to and from tool changes only the last part of the way to a turning cut is.
 
 The [wiki](https://github.com/Dandyyo/NordCam/wiki/Limitations) has the full list.
 

@@ -336,7 +336,7 @@ Noen skrivebord på Linux bruker Alt + klikk til å flytte vinduer. Høyreklikk 
 - **Minste hull** i verktøyet er den minste diameteren en borestang kan jobbe i. NordCAM regner den ut fra stangen, uten klaring. Skriv inn Dmin fra katalogen for å bruke den i stedet. Er hullet mindre, blir operasjonen rød.
 - **Levetid for en egg** er minutter i kutt. Med den viser **Verktøyliste** og jobbrapporten hvor mange deler en egg rekker til. Tiden i kutt er uten ilgang.
 
-Bruker to operasjoner forskjellige verktøy med samme nummer og suffiks, sier operasjonen fra. Samme verktøy i to B-vinkler er i orden.
+Bruker to operasjoner forskjellige verktøy med samme nummer og suffiks, sier operasjonen fra. Samme verktøy i to B-vinkler er i orden: det kjører hjem mellom dem, og hodet dreies der.
 
 ### Sammenligne med den ferdige delen
 
@@ -481,7 +481,7 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 - Står emnet høyere enn overflaten der du freser, for eksempel fordi fronten ikke er plandreid, starter arbeidet oppe ved emnet. Det gjelder **Hull**, **Kontur**, **Grov**, **Dynamisk** og **Gjenge (fres)**, og operasjonen sier fra. Den ekstra høyden fordeles på kuttene, og dybden måles fortsatt fra overflaten. Med **Egne dybder** beholdes dybdene, så det første kuttet blir dypere. En høyere vegg ved siden av kuttet teller ikke med. En gjenge freses ikke i det som står over overflaten.
 - Ilgang som ville gått gjennom emne som står igjen, stopper foran det og fortsetter med mating. Operasjonen sier fra når det skjer.
 - Holderen kontrolleres i dreieplanet mot emnet slik det er i øyeblikket, med målene i verktøydialogen. Målene som fylles inn av seg selv, er typiske standardmål; sjekk dem mot holderen. Verktøy uten mål kontrolleres ikke, og det står da i simuleringen.
-- Chuck og bakker kontrolleres mot skjæret og holderen når de er slått på i dokumentet, som om bakkene roterer. Målene på chuck og bakker er typiske; segmentbakkene er anslått. Fresehodet og kjøringen til og fra verktøyskift kontrolleres ikke.
+- Chuck og bakker kontrolleres mot skjæret og holderen når de er slått på i dokumentet, som om bakkene roterer. Målene på chuck og bakker er typiske; segmentbakkene er anslått. For dreieverktøy kontrolleres også den rette veien ut fra det første og det siste punktet, og veien videre til neste operasjon med samme verktøy. Resten av kjøringen til og fra verktøyskift kontrolleres ikke, og heller ikke fresehodet.
 - Overføringen skjer med begge spindlene i ro. Overføringen, og avstikk med delen i begge chuckene, er ikke prøvd på maskinen. Turtallsgrensen i avstikket må passe for begge chuckene.
 - Stikking er ikke prøvd på maskinen. Hvert lag i «lag for lag» og «drei sidelengs» har samme dybde, så på skrå vegger står det igjen trapper som finkjøringen tar. Undersnitt i spor støttes ikke.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
