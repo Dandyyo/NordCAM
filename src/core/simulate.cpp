@@ -486,8 +486,8 @@ std::vector<OperationResult> calculate(const Job& job) {
             // The outline in the lathe plane does not change, so it stays outside what is left.
             const auto box = bounds(here.stock);
             const auto& block = job.blocks[side];
-            Reach reach{box ? box->zMax : 0, box ? box->xMax : 0};
-            if (block && !job.machine.turns()) reach = {block->z1, std::max({std::hypot(block->x0, block->y0), std::hypot(block->x1, block->y0), std::hypot(block->x0, block->y1), std::hypot(block->x1, block->y1)})};
+            Reach reach{box ? box->zMax : 0, box ? box->xMax : 0, box ? box->zMin : 0, block};
+            if (block && !job.machine.turns()) { reach.front = block->z1; reach.radius = std::max({std::hypot(block->x0, block->y0), std::hypot(block->x1, block->y0), std::hypot(block->x0, block->y1), std::hypot(block->x1, block->y1)}); }
             if (auto path = makeMillPath(op, *tool, reach, job.machine)) {
                 r.path = std::move(*path);
                 r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());

@@ -1,4 +1,5 @@
 #include "core/post.hpp"
+#include <format>
 #include <algorithm>
 #include <clocale>
 #include <locale.h>
@@ -55,6 +56,7 @@ const char* name(Process p) {
     case Process::Transfer: return "transfer";
     case Process::Holes: return "holes";
     case Process::MillContour: return "mill_contour";
+    case Process::MillRough: return "mill_rough";
     }
     return "";
 }
@@ -252,7 +254,9 @@ int buildJob(lua_State* L) {
         if (const Tool* t = findTool(*job, op); t && usesTool(op.process)) {
             set(L, "tool", t->number);
             set(L, "suffix", t->suffix);
-            set(L, "tool_name", t->name);
+            // Programs that simulate the code read the point angle here, and else they guess it.
+            const bool angle = op.process == Process::Holes && t->kind == ToolKind::Drill && t->centre.empty() && t->name.find("DEG") == std::string::npos;
+            set(L, "tool_name", angle ? t->name + (t->name.empty() ? "" : " ") + std::format("{:g}", t->pointAngle) + " DEG." : t->name);
             set(L, "nose_radius", t->noseRadius * u);
             set(L, "b", sub ? 180.0 - t->bAxis : t->bAxis);
             set(L, "ccw", t->rotation == Rotation::Ccw);

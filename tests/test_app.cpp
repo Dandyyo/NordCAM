@@ -1795,6 +1795,105 @@ private slots:
         QVERIFY2(text.contains("G81") && text.contains("M98H1") && text.contains("C120.") && text.contains("G68"), qPrintable(text));
         w->simPalette()->close();
     }
+    void roughMilling() {
+        // A pocket with an island drawn on the front, and a part with an open pocket in the side.
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 100; s.setup.partLength = 60;
+            s.activePlane = 1;
+            const auto box = [&](double x0, double y0, double x1, double y1) { Profile p; const std::array<Point, 5> c{{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0}}}; for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false}); s.pen().shape(p); };
+            box(-30, -24, 30, 24);
+            box(-6, -5, 8, 7);
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool face = end; face.number = face.tile = 42; face.setMillForm(MillForm::Face); face.diameter = 50; face.name = "D50 FACE"; face.fitMill(); face.fitHolder();
+            s.tools.push_back(end); s.tools.push_back(face);
+        });
+        // The whole front first, and nothing has to be selected for that.
+        w->placeProcess(Process::MillRough, 1, 42);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        QCOMPARE(list("area")->currentIndex(), 2);
+        shot("fresegrov_plan");
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        QVERIFY(std::abs(doc.state().operations[0].depth - doc.state().setup.faceAllowance) < 1e-6);
+        // Then the pocket, with everything in one operation.
+        doc.edit("next", [](State& s) { s.processes.clear(); });
+        w->placeProcess(Process::MillRough, 1, 41);
+        form = w->processPalette();
+        box("millDepth")->setValue(12);
+        box("depthOfCut")->setValue(6);
+        box("wallStock")->setValue(0.3);
+        shot("fresegrov_omraade");
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        shot("fresegrov_kutt");
+        w->processPalette()->close();
+        auto* v = w->viewer();
+        v->setView(gp_Dir(0.6, -0.5, 1), gp_Dir(1, 0, 0));
+        v->fitAll();
+        std::vector<int> both = doc.state().sketch.connected(1).features;
+        for (const Element& e : doc.state().sketch.items) if (e.feature() && std::ranges::find(both, e.id) == both.end()) both.push_back(e.id);
+        v->select(both);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 2u);
+        QVERIFY2(w->results()[1].error.empty(), w->results()[1].error.c_str());
+        QVERIFY2(w->results()[1].problems.empty(), w->results()[1].problems.empty() ? "" : w->results()[1].problems[0].c_str());
+        QCOMPARE(doc.state().operations[1].mill.shapes.size(), 2u);
+        v->clearSelection();
+        w->setPlayback(w->playbackLength());
+        shot("fresegrov_ferdig");
+        w->simPalette()->close();
+        // A side that is drawn as air is open.
+        doc.edit("air", [&](State& s) { s.sketch.find(both[0])->air = true; });
+        QCOMPARE(doc.state().operations[1].mill.open.size(), 1u);
+        const auto operations = doc.state().operations;
+        const QString file = dir.filePath("rough.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+
+        doc.reset();
+        doc.edit("model", [&](State& s) {
+            s.tools = testTools();
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 8; end.name = "D8 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -60}, gp_Dir(0, 0, 1)), 40, 60).Shape();
+            s.addBody("Pocket", BRepAlgoAPI_Cut(bar, BRepPrimAPI_MakeBox(gp_Pnt(30, -12, -35), gp_Pnt(50, 12, 5)).Shape()).Shape());
+        });
+        w->placeProcess(Process::MillRough, 1, 41);
+        w->processPalette()->close();
+        v->setPickMode(PickMode::Faces);
+        v->setView(gp_Dir(1, 0.2, 0.3), gp_Dir(0, 0, 1));
+        v->fitAll();
+        QTest::qWait(200);
+        QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(gp_Pnt(30, 0, -20)));
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        // The depth comes from the model, and the side towards the front has no wall.
+        const Operation o = doc.state().operations.back();
+        QCOMPARE(o.mill.plane, MillPlane::Around);
+        QVERIFY(std::abs(o.mill.top - 40) < 1e-6 && std::abs(o.depth - 10) < 1e-6);
+        QCOMPARE(o.mill.open.size(), 1u);
+        QVERIFY(std::abs(o.mill.open[0].a.z) < 1e-6 && std::abs(o.mill.open[0].b.z) < 1e-6);
+        QVERIFY2(w->results().back().error.empty(), w->results().back().error.c_str());
+        QVERIFY2(w->results().back().problems.empty(), w->results().back().problems.empty() ? "" : w->results().back().problems[0].c_str());
+        v->clearSelection();
+        w->setPlayback(w->playbackLength());
+        shot("fresegrov_modell");
+        for (const auto& m : w->results().back().path.stations[0].moves) QVERIFY(m.kind != MoveKind::Arc); // in from the open side, not in a spiral
+        w->simPalette()->close();
+        w->clearProcesses();
+        w->openOperation(1);
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations.back().mill, o.mill);
+        w->processPalette()->close();
+        w->clearProcesses();
+    }
     void contourMilling() {
         // A bar with a pocket drawn on its front, and a part with a slot in the side.
         doc.edit("part", [&](State& s) {

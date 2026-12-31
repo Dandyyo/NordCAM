@@ -248,7 +248,7 @@ void State::refresh() {
         if (work(k).stockFrom == Source::Workgroup && groupOutline(*this, work(k).stockId)) refreshStock(k);
     }
     placeSecond();
-    for (Operation& o : operations) if (followsShape(o.process)) refreshMill(*this, o); else if (!o.features.empty() || o.model) refreshShape(*this, o);
+    for (Operation& o : operations) if (followsShape(o.process)) refreshMill(*this, o); else if (clearsArea(o.process)) refreshArea(*this, o); else if (!o.features.empty() || o.model) refreshShape(*this, o);
     std::erase_if(dimensions, [this](const Dimension& d) { return !group(d.group) || std::ranges::any_of(d.on, [this](int id) { return id && !sketch.find(id); }); });
 }
 
@@ -457,6 +457,8 @@ cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& fea
     if (!m) return std::unexpected(m.error());
     m->line = inMill(shape.profile(), cs, millPlane(s, side, *m));
     if (m->line.empty()) return std::unexpected("The shape is not connected. Connect its features first.");
+    const cad::Plane to = millPlane(s, side, *m);
+    for (std::size_t i = 0; i < shape.features.size(); ++i) if (const Element* k = s.sketch.find(shape.features[i]); k && k->air) for (const Segment& g : inMill(shape.parts[i], cs, to)) m->open.push_back(g);
     return *m;
 }
 cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, Side side) {
@@ -488,6 +490,62 @@ Profile millLine(const Profile& outline, const Markers& m) {
     if (!isClosed(outline, 1e-3)) return markedLine(outline, m);
     return markedLine(startingAt(outline, m.a), m);
 }
+namespace {
+// The surface, and the depth when both ends of the cut are known.
+void setHeights(const State& s, Operation& op, double at) {
+    Milling& m = op.mill;
+    if (m.height == MillTop::Own) return;
+    m.top = at + (m.height == MillTop::Below ? op.depth : 0);
+    if (m.height != MillTop::Auto || !op.features.empty()) return;
+    const auto b = bounds(s.stockSeen(op.side));
+    if (!b) return;
+    const auto box = s.stockBox(op.side == Side::Sub);
+    m.top = m.plane == MillPlane::Around ? b->xMax : box ? box->z1 : b->zMax;
+    if (m.depths.empty()) op.depth = m.top - at;
+}
+} // namespace
+bool samePlane(const MillOutline& a, const MillOutline& b) { return a.plane == b.plane && std::abs(std::remainder(a.angle - b.angle, 360.0)) < 1e-6 && std::abs(a.height - b.height) < 1e-6; }
+void findOpenSides(const State& s, const TopoDS_Shape& body, Side side, MillOutline& m) {
+    // A wall is where something stands on one side of the line, just above it.
+    const cad::Plane p = millPlane(s, side, m);
+    std::vector<gp_Pnt> at;
+    for (const Segment& g : m.line) for (const double off : {-0.05, 0.05}) {
+        const Point d = directionAt(g, 0.5);
+        at.push_back(p.at(pointAt(g, 0.5) + Point{-d.x, d.z} * off).Translated(gp_Vec(p.normal()) * 0.05));
+    }
+    const std::vector<bool> there = cad::filled(body, at);
+    m.open.clear();
+    for (std::size_t i = 0; i < m.line.size(); ++i) if (!there[2 * i] && !there[2 * i + 1]) m.open.push_back(m.line[i]);
+}
+void setArea(Operation& op, const std::vector<MillOutline>& from) {
+    Milling& m = op.mill;
+    m.shapes.clear();
+    m.open.clear();
+    for (const MillOutline& o : from) { m.plane = o.plane; m.shapeAngle = o.angle; m.shapeHeight = o.height; m.shapes.push_back(o.line); m.open.insert(m.open.end(), o.open.begin(), o.open.end()); }
+}
+std::string refreshArea(const State& s, Operation& op) {
+    Milling& m = op.mill;
+    if (!op.features.empty()) {
+        std::vector<MillOutline> all;
+        std::vector<int> left = op.features;
+        while (!left.empty()) {
+            const int first = left.front();
+            const std::vector<int> one = s.sketch.connected(first).features;
+            auto o = millOutline(s, {first}, op.side);
+            if (!o) return o.error();
+            if (!isClosed(o->line, 1e-3)) return "The shape has to be closed to clear an area.";
+            if (!all.empty() && !samePlane(all[0], *o)) return "The shapes have to lie in the same plane.";
+            if (m.area == RoughArea::Face) o->open = o->line; // nothing stands around a flat that is drawn
+            all.push_back(std::move(*o));
+            std::erase_if(left, [&](int f) { return f == first || std::ranges::find(one, f) != one.end(); });
+        }
+        setArea(op, all);
+    } else if (m.shapes.empty() && m.area != RoughArea::Face) return {}; // it is chosen by Do It
+    double at = m.shapeHeight;
+    if (m.plane == MillPlane::Around && at < 1e-6) if (const auto b = bounds(s.stockSeen(op.side))) at = b->xMax;
+    setHeights(s, op, at);
+    return {};
+}
 std::string refreshMill(const State& s, Operation& op) {
     if (op.features.empty() && op.mill.outline.empty()) return {}; // it is chosen by Do It
     MillOutline now{op.mill.outline, op.mill.plane, op.mill.shapeAngle, op.mill.shapeHeight};
@@ -500,7 +558,7 @@ std::string refreshMill(const State& s, Operation& op) {
     m.plane = now.plane; m.shapeAngle = now.angle; m.shapeHeight = now.height;
     double at = now.height;
     if (now.plane == MillPlane::Around && at < 1e-6) if (const auto b = bounds(s.stockSeen(op.side))) at = b->xMax; // drawn through the centre line
-    if (m.height != MillTop::Own) m.top = at + (m.height == MillTop::Below ? op.depth : 0);
+    setHeights(s, op, at);
     op.line = millLine(now.line, markersOf(op));
     return op.line.empty() ? "The machining markers leave nothing of the shape." : "";
 }
@@ -735,7 +793,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f("ramp", m.ramp); f("vc", m.speed); f("fz", m.feed); f("profile", m.drawn);
 }
 template <class V> void fields(V&& f, Operation& o) {
-    f("id", o.id); f.range("process", o.process, 10); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
+    f("id", o.id); f.range("process", o.process, 11); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
     f("comment", o.comment); f("zStart", o.limits.zStart); f("zEnd", o.limits.zEnd); f("xMin", o.limits.xMin); f("xMax", o.limits.xMax);
     f("depthOfCut", o.depthOfCut); f("finishStock", o.finishStock); f("xStock", o.xStock); f("zStock", o.zStock); f("clearance", o.clearance);
     f("pullOff", o.pullOff); f("finishPass", o.finishPass); f("undercuts", o.undercuts); f("css", o.css); f("speed", o.cuttingSpeed);
@@ -756,10 +814,14 @@ template <class V> void fields(V&& f, Operation& o) {
         f.range("plane", m.plane, 2); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
         f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
         f("plungeFeed", m.plungeFeed);
-        if (followsShape(o.process)) {
-            f.range("height", m.height, 3); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
+        if (followsShape(o.process) || clearsArea(o.process)) {
+            f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
             f("sideCuts", m.sideCuts); f("sideStep", m.sideStep); f("nullCuts", m.nullCuts); f("overlap", m.overlap); f("roundCorners", m.roundCorners); f("compensation", m.compensation);
             f("ramp", m.ramp); f("rampAngle", m.rampAngle); f("innerFeed", m.innerFeed); f("millChamfer", m.chamfer); f("chamferBelow", m.chamferBelow);
+        }
+        if (clearsArea(o.process)) {
+            f.range("area", m.area, 3); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("openEdges", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
+            f("holeX", m.holeX); f("holeY", m.holeY); f("before", m.before); f("beforeStock", m.beforeStock);
         }
     }
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);
@@ -805,6 +867,8 @@ QJsonObject json(Operation o) {
     }
     if (!o.line.empty()) { QJsonArray line; for (const Segment& a : o.line) line.append(json(a)); w.o["line"] = line; }
     if (!o.mill.outline.empty()) { QJsonArray line; for (const Segment& a : o.mill.outline) line.append(json(a)); w.o["outline"] = line; }
+    if (!o.mill.shapes.empty()) { QJsonArray all; for (const Profile& s : o.mill.shapes) { QJsonArray line; for (const Segment& a : s) line.append(json(a)); all.append(line); } w.o["shapes"] = all; }
+    if (!o.mill.open.empty()) { QJsonArray line; for (const Segment& a : o.mill.open) line.append(json(a)); w.o["open"] = line; }
     QJsonArray coolants;
     for (const CoolantUse& c : o.coolants) coolants.append(QJsonObject{{"id", QString::fromStdString(c.id)}, {"level", QString::fromStdString(c.level)}});
     w.o["coolants"] = coolants;
@@ -820,6 +884,8 @@ Operation operation(const QJsonObject& o) {
     for (const auto f : o["features"].toArray()) p.features.push_back(f.toInt());
     for (const auto a : o["line"].toArray()) p.line.push_back(segment(a.toObject()));
     for (const auto a : o["outline"].toArray()) p.mill.outline.push_back(segment(a.toObject()));
+    for (const auto l : o["shapes"].toArray()) { Profile s; for (const auto a : l.toArray()) s.push_back(segment(a.toObject())); p.mill.shapes.push_back(std::move(s)); }
+    for (const auto a : o["open"].toArray()) p.mill.open.push_back(segment(a.toObject()));
     return p;
 }
 } // namespace

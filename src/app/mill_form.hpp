@@ -19,4 +19,5 @@ struct FormPage { QWidget* widget{nullptr}; std::function<void(nc::Operation&)> 
 FormPage rotationPage(const nc::Operation& op, const nc::Machine& machine);
 struct SpeedPage : FormPage { std::function<void()> follow, suggest; }; // after another tool or another work
 SpeedPage speedPage(const nc::Operation& op, const ToolNow& toolNow, const nc::Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge);
+std::vector<double> typedDepths(const QString& text); // with a semicolon or a space between them
 void suggestMillOperation(nc::Operation& o, const nc::Tool& tool, const nc::Machine& machine, int material); // speed and feed

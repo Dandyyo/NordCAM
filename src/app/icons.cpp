@@ -183,6 +183,14 @@ QIcon processIcon(Process process) {
             p.setPen(QPen(kDark, 3)); p.setBrush(kInsert); p.drawEllipse(QPointF(22, 16), 13, 13);
             return;
         }
+        if (process == Process::MillRough) { // a pocket with the way of the tool in it
+            p.drawRoundedRect(4, 10, 88, 76, 10, 10);
+            p.setBrush(kDark); p.drawRoundedRect(14, 20, 68, 56, 12, 12);
+            p.setPen(QPen(cutColour(), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolyline(QPolygonF({{38, 48}, {60, 48}, {60, 58}, {34, 58}, {34, 38}, {71, 38}, {71, 67}, {25, 67}, {25, 29}, {71, 29}}));
+            p.setPen(QPen(kDark, 3)); p.setBrush(kInsert); p.drawEllipse(QPointF(38, 48), 10, 10);
+            return;
+        }
         if (process == Process::Drill) { p.drawRect(4, 20, 80, 56); p.setBrush(kInsert); p.drawPolygon(QPolygonF({{26, 48}, {40, 36}, {94, 36}, {94, 60}, {40, 60}})); return; }
         p.drawPath(part);
         p.setBrush(Qt::NoBrush); p.setPen(QPen(cutColour(), 5, Qt::SolidLine, Qt::RoundCap));

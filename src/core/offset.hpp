@@ -25,4 +25,7 @@ std::vector<Point> meetings(const Segment& a, const Segment& b); // where they m
 // nothing is left where there is no room. Corners are rounded, or run out to a point.
 std::vector<Profile> offsetProfile(const Profile& p, double left, bool round = true);
 
+// Finds the arcs in a line of many short pieces, so that the program gets G2 and G3 again.
+Profile withArcs(const Polyline& p, double tolerance = 0.004);
+
 } // namespace nc

@@ -70,6 +70,7 @@ Hole turned(Hole h, const Milling& m, double angle) {
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine) {
     const Milling& m = op.mill;
     if (op.process == Process::MillContour) return makeMillContour(op, tool, stock, machine);
+    if (op.process == Process::MillRough) return makeMillRough(op, tool, stock, machine);
     if (!tool.onAxis()) return std::unexpected("Choose a drill or a milling tool.");
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (m.holes.empty()) return std::unexpected("Choose where the holes are.");

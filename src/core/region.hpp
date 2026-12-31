@@ -14,6 +14,11 @@ Region unite(const Region& a, const Region& b);
 Region subtract(const Region& a, const Region& b);
 Region intersect(const Region& a, const Region& b);
 Region inflate(const Region& r, double distance);
+// With round corners, as a tool of that radius makes them. Within 2 microns.
+Region grown(const Region& r, double distance);
+Region strip(const std::vector<Polyline>& lines, double radius); // everything this near to the lines
+// The parts of open lines that are inside a region, or outside it.
+std::vector<Polyline> clipped(const std::vector<Polyline>& lines, const Region& r, bool inside = true);
 Region rectangle(const Box& b);
 std::optional<Box> bounds(const Region& r);
 double area(const Region& r);

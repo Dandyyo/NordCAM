@@ -10,11 +10,17 @@ namespace nc {
 Frame millFrame(MillPlane plane, double angle);
 
 // How far out the workpiece reaches: in front, and to the side.
-struct Reach { double front{0}, radius{0}; };
+struct Reach {
+    double front{0}, radius{0}, back{-1e4};
+    std::optional<Box3> block{};
+};
+// The stock in the plane of the operation, at one height.
+Region stockOutline(const Reach& stock, const Milling& m, double height, bool turns);
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 
 // The same for a path along a shape.
 std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 bool cutsOnLeft(const Operation& op, const Tool& tool);  // of the way it goes
 bool runsBackwards(const Operation& op, const Tool& tool); // against the way the shape is drawn
 double wallRadius(const Tool& tool, const Milling& m);   // from the axis to the wall it makes

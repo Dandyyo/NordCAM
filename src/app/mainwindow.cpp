@@ -410,7 +410,8 @@ void MainWindow::buildCam() {
     std::vector<QWidget*> all;
     const std::array text{tr("Removes the stock outside the shape in many cuts."), tr("Follows the shape in one cut."), tr("Plunges the shape with a grooving tool."), tr("Cuts a thread along a cylinder."),
                           tr("Drills along the centre line."), tr("Parts the workpiece off."), tr("Your own lines of code between the operations."),
-                          tr("Moves the part from one spindle to the other."), tr("Drills, taps and mills holes with the milling spindle, in the front or from the side, and at several angles of the C axis."), tr("Mills along a shape: outside, inside or on the line, in depths or in a spiral, with radius compensation and chamfers.")};
+                          tr("Moves the part from one spindle to the other."), tr("Drills, taps and mills holes with the milling spindle, in the front or from the side, and at several angles of the C axis."), tr("Mills along a shape: outside, inside or on the line, in depths or in a spiral, with radius compensation and chamfers."),
+                          tr("Clears an area: pockets with islands, open sides, the material around a shape, flats, and what a larger tool left.")};
     for (int i = 0; i < static_cast<int>(text.size()); ++i) {
         const auto p = static_cast<Process>(i);
         auto* b = new DragButton("function", i);
@@ -435,7 +436,7 @@ void MainWindow::buildCam() {
         b->setToolTip("<b>" + processName(p) + "</b><br>" + text[static_cast<std::size_t>(i)]);
         all.push_back(b);
     }
-    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4], all[8]}}, {tr("Milling"), {all[9]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
+    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4], all[8]}}, {tr("Milling"), {all[9], all[10]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
     connect(cam_, &Palette::visibilityChanged, this, [this] { updateButtons(); });
 }
 
@@ -1465,7 +1466,7 @@ void MainWindow::processMenu(int tile, QPoint at) {
     const int i = processAt(tile);
     const std::set<int> sel = processes_->selection();
     auto* change = m.addMenu(i >= 0 ? tr("Change the process") : tr("New process"));
-    for (int k = 0; k < 10; ++k) { const auto p = static_cast<Process>(k); change->addAction(processIcon(p), processName(p), this, [=, this] { placeProcess(p, tile); }); }
+    for (int k = 0; k < 11; ++k) { const auto p = static_cast<Process>(k); change->addAction(processIcon(p), processName(p), this, [=, this] { placeProcess(p, tile); }); }
     auto* tool = m.addMenu(tr("Change the tool"));
     std::vector<const Tool*> tools;
     for (const Tool& t : doc_.state().tools) tools.push_back(&t);
@@ -1601,6 +1602,7 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         if (kind == Process::Rough) o.finishStock = 0.2;
         if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
         if (mills(kind)) { o.depth = 10; o.clearance = std::max(o.clearance, 2.0); o.peck = 3; o.depthOfCut = 1; }
+        if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
         if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
         // A tool that cannot do this is replaced by one that can.
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
@@ -1632,7 +1634,7 @@ void MainWindow::newProcess(int tile) {
     auto* l = new QGridLayout(w);
     l->setContentsMargins(0, 0, 0, 0);
     l->addWidget(new QLabel(given ? tr("What should T%1 do?").arg(given->number) : tr("1. Choose the type of machining")), 0, 0, 1, 4);
-    for (int k = 0; k < 10; ++k) {
+    for (int k = 0; k < 11; ++k) {
         const auto p = static_cast<Process>(k);
         auto* b = new QToolButton;
         b->setObjectName(QStringLiteral("type%1").arg(k));
@@ -2050,12 +2052,56 @@ void MainWindow::updateMarkers() {
     }
     viewer_->setMarkers(m.line, m.at, m.side == Side::Sub, s.turnLength(m.second), offset, m.plane);
 }
+// Everything that is selected in one plane is one operation. A shape inside another is an island.
+std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(const State& s, const Operation& process) const {
+    Operation base = process;
+    base.link = base.step = base.model = 0;
+    base.features.clear();
+    base.shape.clear();
+    base.shapeArcs.clear();
+    base.line.clear();
+    base.mill.shapes.clear();
+    base.mill.open.clear();
+    const auto cuts = millCuts(process.side);
+    if (!cuts) return std::unexpected(cuts.error());
+    if (cuts->empty()) {
+        if (base.mill.area != RoughArea::Face || !viewer_->selection().empty()) return std::unexpected("Select closed shapes: connected geometry, or faces and edges on a model.");
+        base.mill.plane = MillPlane::Front;
+        base.mill.shapeAngle = base.mill.shapeHeight = 0;
+        refreshArea(s, base);
+        return std::vector{base};
+    }
+    struct Group { std::vector<MillOutline> shapes; std::vector<int> features; Side side; };
+    std::vector<Group> groups;
+    for (const Cut& c : *cuts) {
+        const Side side = s.shapeAtSecond(c.features, c.model) ? Side::Sub : process.side;
+        auto o = c.outline ? cad::Result<MillOutline>(*c.outline) : millOutline(s, {c.features.front()}, side);
+        if (!o) return std::unexpected(o.error());
+        if (!isClosed(o->line, 1e-3)) return std::unexpected("The shape has to be closed to clear an area.");
+        auto g = std::ranges::find_if(groups, [&](const Group& k) { return k.side == side && samePlane(k.shapes[0], *o) && k.features.empty() == c.features.empty(); });
+        if (g == groups.end()) g = groups.insert(groups.end(), Group{{}, {}, side});
+        g->features.insert(g->features.end(), c.features.begin(), c.features.end());
+        const Body* b = c.model && c.outline ? s.body(c.model) : nullptr; // a shape that came back with an operation has its open sides
+        if (b) findOpenSides(s, b->shape, side, *o);
+        g->shapes.push_back(std::move(*o));
+    }
+    std::vector<Operation> out;
+    for (const Group& g : groups) {
+        Operation o = base;
+        o.side = g.side;
+        o.features = g.features;
+        if (g.features.empty()) setArea(o, g.shapes);
+        if (const auto e = refreshArea(s, o); !e.empty()) return std::unexpected(e);
+        out.push_back(std::move(o));
+    }
+    return out;
+}
 bool MainWindow::doIt(bool redo) {
     commitForms();
     updateMarkers();
     State n = doc_.state();
     const auto works = [&](auto what) { return std::ranges::any_of(n.processes, [&](const ProcessTile& p) { return p.hasProcess && what(p.op.process); }); };
-    const auto shapes = works([](Process p) { return cutsShape(p) || p == Process::Thread; }) || !works(followsShape) ? cuts() : std::vector<Cut>{};
+    const auto shapes = works([](Process p) { return cutsShape(p) || p == Process::Thread; }) || !works([](Process p) { return followsShape(p) || clearsArea(p); }) ? cuts() : std::vector<Cut>{};
     const auto sel = viewer_->selection();
     if (!sel.geometry.empty() && shapes.empty() && std::ranges::any_of(n.processes, [](const ProcessTile& p) { return p.hasProcess && cutsShape(p.op.process); })) { error(tr("Select a connected shape. Connect its features first.")); return false; }
     const Wait wait;
@@ -2098,6 +2144,12 @@ bool MainWindow::doIt(bool redo) {
             if (!c) { error(c.error()); return false; }
             if (c->empty()) { error(tr("Select the shape to mill along: connected geometry, or faces and edges on a model.")); return false; }
             mine = std::move(*c);
+        }
+        if (clearsArea(p.op.process)) {
+            const auto areas = roughOperations(n, p.op);
+            if (!areas) { error(areas.error()); return false; }
+            for (Operation o : *areas) { o.link = link; o.step = step; made.push_back(std::move(o)); }
+            continue;
         }
         const std::vector<Cut>& todo = milled ? mine : shapes;
         if (cutsShape(p.op.process) && shapes.empty() && n.part.empty() && (p.op.side == Side::Main || n.second.part.empty())) { error(tr("Select the shape to machine, or choose a finished part first.")); return false; }
@@ -2230,7 +2282,14 @@ void MainWindow::openOperation(int tile) {
                 if (!marked_[4] || o.tile == tile) marked_[4] = Marked{cut, o.side, closed ? startingAt(line->line, o.markerA) : line->line, markersOf(o), s.shapeAtSecond(cut.features, cut.model), millPlane(s, o.side, *line), line->plane == MillPlane::Around};
             }
         }
-        const bool shaped = !followsShape(o.process) && (!cut.features.empty() || cut.model);
+        if (clearsArea(o.process) && o.features.empty()) {
+            for (std::size_t j = 0; j < o.mill.shapes.size(); ++j) {
+                Cut one;
+                one.outline = MillOutline{o.mill.shapes[j], o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, j ? Profile{} : o.mill.open};
+                if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(one); })) reopened_.push_back(std::move(one));
+            }
+        } else if (clearsArea(o.process) && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
+        const bool shaped = !followsShape(o.process) && !clearsArea(o.process) && (!cut.features.empty() || cut.model);
         if (shaped && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
         if (const auto known = steps.find(o.step); o.step > 0 && known != steps.end()) { if (o.tile == tile) open = known->second; continue; }
         ProcessTile p{static_cast<int>(list.size()) + 1, true, usesTool(o.process), o};

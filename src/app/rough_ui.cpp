@@ -1,0 +1,252 @@
+// The dialog for clearing an area: pockets, the material around a shape, flats, and what a larger tool left.
+#include "core/milling.hpp"
+#include "mill_form.hpp"
+#include "theme.hpp"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPainterPath>
+#include <QTabWidget>
+#include <QVBoxLayout>
+
+using namespace nc;
+
+namespace {
+struct Text { Q_DECLARE_TR_FUNCTIONS(Dialogs) };
+QDoubleSpinBox* number(double v, double lo, double hi, const QString& unit = QStringLiteral(" mm"), int decimals = 3) { return millNumber(v, lo, hi, unit, decimals); }
+
+// The way of the tool in an example, seen from above and made with the numbers in the dialog.
+class WayPicture : public QWidget {
+public:
+    WayPicture() { setMinimumSize(250, 200); }
+    void set(const Operation& op, const Tool& tool) {
+        const double d = tool.largest(), w = 6 * d, h = 4.4 * d;
+        Operation o = op;
+        const auto box = [](double x0, double y0, double x1, double y1) {
+            const std::array<Point, 4> c{{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}};
+            Profile p;
+            for (std::size_t i = 0; i < 4; ++i) p.push_back({c[i], c[(i + 1) % 4], {}, false});
+            return p;
+        };
+        o.mill.plane = MillPlane::Front;
+        o.mill.angle = o.mill.shapeAngle = 0;
+        o.mill.count = 1;
+        o.mill.top = 0;
+        o.mill.height = MillTop::Own;
+        o.mill.shapes.clear();
+        o.mill.open.clear();
+        o.mill.depths.clear();
+        o.mill.floorStock = o.mill.lastCut = 0;
+        o.depth = o.depthOfCut = 1;
+        o.clearance = std::max(0.1, o.clearance);
+        if (o.mill.area == RoughArea::Inside) o.mill.shapes = {box(-w / 2 + 0.4 * d, -h / 2 + 0.4 * d, w / 2, h / 2 - 0.4 * d), box(-0.5 * d, -0.2 * d, 0.6 * d, 0.7 * d)};
+        if (o.mill.area == RoughArea::Outside) o.mill.shapes = {box(-1.3 * d, -0.9 * d, 1.3 * d, 0.9 * d)};
+        if (o.mill.entry == RoughEntry::Hole) o.mill.entry = RoughEntry::Auto;
+        stock_ = {-w / 2, w / 2, -h / 2, h / 2};
+        shapes_ = o.mill.shapes;
+        area_ = o.mill.area;
+        path_ = {};
+        if (const auto p = makeMillPath(o, tool, {0, w, -10, Box3{-w / 2, w / 2, -h / 2, h / 2, -10, 0}}, fanucMill())) path_ = *p;
+        radius_ = d / 2;
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        if (radius_ <= 0) return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const double edge = 2 * radius_ + 2, k = std::min(width() / (stock_.zMax - stock_.zMin + 2 * edge), height() / (stock_.xMax - stock_.xMin + 2 * edge));
+        const auto at = [&](double x, double y) { return QPointF(width() / 2.0 + x * k, height() / 2.0 - y * k); };
+        const auto shape = [&](const Profile& s) { QPolygonF q; for (const Point c : toPolyline(s, 0.05)) q << at(c.z, c.x); return q; };
+        const QColor stands("#8fb4d6");
+        p.setPen(Qt::NoPen);
+        p.setBrush(area_ == RoughArea::Inside ? stands : stands.darker(190));
+        p.drawRect(QRectF(at(stock_.zMin, stock_.xMax), at(stock_.zMax, stock_.xMin)));
+        for (std::size_t i = 0; i < shapes_.size(); ++i) { p.setBrush(area_ == RoughArea::Inside && i == 0 ? stands.darker(190) : stands); p.drawPolygon(shape(shapes_[i])); }
+        if (path_.stations.empty()) return;
+        Point3 from = path_.stations[0].moves[0].to;
+        QPainterPath cut, rapid;
+        for (const MillMove& m : path_.stations[0].moves) {
+            QPainterPath& to = m.kind == MoveKind::Rapid ? rapid : cut;
+            to.moveTo(at(from.x, from.y));
+            for (const Point3 q : millPoints(from, m, 0.05)) to.lineTo(at(q.x, q.y));
+            from = m.to;
+        }
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(235, 90, 70), 1, Qt::DashLine));
+        p.drawPath(rapid);
+        p.setPen(QPen(QColor(90, 220, 130), 1.4));
+        p.drawPath(cut);
+        p.setPen(QPen(QColor(240, 190, 60), 1.2));
+        p.setBrush(QColor(240, 190, 60, 60));
+        p.drawEllipse(at(from.x, from.y), radius_ * k, radius_ * k);
+    }
+private:
+    Box stock_{};
+    std::vector<Profile> shapes_;
+    RoughArea area_{};
+    Toolpath path_;
+    double radius_{0};
+};
+} // namespace
+
+Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const CoolantRows& coolantRows) {
+    auto* w = new QWidget;
+    auto* outer = new QVBoxLayout(w);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto* tabs = named(new QTabWidget, "millTabs");
+    outer->addWidget(tabs);
+    const Milling& m = op.mill;
+    const auto tick = [](const QString& text, bool on, const char* name) { auto* b = named(new QCheckBox(text), name); b->setChecked(on); return b; };
+    const auto choice = [](const QStringList& items, int now, const char* name) { auto* b = named(new QComboBox, name); b->addItems(items); b->setCurrentIndex(now); return b; };
+
+    // The tool, the area and the depths
+    auto* first = new QWidget;
+    auto* both = new QHBoxLayout(first);
+    auto* f = new QFormLayout;
+    both->addLayout(f);
+    const HeadRows head = headRows(w, f, op, tools, machine);
+    auto* area = choice({Text::tr("Inside the shape"), Text::tr("Around the shape, out to the stock"), Text::tr("Flat over the shape or the whole stock")}, static_cast<int>(m.area), "area");
+    auto* height = choice({Text::tr("On the surface"), Text::tr("At the bottom of the cut"), Text::tr("Somewhere else"), Text::tr("Automatic")}, static_cast<int>(m.height), "height");
+    height->setToolTip(Text::tr("Automatic: a face or an edge on a model is the bottom, and the cut starts at the surface of the stock. Geometry lies on the surface."));
+    auto *top = named(takes(number(m.top, -5000, 5000), Takes::Z), "top"), *depth = named(takes(number(op.depth, 0.01, 5000), Takes::Length), "millDepth"), *step = named(number(op.depthOfCut, 0.01, 1000), "depthOfCut"), *last = named(number(m.lastCut, 0, 1000), "lastCut"), *floor = named(number(m.floorStock, 0, 1000), "floorStock"), *stock = named(number(op.finishStock, 0, 1000), "wallStock");
+    QStringList typed;
+    for (const double d : m.depths) typed << len(d);
+    auto* depths = named(new QLineEdit(typed.join("; ")), "depths");
+    depths->setPlaceholderText(Text::tr("shared evenly"));
+    depths->setToolTip(Text::tr("Your own depths from the surface, with a semicolon between them, such as 5; 9; 12. The last one is the bottom."));
+    last->setToolTip(Text::tr("0 makes it as deep as the others."));
+    f->addRow(Text::tr("Area"), area);
+    f->addRow(Text::tr("The shape lies"), height);
+    f->addRow(m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
+    f->addRow(Text::tr("Depth"), depth);
+    f->addRow(Text::tr("Depth of each cut, at most"), step);
+    f->addRow(Text::tr("Depth of the last cut"), last);
+    f->addRow(Text::tr("Own depths"), depths);
+    f->addRow(Text::tr("Left at the bottom"), floor);
+    f->addRow(Text::tr("Left on the wall"), stock);
+    auto* column = new QVBoxLayout;
+    both->addLayout(column, 1);
+    auto* picture = new WayPicture;
+    column->addWidget(picture, 1);
+    auto* says = named(new QLabel, "millSays");
+    says->setWordWrap(true);
+    column->addWidget(says);
+
+    // How it is cleared, and the way down
+    auto* second = new QWidget;
+    auto* rows = new QHBoxLayout(second);
+    auto* cutting = new QGroupBox(Text::tr("Cuts"));
+    auto* cf = new QFormLayout(cutting);
+    rows->addWidget(cutting);
+    auto* way = choice({Text::tr("Rings, from the middle and out"), Text::tr("Rings, from the wall and in"), Text::tr("Rows, back and forth"), Text::tr("Rows, one way")}, static_cast<int>(m.way), "way");
+    auto* climb = choice({Text::tr("Climb milling"), Text::tr("Conventional milling")}, m.climb ? 0 : 1, "climb");
+    auto *beside = named(number(m.sideStep, 0.001, 1000), "sideStep"), *angle = named(takes(number(m.rowAngle, -360, 360, QStringLiteral("°"), 2), Takes::Angle), "rowAngle"), *past = named(number(m.overlap, 0.2, 500), "overlap");
+    past->setToolTip(Text::tr("How far the edge of the tool goes past an open side. The tool goes down there when it can."));
+    auto* edges = tick(Text::tr("Sides at the edge of the stock are open"), m.openEdges, "openEdges");
+    edges->setToolTip(Text::tr("Geometry that is marked as Air is open too, and so are the sides of a face on a model where nothing stands beside it."));
+    cf->addRow(Text::tr("Way of the tool"), way);
+    cf->addRow(Text::tr("Direction"), climb);
+    cf->addRow(Text::tr("Stepover"), beside);
+    cf->addRow(Text::tr("Angle of the rows"), angle);
+    cf->addRow(Text::tr("Past the open sides"), past);
+    cf->addRow(edges);
+    auto* left = new QVBoxLayout;
+    rows->addLayout(left, 1);
+    auto* down = new QGroupBox(Text::tr("Down into the material"));
+    auto* df = new QFormLayout(down);
+    left->addWidget(down);
+    auto* entry = choice({Text::tr("Automatic"), Text::tr("Spiral"), Text::tr("Ramp along the cut"), Text::tr("Straight down"), Text::tr("In a hole that is there")}, static_cast<int>(m.entry), "entry");
+    entry->setToolTip(Text::tr("Automatic starts from an open side when there is one, then in a spiral where there is room, and else with a ramp."));
+    auto *spiral = named(takes(number(m.spiralDiameter, 0, 1000), Takes::Diameter), "spiralDiameter"), *ramp = named(takes(number(m.rampAngle, 0.05, 44, QStringLiteral("°"), 2), Takes::Angle), "rampAngle"), *hx = named(takes(number(m.holeX, -5000, 5000), Takes::H), "holeX"), *hy = named(takes(number(m.holeY, -5000, 5000), Takes::V), "holeY"), *clear = named(number(op.clearance, 0.1, 500), "clearance");
+    spiral->setSpecialValueText(Text::tr("from the tool"));
+    spiral->setToolTip(Text::tr("The diameter that the centre of the tool follows."));
+    df->addRow(Text::tr("Way down"), entry);
+    df->addRow(Text::tr("Spiral diameter"), spiral);
+    df->addRow(Text::tr("Ramp angle"), ramp);
+    df->addRow(Text::tr("Hole at X"), hx);
+    df->addRow(Text::tr("Hole at Y"), hy);
+    df->addRow(Text::tr("Clearance"), clear);
+    auto* restBox = new QGroupBox(Text::tr("Rest milling"));
+    auto* rf = new QFormLayout(restBox);
+    left->addWidget(restBox);
+    left->addStretch(1);
+    auto* rest = tick(Text::tr("Only what a larger tool left"), m.before > 0, "rest");
+    auto *before = named(takes(number(m.before > 0 ? m.before : 20, 0.01, 1000), Takes::Diameter), "before"), *beforeStock = named(number(m.beforeStock, 0, 1000), "beforeStock");
+    rf->addRow(rest);
+    rf->addRow(Text::tr("Diameter of that tool"), before);
+    rf->addRow(Text::tr("It left on the wall"), beforeStock);
+
+    const FormPage rotation = rotationPage(op, machine);
+    const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true);
+
+    const auto read = [=] {
+        Operation n = op;
+        head.read(n);
+        rotation.read(n);
+        data.read(n);
+        n.depth = depth->value(); n.depthOfCut = step->value(); n.clearance = clear->value(); n.finishStock = stock->value();
+        Milling& o = n.mill;
+        o.area = static_cast<RoughArea>(area->currentIndex());
+        o.way = static_cast<RoughWay>(way->currentIndex());
+        o.entry = static_cast<RoughEntry>(entry->currentIndex());
+        o.height = static_cast<MillTop>(height->currentIndex());
+        o.climb = climb->currentIndex() == 0;
+        o.top = top->value(); o.lastCut = last->value(); o.floorStock = floor->value(); o.depths = typedDepths(depths->text());
+        if (!o.depths.empty()) n.depth = o.depths.back() + o.floorStock;
+        o.sideStep = beside->value(); o.rowAngle = angle->value(); o.overlap = past->value(); o.openEdges = edges->isChecked();
+        o.spiralDiameter = spiral->value(); o.rampAngle = ramp->value(); o.holeX = hx->value(); o.holeY = hy->value();
+        o.before = rest->isChecked() ? before->value() : 0; o.beforeStock = beforeStock->value();
+        return n;
+    };
+    const auto look = [=] {
+        const Operation n = read();
+        const Tool k = head.toolNow();
+        const bool own = !n.mill.depths.empty(), inRows = n.mill.way == RoughWay::Rows || n.mill.way == RoughWay::OneWay, hole = n.mill.entry == RoughEntry::Hole;
+        depth->setEnabled(!own);
+        step->setEnabled(!own);
+        last->setEnabled(!own);
+        top->setEnabled(n.mill.height == MillTop::Own);
+        angle->setEnabled(inRows);
+        climb->setEnabled(n.mill.way != RoughWay::Rows);
+        spiral->setEnabled(n.mill.entry == RoughEntry::Auto || n.mill.entry == RoughEntry::Spiral);
+        ramp->setEnabled(n.mill.entry != RoughEntry::Straight);
+        df->setRowVisible(hx, hole);
+        df->setRowVisible(hy, hole);
+        before->setEnabled(rest->isChecked());
+        beforeStock->setEnabled(rest->isChecked());
+        picture->set(n, k);
+        const std::vector<double> levels = millLevels(n, k);
+        QString line = Text::tr("%1 depths, %2 for the first one.").arg(levels.size()).arg(lenUnit(levels.front()));
+        line += " " + Text::tr("The stepover is %1 % of the tool.").arg(QString::number(100 * n.mill.sideStep / std::max(0.001, k.largest()), 'f', 0));
+        if (n.mill.height == MillTop::Auto) line += " " + Text::tr("For a face on a model and for the whole stock, the depth is worked out from the stock.");
+        says->setText(line + " " + (n.mill.area == RoughArea::Face ? Text::tr("Select closed shapes or faces, or nothing to take the whole stock.") : Text::tr("Select closed shapes: connected geometry, or faces and edges on a model. A shape inside another is an island.")));
+    };
+    for (auto* b : {depth, step, last, floor, stock, beside, angle, past, spiral, ramp, before, beforeStock}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
+    for (auto* b : {area, height, way, climb, entry}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
+    for (auto* b : {edges, rest}) QObject::connect(b, &QCheckBox::toggled, w, look);
+    QObject::connect(depths, &QLineEdit::editingFinished, w, look);
+    QObject::connect(head.tool, &QComboBox::activated, w, [=] {
+        Operation n = read();
+        fitMillTool(n, head.toolNow(), machine, material);
+        step->setValue(n.depthOfCut);
+        beside->setValue(n.mill.sideStep);
+        ramp->setValue(n.mill.rampAngle);
+        area->setCurrentIndex(static_cast<int>(n.mill.area));
+        way->setCurrentIndex(static_cast<int>(n.mill.way));
+        data.suggest();
+        look();
+    });
+    look();
+
+    tabs->addTab(first, Text::tr("Area and depth"));
+    tabs->addTab(second, Text::tr("Cuts and entry"));
+    tabs->addTab(rotation.widget, Text::tr("Rotation"));
+    tabs->addTab(data.widget, Text::tr("Speed and coolant"));
+    return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+}
