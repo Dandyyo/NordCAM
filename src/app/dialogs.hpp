@@ -50,7 +50,7 @@ using TransferAt = std::function<nc::cad::Result<double>(nc::Side)>;
 // Holes that can be made in one operation, found in the workspace.
 struct HoleGroup { nc::MillPlane plane{nc::MillPlane::Front}; std::vector<nc::Hole> holes; double diameter{0}, top{0}, depth{0}, tilt{45}; };
 std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, nc::Side side);
-QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<MillLock>& lock); // only those that are made from that plane; an error text when none are
+QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<nc::MillLock>& lock); // only those that are made from that plane; an error text when none are
 // What the dialog for milling has to know about the workspace.
 struct MillAt {
     std::function<std::expected<std::vector<HoleGroup>, QString>(nc::Side)> pick;

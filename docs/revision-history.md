@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [43](#rev-43) | 2026-12-31 | The lock to a coordinate plane holds for all drilling and threading | Yes | PR 43 |
 | [42](#rev-42) | 2026-12-31 | Locking the milling processes to a coordinate plane | Yes | PR 42 |
 | [41](#rev-41) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 41 |
 | [40](#rev-40) | 2026-12-31 | Smoother simulation, and the fast graphics card | No | PR 40 |
@@ -48,6 +49,15 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 43
+2026-12-31 · [PR 43](https://github.com/Dandyyo/NordCam/pull/43)
+
+- **Added:** The lock to a coordinate plane holds for every place in **Holes (mill)** and **Thread (mill)**, in all the hole work: drilling and centre drilling, chip breaking, pecking, tapping, reaming and milling in a spiral.
+- **Added:** Places that are typed in a locked process go along when the coordinate system is turned.
+- **Changed:** A typed C angle that is not in the plane of the lock is refused, and the dialog says why.
+- **Changed:** An operation turns red, and says why, when its holes or its shape no longer lie in the plane that it is locked to. Before, it could be calculated in the old plane.
+- **Fixed:** A process that already had places in another plane kept their numbers when it was locked, so the holes could end up somewhere else. Now those places are left out, and the dialog says how many. They come back when the lock is changed back before the dialog is closed.
 
 ## Rev. 42
 2026-12-31 · [PR 42](https://github.com/Dandyyo/NordCam/pull/42)

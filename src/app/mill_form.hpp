@@ -28,7 +28,13 @@ FormPage rotationPage(const nc::Operation& op, const nc::Machine& machine);
 struct SpeedPage : FormPage { std::function<void()> follow, suggest; }; // after another tool or another work
 SpeedPage speedPage(const nc::Operation& op, const ToolNow& toolNow, const nc::Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge);
 // The table of places, and the button that takes them from the workspace.
-struct PlacesPage { QWidget* widget{nullptr}; QLabel* hint{nullptr}; std::function<std::vector<nc::Hole>()> read; std::function<void()> look; }; // look: after another plane
+struct PlacesPage {
+    QWidget* widget{nullptr};
+    QLabel* hint{nullptr};
+    std::function<void(nc::Milling&)> read;
+    std::function<void()> look;                                 // after another plane
+    std::function<std::pair<nc::MillPlane, double>()> relock;   // after another choice of plane to lock to: the plane and the tilt that the places are in now
+};
 struct PlacesFor {
     std::function<nc::Side()> side;
     std::function<nc::MillPlane()> plane;
@@ -36,7 +42,7 @@ struct PlacesFor {
     std::function<double(const HoleGroup&)> misfit;   // the group with the smallest one is chosen
     std::function<void(const HoleGroup&)> chosen;     // sets the rest of the dialog
     std::function<nc::Operation()> now;               // with the plane it is locked to
-    [[nodiscard]] std::optional<MillLock> lock() const { return lockOf(now()); }
+    [[nodiscard]] std::optional<nc::MillLock> lock() const { return lockOf(now()); }
     [[nodiscard]] double angle() const { const nc::Milling m = now().mill; return m.ownAim && m.aimPlane != nc::MillPlane::Front ? m.aimAngle : 0; } // of a place that is typed
 };
 PlacesPage placesPage(const nc::Operation& op, const nc::Machine& machine, const MillAt& at, const PlacesFor& use);

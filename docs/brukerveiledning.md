@@ -306,8 +306,16 @@ Alle de seks freseprosessene har **Koordinatplan** rett under **Spindel**. Det b
 - Låsen følger koordinatsystemet. Dreier du det eller gir det et nytt navn, følger operasjonene som er låst til det, med.
 - **Flere prosesser på en gang:** marker dem i prosesslisten, høyreklikk og velg **Lås til koordinatplan**.
 - Geometri som ikke ligger i planet, blir avvist, og meldingen sier hvorfor. Ingenting dreies eller flyttes uten at du får vite det.
-- **Fra det markerte** i **Hull (fres)** og **Gjenge (fres)** tar bare hullene som går langs planet.
 - C-aksen kan fortsatt dreie i kuttet når planet er fronten eller siden.
+- En operasjon blir rød og sier hvorfor når hullene eller formen ikke lenger ligger i planet. Det skjer når du dreier koordinatsystemet bort fra hull som er valgt på en modell.
+
+**Hull (fres)** og **Gjenge (fres)** låses på samme måte, uansett arbeid: bore og senterbore, sponbryting, hakkeboring, gjengetapp, brotsj, fresing i spiral og gjengefresing.
+
+- **Fra det markerte** tar bare hullene som går langs planet.
+- Steder du skriver inn, får C-vinkelen til planet. Fra siden kan du også skrive den motsatte vinkelen, for det er samme plan fra andre siden. Andre vinkler blir avvist. Bruk fanen **Rotasjon** til å gjenta hullene i flere vinkler.
+- Steder du skriver inn, følger med når koordinatsystemet dreies. Steder som er valgt på en modell, blir stående der modellen har dem.
+- Låser du en prosess som har steder i et annet plan, blir de stedene utelatt. Dialogen sier hvor mange, og de kommer tilbake hvis du bytter tilbake før du lukker den.
+- **Hull** i dreiing har ingen lås. Den borer alltid i senterlinjen til spindelen.
 
 ### Skrått plan med B-aksen
 
