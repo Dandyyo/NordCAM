@@ -25,6 +25,10 @@ std::vector<CodeValue> insertSizes(char shape);
 struct HolderStyle { char letter; double angle; bool endCutting; bool straight; };
 std::span<const HolderStyle> holderStyles();
 double leadAngleOf(const HolderStyle& h, double tipAngle);
+// The corner of a standard insert that cuts in this holder: a 75 degree holder uses the 100 degree corner of a C insert
+// (DCRN, DCKN and DCBN), every other one the corner the shape is named after.
+double cornerOf(const HolderStyle& h, const InsertShape& s);
+void setHolderStyle(Tool& t, char letter);
 
 enum class ThreadForm { Metric, Unified, MetricJ, Whitworth, PipeTaper, Npt, Trapezoidal, Acme, StubAcme, Round, ButtressMetric, ButtressAmerican, ButtressBritish };
 inline constexpr int kThreadForms = 13;

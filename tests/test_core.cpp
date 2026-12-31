@@ -541,6 +541,69 @@ TEST(Catalog, EveryShapeHasItsInscribedCircle) {
         if (s.letter != 'R' && t.leadAngle > 90 && t.leadAngle + t.tipAngle <= 180) { EXPECT_NEAR(b->zMin, -t.noseRadius, 1e-3) << s.letter; EXPECT_NEAR(b->xMin, -t.noseRadius, 1e-3) << s.letter; }
     }
 }
+// DCKNR for facing and DCRNR outside; the same angle in a boring bar. They cut with the 100 degree corner of a C insert.
+TEST(Catalog, SeventyFiveDegreeHoldersForCInserts) {
+    const auto edges = [](const Tool& t) { // directions of the two cutting edges at the nose, degrees from +Z and away from the work
+        std::vector<double> out;
+        const Polyline s = t.shape();
+        for (std::size_t i = 0; i < s.size(); ++i) {
+            const Point a = s[i], b = s[(i + 1) % s.size()];
+            const double long_ = distance(a, b);
+            if (long_ < 5) continue;
+            const Point close = std::hypot(a.z, a.x) < std::hypot(b.z, b.x) ? a : b, away = close.z == a.z && close.x == a.x ? b : a;
+            if (std::hypot(close.z, close.x) > t.noseRadius + 0.01) continue;
+            out.push_back(std::atan2((away.x - close.x) * (t.inside() ? -1 : 1), away.z - close.z) * 180 / std::numbers::pi);
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    for (const ToolKind kind : {ToolKind::Outside, ToolKind::Inside}) {
+        SCOPED_TRACE(static_cast<int>(kind));
+        Tool t; t.kind = kind;
+        ASSERT_TRUE(applyInsertCode(t, "CNMG 120408"));
+        const double edge = t.cornerLength();
+        setHolderStyle(t, 'R');
+        EXPECT_EQ(t.tipAngle, 100); EXPECT_EQ(t.leadAngle, 75); EXPECT_EQ(t.problem(), "");
+        auto e = edges(t);
+        ASSERT_EQ(e.size(), 2u);
+        EXPECT_NEAR(e[0], 5, 0.1); EXPECT_NEAR(e[1], 105, 0.1); // 5 degrees free behind the nose, 75 degrees to the feed
+        EXPECT_NEAR(t.cornerLength(), edge, 1e-9);
+        setHolderStyle(t, 'K');
+        EXPECT_EQ(t.tipAngle, 100); EXPECT_EQ(t.leadAngle, 95); EXPECT_EQ(t.problem(), "");
+        e = edges(t);
+        ASSERT_EQ(e.size(), 2u);
+        EXPECT_NEAR(e[0], -15, 0.1); EXPECT_NEAR(e[1], 85, 0.1); // 75 degrees to the feed towards the centre
+        EXPECT_GT(area(inflate({t.shape()}, -(t.inscribed / 2 - 0.05))), 0); // still the same insert
+        EXPECT_LT(std::abs(area(inflate({t.shape()}, -(t.inscribed / 2 + 0.01)))), 1e-6);
+        setHolderStyle(t, 'L'); // and back to the ordinary corner
+        EXPECT_EQ(t.tipAngle, 80); EXPECT_EQ(t.leadAngle, 95);
+        ASSERT_TRUE(applyInsertCode(t, "SNMG 120408")); // other shapes have only one corner to choose
+        setHolderStyle(t, 'R');
+        EXPECT_EQ(t.tipAngle, 90); EXPECT_EQ(t.leadAngle, 75);
+    }
+}
+TEST(Turning, SeventyFiveDegreeHoldersCutClean) {
+    for (const Approach way : {Approach::Face, Approach::Outside, Approach::Inside}) {
+        SCOPED_TRACE(static_cast<int>(way));
+        const bool in = way == Approach::Inside, face = way == Approach::Face;
+        Tool t; t.kind = in ? ToolKind::Inside : ToolKind::Outside;
+        ASSERT_TRUE(applyInsertCode(t, "CNMG 120408"));
+        setHolderStyle(t, face ? 'K' : 'R');
+        t.fitHolder();
+        Job j;
+        j.tools = {t};
+        j.work.part = in ? rectangle({-60, 0, 50, 70}) : rectangle({-60, 0, 0, 40});
+        j.work.stock = cylinderStock(60, in ? 140 : face ? 80 : 90, in ? 90 : 0, face ? 4 : 0, 20);
+        Operation o; o.approach = way; o.depthOfCut = 2; o.finishStock = 0;
+        if (!face) o.limits.zEnd = -30;
+        j.operations = {o};
+        const auto r = calculate(j);
+        expectClean(r);
+        EXPECT_LT(area(subtract(j.work.part, r[0].stockAfter)), 0.05);
+        const Box done = face ? Box{0.02, 10, 0.5, 39} : in ? Box{-25, 0, 44, 49.98} : Box{-25, 0, 40.02, 50};
+        EXPECT_LT(area(intersect(r[0].stockAfter, rectangle(done))), 0.01);
+    }
+}
 TEST(Catalog, ThreadDepthsAgreeWithInsertMakers) {
     using enum ThreadForm;
     const auto depth = [](ThreadForm f, double p, bool in = false) { return threadTooth(f, p, in).depth; };

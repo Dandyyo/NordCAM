@@ -94,8 +94,8 @@ QIcon holderIcon(const HolderStyle& h) {
         Tool t;
         // The insert that is usual with this angle.
         const double lean = h.endCutting ? h.angle - 90 : 90 - h.angle;
-        applyInsertCode(t, h.straight && h.angle > 60 && h.angle < 74 ? "VNMG 160408" : h.angle > 100 ? "DNMG 110408" : h.angle < 90 || lean < -0.1 ? (h.angle < 76 ? "SNMG 120408" : "CNMG 120408") : "CNMG 120408");
-        t.leadAngle = leadAngleOf(h, t.tipAngle);
+        applyInsertCode(t, h.straight && h.angle > 60 && h.angle < 74 ? "VNMG 160408" : h.angle > 100 ? "DNMG 110408" : h.angle < 90 || lean < -0.1 ? (h.angle < 75 ? "SNMG 120408" : "CNMG 120408") : "CNMG 120408");
+        setHolderStyle(t, h.letter);
         const Polyline s = t.shape();
         const Box b = *bounds({s});
         const double k = 40.0 / std::max(b.zMax - b.zMin, b.xMax - b.xMin);

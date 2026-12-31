@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [19](#rev-19) | 2026-12-31 | 75° holders for C inserts, facing, outside and inside | Yes | PR 14 |
 | [18](#rev-18) | 2026-12-30 | Rapid and shoulder fixes, inches, library, job report, clearer markers | Yes | PR 12 |
 | [17](#rev-17) | 2026-12-30 | Machine definition as a file, first zip files | No | PR 10 |
 | [16](#rev-16) | 2026-12-30 | Logo and program icon | No | PR 7 |
@@ -24,6 +25,14 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 19
+2026-12-31 · [PR 14](https://github.com/Dandyyo/NordCam/pull/14)
+
+Dry-run the first program with a C insert in a 75° holder.
+
+- **Added:** C inserts in 75° holders cut with their 100° corner, as they sit in the real holder: K for facing (DCKNR), R for turning along (DCRNR), outside and inside, and B with a straight shank. Before, they were drawn and calculated with the 80° corner.
+- Tools that are already saved keep the 80° corner until the holder is chosen again in the tool dialog.
 
 ## Rev. 18
 2026-12-30 · [PR 12](https://github.com/Dandyyo/NordCam/pull/12)

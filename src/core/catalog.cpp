@@ -139,6 +139,14 @@ std::vector<CodeValue> insertSizes(char shape) {
 }
 std::span<const HolderStyle> holderStyles() { return kStyles; }
 double leadAngleOf(const HolderStyle& h, double tip) { return h.endCutting ? 270.0 - tip - h.angle : h.angle; }
+double cornerOf(const HolderStyle& h, const InsertShape& s) { return s.letter == 'C' && h.angle == 75.0 ? 180.0 - s.angle : s.angle; }
+void setHolderStyle(Tool& t, char letter) {
+    const auto h = std::ranges::find(kStyles, letter, &HolderStyle::letter);
+    if (h == std::end(kStyles)) return;
+    if (const InsertShape* s = insertShape(t.insert); s && s->letter != 'R') t.tipAngle = cornerOf(*h, *s);
+    t.style = std::string(1, letter);
+    t.leadAngle = leadAngleOf(*h, t.tipAngle);
+}
 
 const ThreadShape& threadShape(ThreadForm f) { return kForms[static_cast<std::size_t>(f)]; }
 
