@@ -174,15 +174,23 @@ Programmet varsler når verktøyet er for stort for en del av området, og når 
 
 ### Dynamisk fresing
 
-**Dynamisk (fres)** tømmer et område med tynne kutt i full dybde. Fresen går inn og ut av hvert kutt på en bue, løfter seg litt og går tilbake til neste kutt der det allerede er frest. Banen svinger før hjørnene og tar dem i små biter. Områdene velges som i grovfresing: lommer med øyer, materialet rundt en form, åpne sider, spor og restfresing.
+**Dynamisk (fres)** tømmer et område med tynne kutt i full dybde. Den åpner opp alt først, og tar så hjørnene:
+
+1. **Åpner opp.** Fra veien ned blir fresen i kuttet i én lang spiral, som går over fra en sirkel til formen på området. Rundt en form og fra åpne sider går spiralen inn utenfra. Så tas resten av rommet, ett tynt lag om gangen.
+2. **Tar hjørnene ett for ett.** Hvert hjørne blir ferdig før det neste, med mindre og mindre svinger.
+3. **Går langs veggene** der lagene lot stå små rygger.
+
+Mellom kuttene går fresen ut på en bue, løfter seg litt og svinger tilbake til neste kutt der det allerede er frest, uten skarpe knekker.
+
+Områdene velges som i grovfresing: lommer med øyer, materialet rundt en form, åpne sider, spor og restfresing.
 
 - **Sideforflytning** er hvor bredt kuttet er. Forslaget er 10 % av fresen. Dybden foreslås til skjærelengden, men ikke mer enn to ganger diameteren.
 - **Raskere mating for tynne spon** øker matingen til sponen er så tykk som i et kutt på halve fresen. Med 10 % sideforflytning blir den 1,67 ganger så høy. Dialogen viser hva den blir.
-- **Minste radius** er hvor krapt banen svinger før hjørnene tas til slutt.
+- **Minste radius** er hvor krapt banen svinger før hjørnene tas til slutt. **fra verktøyet** er halve diameteren på fresen. En større radius er snillere, men lar mer stå igjen til hjørnene.
 - **Løft** og **mating på vei tilbake** gjelder bevegelsene mellom kuttene.
 - **Vei ned:** fra en åpen side når det finnes en, ellers i spiral, eller i et hull som er der. I et hull går fresen ned med mating.
 
-Simuleringen skriver hvor mange grader av fresen som er i materialet langs en rett vegg, og det meste i hjørner og trange svinger. Der er matingen satt ned, og banen er oransje. I et skarpt hjørne som er like trangt som fresen, blir det omtrent 90° uansett. Steder som er smalere enn 1,1 ganger fresen, blir stående, og programmet sier fra.
+Simuleringen skriver hvor mange grader av fresen som er i materialet langs en rett vegg, og det meste i hjørner og trange svinger. Der er matingen satt ned, og banen er oransje. I et skarpt hjørne som er like trangt som fresen, blir det omtrent 90° uansett. Steder som er smalere enn 1,1 ganger fresen, blir stående, og programmet sier fra. Det gjelder også en trang passasje mellom to rom. Da tømmes hvert rom for seg.
 
 Kuttdata for dynamisk fresing er høyere enn for vanlig fresing. NordCAM foreslår farten til fresen uten å øke den, så bruk tallene fra leverandøren.
 

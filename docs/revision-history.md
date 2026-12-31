@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [36](#rev-36) | 2026-12-31 | Dynamic milling opens up in one spiral, then takes the corners one by one | Yes | PR 36 |
 | [35](#rev-35) | 2026-12-31 | Dynamic grooving opens the middle first and takes the corners last | Yes | PR 35 |
 | [34](#rev-34) | 2026-12-31 | Operations can be deactivated and activated again | Yes | PR 34 |
 | [33](#rev-33) | 2026-12-31 | Milling no longer goes with rapid into stock over the surface | Yes | PR 33 |
@@ -41,6 +42,19 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 36
+2026-12-31 · [PR 36](https://github.com/Dandyyo/NordCam/pull/36)
+
+**Dynamic milling gives new paths. Nothing of it has been tried on the machine. Start with a small stepover and watch the first cuts.** The other operations are the same, except for areas that go out past the edge of the stock.
+
+- **Changed:** **Dynamic (mill)** first opens up everything in one long spiral that goes over from a circle to the shape of the area. After that it takes the corners one by one, and each of them is finished before the next one. In 15 test shapes with the same settings, the calculated time went down by about a third.
+- **Changed:** Around a shape, and in from the edges of the stock, the tool goes in one spiral from the outside, and round the outside corners of the material.
+- **Changed:** Between the cuts the tool swings back on arcs, and goes up and down on the way. Before, it stopped to go straight up, straight over and straight down.
+- **Changed:** **Smallest radius** starts at half the diameter of the tool.
+- **Changed:** Two rooms with a passage that is too narrow for thin cuts are cleared one at a time. The passage is left, and NordCAM tells you. Before, it could be cut with the full width of the tool.
+- **Fixed:** The way back between two cuts could shave material that was still standing.
+- **Fixed:** Roughing and dynamic milling of a shape that points out past the edge of the stock could cut a little of the material beside the opening, from the outside.
 
 ## Rev. 35
 2026-12-31 · [PR 35](https://github.com/Dandyyo/NordCam/pull/35)
