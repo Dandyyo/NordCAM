@@ -1,6 +1,7 @@
 // Drives the real window: import, workgroups, stock, moving, simulation, posting.
 // Needs a display; run it with xvfb-run to keep it off the desktop.
 #include "editor.hpp"
+#include "graphics_card.hpp"
 #include "mainwindow.hpp"
 #include "theme.hpp"
 #include "units.hpp"
@@ -1264,6 +1265,11 @@ private slots:
         QCOMPARE(w->played(), static_cast<double>(one));
         QCOMPARE(w->shownStock(), w->results()[1].before.stock); // drawn to where it starts
         shot("simuler_en");
+        const auto stockAt = [&](std::size_t k, double n) { return Playback().at(doc.state().job(), w->results(), k, n).stock; };
+        for (const int v : {one + 2, one + two, one + 1, one + two - 2}) slider->setValue(v); // it does not wait for the pictures
+        QTRY_VERIFY(w->pictureIsShown());
+        QCOMPARE(w->shownStock(), stockAt(1, two - 2));
+        w->setPlayback(one);
         speed->setValue(100);
         const auto run = [&] { play->setChecked(true); return QTest::qWaitFor([&] { return !play->isChecked(); }, 20000); };
         QVERIFY(run());
@@ -1312,6 +1318,46 @@ private slots:
         QCOMPARE(slider->maximum(), one + two);
         speed->setValue(48);
         w->simPalette()->close();
+    }
+    void aDeactivatedTransferIsNotSimulated() {
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 64; s.setup.partLength = 60;
+            s.part = {{{0, 0}, {0, 20}, {-30, 20}, {-30, 30}, {-60, 30}, {-60, 0}}};
+            Operation a; a.tile = 1; a.limits.zEnd = -50;
+            Operation b; b.tile = 2; b.process = Process::Transfer; b.transferW = -500;
+            s.operations = {a, b};
+        });
+        w->waitForPaths();
+        const int turning = static_cast<int>(w->results()[0].path.moves.size());
+        QVERIFY(w->results()[1].error.empty());
+        QCOMPARE(w->playbackLength(), turning + 2);
+        doc.edit("off", [](State& s) { s.operations[1].off = true; });
+        w->waitForPaths();
+        QCOMPARE(w->playbackLength(), turning);
+        w->setPlayback(w->playbackLength());
+        QVERIFY(!w->shownStock().empty());
+        QVERIFY(!w->viewer()->atSecond());
+    }
+    void aComputerWithTwoGraphicsCards() {
+#if defined(__linux__)
+        const auto put = [&](const QString& name, const char* text) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) > 0);
+        };
+        const auto has = [&](const char* driver) { return hasFastGraphicsCard(dir.filePath(driver).toStdString(), dir.filePath("pci").toStdString()); };
+        put("version", "NVRM version\n");
+        QVERIFY(!has("version")); // no devices at all
+        put("pci/0000:01:00.0/class", "0x030000\n"); put("pci/0000:01:00.0/vendor", "0x10de\n");
+        put("pci/0000:02:00.0/class", "0x020000\n"); put("pci/0000:02:00.0/vendor", "0x8086\n");
+        QVERIFY(!has("version")); // only that one draws
+        put("pci/0000:05:00.0/class", "0x038000\n"); put("pci/0000:05:00.0/vendor", "0x1002\n");
+        QVERIFY(has("version"));
+        QVERIFY(!has("no driver"));
+#endif
+        QVERIFY(fastCardVariables().empty()); // the tests draw with what there is
+        QVERIFY(startOutside(QCoreApplication::applicationFilePath(), {"-functions"}));
+        QVERIFY(!startOutside(dir.filePath("nothing here"), {}));
     }
     void deactivateOperations() {
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
@@ -2036,6 +2082,37 @@ private slots:
         qInfo("%lld ms per picture", each);
         QVERIFY2(each < limit, qPrintable(QString("%1 ms per picture, and the limit is %2").arg(each).arg(limit)));
     }
+    // A solid is drawn as its own spindle sees it, and the graphics card turns the one on the second spindle around.
+    void milledOnTheSecondSpindle() {
+        doc.edit("part", [](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            s.setup.second = {.on = true, .diameter = 80, .length = 60, .ownLength = true}; // a stock of its own, with the front faced
+            Tool drill; drill.number = 40; drill.tile = 40; drill.kind = ToolKind::Drill; drill.name = "D12"; drill.diameter = 12; drill.pointAngle = 140; drill.edgeLength = 45; drill.fitHolder();
+            s.tools.push_back(drill);
+            for (const Side side : {Side::Main, Side::Sub}) {
+                Operation o; o.process = Process::Holes; o.toolId = static_cast<int>(s.tools.size()) - 1; o.tile = static_cast<int>(s.operations.size()) + 1; o.side = side;
+                o.depth = 15; o.clearance = 5; o.css = false; o.rpm = 2000; o.mill.feed = 200;
+                o.mill.holes = side == Side::Main ? std::vector<Hole>{{28, 0, 0}} : std::vector<Hole>{{28, 0, 0}, {-28, 0, 0}, {0, 28, 0}};
+                s.operations.push_back(o);
+            }
+        });
+        w->waitForPaths();
+        const auto& r = w->results();
+        for (const auto& o : r) QVERIFY2(o.error.empty() && o.problems.empty(), qPrintable(QString::fromStdString(o.problems.empty() ? o.error : o.problems[0])));
+        w->setPlayback(w->playbackLength());
+        QVERIFY(w->viewer()->atSecond());
+        QVERIFY(r[1].solids[0] && r[1].solids[1]);
+        const auto faces = [&](Solid::Open main, Solid::Open second) { return r[1].solids[0]->mesh(-1, main).faces() + r[1].solids[1]->mesh(-1, second).faces(); };
+        QCOMPARE(w->viewer()->solidFaces(), faces(Solid::Open::Above, Solid::Open::Below));
+        w->viewer()->setView(gp_Dir(-1, -1.6, -0.9), gp_Dir(1, 0, 0));
+        w->viewer()->fitAll();
+        shot("andre_spindel_frest");
+        w->findChild<QToolButton*>("cutOpen")->click();
+        QCOMPARE(w->viewer()->solidFaces(), faces(Solid::Open::No, Solid::Open::No));
+        shot("andre_spindel_frest_hel");
+        w->findChild<QToolButton*>("cutOpen")->click();
+        w->simPalette()->close();
+    }
     void holesWithTheMillingSpindle() {
         // A shaft with four holes in the front and three from the side.
         const auto bore = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };
@@ -2114,7 +2191,7 @@ private slots:
         const int all = w->playbackLength(), first = static_cast<int>(millMoves(w->results()[0].path));
         w->setPlayback(first * 2 / 5);
         shot("hull_simulering_front");
-        QVERIFY(w->viewer()->solidSlices() > 0);
+        QVERIFY(w->viewer()->solidBlocks() > 0);
         w->setPlayback((first + all) / 2);
         shot("hull_simulering_side");
         w->setPlayback(first * 2 / 5);
@@ -2124,6 +2201,38 @@ private slots:
         qInfo("%lld ms per picture of a milled workpiece", t.elapsed() / 10);
         w->setPlayback(all);
         shot("hull_ferdig");
+        // The workpiece at a place is the same from every way there: on from where it was, back, and cut from the start.
+        const Job job = doc.state().job();
+        Playback along;
+        for (const auto& [k, share] : std::vector<std::pair<std::size_t, double>>{{0, 0.31}, {0, 0.32}, {0, 0.9}, {0, 0.05}, {0, 1.0}, {1, 0.6}, {1, 0.2}, {1, 1.0}, {0, 0.5}}) {
+            const double n = share * millMoves(w->results()[k].path);
+            const PlayPicture a = along.at(job, w->results(), k, n), b = Playback().at(job, w->results(), k, n);
+            QVERIFY(a.solid && b.solid);
+            QVERIFY2(a.solid->mesh().nodes == b.solid->mesh().nodes, qPrintable(QString("%1 %2").arg(k).arg(share)));
+        }
+        // The slider does not wait for the pictures. The last one is for where it ends.
+        auto* where = w->simPalette()->findChild<QSlider*>("simWhere");
+        const auto drawn = w->viewer()->solidFaces();
+        for (const int v : {first / 2, all / 2, 3, all}) where->setValue(v);
+        QTRY_COMPARE(w->viewer()->solidFaces(), drawn);
+        QTRY_VERIFY(w->pictureIsShown());
+        // Another selection does not disturb the one that is being made.
+        for (int i = 0; i < 12; ++i) {
+            where->setValue(i % 2 ? all : first / 2);
+            w->operationList()->select({1 + i % 2});
+        }
+        where->setValue(all);
+        QTRY_COMPARE(w->viewer()->solidFaces(), drawn);
+        // It is dropped when the operations change, and when the simulation is closed.
+        where->setValue(first / 2);
+        doc.edit("feed", [](State& s) { s.operations[0].mill.plungeFeed *= 2; });
+        w->waitForPaths();
+        QVERIFY(w->pictureIsShown());
+        where->setValue(first / 3);
+        w->simPalette()->close();
+        QTRY_VERIFY(w->pictureIsShown());
+        doc.undo();
+        w->waitForPaths();
         const QString f = dir.filePath("hull.EIA");
         QVERIFY(w->post(f));
         QFile r(f);
@@ -3289,7 +3398,7 @@ private slots:
         w->processPalette()->close();
         w->setPlayback(w->playbackLength() * 7 / 8);
         shot("fres_simulering");
-        QVERIFY(w->viewer()->solidSlices() > 0);
+        QVERIFY(w->viewer()->solidBlocks() > 0);
         w->simPalette()->close();
         doc.edit("again", [](State& n) { n.operations.clear(); n.processes.clear(); });
 

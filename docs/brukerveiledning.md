@@ -325,6 +325,12 @@ Høyreklikk på en operasjon og velg **Deaktiver**, for å prøve programmet ute
 - Høyreklikk på en operasjon for **Simuler bare denne operasjonen**, **Simuler fram til denne operasjonen** og **Valgfri stopp i simuleringen før denne**.
 - Stoppene lagres i delen og endrer ikke NC-programmet. Valgfri stopp i programmet (M1) står i **Operasjonsdata**.
 
+### Skjermkortet, og hvor hardt PC-en jobber
+
+- Emnet i simuleringen regnes ut på CPU-en i bakgrunnen, på flere kjerner. Bare det verktøyet har rørt siden forrige bilde, regnes på nytt. Rekker ikke PC-en alle bildene, hopper simuleringen over noen, og farten blir den samme.
+- Skjermkortet tegner. Har PC-en to skjermkort, der det ene er fra NVIDIA, bruker NordCAM det raskeste. Da roterer bildet jevnere i et stort vindu, men det bruker mer strøm. På Linux slår du det av med **Tegn med NVIDIA-kortet** under **Fil → Innstillinger…**, og det gjelder fra neste gang NordCAM startes. På Windows velger du kort for programmet i skjerminnstillingene.
+- **Hjelp → Om** viser hvilket skjermkort som tegner nå. Står det *llvmpipe* der, tegner CPU-en, og da mangler en driver.
+
 ### Hente tall fra modellen
 
 Stå i et tallfelt, hold **Alt** og klikk på et punkt, en kant eller en flate. Tallet fylles inn, og musa viser det på forhånd. Hva det blir, følger feltet: et diameterfelt får diameteren, Z får Z sett fra spindelen operasjonen er på, en lengde får lengden på kanten eller flaten (eller dybden fra Z0), en radius får radien og en vinkel får vinkelen mot senterlinjen. Det virker på modeller og geometri i arbeidsområdet.

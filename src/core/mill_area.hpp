@@ -303,7 +303,7 @@ struct Planner {
             const Node& n = level[k][i];
             // What is left lies outside the ring on the way out, and inside it on the way in.
             const bool turned = forward() == (inwards && (k > 0 || whole));
-            const auto cut = [&] { for (Polyline& p : around(n.piece, turned, stepover * k)) if (k) go(std::move(p), false); else goWall(std::move(p), turned); };
+            const auto cut = [&] { for (Polyline& p : around(n.piece, turned, stepover * static_cast<double>(k))) if (k) go(std::move(p), false); else goWall(std::move(p), turned); };
             if (inwards) cut();
             std::vector<std::size_t> todo = n.inner;
             while (!todo.empty()) { // the nearest one first

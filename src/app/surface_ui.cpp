@@ -96,7 +96,6 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     auto* tabs = named(new QTabWidget, "millTabs");
     outer->addWidget(tabs);
     const Milling& m = op.mill;
-    const auto tick = [](const QString& text, bool on, const char* name) { auto* b = named(new QCheckBox(text), name); b->setChecked(on); return b; };
     const auto choice = [](const QStringList& items, int now, const char* name) { auto* b = named(new QComboBox, name); b->addItems(items); b->setCurrentIndex(now); return b; };
 
     // The tool, and how it goes over the surfaces

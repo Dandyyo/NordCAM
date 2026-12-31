@@ -7,6 +7,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
 | [41](#rev-41) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 41 |
+| [40](#rev-40) | 2026-12-31 | Smoother simulation, and the fast graphics card | No | PR 40 |
 | [39](#rev-39) | 2026-12-31 | Safer rapid moves between the cut and the tool change | Yes | PR 39 |
 | [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
 | [37](#rev-37) | 2026-12-31 | Selecting faces, holes and outlines on models | Yes | PR 37 |
@@ -66,6 +67,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Fixed:** When the tool went down in a spiral beside material from an earlier cut, the rapid move could end inside that material.
 - **Changed:** Dynamic milling no longer makes thinner layers than the stepover without a reason. Around a square on a round bar the path is 39 % shorter.
 - **Changed:** Shorter programs, because the ways between dynamic cuts are written as arcs.
+
+## Rev. 40
+2026-12-31 · [PR 40](https://github.com/Dandyyo/NordCam/pull/40)
+
+- **Changed:** The workpiece in the simulation is worked out in the background, on several cores, and only where the tool has been since the last picture. The window answers while a milled workpiece is made.
+- **Changed:** The simulation keeps the speed you chose when the computer cannot keep up. It leaves out pictures instead of going slower.
+- **Changed:** Going back in a milling operation starts from a workpiece on the way there, not from the beginning of the operation.
+- **Added:** On a Linux computer with two graphics cards, NordCAM draws with the one from NVIDIA when its driver works. **Draw with the NVIDIA card** in the preferences turns it off. On Windows, NordCAM asks for the fast card.
+- **Added:** **Help → About** tells which graphics card draws.
+- **Fixed:** A milled workpiece could get wrong surfaces where a line through it goes in and out of the material more than about 30 times.
+- **Fixed:** A deactivated transfer was still simulated, and the workpiece was gone at the end.
 
 ## Rev. 39
 2026-12-31 · [PR 39](https://github.com/Dandyyo/NordCam/pull/39)

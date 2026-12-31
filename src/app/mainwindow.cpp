@@ -228,11 +228,17 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         results_ = watcher_.result();
         showResults();
     });
+    connect(&cutter_, &QFutureWatcherBase::finished, this, [this] {
+        if (!cutting_ || !cutter_.future().isFinished()) return; // it was not needed after all
+        cutting_ = false;
+        if (sim_->isVisible()) showPicture(cuttingAt_.first, cuttingAt_.second, cutter_.result());
+        if (std::exchange(behind_, false) && sim_->isVisible()) playOn();
+    });
     timer_.setInterval(33);
     connect(&timer_, &QTimer::timeout, this, [this] {
         if (waiting_) return; // the operations have changed, and their paths are on the way
-        // The slider is a multiple of the time the machine takes.
-        double left = timer_.interval() / 60000.0 * playSpeed();
+        // The slider is a multiple of the time the machine takes, by the clock on the wall. After a pause it does not jump ahead.
+        double left = static_cast<double>(std::min<qint64>(clock_.restart(), 200)) / 60000.0 * playSpeed();
         while (left > 0 && played_ < slider_->maximum()) {
             const auto [i, n] = locate(played_ + 1e-9);
             const Toolpath& path = results_[i].path;
@@ -257,8 +263,9 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
             if (rest <= left) { left -= rest; played_ = std::floor(played_ + 1e-9) + 1; } else { played_ += left / time; left = 0; }
         }
         { const QSignalBlocker block(slider_); slider_->setValue(static_cast<int>(played_)); }
+        if (played_ < slider_->maximum()) { playOn(); return; }
         showPlayback();
-        if (played_ >= slider_->maximum()) playButton_->setChecked(false);
+        playButton_->setChecked(false);
     });
     qApp->installEventFilter(this);
     // The field stays the one to fill in while the workspace has the focus.
@@ -285,6 +292,8 @@ MainWindow::~MainWindow() {
     doc_.disconnect(this);
     watcher_.disconnect(this);
     watcher_.waitForFinished();
+    cutter_.disconnect(this);
+    cutter_.waitForFinished();
 }
 void MainWindow::error(const QString& text) { if (!text.isEmpty()) QMessageBox::warning(this, "NordCAM", text); }
 
@@ -505,7 +514,7 @@ void MainWindow::buildSim() {
         playButton_->setIcon(uiIcon(on ? "pause" : "play"));
         if (on && played_ >= slider_->maximum()) slider_->setValue(slider_->minimum());
         if (on && !results_.empty()) { const auto [i, n] = locate(played_ + 1e-9); passed_ = n <= 1e-6 ? static_cast<int>(i) : -1; } // it does not stop where it already stands
-        if (on) { showPlayback(); timer_.start(); } else timer_.stop();
+        if (on) { showPlayback(); clock_.start(); timer_.start(); } else timer_.stop();
     });
     button("step", tr("One move"), tr("Runs one single move."), [this] { setPlayback(slider_->value() + 1); });
     button("next_op", tr("Next operation"), tr("Runs to the end of this operation."), [this] {
@@ -516,6 +525,7 @@ void MainWindow::buildSim() {
     button("to_end", tr("To the end"), tr("Shows the finished workpiece."), [this] { setPlayback(slider_->maximum()); });
     row->addSpacing(8);
     cut_ = button("cut_open", tr("Cut open"), tr("Shows the workpiece with a quarter removed."), [this] { showPlayback(); });
+    cut_->setObjectName("cutOpen");
     cut_->setCheckable(true);
     cut_->setChecked(true);
     glass_ = button("glass", tr("See through"), tr("Makes the workpiece transparent."), [this] { showPlayback(); });
@@ -574,7 +584,7 @@ void MainWindow::buildSim() {
     slider_->setObjectName("simWhere");
     slider_->setMinimumWidth(420);
     setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time. The lines are where the operations start, and the red ones are optional stops."));
-    connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; showPlayback(); });
+    connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; playOn(); });
     sim_->body()->addWidget(slider_);
     simText_ = new QLabel;
     sim_->body()->addWidget(simText_);
@@ -864,7 +874,7 @@ void MainWindow::buildMenus() {
     help->addAction(balloon);
     help->addAction(tr("About"), this, [this] {
         QMessageBox::about(this, "NordCAM", "<b>NordCAM " + QCoreApplication::applicationVersion() + "</b><br>" + tr("CAM for turning on the Mazak Integrex i-450H S.") + "<br>"
-            + tr("Always check a new program with a dry run on the machine.") + "<p>" + tr("Icons: Tabler Icons (MIT). Fonts: Inter and JetBrains Mono (SIL Open Font License)."));
+            + tr("Always check a new program with a dry run on the machine.") + "<p>" + tr("Icons: Tabler Icons (MIT). Fonts: Inter and JetBrains Mono (SIL Open Font License).") + "<p>" + tr("Graphics card: %1").arg(viewer_->graphics().toHtmlEscaped()));
     });
     // What the balloons say about the menus. A test finds the ones that are missing.
     const std::vector<std::pair<QString, QString>> about{
@@ -2749,6 +2759,7 @@ void MainWindow::recalculate(bool force) {
     for (Operation& o : next.operations) o.simulationStop = false; // changes no toolpath
     if (!force && calculated_ && next == job_) { again_ = false; return; }
     if (waiting_) { again_ = true; return; } // one at a time; the newest state wins
+    settlePlayback();
     job_ = std::move(next);
     calculated_ = waiting_ = true;
     watcher_.setFuture(QtConcurrent::run([job = job_] {
@@ -2765,7 +2776,8 @@ void MainWindow::showResults() {
     if (waiting_) return;
     refreshTiles();
     for (Manager* m : {operationManager_, toolManager_}) m->refresh();
-    simAt_ = {};
+    settlePlayback();
+    playback_.forget();
     showRange();
     std::set<int> chosen;
     for (const int t : operations_->selection()) if (const int i = operationAt(t); i >= 0) chosen.insert(i);
@@ -2781,6 +2793,7 @@ int MainWindow::playbackLength() const {
 }
 // A transfer is shown in two steps: the second spindle goes in, and home again.
 std::size_t MainWindow::steps(std::size_t i) const {
+    if (i < job_.operations.size() && job_.operations[i].off) return 0;
     if (i < job_.operations.size() && job_.operations[i].process == Process::Transfer) return results_[i].error.empty() ? 2 : 0;
     return results_[i].path.stations.empty() ? results_[i].path.moves.size() : static_cast<std::size_t>(millMoves(results_[i].path));
 }
@@ -2894,14 +2907,41 @@ void MainWindow::showSetting() {
     viewer_->showChucks(held, doc_.state().turnLength(true), false, -1, true);
     viewer_->showStockOutlines(stocks, doc_.state().turnLength(true), {doc_.state().stockBox(false), machine_.spindles > 1 ? doc_.state().stockBox(true) : std::nullopt});
 }
+void MainWindow::settlePlayback() {
+    if (cutting_) cutter_.waitForFinished();
+    cutting_ = behind_ = false;
+}
 void MainWindow::showPlayback() {
     if (waiting_) return; // it is shown when the paths are there
+    settlePlayback();
+    const auto [i, n] = locate(played_);
+    const bool cuts = playbackLength() > 0 && i < job_.operations.size() && job_.operations[i].process != Process::Transfer && findTool(job_, job_.operations[i]);
+    showPicture(i, n, cuts ? playback_.at(job_, results_, i, n) : PlayPicture{});
+}
+// The picture is made beside the window, one at a time, and the next one is always for where the slider is by then.
+void MainWindow::playOn() {
+    if (waiting_) return;
+    if (cutting_) { behind_ = true; return; }
+    const auto [i, n] = locate(played_);
+    if (playbackLength() == 0 || i >= job_.operations.size() || job_.operations[i].process == Process::Transfer || !findTool(job_, job_.operations[i])) { showPlayback(); return; }
+    cutting_ = true;
+    cuttingAt_ = {i, n};
+    const std::size_t side = job_.operations[i].side == Side::Sub ? 1 : 0;
+    // Nobody changes the job and the results before this is done; see settlePlayback().
+    cutter_.setFuture(QtConcurrent::run([this, i = i, n = n, compared = compare_->isChecked(), drawn = viewer_->drawnBlocks(side, cut_->isChecked())] {
+        PlayPicture p = playback_.at(job_, results_, i, n);
+        if (p.solid && !compared) p.blocks = Viewer::newBlocks(*p.solid, drawn);
+        return p;
+    }));
+}
+void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
     const State& s = doc_.state();
     const double home = s.turnLength(true); // where the second spindle is
     std::array<Region, 2> stocks{job_.work.stock, job_.second.stock};
     std::array<Threads, 2> threads;
     std::array<std::shared_ptr<const Solid>, 2> solids;
     std::array<Held, 2> held;
+    std::array<SolidBlocks, 2> made;
     const auto show = [&](double length, int hit) {
         if (!job_.chucking[0].on) held[0] = {};
         if (machine_.spindles < 2) held[1] = {};
@@ -2912,7 +2952,7 @@ void MainWindow::showPlayback() {
             for (std::size_t k = 0; k < 2; ++k) if (parts[k].empty()) parts[k] = seenFromOther(k ? job_.work.part : job_.second.part, k ? job_.partLength : job_.secondLength);
         }
         viewer_->setFinished(parts);
-        viewer_->showStock(stocks, {threads[0].cuts, threads[1].cuts}, length, cut_->isChecked(), glass_->isChecked(), solids);
+        viewer_->showStock(stocks, {threads[0].cuts, threads[1].cuts}, length, cut_->isChecked(), glass_->isChecked(), solids, made);
         viewer_->showChucks(held, length, cut_->isChecked(), hit);
         difference_->setVisible(compare_->isChecked());
         if (!compare_->isChecked()) return;
@@ -2928,14 +2968,13 @@ void MainWindow::showPlayback() {
         for (const int k : {0, 1}) held[static_cast<std::size_t>(k)] = chuckOn(job_, k, stockFor(k));
         shownStock_ = job_.work.stock;
         shownThreads_ = {};
-        shownSub_ = false;
+        shownSub_ = shownSolid_ = false;
         for (const std::size_t k : {0u, 1u}) if (job_.blocks[k]) solids[k] = std::make_shared<const Solid>(stockSolid(job_, [&](int rays) { return Solid::block(*job_.blocks[k], rays); }));
         simText_->setText(tr("There are no toolpaths yet; this is the stock."));
         show(home, -1);
         viewer_->showTool(nullptr, {}, false, 0);
         return;
     }
-    const auto [i, n] = locate(played_);
     if (i >= job_.operations.size()) return;
     const Operation& op = job_.operations[i];
     const OperationResult& r = results_[i];
@@ -2953,6 +2992,7 @@ void MainWindow::showPlayback() {
         shownSub_ = (over ? other : side) == 1;
         shownStock_ = over ? r.stocks[other] : r.before.stock;
         shownThreads_ = over ? r.threads[other] : r.threadsBefore;
+        shownSolid_ = solids[over ? other : side] != nullptr;
         show(home + (length - home) * in, -1);
         viewer_->showTool(nullptr, {}, false, 0);
         viewer_->lookAtSpindle(shownSub_);
@@ -2964,80 +3004,45 @@ void MainWindow::showPlayback() {
     const Tool* tool = findTool(job_, op);
     if (!tool) return;
     solids = r.solids;
-    if (mills(op.process)) { playMilling(i, n, stocks, threads, solids, show); return; }
-    // Whole moves are kept, so that playing on does not cut everything again.
-    const double whole = std::floor(n);
-    if (simAt_.operation != static_cast<int>(i) || simAt_.moves > whole) simAt_ = {static_cast<int>(i), 0, r.before.stock, r.threadsBefore, r.solidBefore};
-    if (whole > simAt_.moves) {
-        Simulation done = simulate(op, *tool, r.path, {}, simAt_.stock, simAt_.threads, simAt_.moves, whole);
-        if (simAt_.solid) { Solid turned = *simAt_.solid; turned.removeRevolved(subtract(simAt_.stock, done.stock), 2); simAt_.solid = std::make_shared<const Solid>(std::move(turned)); }
-        simAt_ = {static_cast<int>(i), whole, std::move(done.stock), std::move(done.threads), simAt_.solid};
-    }
-    shownStock_ = simAt_.stock;
-    shownThreads_ = simAt_.threads;
-    if (n > whole) { Simulation now = simulate(op, *tool, r.path, {}, simAt_.stock, simAt_.threads, whole, n); shownStock_ = std::move(now.stock); shownThreads_ = std::move(now.threads); }
-    if (solids[side] && simAt_.solid) {
-        solids[side] = simAt_.solid;
-        if (n > whole) { Solid turned = *simAt_.solid; turned.removeRevolved(subtract(simAt_.stock, shownStock_), 2); solids[side] = std::make_shared<const Solid>(std::move(turned)); }
-    }
+    shownStock_ = std::move(picture.stock);
+    shownThreads_ = std::move(picture.threads);
+    shownSolid_ = picture.solid != nullptr;
     shownSub_ = side == 1;
+    if (solids[side] && picture.solid) { solids[side] = std::move(picture.solid); made[side] = std::move(picture.blocks); }
     stocks[side] = shownStock_;
     threads[side] = shownThreads_;
     stocks[other] = r.stocks[other];
     threads[other] = r.threads[other];
     const double apart = r.together ? r.lengths[other] : home; // both chucks on the part: the second spindle is close
     if (r.together) { stocks[other].clear(); threads[other] = {}; }
-    const Point tip = positionAt(r.path, n);
-    show(apart, r.held[side].on && chuckHits(*tool, tip, r.held[side].swept()) ? static_cast<int>(side) : -1);
-    viewer_->showTool(tool, tip, shownSub_, apart, holderHits(*tool, tip, shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid));
+    show(apart, picture.chuckHit ? static_cast<int>(side) : -1);
+    if (mills(op.process)) {
+        const MillPlaceNow at = millPosition(r.path, n);
+        viewer_->showMillingTool(*tool, millFrame(op.mill, at.angle), at.at, shownSub_, home, picture.holderHit);
+    } else viewer_->showTool(tool, positionAt(r.path, n), shownSub_, apart, picture.holderHit);
     viewer_->lookAtSpindle(shownSub_);
+    const auto red = [](const QString& text) { return "   <span style='color:#ee6a5c'>" + text + "</span>"; };
+    const auto yellow = [](const QString& text) { return "   <span style='color:#d9a441'>" + text + "</span>"; };
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
-    for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
-    for (const auto& p : r.path.notes) t += "   <span style='color:#d9a441'>" + coreText(p) + "</span>";
-    if (tool->holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";
-    simText_->setText(t);
-}
-// Milling moves in three dimensions, and the workpiece is a solid. The turned outline waits.
-void MainWindow::playMilling(std::size_t i, double n, std::array<Region, 2>& stocks, std::array<Threads, 2>& threads, std::array<std::shared_ptr<const Solid>, 2>& solids, const std::function<void(double, int)>& show) {
-    const Operation& op = job_.operations[i];
-    const OperationResult& r = results_[i];
-    const std::size_t side = op.side == Side::Sub ? 1 : 0, other = 1 - side;
-    const Tool& tool = *findTool(job_, op);
-    const double whole = std::floor(n), home = doc_.state().turnLength(true);
-    if (simAt_.operation != static_cast<int>(i) || simAt_.moves > whole || !simAt_.solid) simAt_ = {static_cast<int>(i), 0, r.before.stock, r.threadsBefore, r.solidBefore};
-    if (whole >= static_cast<double>(steps(i))) simAt_ = {static_cast<int>(i), whole, r.before.stock, r.threadsBefore, r.solidAfter};
-    if (whole > simAt_.moves) simAt_.solid = mill(op, tool, r.path, simAt_.solid, simAt_.moves, whole, machine_.rapid, false).stock;
-    simAt_.moves = whole;
-    solids[side] = n > whole ? mill(op, tool, r.path, simAt_.solid, whole, n, machine_.rapid, false).stock : simAt_.solid;
-    shownStock_ = stocks[side] = r.before.stock;
-    shownThreads_ = threads[side] = r.threadsBefore;
-    stocks[other] = r.stocks[other];
-    threads[other] = r.threads[other];
-    shownSub_ = side == 1;
-    const MillPlaceNow at = millPosition(r.path, n);
-    const Frame frame = millFrame(op.mill, at.angle);
-    Toolpath here;
-    here.stations = {{at.angle, {{MoveKind::Rapid, at.at, {}, false, 0}}, {}}};
-    const ChuckHit hit = r.held[side].on ? millChuckHit(op, tool, here, r.held[side].swept()) : ChuckHit{};
-    show(home, hit.insert || hit.holder ? static_cast<int>(side) : -1);
-    bool touches = false;
-    if (solids[side]) for (const Polyline& p : holderProfiles(tool)) touches = touches || solids[side]->touched(p, frame, {at.at}) > 0.05;
-    viewer_->showMillingTool(tool, frame, at.at, shownSub_, home, touches);
-    viewer_->lookAtSpindle(shownSub_);
-    QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool.number);
-    if (machine_.turns()) t += "   C" + num(at.angle - 360 * std::floor(at.angle / 360 + 1e-9), 3) + "°";
-    if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
-    for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
-    if (tool.holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";
+    if (mills(op.process)) {
+        const double c = millPosition(r.path, n).angle;
+        if (machine_.turns()) t += "   C" + num(c - 360 * std::floor(c / 360 + 1e-9), 3) + "°";
+        if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
+    }
+    for (const auto& p : r.problems) t += red(coreText(p));
+    if (!mills(op.process)) for (const auto& p : r.path.notes) t += yellow(coreText(p));
+    if (tool->holderShape().empty()) t += yellow(tr("The holder is not checked; its measures are missing in the tool."));
     if (r.path.engagementLimit > 0) t += "   " + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
-    if (compare_->isChecked()) t += "   <span style='color:#d9a441'>" + tr("The comparison is only for what is turned.") + "</span>";
+    if (mills(op.process) && compare_->isChecked()) t += yellow(tr("The comparison is only for what is turned."));
     simText_->setText(t);
 }
+
 bool MainWindow::stockToModel() {
     waitForPaths();
     if (shownStock_.empty()) setPlayback(playbackLength());
+    else if (cutting_) showPlayback(); // where the slider is now
     if (shownStock_.empty()) { error(tr("Simulate the part first.")); return false; }
-    if (simAt_.solid) { error(tr("Only a turned workpiece can be made into a model. Stop the simulation before the milling.")); return false; }
+    if (shownSolid_) { error(tr("Only a turned workpiece can be made into a model. Stop the simulation before the milling.")); return false; }
     const Wait wait;
     Workpiece w;
     w.stock = shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid; // a model gets the plain cylinder, not rings

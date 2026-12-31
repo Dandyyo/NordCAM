@@ -20,5 +20,8 @@ private:
 
 QString findChipHappens();
 QString editorChoice(); // the setting; ChipHappens is the default when it is installed
+// Start another program, or the one the computer has for a file or a folder. They do not get the graphics card NordCAM asked for.
+bool startOutside(const QString& program, const QStringList& arguments);
+bool openOutside(const QString& path);
 // Opens the file in the editor chosen in the settings; returns an error text or nothing.
 QString openInEditor(const QString& file, QWidget* parent);

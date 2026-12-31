@@ -357,8 +357,8 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
                 }
                 const double part = std::min(all, 4 * r);
                 const int n = 2 * std::max(1, static_cast<int>(std::ceil(todo / (2 * part)))); // it ends where it started
-                const Profile there = stretch(line, 0, part), back = reversed(there);
-                for (int i = 0; i < n; ++i) along(i % 2 ? back : there, high + (z - high) * i / n, high + (z - high) * (i + 1) / n);
+                const Profile there = stretch(line, 0, part), again = reversed(there);
+                for (int i = 0; i < n; ++i) along(i % 2 ? again : there, high + (z - high) * i / n, high + (z - high) * (i + 1) / n);
                 break;
             }
             }

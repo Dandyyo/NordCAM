@@ -69,11 +69,11 @@ Reachable::Reachable(const Operation& op, const Tool& tool, const Reach& stock, 
         const double out = std::max(over.zMax - over.zMin, over.xMax - over.xMin);
         for (std::size_t i = 0; i < stock.model->triangles.size(); ++i) if (std::ranges::find(m.faces, stock.model->faces[i]) != m.faces.end()) {
             const auto at = [&](int k) { return first.local(stock.model->nodes[static_cast<std::size_t>(stock.model->triangles[i][static_cast<std::size_t>(k)])]); };
-            const Point3 a = at(0), b = at(1), c = at(2), n = cross(b - a, c - a);
+            const Point3 u = at(0), v = at(1), w = at(2), n = cross(v - u, w - u);
             if (std::abs(n.z) >= std::sin(radians(5)) * length(n)) continue;
-            walls.push_back({{a.x, a.y}, {b.x, b.y}, {c.x, c.y}, {a.x, a.y}});
+            walls.push_back({{u.x, u.y}, {v.x, v.y}, {w.x, w.y}, {u.x, u.y}});
             const Point way = Point{n.x, n.y} * (out / std::hypot(n.x, n.y)), along{-way.x, way.z};
-            std::array<Point, 3> q{{{a.x, a.y}, {b.x, b.y}, {c.x, c.y}}};
+            std::array<Point, 3> q{{{u.x, u.y}, {v.x, v.y}, {w.x, w.y}}};
             const auto [lo, hi] = std::ranges::minmax(q, {}, [&](Point p) { return p.z * along.z + p.x * along.x; });
             Polyline swept{lo, lo + way, hi + way, hi};
             if (const double s = area({swept}); std::abs(s) < 1e-6) continue; else if (s < 0) std::ranges::reverse(swept);
