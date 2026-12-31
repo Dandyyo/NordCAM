@@ -1,0 +1,243 @@
+#include "core/milling.hpp"
+#include "core/post.hpp"
+#include "core/turning.hpp"
+#include <fstream>
+#include <gtest/gtest.h>
+#include <sstream>
+
+using namespace nc;
+
+namespace {
+constexpr double kPi = std::numbers::pi;
+std::string read(const char* name) {
+    std::ifstream f(std::string(SOURCE_DIR) + "/posts/" + name, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+Tool drill(double d) {
+    Tool t;
+    t.number = 7;
+    t.name = "DRILL";
+    t.kind = ToolKind::Drill;
+    t.diameter = d;
+    t.edgeLength = 60;
+    return t;
+}
+Tool endMill(double d) {
+    Tool t;
+    t.number = 8;
+    t.name = "END MILL";
+    t.kind = ToolKind::Mill;
+    t.diameter = d;
+    t.setMillForm(MillForm::End);
+    t.fitHolder();
+    return t;
+}
+Operation holes(std::vector<Hole> at, double depth) {
+    Operation o;
+    o.process = Process::Holes;
+    o.depth = depth;
+    o.clearance = 5;
+    o.rpm = 2000;
+    o.mill.feed = 200;
+    o.mill.holes = std::move(at);
+    return o;
+}
+Job job(const Machine& m = integrexMachine()) {
+    Job j;
+    j.machine = m;
+    j.partLength = 60;
+    j.work.part = rectangle({-60, 0, 0, 40});
+    j.work.stock = cylinderStock(60, 80, 0, 0, 30);
+    j.tools = {drill(8), endMill(10)};
+    return j;
+}
+std::string post(const Job& j, const char* file = "mazak-integrex-i450hs.lua") {
+    const auto r = runPost(read(file), file, j, calculate(j));
+    if (!r) return "ERROR " + r.error();
+    std::string t = r->text;
+    std::erase(t, '\r');
+    return t;
+}
+bool has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+} // namespace
+
+TEST(Milling, SixHolesInTheFront) {
+    Job j = job();
+    Operation o = holes({{25, 0}}, 20);
+    o.mill.count = 6;
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_TRUE(r[0].problems.empty()) << r[0].problems[0];
+    ASSERT_EQ(r[0].path.stations.size(), 6u);
+    EXPECT_NEAR(r[0].path.stations[2].angle, 120, 1e-9);
+    const double tip = 4 / std::tan(radians(70));
+    EXPECT_NEAR(r[0].path.bottom, -20 - tip, 1e-9);
+    ASSERT_TRUE(r[0].solidAfter);
+    EXPECT_NEAR(r[0].solidBefore->volume() - r[0].solidAfter->volume(), 6 * kPi * 16 * (20 + tip / 3), 120);
+    // The hole at 60 degrees, and nothing between two of them.
+    EXPECT_FALSE(r[0].solidAfter->contains({25 * std::cos(radians(60)), 25 * std::sin(radians(60)), -10}));
+    EXPECT_TRUE(r[0].solidAfter->contains({25 * std::cos(radians(30)), 25 * std::sin(radians(30)), -10}));
+    const std::string t = post(j);
+    EXPECT_TRUE(has(t, "M200\nM212\nG97S2000M3\nG10.9X0.\nG68X0.Y0.Z0.I0J1K0R0.\nG17\nG0G94Y0.Z5.C0.")) << t;
+    EXPECT_TRUE(has(t, "X25.\nM210\nG99G81X25.Y0.Z-21.4559R5.F200.\nG80G0Z5.\nM212\nG0X25.Y0.C60.\nM210\n")) << t;
+    EXPECT_TRUE(has(t, "M212\nG69\nG10.9X1.\nM5\nG0G53X0.Y0.\nG53Z0.\n")) << t;
+}
+TEST(Milling, HolesAroundThePart) {
+    Job j = job();
+    Operation o = holes({{20, 0}, {40, 5}}, 12);
+    o.mill.plane = MillPlane::Around;
+    o.mill.top = 40;
+    o.mill.angle = 90;
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_FALSE(r[0].solidAfter->contains({0, 32, -20}));
+    EXPECT_FALSE(r[0].solidAfter->contains({-5, 32, -40}));
+    EXPECT_TRUE(r[0].solidAfter->contains({5, 32, -40}));
+    std::string t = post(j);
+    EXPECT_TRUE(has(t, "G0B90.\n")) << t;
+    EXPECT_TRUE(has(t, "R90.\nG17\nG0G94X20.Y0.C90.")) << t;
+    EXPECT_TRUE(has(t, "Z45.\nM210\nG99G81X20.Y0.Z26.5441R45.F200.\nX40.Y5.\nG80G0Z45.\n")) << t;
+    // The second spindle has the part the other way round, and its axis is called U and turns the other way.
+    j.operations[0].side = Side::Sub;
+    t = post(j);
+    EXPECT_TRUE(has(t, "M902\nG55\nM300\nM312\n")) << t;
+    EXPECT_TRUE(has(t, "R90.\nG17\nG0G94X-20.Y0.U270.")) << t;
+    EXPECT_TRUE(has(t, "X-40.Y-5.\n")) << t;
+}
+TEST(Milling, TheFrontOfTheSecondSpindle) {
+    Job j = job();
+    j.operations = {holes({{20, 10}}, 10)};
+    j.operations[0].side = Side::Sub;
+    j.operations[0].mill.angle = 30;
+    const std::string t = post(j);
+    EXPECT_TRUE(has(t, "G0B180.\n")) << t;
+    EXPECT_TRUE(has(t, "G68X0.Y0.Z0.I0J1K0R180.\nG68X0.Y0.Z0.I0J0K1R180.\nG17\nG0G94Y10.Z35.U330.")) << t;
+}
+TEST(Milling, TheSameLinesAreWrittenOnce) {
+    Job j = job();
+    Operation o = holes({{20, 0}}, 6);
+    o.toolId = 1;
+    o.mill.work = HoleWork::Spiral;
+    o.mill.holeDiameter = 16;
+    o.depthOfCut = 2;
+    o.mill.count = 3;
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_TRUE(r[0].problems.empty()) << r[0].problems[0];
+    EXPECT_NEAR(r[0].solidBefore->volume() - r[0].solidAfter->volume(), 3 * kPi * 64 * 6, 100);
+    const std::string t = post(j);
+    const auto first = t.find("M98H1001");
+    ASSERT_NE(first, std::string::npos) << t;
+    EXPECT_TRUE(has(t, "C120.\nM210\nM98H1001\nM212\nG0X20.Y0.C240.")) << t;
+    EXPECT_TRUE(t.find("N1001\n") > t.find("M30\n")) << t;
+    EXPECT_TRUE(has(t, "G3X18.5Y2.5981Z4.3889R3.")) << t;
+    EXPECT_EQ(t.substr(t.size() - 4), "M99\n");
+}
+TEST(Milling, TheMachineWithThreeAxes) {
+    Job j = job(fanucMill());
+    j.work.stock = cylinderStock(20, 100, 0, 0, 0);
+    j.blocks[0] = Box3{-50, 50, -30, 30, -20, 0};
+    Operation o = holes({{20, 0}}, 15);
+    o.mill.count = 4;
+    o.mill.work = HoleWork::Peck;
+    o.peck = 4;
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    ASSERT_EQ(r[0].path.stations.size(), 1u);
+    EXPECT_NEAR(r[0].solidBefore->volume(), 100 * 60 * 20, 1500);
+    EXPECT_FALSE(r[0].solidAfter->contains({0, 20, -5}));
+    const std::string t = post(j, "fanuc-3-axis.lua");
+    EXPECT_TRUE(has(t, "N1T7M6\nG90G54G0X20.Y0.S2000M3\nG43Z5.H7")) << t;
+    EXPECT_TRUE(has(t, "G99G83X20.Y0.Z-16.456R5.Q4.F200.\nX0.Y20.\nX-20.Y0.\nX0.Y-20.\nG80G0Z5.\n")) << t;
+    j.operations[0].mill.plane = MillPlane::Around;
+    EXPECT_EQ(calculate(j)[0].error, "This machine has no C axis, so it cannot mill around the part.");
+}
+TEST(Milling, Tapping) {
+    Job j = job();
+    Tool tap = endMill(8);
+    tap.setMillForm(MillForm::Tap);
+    tap.pitchMax = tap.pitchMin = 1.25;
+    j.tools.push_back(tap);
+    Operation o = holes({{20, 0}}, 12);
+    o.toolId = 2;
+    o.rpm = 500;
+    o.mill.work = HoleWork::Tap;
+    j.operations = {o};
+    EXPECT_TRUE(has(post(j), "G99G84.2X20.Y0.")) << post(j);
+    EXPECT_TRUE(has(post(j), "F1.25\n"));
+    j.machine = fanucMill();
+    EXPECT_TRUE(has(post(j, "fanuc-3-axis.lua"), "M29S500\nG99G84X20.Y0.")) << post(j, "fanuc-3-axis.lua");
+    EXPECT_TRUE(has(post(j, "fanuc-3-axis.lua"), "F625.\n"));
+    j.operations[0].toolId = 0;
+    EXPECT_EQ(calculate(j)[0].error, "Choose a tap for tapping.");
+}
+TEST(Milling, WarnsAboutWhatGoesWrong) {
+    Job j = job();
+    // Straight down with a tool that does not cut over its centre.
+    j.tools[1].mill.centre = false;
+    Operation o = holes({{20, 0}}, 5);
+    o.toolId = 1;
+    j.operations = {o};
+    auto r = calculate(j);
+    ASSERT_EQ(r[0].problems.size(), 1u);
+    EXPECT_TRUE(has(r[0].problems[0], "straight down"));
+    // Deeper than the tool is long: the holder comes along.
+    j.tools[1].mill.centre = true;
+    j.operations[0].depth = j.tools[1].edgeLength + 3;
+    r = calculate(j);
+    ASSERT_FALSE(r[0].problems.empty());
+    EXPECT_EQ(r[0].problems[0], "The shank or the holder hits the workpiece.");
+    // From the side, right beside the jaws.
+    j.chucking[0].on = true;
+    j.chucking[0].chuck = j.machine.standardChuck(0)->id;
+    Operation side = holes({{88, 0}}, 5);
+    side.mill.plane = MillPlane::Around;
+    side.mill.top = 40;
+    j.operations = {side};
+    r = calculate(j);
+    EXPECT_TRUE(std::ranges::find(r[0].problems, "The tool hits the chuck or the jaws.") != r[0].problems.end());
+}
+TEST(Milling, TurningGoesOnAfterwards) {
+    Job j = job();
+    j.tools.push_back(Tool{});
+    j.tools[2].bAxis = 90;
+    Operation o = holes({{20, 0}}, 12);
+    o.mill.plane = MillPlane::Around;
+    o.mill.top = 40;
+    Operation turn;
+    turn.process = Process::Rough;
+    turn.toolId = 2;
+    turn.shape = rectangle({-40, 0, 0, 35});
+    turn.limits.zEnd = -40;
+    j.operations = {o, turn, o};
+    j.operations[2].mill.angle = 180;
+    const auto r = calculate(j);
+    ASSERT_EQ(r[1].error, "");
+    ASSERT_TRUE(r[1].solidAfter);
+    EXPECT_FALSE(r[1].solidAfter->contains({37, 0, -30}));
+    EXPECT_TRUE(r[1].solidBefore->contains({37, 0, -30}));
+    EXPECT_FALSE(r[2].solidAfter->contains({30, 0, -20}));
+    EXPECT_FALSE(r[2].solidAfter->contains({-30, 0, -20}));
+    const std::string t = post(j);
+    EXPECT_TRUE(has(t, "M202\n")) << t;
+    // The tools are the same, but the machine is in turning mode in between.
+    EXPECT_NE(t.find("T007.01", t.find("M202")), std::string::npos) << t;
+}
+TEST(Milling, PlaybackStopsInsideAMove) {
+    Job j = job();
+    j.operations = {holes({{25, 0}, {-25, 0}}, 20)};
+    const auto r = calculate(j);
+    const Toolpath& p = r[0].path;
+    EXPECT_EQ(millMoves(p), 6);
+    EXPECT_NEAR(millPosition(p, 1.5).at.z, (5 + p.bottom) / 2, 1e-9);
+    const MillRun half = mill(j.operations[0], j.tools[0], p, r[0].solidBefore, 0, 1.5, 20, false);
+    const MillRun rest = mill(j.operations[0], j.tools[0], p, half.stock, 1.5, 1e12, 20, false);
+    EXPECT_GT(half.stock->volume(), rest.stock->volume());
+    EXPECT_NEAR(rest.stock->volume(), r[0].solidAfter->volume(), 1);
+}

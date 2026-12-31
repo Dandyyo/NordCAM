@@ -140,6 +140,7 @@ private:
     struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
     [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
     void showPlayback();
+    void playMilling(std::size_t i, double n, std::array<nc::Region, 2>& stocks, std::array<nc::Threads, 2>& threads, std::array<std::shared_ptr<const nc::Solid>, 2>& solids, const std::function<void(double, int)>& show);
     void showRange();                     // the operations that can be chosen, and how far the slider goes
     void fillStops();
     [[nodiscard]] int startOf(std::size_t operation) const; // moves
@@ -258,7 +259,7 @@ private:
     QFutureWatcher<std::vector<nc::OperationResult>> watcher_;
     std::vector<nc::OperationResult> results_;
     nc::Job job_;                       // the job the results belong to
-    struct SimAt { int operation{-1}; double moves{0}; nc::Region stock; nc::Threads threads; } simAt_;
+    struct SimAt { int operation{-1}; double moves{0}; nc::Region stock; nc::Threads threads; std::shared_ptr<const nc::Solid> solid{}; } simAt_;
     nc::Threads shownThreads_;
     nc::Region shownStock_;             // from the simulation, in the frame it was made
     bool waiting_{false};               // for the paths of job_: the results are still those of the one before

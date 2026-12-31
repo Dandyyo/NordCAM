@@ -168,6 +168,14 @@ QIcon processIcon(Process process) {
             p.drawLine(66, 72, 30, 72); p.drawLine(30, 72, 39, 64); p.drawLine(30, 72, 39, 80);
             return;
         }
+        if (process == Process::Holes) { // seen from the front, with one hole being made
+            p.drawEllipse(QPointF(46, 50), 40, 40);
+            p.setBrush(kDark);
+            for (const double a : {90.0, 162.0, 234.0, 306.0}) p.drawEllipse(QPointF(46 + 25 * std::cos(radians(a)), 50 - 25 * std::sin(radians(a))), 6, 6);
+            p.setBrush(kInsert);
+            p.drawPolygon(QPolygonF({{70, 42}, {62, 34}, {62, 2}, {78, 2}, {78, 34}}));
+            return;
+        }
         if (process == Process::Drill) { p.drawRect(4, 20, 80, 56); p.setBrush(kInsert); p.drawPolygon(QPolygonF({{26, 48}, {40, 36}, {94, 36}, {94, 60}, {40, 60}})); return; }
         p.drawPath(part);
         p.setBrush(Qt::NoBrush); p.setPen(QPen(cutColour(), 5, Qt::SolidLine, Qt::RoundCap));

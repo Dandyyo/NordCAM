@@ -19,6 +19,7 @@ public:
     enum class What { Length, Feed, Speed }; // Feed also has a length in it: mm/rev or mm/min; Speed is m/min or ft/min
     explicit LengthBox(What what = What::Length, const QString& per = {}, int decimals = 3);
     void setInch(bool on);
+    void setPer(const QString& per) { per_ = per; look(); } // what a feed is for, such as "/tooth"
     [[nodiscard]] bool inch() const { return inch_; }
     [[nodiscard]] QLineEdit* lineEditForTests() const { return lineEdit(); }
     [[nodiscard]] QString textFromValue(double v) const override;

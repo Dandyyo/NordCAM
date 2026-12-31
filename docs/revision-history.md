@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [24](#rev-24) | 2026-12-31 | Holes with the milling spindle, simulation of milling | Yes | PR 21 |
 | [23](#rev-23) | 2026-12-31 | Milling tools | No | PR 20 |
 | [22](#rev-22) | 2026-12-31 | More machines, a Fanuc milling machine, rectangular stock | No | PR 19 |
 | [21](#rev-21) | 2026-12-31 | Drawn jaws, dynamic grooving, centre drills, side of the shape, simulating one operation | Yes | PR 18 |
@@ -29,6 +30,18 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 24
+2026-12-31 · [PR 21](https://github.com/Dandyyo/NordCam/pull/21)
+
+The first milling operation. **Nothing of it has been tried on the machine. Check above all which way the C axis turns.**
+
+- **Added:** **Holes (mill)** drills, centres, breaks chips, pecks, taps, reams, bores and mills holes in a spiral with the milling spindle, in the front or from the side, on both spindles and on milling machines.
+- **Added:** The places come from points and circles, or from holes, edges, faces and whole models. They can also be typed.
+- **Added:** **Rotation** makes the same holes at several angles of the C axis, evenly over a full turn or with your own angle between them.
+- **Added:** The simulation shows milled workpieces as they are, with the tool in three dimensions. Turning goes on from there, and rectangular stock is shown as rectangular.
+- **Added:** Warnings for a shank or holder that hits the workpiece, a tool that hits the chuck, holes beside the workpiece, cores left by tools that do not cut over the centre, and Y outside the travel.
+- **Added:** The posts for the Integrex and for 3-axis Fanuc write drilling cycles, milling mode, the C axis with its clamp, tilted coordinates (G68) for work from the side, and subprograms for holes that are repeated.
 
 ## Rev. 23
 2026-12-31 · [PR 20](https://github.com/Dandyyo/NordCam/pull/20)

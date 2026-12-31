@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <TopExp_Explorer.hxx>
@@ -726,7 +727,7 @@ private slots:
         v->select(doc.state().sketch.connected(1).features);
         QVERIFY(w->markers());
         // The start marker is dragged off the part, along the chamfer; the end point gets a number.
-        const Point u = (Point{0, 18} - Point{-2, 20}) * (1 / distance({0, 18}, {-2, 20})), to = Point{0, 18} + u * 6;
+        const Point u = (Point{0, 18} - Point{-2, 20}) * (1 / distance(Point{0, 18}, Point{-2, 20})), to = Point{0, 18} + u * 6;
         const auto at = [&](Point p) { return v->onScreen(gp_Pnt(p.x, 0, p.z)); };
         QTest::mousePress(v, Qt::LeftButton, {}, at({0, 18}));
         QTest::mouseMove(v, at(to + Point{0, 0.3}));
@@ -1697,6 +1698,102 @@ private slots:
         qInfo("%lld ms per picture", each);
         QVERIFY2(each < limit, qPrintable(QString("%1 ms per picture, and the limit is %2").arg(each).arg(limit)));
     }
+    void holesWithTheMillingSpindle() {
+        // A shaft with four holes in the front and three from the side.
+        const auto bore = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -60}, gp_Dir(0, 0, 1)), 40, 60).Shape();
+        for (int i = 0; i < 4; ++i) { const double a = i * std::numbers::pi / 2; part = BRepAlgoAPI_Cut(part, bore({28 * std::cos(a), 28 * std::sin(a), 1}, {0, 0, -1}, 8, 21)).Shape(); }
+        for (int i = 0; i < 3; ++i) { const double a = i * 2 * std::numbers::pi / 3; part = BRepAlgoAPI_Cut(part, bore({41 * std::cos(a), 41 * std::sin(a), -30}, {-std::cos(a), -std::sin(a), 0}, 12, 13)).Shape(); }
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            s.addBody("Shaft", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool drill; drill.number = 40; drill.tile = 40; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 45; drill.fitHolder();
+            Tool end; end.number = 41; end.tile = 41; end.kind = ToolKind::Mill; end.diameter = 8; end.setMillForm(MillForm::End); end.diameter = 8; end.name = "D8 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(drill); s.tools.push_back(end);
+        });
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        w->placeProcess(Process::Holes, 1, 40);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        QVERIFY(form->findChild<QTableWidget*>("holes"));
+        form->findChild<QPushButton*>("pickHoles")->click();
+        QCOMPARE(list("foundHoles")->count(), 2);
+        QCOMPARE(form->findChild<QTableWidget*>("holes")->rowCount(), 5); // the four that the drill fits, and an empty row
+        QCOMPARE(box("holeDepth")->value(), 20.0);
+        QTest::qWait(100);
+        shot("hull_prosess");
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(2);
+        shot("hull_fart");
+        w->commitForms();
+        QCOMPARE(doc.state().processes[0].op.mill.holes.size(), 4u);
+        form = w->processPalette();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 1u);
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        QVERIFY2(w->results()[0].problems.empty(), w->results()[0].problems.empty() ? "" : w->results()[0].problems[0].c_str());
+
+        // One hole from the side, made at three places, with an end mill in a spiral.
+        doc.edit("next", [](State& s) { s.processes.clear(); });
+        w->placeProcess(Process::Holes, 1, 41);
+        form = w->processPalette();
+        list("work")->setCurrentIndex(static_cast<int>(HoleWork::Spiral));
+        list("plane")->setCurrentIndex(1);
+        emit list("plane")->activated(1);
+        QCOMPARE(box("topDiameter")->value(), 80.0);
+        auto* holes = form->findChild<QTableWidget*>("holes");
+        holes->item(0, 0)->setText("30");
+        QCoreApplication::processEvents();
+        QCOMPARE(holes->rowCount(), 2);
+        box("holeDiameter")->setValue(12);
+        box("holeDepth")->setValue(12);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        form->findChild<QSpinBox*>("count")->setValue(3);
+        QCOMPARE(box("stepAngle")->value(), 120.0);
+        QVERIFY(!box("stepAngle")->isEnabled());
+        shot("hull_rotasjon");
+        w->commitForms();
+        const Milling& m = doc.state().processes[0].op.mill;
+        QCOMPARE(m.count, 3);
+        QCOMPARE(m.holes, std::vector<Hole>({{30, 0, 0}}));
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 2u);
+        for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str()); }
+        QCOMPARE(w->results()[1].path.stations.size(), 3u);
+        w->processPalette()->close();
+        const std::string file = dir.filePath("holes.ncam").toStdString();
+        const auto operations = doc.state().operations;
+        QCOMPARE(doc.save(QString::fromStdString(file)), QString());
+        QCOMPARE(doc.load(QString::fromStdString(file)), QString());
+        QCOMPARE(doc.state().operations, operations);
+        w->waitForPaths();
+        w->viewer()->setView(gp_Dir(1, -1.6, 0.9), gp_Dir(1, 0, 0));
+        w->viewer()->fitAll();
+        shot("hull_baner");
+        // Every step is drawn from the workpiece as it is then, forwards and backwards.
+        const int all = w->playbackLength(), first = static_cast<int>(millMoves(w->results()[0].path));
+        w->setPlayback(first * 2 / 5);
+        shot("hull_simulering_front");
+        QVERIFY(w->viewer()->solidSlices() > 0);
+        w->setPlayback((first + all) / 2);
+        shot("hull_simulering_side");
+        w->setPlayback(first * 2 / 5);
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 10; ++i) w->setPlayback((first + all) / 2 + i);
+        qInfo("%lld ms per picture of a milled workpiece", t.elapsed() / 10);
+        w->setPlayback(all);
+        shot("hull_ferdig");
+        const QString f = dir.filePath("hull.EIA");
+        QVERIFY(w->post(f));
+        QFile r(f);
+        QVERIFY(r.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(r.readAll());
+        QVERIFY2(text.contains("G81") && text.contains("M98H1") && text.contains("C120.") && text.contains("G68"), qPrintable(text));
+        w->simPalette()->close();
+    }
     void holderCollisionIsShown() {
         draw({line(0, 65, -50, 65)});
         doc.edit("ops", [](State& s) {
@@ -1816,6 +1913,22 @@ private slots:
         w->viewer()->fitAll();
         shot("fres_vindu");
 
+        // Four holes, and the plate stays a plate in the simulation.
+        const int drill = 25;
+        doc.edit("tool", [&](State& n) { Tool t; t.number = t.tile = drill; t.kind = ToolKind::Drill; t.name = "D10"; t.diameter = 10; t.pointAngle = 140; t.edgeLength = 50; t.fitHolder(); n.tools.push_back(t); });
+        w->placeProcess(Process::Holes, 1, drill);
+        QVERIFY(!w->processPalette()->findChild<QComboBox*>("plane")->isVisible());
+        doc.edit("holes", [](State& n) { Operation& o = n.processes[0].op; o.depth = 27; for (const double x : {12.0, 72.0}) for (const double y : {-10.0, -34.0}) o.mill.holes.push_back({x, y, 0}); o.mill.top = 26; });
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].error.empty() && w->results()[0].problems.empty(), (w->results()[0].error + (w->results()[0].problems.empty() ? "" : w->results()[0].problems[0])).c_str());
+        w->processPalette()->close();
+        w->setPlayback(w->playbackLength() * 7 / 8);
+        shot("fres_simulering");
+        QVERIFY(w->viewer()->solidSlices() > 0);
+        w->simPalette()->close();
+        doc.edit("again", [](State& n) { n.operations.clear(); n.processes.clear(); });
+
         // Turning is not offered, and an operation that is there says why it cannot be used.
         QVERIFY(!w->findChild<DragButton*>("function0")->isEnabled() && w->findChild<DragButton*>("function6")->isEnabled());
         w->placeProcess(Process::Rough, 1);
@@ -1833,6 +1946,21 @@ private slots:
         w->openSetup();
         shot("firkant_dreiing");
         w->setupPalette()->close();
+        doc.edit("turn", [](State& n) {
+            n.activePlane = 0;
+            n.pen().shape({line(0, 0, 0, 50), line(0, 50, -20, 50), line(-20, 50, -20, 110)});
+        });
+        w->placeTool(1, 1);
+        w->placeProcess(Process::Rough, 1);
+        w->viewer()->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->processPalette()->close();
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        w->setPlayback(w->playbackLength() * 2 / 3);
+        w->viewer()->setView(gp_Dir(1, -1.6, 0.9), gp_Dir(1, 0, 0));
+        shot("firkant_simulering");
+        w->simPalette()->close();
         QVERIFY(QFile::remove(machineFile(*file)));
     }
     // An MDD is a file that can be carried to another computer, and each part says which one it uses.

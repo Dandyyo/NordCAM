@@ -235,7 +235,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
             if (k >= steps(i)) { played_ = std::floor(played_) + 1; continue; }
             const double done = n - static_cast<double>(k);
             // The rapid speed of W is a guess.
-            const double time = transfer ? std::abs(op.transferW.value_or(0)) / 30000 : k == 0 ? 0.0 : moveMinutes(job_.operations[i], path.moves[k - 1].to, path.moves[k], machine_.rapid);
+            const double time = transfer ? std::abs(op.transferW.value_or(0)) / 30000 : k == 0 ? 0.0 : mills(op.process) ? millMinutes(path, k, machine_.rapid) : moveMinutes(job_.operations[i], path.moves[k - 1].to, path.moves[k], machine_.rapid);
             const double rest = time * (1.0 - done);
             if (rest <= left) { left -= rest; played_ = std::floor(played_ + 1e-9) + 1; } else { played_ += left / time; left = 0; }
         }
@@ -408,7 +408,7 @@ void MainWindow::buildCam() {
     std::vector<QWidget*> all;
     const std::array text{tr("Removes the stock outside the shape in many cuts."), tr("Follows the shape in one cut."), tr("Plunges the shape with a grooving tool."), tr("Cuts a thread along a cylinder."),
                           tr("Drills along the centre line."), tr("Parts the workpiece off."), tr("Your own lines of code between the operations."),
-                          tr("Moves the part from one spindle to the other.")};
+                          tr("Moves the part from one spindle to the other."), tr("Drills, taps and mills holes with the milling spindle, in the front or from the side, and at several angles of the C axis.")};
     for (int i = 0; i < static_cast<int>(text.size()); ++i) {
         const auto p = static_cast<Process>(i);
         auto* b = new DragButton("function", i);
@@ -433,7 +433,7 @@ void MainWindow::buildCam() {
         b->setToolTip("<b>" + processName(p) + "</b><br>" + text[static_cast<std::size_t>(i)]);
         all.push_back(b);
     }
-    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
+    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4], all[8]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
     connect(cam_, &Palette::visibilityChanged, this, [this] { updateButtons(); });
 }
 
@@ -1266,7 +1266,9 @@ void MainWindow::openProcess(int tile) {
     if (!p.hasProcess) return;
     if (doc_.state().tools.empty() && usesTool(p.op.process)) return error(tr("Make a tool first."));
     fill(process_, operationEditor(p.op, doc_.state().tools, machine_, doc_.state().setup.material, [this](Side side) { return limitsFromSelection(side); },
-                                   [this](Side giver) { return transferAt(giver); }), p.op, tile);
+                                   [this](Side giver) { return transferAt(giver); },
+                                   {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
+                                    [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; }}), p.op, tile);
     process_.palette->setTitle(tr("Process %1: %2").arg(tile).arg(processName(p.op.process)));
     processes_->select({tile});
     process_.palette->open();
@@ -1461,7 +1463,7 @@ void MainWindow::processMenu(int tile, QPoint at) {
     const int i = processAt(tile);
     const std::set<int> sel = processes_->selection();
     auto* change = m.addMenu(i >= 0 ? tr("Change the process") : tr("New process"));
-    for (int k = 0; k < 8; ++k) { const auto p = static_cast<Process>(k); change->addAction(processIcon(p), processName(p), this, [=, this] { placeProcess(p, tile); }); }
+    for (int k = 0; k < 9; ++k) { const auto p = static_cast<Process>(k); change->addAction(processIcon(p), processName(p), this, [=, this] { placeProcess(p, tile); }); }
     auto* tool = m.addMenu(tr("Change the tool"));
     std::vector<const Tool*> tools;
     for (const Tool& t : doc_.state().tools) tools.push_back(&t);
@@ -1595,12 +1597,14 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         suggest(o, s.setup.material);
         for (const CoolantType& c : machine_.coolants) if (c.standard) o.coolants.push_back({c.id, c.standardLevel});
         if (kind == Process::Rough) o.finishStock = 0.2;
-        if (kind == Process::Thread || kind == Process::Drill) o.css = false;
+        if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
+        if (mills(kind)) { o.depth = 10; o.clearance = std::max(o.clearance, 2.0); o.peck = 3; o.depthOfCut = 1; }
         if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
         // A tool that cannot do this is replaced by one that can.
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
         if ((!p.hasTool || chosen >= 0) && found >= 0) { o.toolId = found; p.hasTool = true; }
         if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
+        if (p.hasTool && mills(kind)) fitMillTool(o, s.tools[static_cast<std::size_t>(o.toolId)], machine_, s.setup.material);
         if (kind == Process::Groove) {
             o.grooveStock = 0.1;
             if (p.hasTool) o.depthOfCut = std::round(s.tools[static_cast<std::size_t>(o.toolId)].width * 5) / 10; // half the insert
@@ -1643,7 +1647,7 @@ void MainWindow::newProcess(int tile) {
         l->addWidget(b, 1 + k / 4, k % 4);
     }
     // Own groups: several processes with their tools and settings at once.
-    int row = 3;
+    int row = 4;
     const QStringList groups = processGroups();
     l->addWidget(new QLabel("<b>" + tr("Process groups") + "</b>"), row++, 0, 1, 4);
     if (groups.isEmpty()) l->addWidget(new QLabel(tr("Fill the process list, and save it here as a group to use again.")), row++, 0, 1, 4);
@@ -1742,7 +1746,7 @@ void MainWindow::chooseTool(Process kind, int tile) {
 // A tool of the kind the process needs. Its dialog opens first, and the process follows when it is closed.
 void MainWindow::makeToolFor(Process kind, int tile) {
     commitForms();
-    Tool t = newTool(kind == Process::Thread ? ToolKind::Thread : kind == Process::Drill ? ToolKind::Drill : kind == Process::Groove || kind == Process::CutOff ? ToolKind::Groove : ToolKind::Outside, inches());
+    Tool t = newTool(kind == Process::Thread ? ToolKind::Thread : kind == Process::Drill || kind == Process::Holes ? ToolKind::Drill : kind == Process::Groove || kind == Process::CutOff ? ToolKind::Groove : ToolKind::Outside, inches());
     std::vector<int> used;
     t.number = 1;
     for (const Tool& o : doc_.state().tools) { used.push_back(o.tile); t.number = std::max(t.number, std::min(998, o.number) + 1); }
@@ -2073,6 +2077,17 @@ bool MainWindow::doIt(bool redo) {
                     if (o.threadFromShape) o.threadDiameter = 2 * (o.approach == Approach::Inside ? b->xMin : b->xMax);
                 }
             }
+            // Without places in the process, they are what is selected in the workspace.
+            if (o.process == Process::Holes && o.mill.holes.empty()) {
+                const auto groups = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
+                if (!groups) { error(groups.error()); return false; }
+                const double d = n.tools[static_cast<std::size_t>(o.toolId)].largest();
+                const auto best = std::ranges::find_if(*groups, [&](const HoleGroup& g) { return std::abs(g.diameter - d) < 0.01; });
+                const HoleGroup& g = best == groups->end() ? groups->front() : *best;
+                const auto radius = bounds(n.stockSeen(o.side));
+                o.mill.plane = g.plane; o.mill.holes = g.holes;
+                o.mill.top = g.plane == MillPlane::Around && g.top <= 0 && radius ? radius->xMax : g.top;
+            }
             made.push_back(std::move(o));
         }
     }
@@ -2094,7 +2109,7 @@ bool MainWindow::doIt(bool redo) {
             if (was) {
                 o.simulationStop = was->simulationStop;
                 o.stop = was->stop; o.textBefore = was->textBefore; o.textAfter = was->textAfter;
-                if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.coolants = was->coolants; o.comment = was->comment; }
+                if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.mill.feed = was->mill.feed; o.coolants = was->coolants; o.comment = was->comment; }
             } else { // more processes than before: make room
                 std::vector<int> all;
                 for (const Operation& p : n.operations) all.push_back(p.tile);
@@ -2185,6 +2200,7 @@ void MainWindow::operationToGeometry(int tile) {
     const int i = operationAt(tile);
     if (i < 0 || i >= static_cast<int>(results_.size())) return;
     const Operation& o = doc_.state().operations[static_cast<std::size_t>(i)];
+    if (mills(o.process)) return error(tr("Only the toolpaths of turning can be made into geometry."));
     std::vector<Profile> cuts(1);
     Point at;
     bool first = true;
@@ -2463,7 +2479,7 @@ int MainWindow::playbackLength() const {
 // A transfer is shown in two steps: the second spindle goes in, and home again.
 std::size_t MainWindow::steps(std::size_t i) const {
     if (i < job_.operations.size() && job_.operations[i].process == Process::Transfer) return results_[i].error.empty() ? 2 : 0;
-    return results_[i].path.moves.size();
+    return results_[i].path.stations.empty() ? results_[i].path.moves.size() : static_cast<std::size_t>(millMoves(results_[i].path));
 }
 double MainWindow::playSpeed() const { return 0.2 * std::pow(2500.0, speed_->value() / 100.0); } // 0.2 to 500 times
 std::pair<std::size_t, double> MainWindow::locate(double position) const {
@@ -2570,6 +2586,7 @@ void MainWindow::showPlayback() {
     const double home = s.turnLength(true); // where the second spindle is
     std::array<Region, 2> stocks{job_.work.stock, job_.second.stock};
     std::array<Threads, 2> threads;
+    std::array<std::shared_ptr<const Solid>, 2> solids;
     std::array<Held, 2> held;
     const auto show = [&](double length, int hit) {
         if (!job_.chucking[0].on) held[0] = {};
@@ -2581,7 +2598,7 @@ void MainWindow::showPlayback() {
             for (std::size_t k = 0; k < 2; ++k) if (parts[k].empty()) parts[k] = seenFromOther(k ? job_.work.part : job_.second.part, k ? job_.partLength : job_.secondLength);
         }
         viewer_->setFinished(parts);
-        viewer_->showStock(stocks, {threads[0].cuts, threads[1].cuts}, length, cut_->isChecked(), glass_->isChecked());
+        viewer_->showStock(stocks, {threads[0].cuts, threads[1].cuts}, length, cut_->isChecked(), glass_->isChecked(), solids);
         viewer_->showChucks(held, length, cut_->isChecked(), hit);
         difference_->setVisible(compare_->isChecked());
         if (!compare_->isChecked()) return;
@@ -2598,6 +2615,7 @@ void MainWindow::showPlayback() {
         shownStock_ = job_.work.stock;
         shownThreads_ = {};
         shownSub_ = false;
+        for (const std::size_t k : {0u, 1u}) if (job_.blocks[k]) solids[k] = std::make_shared<const Solid>(Solid::block(*job_.blocks[k]));
         simText_->setText(tr("There are no toolpaths yet; this is the stock."));
         show(home, -1);
         viewer_->showTool(nullptr, {}, false, 0);
@@ -2616,7 +2634,8 @@ void MainWindow::showPlayback() {
         held[other] = chuckOn(job_, static_cast<int>(other), seenFromOther(r.before.stock, length));
         stocks = r.stocks;
         threads = r.threads;
-        if (!over) { stocks[side] = r.before.stock; threads[side] = r.threadsBefore; stocks[other].clear(); threads[other] = {}; }
+        solids = r.solids;
+        if (!over) { solids[side] = r.solidBefore; solids[other].reset(); stocks[side] = r.before.stock; threads[side] = r.threadsBefore; stocks[other].clear(); threads[other] = {}; }
         shownSub_ = (over ? other : side) == 1;
         shownStock_ = over ? r.stocks[other] : r.before.stock;
         shownThreads_ = over ? r.threads[other] : r.threadsBefore;
@@ -2630,16 +2649,23 @@ void MainWindow::showPlayback() {
     }
     const Tool* tool = findTool(job_, op);
     if (!tool) return;
+    solids = r.solids;
+    if (mills(op.process)) { playMilling(i, n, stocks, threads, solids, show); return; }
     // Whole moves are kept, so that playing on does not cut everything again.
     const double whole = std::floor(n);
-    if (simAt_.operation != static_cast<int>(i) || simAt_.moves > whole) simAt_ = {static_cast<int>(i), 0, r.before.stock, r.threadsBefore};
+    if (simAt_.operation != static_cast<int>(i) || simAt_.moves > whole) simAt_ = {static_cast<int>(i), 0, r.before.stock, r.threadsBefore, r.solidBefore};
     if (whole > simAt_.moves) {
         Simulation done = simulate(op, *tool, r.path, {}, simAt_.stock, simAt_.threads, simAt_.moves, whole);
-        simAt_ = {static_cast<int>(i), whole, std::move(done.stock), std::move(done.threads)};
+        if (simAt_.solid) { Solid turned = *simAt_.solid; turned.removeRevolved(subtract(simAt_.stock, done.stock), 2); simAt_.solid = std::make_shared<const Solid>(std::move(turned)); }
+        simAt_ = {static_cast<int>(i), whole, std::move(done.stock), std::move(done.threads), simAt_.solid};
     }
     shownStock_ = simAt_.stock;
     shownThreads_ = simAt_.threads;
     if (n > whole) { Simulation now = simulate(op, *tool, r.path, {}, simAt_.stock, simAt_.threads, whole, n); shownStock_ = std::move(now.stock); shownThreads_ = std::move(now.threads); }
+    if (solids[side] && simAt_.solid) {
+        solids[side] = simAt_.solid;
+        if (n > whole) { Solid turned = *simAt_.solid; turned.removeRevolved(subtract(simAt_.stock, shownStock_), 2); solids[side] = std::make_shared<const Solid>(std::move(turned)); }
+    }
     shownSub_ = side == 1;
     stocks[side] = shownStock_;
     threads[side] = shownThreads_;
@@ -2657,10 +2683,45 @@ void MainWindow::showPlayback() {
     if (tool->holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";
     simText_->setText(t);
 }
+// Milling moves in three dimensions, and the workpiece is a solid. The turned outline waits.
+void MainWindow::playMilling(std::size_t i, double n, std::array<Region, 2>& stocks, std::array<Threads, 2>& threads, std::array<std::shared_ptr<const Solid>, 2>& solids, const std::function<void(double, int)>& show) {
+    const Operation& op = job_.operations[i];
+    const OperationResult& r = results_[i];
+    const std::size_t side = op.side == Side::Sub ? 1 : 0, other = 1 - side;
+    const Tool& tool = *findTool(job_, op);
+    const double whole = std::floor(n), home = doc_.state().turnLength(true);
+    if (simAt_.operation != static_cast<int>(i) || simAt_.moves > whole || !simAt_.solid) simAt_ = {static_cast<int>(i), 0, r.before.stock, r.threadsBefore, r.solidBefore};
+    if (whole >= static_cast<double>(steps(i))) simAt_ = {static_cast<int>(i), whole, r.before.stock, r.threadsBefore, r.solidAfter};
+    if (whole > simAt_.moves) simAt_.solid = mill(op, tool, r.path, simAt_.solid, simAt_.moves, whole, machine_.rapid, false).stock;
+    simAt_.moves = whole;
+    solids[side] = n > whole ? mill(op, tool, r.path, simAt_.solid, whole, n, machine_.rapid, false).stock : simAt_.solid;
+    shownStock_ = stocks[side] = r.before.stock;
+    shownThreads_ = threads[side] = r.threadsBefore;
+    stocks[other] = r.stocks[other];
+    threads[other] = r.threads[other];
+    shownSub_ = side == 1;
+    const MillPlaceNow at = millPosition(r.path, n);
+    const Frame frame = millFrame(op.mill.plane, at.angle);
+    Toolpath here;
+    here.stations = {{at.angle, {{MoveKind::Rapid, at.at, {}, false, 0}}, {}}};
+    const ChuckHit hit = r.held[side].on ? millChuckHit(op, tool, here, r.held[side].swept()) : ChuckHit{};
+    show(home, hit.insert || hit.holder ? static_cast<int>(side) : -1);
+    bool touches = false;
+    if (solids[side]) for (const Polyline& p : holderProfiles(tool)) touches = touches || solids[side]->touched(p, frame, {at.at}) > 0.05;
+    viewer_->showMillingTool(tool, frame, at.at, shownSub_, home, touches);
+    viewer_->lookAtSpindle(shownSub_);
+    QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool.number);
+    if (machine_.turns()) t += "   C" + num(at.angle, 3) + "°";
+    for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
+    if (tool.holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";
+    if (compare_->isChecked()) t += "   <span style='color:#d9a441'>" + tr("The comparison is only for what is turned.") + "</span>";
+    simText_->setText(t);
+}
 bool MainWindow::stockToModel() {
     waitForPaths();
     if (shownStock_.empty()) setPlayback(playbackLength());
     if (shownStock_.empty()) { error(tr("Simulate the part first.")); return false; }
+    if (simAt_.solid) { error(tr("Only a turned workpiece can be made into a model. Stop the simulation before the milling.")); return false; }
     const Wait wait;
     Workpiece w;
     w.stock = shownThreads_.cuts.empty() ? shownStock_ : shownThreads_.solid; // a model gets the plain cylinder, not rings

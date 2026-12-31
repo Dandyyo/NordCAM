@@ -1,4 +1,5 @@
 #include "core/simulate.hpp"
+#include "core/milling.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
 #include <tuple>
@@ -399,6 +400,8 @@ std::vector<OperationResult> calculate(const Job& job) {
     // What is on each spindle, seen from there.
     struct Place { Workpiece base; Region stock; Threads threads; double length; };
     std::array<Place, 2> at{Place{job.work, job.work.stock, {}, job.partLength}, Place{job.second, job.second.stock, {}, job.secondLength}};
+    std::array<std::shared_ptr<const Solid>, 2> solid;
+    for (const std::size_t s : {0u, 1u}) if (job.blocks[s] && !at[s].stock.empty()) solid[s] = std::make_shared<const Solid>(Solid::block(*job.blocks[s]));
     std::array<std::optional<Held>, 2> held;
     std::array<Region, 2> chuck;
     const std::array<Region, 2> expected{job.work.stock, secondStock(job)};
@@ -415,6 +418,8 @@ std::vector<OperationResult> calculate(const Job& job) {
         b.threads = a.threads.flipped(a.length);
         if (b.base.part.empty()) { const Workpiece w = a.base.flipped(a.length); b.base.part = w.part; b.base.arcs = w.arcs; }
         b.length = a.length;
+        solid[1 - from] = solid[from] ? std::make_shared<const Solid>(solid[from]->flipped(a.length)) : nullptr;
+        solid[from].reset();
         a.stock.clear();
         a.threads = {};
         held = {};
@@ -444,6 +449,7 @@ std::vector<OperationResult> calculate(const Job& job) {
         }
         r.stockAfter = w.stock;
         r.threadsBefore = r.threadsAfter = here.threads;
+        r.solidBefore = r.solidAfter = solid[side];
         for (const std::size_t s : {side, other}) if (!held[s]) grab(s);
         r.held = {*held[0], *held[1]};
         if (out.empty() && !single) { // the ends that point at each other
@@ -451,8 +457,8 @@ std::vector<OperationResult> calculate(const Job& job) {
             if (reach(0) + reach(1) > secondOrigin(job)) r.problems.emplace_back("The workpiece does not fit between the spindles.");
         }
         if (!canRun(job.machine, op.process)) {
-            r.error = "This machine cannot turn.";
-        } else if (op.process != Process::Code && op.process != Process::Transfer && op.toolId >= 0 && op.toolId < static_cast<int>(job.tools.size()) && job.tools[static_cast<std::size_t>(op.toolId)].milling()) {
+            r.error = mills(op.process) ? "This machine cannot mill." : "This machine cannot turn.";
+        } else if (usesTool(op.process) && !mills(op.process) && op.toolId >= 0 && op.toolId < static_cast<int>(job.tools.size()) && job.tools[static_cast<std::size_t>(op.toolId)].milling()) {
             r.error = "A milling tool cannot be used for turning.";
         } else if (single && (op.side == Side::Sub || op.process == Process::Transfer)) {
             r.error = "The machine has only one spindle (MDD).";
@@ -476,6 +482,25 @@ std::vector<OperationResult> calculate(const Job& job) {
             } else move(side);
         } else if (!tool) {
             r.error = "Choose a tool.";
+        } else if (mills(op.process)) {
+            // The outline in the lathe plane does not change, so it stays outside what is left.
+            const auto box = bounds(here.stock);
+            const auto& block = job.blocks[side];
+            Reach reach{box ? box->zMax : 0, box ? box->xMax : 0};
+            if (block && !job.machine.turns()) reach = {block->z1, std::max({std::hypot(block->x0, block->y0), std::hypot(block->x1, block->y0), std::hypot(block->x0, block->y1), std::hypot(block->x1, block->y1)})};
+            if (auto path = makeMillPath(op, *tool, reach, job.machine)) {
+                r.path = std::move(*path);
+                r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
+                if (!r.solidBefore) r.solidBefore = std::make_shared<const Solid>(Solid::revolved(here.stock));
+                MillRun run = mill(op, *tool, r.path, r.solidBefore, 0, 1e12, job.machine.rapid);
+                r.solidAfter = solid[side] = run.stock;
+                r.problems.insert(r.problems.end(), run.problems.begin(), run.problems.end());
+                r.cuttingTime = run.cuttingTime;
+                r.rapidTime = run.rapidTime;
+                const ChuckHit hit = millChuckHit(op, *tool, r.path, chuck[side]);
+                if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");
+                if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.");
+            } else r.error = path.error();
         } else if (auto path = makeToolpath(op, *tool, w)) {
             r.path = std::move(*path);
             r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
@@ -517,12 +542,21 @@ std::vector<OperationResult> calculate(const Job& job) {
                     whole = whole || (low.z < cut && high.z > cut);
                     (high.z > cut ? theirs : mine).push_back(p);
                 }
+                if (!whole && !theirs.empty() && r.solidBefore) {
+                    Solid behind = *r.solidBefore;
+                    behind.removeRevolved(subtract(w.stock, r.stockAfter), 2);
+                    Solid front = behind;
+                    front.removeRevolved(rectangle({-1e5, cut, 0, 1e5}), 2);
+                    behind.removeRevolved(rectangle({cut, 1e5, 0, 1e5}), 2);
+                    solid[1 - side] = std::make_shared<const Solid>(front.flipped(here.length));
+                    r.solidAfter = solid[side] = std::make_shared<const Solid>(std::move(behind));
+                }
                 if (whole || theirs.empty()) r.error = "The cut-off does not go all the way through, and both chucks hold the part. Give a smaller end diameter.";
                 else {
                     Threads own, over;
                     for (const ThreadCut& c : r.threadsAfter.cuts) (c.high.z > cut ? over : own).cuts.push_back(c);
-                    const Region solid = std::move(r.threadsAfter.solid);
-                    for (Threads* t : {&own, &over}) if (!t->cuts.empty()) for (const Polyline& p : solid) if ((bounds({p})->zMax > cut) == (t == &over)) t->solid.push_back(p);
+                    const Region core = std::move(r.threadsAfter.solid);
+                    for (Threads* t : {&own, &over}) if (!t->cuts.empty()) for (const Polyline& p : core) if ((bounds({p})->zMax > cut) == (t == &over)) t->solid.push_back(p);
                     there.stock = seenFromOther(theirs, here.length);
                     there.threads = over.flipped(here.length);
                     there.length = here.length;
@@ -536,8 +570,14 @@ std::vector<OperationResult> calculate(const Job& job) {
         } else {
             r.error = path.error();
         }
+        // Turning takes the same rings off a workpiece that is not round any more.
+        if (solid[side] && r.solidAfter == r.solidBefore && usesTool(op.process) && !mills(op.process) && r.error.empty()) {
+            Solid s = *solid[side];
+            s.removeRevolved(subtract(w.stock, r.stockAfter), 2);
+            r.solidAfter = solid[side] = std::make_shared<const Solid>(std::move(s));
+        }
         if (op.process != Process::Transfer) { here.stock = r.stockAfter; here.threads = r.threadsAfter; }
-        for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; }
+        for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; r.solids[s] = solid[s]; }
         out.push_back(std::move(r));
     }
     if (together) out[*together].error = "Both chucks hold the part after this transfer, so a cut-off has to come next.";

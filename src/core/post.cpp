@@ -53,6 +53,18 @@ const char* name(Process p) {
     case Process::CutOff: return "cutoff";
     case Process::Code: return "code";
     case Process::Transfer: return "transfer";
+    case Process::Holes: return "holes";
+    }
+    return "";
+}
+const char* name(HoleWork w) {
+    switch (w) {
+    case HoleWork::Drill: return "drill";
+    case HoleWork::ChipBreak: return "chip";
+    case HoleWork::Peck: return "peck";
+    case HoleWork::Tap: return "tap";
+    case HoleWork::Ream: return "ream";
+    case HoleWork::Spiral: return "spiral";
     }
     return "";
 }
@@ -95,6 +107,63 @@ std::string missingCoolant(const Machine& m, const Operation& op) {
         if (!u.level.empty() && std::ranges::find(t->levels, u.level, &CoolantLevel::name) == t->levels.end()) return t->name + ", " + u.level;
     }
     return {};
+}
+
+// A milling operation: the heights, and for every angle of the C axis the moves and the holes.
+// The frame of the post is the one of the machine with G68, where Z points at the tool.
+void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Toolpath& path, double u) {
+    const Milling& m = op.mill;
+    const bool sub = op.side == Side::Sub, around = m.plane == MillPlane::Around;
+    const double side = sub && around ? -1.0 : 1.0; // the second spindle holds the part the other way round
+    lua_newtable(L);
+    set(L, "around", around);
+    set(L, "work", std::string(name(m.work)));
+    set(L, "safe", path.safe * u);
+    set(L, "retract", path.retract * u);
+    set(L, "bottom", path.bottom * u);
+    set(L, "over", path.retract < path.safe - 1e-6);
+    set(L, "feed", m.feed * u);
+    set(L, "dwell", m.dwell);
+    set(L, "pitch", (tool ? tool->pitchMax : 0) * u);
+    lua_newtable(L);
+    int n = 0;
+    for (const MillStation& s : path.stations) {
+        lua_newtable(L);
+        const double c = std::remainder(sub ? -s.angle : s.angle, 360.0);
+        set(L, "c", std::abs(c) < 1e-6 ? 0.0 : c < 0 ? c + 360.0 : c);
+        lua_createtable(L, static_cast<int>(s.holes.size()), 0);
+        int k = 0;
+        for (const Hole& h : s.holes) {
+            lua_createtable(L, 0, 2);
+            set(L, "x", side * h.x * u);
+            set(L, "y", side * h.y * u);
+            lua_rawseti(L, -2, ++k);
+        }
+        lua_setfield(L, -2, "holes");
+        lua_createtable(L, static_cast<int>(s.moves.size()), 0);
+        k = 0;
+        Point3 at{};
+        for (const MillMove& move : s.moves) {
+            lua_createtable(L, 0, 8);
+            set(L, "kind", std::string(name(move.kind)));
+            set(L, "x", side * move.to.x * u);
+            set(L, "y", side * move.to.y * u);
+            set(L, "z", move.to.z * u);
+            if (move.feed > 0) set(L, "f", move.feed * u);
+            if (move.centre) {
+                set(L, "r", std::hypot(move.to.x - move.centre->x, move.to.y - move.centre->y) * u);
+                set(L, "ccw", move.ccw);
+                set(L, "i", side * (move.centre->x - at.x) * u);
+                set(L, "j", side * (move.centre->y - at.y) * u);
+            }
+            lua_rawseti(L, -2, ++k);
+            at = move.to;
+        }
+        lua_setfield(L, -2, "moves");
+        lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "stations");
+    lua_setfield(L, -2, "mill");
 }
 
 // Protected: every Lua API call that can raise an error happens in here.
@@ -183,6 +252,11 @@ int buildJob(lua_State* L) {
                 rpm = std::abs(x) < 1e-6 ? op.maxRpm : std::min(op.maxRpm, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * std::abs(x)));
             }
             set(L, "rpm", static_cast<int>(rpm + 1e-9));
+            if (mills(op.process)) {
+                set(L, "b", op.mill.plane == MillPlane::Around ? 90.0 : sub ? 180.0 : 0.0);
+                set(L, "rpm", static_cast<int>(std::lround(op.rpm)));
+                buildMilling(L, op, t, r.path, u);
+            }
         }
         set(L, "sync", r.together && usesTool(op.process)); // the spindles turn together, with both chucks on the part
         if (op.process == Process::Transfer) {

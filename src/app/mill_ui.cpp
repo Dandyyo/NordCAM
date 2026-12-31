@@ -265,10 +265,10 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
                 if (!table->item(r, c)) table->setItem(r, c, new QTableWidgetItem);
                 table->item(r, c)->setText(len(c == 0 ? p.z : 2 * p.x, t.inch));
             }
-        const double rpm = t.millRpm(at.millRpm), all = rpm > 0 && t.largest() > 0 ? m.speed * 1000 / (std::numbers::pi * t.largest()) : 0;
+        const double rpm = t.millRpm(at.millRpm), wanted = rpm > 0 && t.largest() > 0 ? m.speed * 1000 / (std::numbers::pi * t.largest()) : 0;
         QString says = rpm <= 0 ? Text::tr("With speed and feed, the spindle speed is worked out here.") : num(rpm, 0) + Text::tr(" rpm");
         if (const double v = t.millFeed(at.millRpm); v > 0) says += ", " + num(t.inch ? v / 25.4 : v, t.inch ? 1 : 0) + (t.inch ? " in/min" : " mm/min");
-        if (at.millRpm > 0 && all > at.millRpm + 1) says += ". " + Text::tr("Held at the limit of the machine.");
+        if (at.millRpm > 0 && wanted > at.millRpm + 1) says += ". " + Text::tr("Held at the limit of the machine.");
         result->setText(says);
     };
 
@@ -315,9 +315,9 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
         change([=](Tool& t) {
             auto& d = t.mill.drawn;
             const int r = table->currentRow();
-            const auto at = d.empty() || r < 0 ? d.end() : d.begin() + r + 1;
-            const Point p = at == d.begin() ? Point{0, 1} : *(at - 1);
-            d.insert(at, p);
+            const auto place = d.empty() || r < 0 ? d.end() : d.begin() + r + 1;
+            const Point p = place == d.begin() ? Point{0, 1} : *(place - 1);
+            d.insert(place, p);
         });
     });
     QObject::connect(remove, &QPushButton::clicked, page, [=] { const int r = table->currentRow(); change([=](Tool& t) { if (r >= 0 && r < static_cast<int>(t.mill.drawn.size())) t.mill.drawn.erase(t.mill.drawn.begin() + r); }); });

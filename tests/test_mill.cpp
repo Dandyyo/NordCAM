@@ -51,7 +51,7 @@ TEST(Mill, TheFormsHaveTheShapeTheyAreNamedAfter) {
     round.mill.corner = 3; round.mill.tip = 4;
     EXPECT_NEAR(radiusAt(round, 3), 5, 1e-6);
     // Every point of the hollow is one radius from the middle of the corner that it makes.
-    for (const Point p : round.millProfile()) if (p.z > 0 && p.z < 3) EXPECT_NEAR(std::hypot(p.z, p.x - 5), 3, 1e-6);
+    for (const Point p : round.millProfile()) { if (p.z > 0 && p.z < 3) { EXPECT_NEAR(std::hypot(p.z, p.x - 5), 3, 1e-6); } }
     Tool taper = mill(MillForm::Taper, 4);
     taper.mill.corner = 0; taper.mill.angle = 45; taper.mill.cut = 10;
     EXPECT_NEAR(taper.largest(), 24, 1e-6);

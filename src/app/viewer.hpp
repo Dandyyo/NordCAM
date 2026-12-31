@@ -1,6 +1,7 @@
 // 3D workspace on top of the Open CASCADE viewer.
 #pragma once
 #include "document.hpp"
+#include "core/milling.hpp"
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
 #include <AIS_Triangulation.hxx>
@@ -32,7 +33,8 @@ public:
     [[nodiscard]] std::size_t shownPaths() const { return paths_.size(); }
     void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
     // Stocks and chucks are each seen from their own spindle. `length` tells where the second one is: a point there is at Z = -(z + length).
-    void showStock(const std::array<nc::Region, 2>& stocks, const std::array<std::vector<nc::ThreadCut>, 2>& threads, double length, bool section, bool translucent);
+    void showStock(const std::array<nc::Region, 2>& stocks, const std::array<std::vector<nc::ThreadCut>, 2>& threads, double length, bool section, bool translucent,
+                   const std::array<std::shared_ptr<const nc::Solid>, 2>& solids = {}); // a stock that is not round any more is shown from its solid
     void hideStock();
     void setFinished(const std::array<nc::Region, 2>& parts); // what the stock is coloured against; empty = not at all
     [[nodiscard]] const nc::Comparison& comparison(std::size_t spindle) const { return compared_[spindle]; }
@@ -42,6 +44,9 @@ public:
     void lookAtSpindle(bool second); // the view follows along when the work changes spindle
     // The holder turns red where it is inside the stock.
     void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength, bool holderHit = false);
+    // A tool that turns in the milling spindle. `hit` colours the holder red.
+    void showMillingTool(const nc::Tool& tool, const nc::Frame& frame, nc::Point3 tip, bool sub, double partLength, bool hit = false);
+    [[nodiscard]] std::size_t solidSlices() const { return slices_[0].size() + slices_[1].size(); } // for tests
     void setPickMode(PickMode m);
     [[nodiscard]] PickMode pickMode() const { return mode_; }
     void setBodiesVisible(bool on) { bodiesVisible_ = on; }
@@ -161,8 +166,12 @@ private:
     std::vector<nc::Element> answers_;
     Object tool_, holder_;
     std::array<Object, 2> stock_;
-    struct ShownStock { nc::Region stock; std::vector<nc::ThreadCut> threads; double length{0}; bool section{false}, translucent{false}; nc::Region finished; friend bool operator==(const ShownStock&, const ShownStock&) = default; };
+    struct ShownStock { nc::Region stock; std::vector<nc::ThreadCut> threads; double length{0}; bool section{false}, translucent{false}; nc::Region finished; bool solid{false}; friend bool operator==(const ShownStock&, const ShownStock&) = default; };
     std::array<ShownStock, 2> shownStock_;
+    struct Slice { Object object; std::uint64_t stamp{0}; }; // of a solid; only the changed ones are made again
+    std::array<std::vector<Slice>, 2> slices_;
+    void showSolid(std::size_t spindle, const nc::Solid* solid, bool renew);
+    void dropSlices(std::size_t spindle);
     std::array<nc::Region, 2> finished_;
     std::array<nc::Comparison, 2> compared_;
     [[nodiscard]] std::optional<std::pair<gp_Pnt, double>> leftAt(QPoint p) const;

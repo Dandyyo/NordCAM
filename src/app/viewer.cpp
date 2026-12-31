@@ -50,6 +50,7 @@ public:
     std::vector<Area> areas; // flat colours, drawn after the lines and each on top of the one before
     Handle(Poly_Triangulation) mesh;
     Quantity_Color meshColor;
+    std::shared_ptr<const Solid::Mesh> faces; // of a milled workpiece, instead of the mesh
     std::function<Quantity_Color(int)> colourOf; // for each node, instead of the one colour
     float transparency{0};
 private:
@@ -72,6 +73,12 @@ private:
             g->SetGroupPrimitivesAspect(fill);
             g->AddPrimitiveArray(a);
         }
+        if (faces && faces->faces()) {
+            Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(static_cast<int>(faces->nodes.size()), static_cast<int>(faces->faces() * 6), true);
+            for (std::size_t i = 0; i < faces->nodes.size(); ++i) { const auto &p = faces->nodes[i], &n = faces->normals[i]; a->AddVertex(p[0], p[1], p[2], n[0], n[1], n[2]); }
+            for (int f = 0; f < static_cast<int>(faces->faces()); ++f) { const int k = 4 * f + 1; a->AddEdges(k, k + 1, k + 2); a->AddEdges(k, k + 2, k + 3); }
+            paint(prs, a);
+        }
         if (!mesh.IsNull()) {
             Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(mesh->NbNodes(), mesh->NbTriangles() * 3, true, static_cast<bool>(colourOf));
             for (int i = 1; i <= mesh->NbNodes(); ++i) if (colourOf) a->AddVertex(mesh->Node(i), mesh->Normal(i), colourOf(i)); else a->AddVertex(mesh->Node(i), mesh->Normal(i));
@@ -80,6 +87,10 @@ private:
                 mesh->Triangle(i).Get(x, y, z);
                 a->AddEdges(x, y, z);
             }
+            paint(prs, a);
+        }
+    }
+    void paint(const Handle(Prs3d_Presentation)& prs, const Handle(Graphic3d_ArrayOfTriangles)& a) {
             Graphic3d_MaterialAspect m(Graphic3d_NameOfMaterial_Steel);
             m.SetSpecularColor(Quantity_Color(0.03, 0.03, 0.03, Quantity_TOC_RGB)); // no glare on faces that look straight at the viewer
             m.SetAmbientColor(Quantity_Color(0.1, 0.1, 0.1, Quantity_TOC_RGB));
@@ -90,7 +101,6 @@ private:
             const auto g = prs->NewGroup();
             g->SetGroupPrimitivesAspect(fill);
             g->AddPrimitiveArray(a);
-        }
     }
     void ComputeSelection(const Handle(SelectMgr_Selection)&, const Standard_Integer) override {}
 };
@@ -539,12 +549,21 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
     clear(paths_);
     for (std::size_t i = 0; i < results.size() && i < s.operations.size(); ++i) {
         const auto& moves = results[i].path.moves;
-        if (moves.empty() || (!only.empty() && !only.contains(static_cast<int>(i)))) continue;
+        if (results[i].path.empty() || (!only.empty() && !only.contains(static_cast<int>(i)))) continue;
         const bool sub = s.operations[i].side == Side::Sub;
         const auto world = [&](Point p) { return gp_Pnt(p.x, 0, sub ? s.secondZ - p.z : p.z); };
         Handle(Primitives) o = new Primitives;
         Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0};
-        Point at = moves.front().to;
+        for (const MillStation& station : results[i].path.stations) {
+            const Frame f = millFrame(s.operations[i].mill.plane, station.angle);
+            const auto there = [&](Point3 q) { const Point3 p = f.at(q); return sub ? gp_Pnt(p.x, -p.y, s.secondZ - p.z) : gp_Pnt(p.x, p.y, p.z); };
+            Point3 from = station.moves.front().to;
+            for (const MillMove& m : station.moves) {
+                auto& target = m.kind == MoveKind::Rapid ? rapid : m.kind == MoveKind::Arc ? arc : cut;
+                for (const Point3 p : millPoints(from, m, 0.01)) { target.points.push_back(there(from)); target.points.push_back(there(p)); from = p; }
+            }
+        }
+        Point at = moves.empty() ? Point{} : moves.front().to;
         const auto& shown = results[i].path.shown;
         for (std::size_t n = 0; n < moves.size(); ++n) {
             const Move& m = moves[n];
@@ -562,12 +581,27 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
     view_->Redraw();
 }
 
-void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std::vector<ThreadCut>, 2>& threads, double length, bool cut, bool translucent) {
+void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std::vector<ThreadCut>, 2>& threads, double length, bool cut, bool translucent,
+                       const std::array<std::shared_ptr<const Solid>, 2>& solids) {
     simulating_ = true;
     clear(outlines_);
     for (std::size_t i = 0; i < 2; ++i) {
-        ShownStock next{stocks[i], threads[i], i ? length : 0, cut, translucent, finished_[i]};
-        if (next == shownStock_[i]) continue; // the one that waits stays as it is
+        // The comparison is with the turned outline, and that is about the round workpiece.
+        const bool solid = solids[i] && !solids[i]->empty() && finished_[i].empty();
+        ShownStock next{solid ? Region{} : stocks[i], solid ? std::vector<ThreadCut>{} : threads[i], i ? length : 0, cut, translucent, finished_[i], solid};
+        const bool same = next == shownStock_[i];
+        if (solid) { // only the slices that changed are drawn again
+            if (!stock_[i].IsNull()) context_->Remove(stock_[i], false);
+            stock_[i].Nullify();
+            compared_[i] = {};
+            shownStock_[i] = std::move(next);
+            Solid shown = i ? solids[i]->flipped(length) : *solids[i];
+            if (cut) shown.removeQuarter(true);
+            showSolid(i, &shown, !same);
+            continue;
+        }
+        if (same) continue; // the one that waits stays as it is
+        dropSlices(i);
         shownStock_[i] = std::move(next);
         compared_[i] = {};
         if (!stock_[i].IsNull()) context_->Remove(stock_[i], false);
@@ -610,6 +644,30 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
     }
     for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) context_->Erase(b.object, false); // they would hide the stock
     // showTool draws the picture; twice would be half as fast.
+}
+void Viewer::dropSlices(std::size_t spindle) {
+    for (Slice& s : slices_[spindle]) if (!s.object.IsNull()) context_->Remove(s.object, false);
+    slices_[spindle].clear();
+}
+void Viewer::showSolid(std::size_t spindle, const Solid* solid, bool renew) {
+    auto& have = slices_[spindle];
+    if (renew || have.size() != static_cast<std::size_t>(solid->slices())) dropSlices(spindle);
+    have.resize(static_cast<std::size_t>(solid->slices()));
+    for (int k = 0; k < solid->slices(); ++k) {
+        Slice& s = have[static_cast<std::size_t>(k)];
+        if (s.stamp == solid->stamp(k)) continue;
+        s.stamp = solid->stamp(k);
+        if (!s.object.IsNull()) context_->Remove(s.object, false);
+        s.object.Nullify();
+        auto mesh = std::make_shared<const Solid::Mesh>(solid->mesh(k));
+        if (!mesh->faces()) continue;
+        Handle(Primitives) o = new Primitives;
+        o->faces = std::move(mesh);
+        o->meshColor = rgb(176, 184, 190);
+        o->transparency = shownStock_[spindle].translucent ? 0.6f : 0.0f;
+        context_->Display(o, 0, -1, false);
+        s.object = o;
+    }
 }
 void Viewer::setFinished(const std::array<Region, 2>& parts) {
     finished_ = parts;
@@ -675,6 +733,7 @@ void Viewer::hideStock() {
     simulating_ = false;
     setMeeting(false);
     for (Object& o : stock_) { if (!o.IsNull()) context_->Remove(o, false); o.Nullify(); }
+    for (const std::size_t k : {0u, 1u}) dropSlices(k);
     shownStock_ = {};
     setFinished({});
     compared_ = {};
@@ -793,6 +852,44 @@ void Viewer::showTool(const Tool* tool, Point tip, bool sub, double length, bool
     view_->Redraw();
 }
 
+void Viewer::showMillingTool(const Tool& tool, const Frame& frame, Point3 tip, bool sub, double length, bool hit) {
+    for (auto* o : {&tool_, &holder_}) {
+        if (!o->IsNull()) context_->Remove(*o, false);
+        o->Nullify();
+    }
+    const auto solid = [&](const Polyline& half, const Quantity_Color& colour, double transparency) {
+        Region r;
+        Polyline p;
+        for (const Point q : half) p.push_back(q);
+        if (p.front().x > 1e-9) p.insert(p.begin(), {p.front().z, 0});
+        if (p.back().x > 1e-9) p.push_back({p.back().z, 0});
+        r.push_back(std::move(p));
+        Handle(Primitives) o;
+        const auto mesh = cad::revolvedMesh(normalized(r), 0, 360);
+        if (mesh.IsNull()) return o;
+        const auto place = [&](Point3 q) { return sub ? gp_XYZ(q.x, -q.y, -(q.z + length)) : gp_XYZ(q.x, q.y, q.z); };
+        const auto turn = [&](Point3 q) { return sub ? gp_XYZ(q.x, -q.y, -q.z) : gp_XYZ(q.x, q.y, q.z); };
+        for (int i = 1; i <= mesh->NbNodes(); ++i) {
+            const gp_Pnt a = mesh->Node(i);
+            const gp_Dir n = mesh->Normal(i);
+            mesh->SetNode(i, gp_Pnt(place(frame.at(tip + Point3{a.X(), a.Y(), a.Z()}))));
+            mesh->SetNormal(i, gp_Dir(turn(frame.x * n.X() + frame.y * n.Y() + frame.z * n.Z())));
+        }
+        o = new Primitives;
+        o->mesh = mesh;
+        o->meshColor = colour;
+        o->transparency = static_cast<float>(transparency);
+        context_->Display(o, 0, -1, false);
+        return o;
+    };
+    // The shank and the holder in one outline: the widest at each height, from the cutter and back.
+    Polyline behind;
+    for (const Polyline& p : holderProfiles(tool)) behind.insert(behind.end(), p.begin(), p.end());
+    if (behind.size() > 1) holder_ = solid(behind, hit ? rgb(220, 60, 50) : rgb(120, 132, 146), 0.35);
+    tool_ = solid(cutterProfile(tool), rgb(235, 185, 40), 0);
+    view_->Redraw();
+}
+
 void Viewer::setPickMode(PickMode m) {
     mode_ = m;
     picked_.clear();
@@ -819,6 +916,7 @@ void Viewer::fitAll() {
     for (const auto& [uid, b] : bodies_) add(b.object);
     for (const auto* list : {&geometry_, &paths_, &dimensions_}) for (const Object& o : *list) add(o);
     for (const Object& o : stock_) add(o);
+    for (const auto& list : slices_) for (const Slice& k : list) add(k.object);
     if (!outlines_.empty()) if (const auto o = Handle(Primitives)::DownCast(outlines_[0]); !o.IsNull())
         for (const gp_Pnt& p : o->lines[0].points) if ((p.Z() > secondZ_ / 2) == atSecond_) all.Add(p);
     if (simulating_) for (const Object& o : chucks_) add(o);

@@ -8,11 +8,11 @@
 
 namespace nc {
 
-enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer };
+enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes };
+inline bool mills(Process p) { return p >= Process::Holes; } // with a tool that turns in the milling spindle
 // Add G-code and the utilities work without a tool.
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
-// What a machine can do. A milling machine has no turning.
-inline bool canRun(const Machine& m, Process p) { return p == Process::Code || m.turns(); }
+inline bool canRun(const Machine& m, Process p) { return p == Process::Code || (mills(p) ? m.mills() : m.turns()); }
 enum class Approach { Outside, Inside, Face };
 enum class Side { Main, Sub };
 // How a groove is opened: plunges from one side, from the middle and outwards, every other one with the ribs afterwards,
@@ -26,6 +26,35 @@ enum class GrooveFinish { BothWalls, OneCut, CornerFirst };
 struct Limits { // the machining markers; radius values
     std::optional<double> zStart, zEnd, xMin, xMax;
     friend bool operator==(const Limits&, const Limits&) = default;
+};
+
+// Where a milling tool comes from: against the front face, or from the side of the part.
+// Front: X and Y as they are in the CS of the spindle. Around: X from Z0 and into the part, Y to the side, and Z out from the centre line.
+enum class MillPlane { Front, Around };
+enum class HoleWork { Drill, ChipBreak, Peck, Tap, Ream, Spiral };
+inline constexpr int kHoleWorks = 6;
+struct Hole {
+    double x{0}, y{0};
+    double angle{0};            // the C axis for this one, on top of the start angle
+    friend bool operator==(const Hole&, const Hole&) = default;
+};
+struct Milling {
+    MillPlane plane{MillPlane::Front};
+    double angle{0};            // C where the work starts
+    int count{1};               // places in all
+    bool even{true};            // the places are spread over a full turn, otherwise `step` degrees apart
+    double step{0};
+    double centreX{0}, centreY{0}; // the places are turned around this point on a machine without a C axis
+    double top{0};              // height of the surface: Z in front, the radius on the side
+    double feed{300};           // mm/min
+    double dwell{0};            // seconds at the bottom
+    bool climb{true};
+    HoleWork work{HoleWork::Drill};
+    std::vector<Hole> holes;
+    double holeDiameter{0};     // for the spiral
+    bool toTip{false};          // the depth is to the tip, otherwise to the full diameter
+    [[nodiscard]] double stepAngle() const { return even ? 360.0 / std::max(1, count) : step; }
+    friend bool operator==(const Milling&, const Milling&) = default;
 };
 
 struct Operation {
@@ -91,6 +120,7 @@ struct Operation {
     bool keepHold{false};       // both chucks stay closed, and the cut-off that follows parts the piece with the spindles in step
     bool orient{false};         // turn both spindles to an angle first
     double mainAngle{0}, secondAngle{0};
+    Milling mill;               // with depth, peck, clearance, rpm and depthOfCut from above
     // The shape this operation cuts, in the frame of its spindle; empty = the whole part.
     Region shape;
     std::vector<Segment> shapeArcs;
@@ -124,11 +154,27 @@ struct Move {
     bool ccw{};
     double feed{};
 };
+struct MillMove {               // in the plane of the operation
+    MoveKind kind{MoveKind::Rapid};
+    Point3 to;
+    std::optional<Point3> centre; // an arc in X and Y; with another Z it is a spiral
+    bool ccw{};
+    double feed{};              // mm/min
+};
+struct MillStation {            // everything that is done with the C axis at one angle
+    double angle{0};
+    std::vector<MillMove> moves; // the first one is a rapid move to above the first place
+    std::vector<Hole> holes;    // when a drilling cycle of the machine can do it
+};
 struct Toolpath {
     std::vector<Move> moves;
     std::vector<std::string> warnings;
     std::vector<std::string> notes;   // good to know, but nothing is wrong
     std::vector<Polyline> shown{};    // one line for each move, where the insert touches the work; empty = draw the programmed point
+    std::vector<MillStation> stations{}; // milling, instead of `moves`
+    double safe{0};                   // milling: a height over everything, where the C axis can turn
+    double retract{0}, bottom{0};     // the heights of a drilling cycle
+    [[nodiscard]] bool empty() const { return moves.empty() && stations.empty(); }
 };
 
 // The workpiece as seen in one setup. The chucked end is at negative z and the
