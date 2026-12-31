@@ -155,7 +155,16 @@ private slots:
         w->resize(1440, 900);
         QTest::qWait(300);
     }
-    void init() { doc.reset(); QVERIFY(doc.state().tools.empty()); doc.edit("tools", [](State& s) { s.tools = testTools(); }); if (w) for (Palette* p : w->findChildren<Palette*>()) p->close(); boxes.clear(); }
+    void init() {
+        doc.reset();
+        QVERIFY(doc.state().tools.empty());
+        doc.edit("tools", [](State& s) { s.tools = testTools(); });
+        if (w) {
+            for (Palette* p : w->findChildren<Palette*>()) p->close();
+            w->waitForPaths(); // the toolpaths of the last test are not to be seen in this one
+        }
+        boxes.clear();
+    }
     void cleanup() { QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; "))); }
 
     void workgroupsAsPartAndStock() {
