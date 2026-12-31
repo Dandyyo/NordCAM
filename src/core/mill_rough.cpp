@@ -1,11 +1,12 @@
 // Clearing an area: pockets with islands, open sides, the material around a shape, and flats. The tool is moved by
 // its centre inside the area where it fits, in rings or in rows, one depth at a time.
-#include "core/mill_area.hpp"
+#include "core/mill_model.hpp"
 
 namespace nc {
 using namespace clearing;
 
 namespace {
+constexpr const char* kNothingLeft = "There is nothing left here that the tool can reach.";
 Polyline hullOf(std::vector<Point> p) { // against the clock
     std::ranges::sort(p, {}, [](Point q) { return std::pair{q.z, q.x}; });
     Polyline out;
@@ -73,13 +74,23 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     using enum MillForm;
     if (!tool.milling() || tool.threadMill() || tool.mill.form == Tap || tool.mill.form == Reamer || tool.mill.form == BoringHead || tool.mill.form == Chamfer || tool.mill.form == CornerRound || tool.mill.form == Dovetail) return std::unexpected("Choose a milling tool that cuts with its side and its end.");
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
-    if (m.shapes.empty() && m.area != RoughArea::Face) return std::unexpected("Select the shape to machine.");
+    const bool model = m.area == RoughArea::Model;
+    if (m.shapes.empty() && m.area != RoughArea::Face && !model) return std::unexpected("Select the shape to machine.");
+    if (model) {
+        if (!op.model) return std::unexpected("Select a model, or the faces on it that are to be milled.");
+        if (!stock.model || stock.model->triangles.empty()) return std::unexpected("The model of this operation is gone. Select another one and press Redo.");
+        if (!m.faces.empty() && m.faceCount != stock.model->faceCount) return std::unexpected("The model has changed since the faces were selected. Select them again and press Redo.");
+        if (cutsTurning(op)) return std::unexpected("The C axis has to be locked to mill directly on a model.");
+    }
+    if (m.onlyLeft && cutsTurning(op)) return std::unexpected("The C axis has to be locked to mill only what is left.");
+    if (m.stepUp < 0 || m.leftOver < 0) return std::unexpected("The height of the steps and the stock that counts as left cannot be negative.");
+    const bool typed = !model || m.height == MillTop::Own; // on a model the heights come from the stock and the model
     if (op.clearance <= 0) return std::unexpected("The clearance must be positive.");
     if (m.count < 1) return std::unexpected("The number of places must be at least 1.");
     if (op.rpm <= 0) return std::unexpected("The spindle speed must be positive.");
     if (m.feed <= 0 || m.plungeFeed <= 0) return std::unexpected("The feed must be positive.");
     if (const std::string p = millPlaneProblem(m, machine); !p.empty()) return std::unexpected(p);
-    if (op.depth - m.floorStock <= 0) return std::unexpected("The depth must be positive.");
+    if (typed && op.depth - m.floorStock <= 0) return std::unexpected("The depth must be positive.");
     if (m.depths.empty() && op.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
     if (op.finishStock < 0 || m.floorStock < 0) return std::unexpected("The stock that is left cannot be negative.");
     if (m.rampAngle <= 0 || m.rampAngle >= 45) return std::unexpected("The ramp angle must be between 0 and 45 degrees.");
@@ -88,8 +99,8 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     const bool dynamic = op.process == Process::MillDynamic;
     if (dynamic && m.sideStep > r) return std::unexpected("A dynamic cut cannot be wider than half the tool.");
     if (dynamic && (m.minRadius < 0 || m.lift < 0 || m.linkFeed <= 0)) return std::unexpected("The smallest radius and the lift cannot be negative, and the feed on the way back must be positive.");
-    if (m.before > 0 && m.before <= 2 * r) return std::unexpected("The tool before this one must be larger.");
-    std::vector<double> levels = millLevels(op, tool);
+    if (!model && m.before > 0 && m.before <= 2 * r) return std::unexpected("The tool before this one must be larger.");
+    std::vector<double> levels = typed ? millLevels(op, tool) : std::vector<double>{};
     if (m.above < 0) return std::unexpected("The start above the surface cannot be negative.");
     for (std::size_t i = 0; i < levels.size(); ++i) if (levels[i] <= (i ? levels[i - 1] : -m.above) + 1e-9) return std::unexpected("The depths must be positive, and each one deeper than the one before.");
 
@@ -105,6 +116,39 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     for (const Segment& s : m.open) open.push_back(toPolyline({s}, kFine));
 
     Toolpath path;
+    // On a model it is known what the tool can reach at every height. There, and in rest milling, it is known what stands of the stock.
+    std::optional<Reachable> reachable;
+    std::optional<Standing> standing;
+    double least = 0; // what is thinner than this is not cut
+    std::vector<double> flats;
+    double top = m.top;
+    if (model || m.onlyLeft) {
+        const double round = std::max(r, m.minRadius), past = 2 * r + std::max(0.2, m.overlap) + 2.5 * round + 2;
+        const auto all = bounds(unite(stockOutline(stock, m, highest(stock, m) - 0.01, machine.turns()), stockOutline(stock, m, -1e4, machine.turns())));
+        if (!all) return std::unexpected("There is no stock here.");
+        const Box box{all->zMin - past, all->zMax + past, all->xMin - past, all->xMax + past};
+        standing.emplace(op, tool, stock, machine, box);
+        least = std::max({m.leftOver, standing->blur(), 0.02});
+        if (model) {
+            std::optional<Region> border;
+            if (!drawn.empty()) {
+                border = grown(drawn, m.border == BorderAt::Inside ? -r : m.border == BorderAt::Past ? r : 1e-3);
+                if (border->empty()) return std::unexpected("There is no room for the tool inside the shape.");
+            }
+            reachable.emplace(op, tool, stock, machine, box, border);
+            if (!reachable->found()) return std::unexpected("Select a model, or the faces on it that are to be milled.");
+            for (const double f : reachable->flats()) flats.push_back(f + m.floorStock);
+        }
+        if (!typed) {
+            const auto low = reachable->lowest(*standing, least);
+            top = standing->highest(grown(reachable->at(highest(stock, m)), r));
+            if (!low || top < *low + 1e-3) return std::unexpected(kNothingLeft);
+            Operation deep = op;
+            deep.depth = top - *low + m.floorStock;
+            deep.mill.above = 0;
+            levels = millLevels(deep, tool);
+        }
+    }
     // The first cut starts at the surface or over it, and never down in the stock.
     const Region outline0 = stockOutline(stock, m, m.top, machine.turns());
     Region cleared = drawn.empty() ? outline0 : grown(drawn, -kBeside);
@@ -113,8 +157,8 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         const Region reached = grown(grown(free, -r - op.finishStock), r - kBeside);
         if (!reached.empty()) cleared = m.area == RoughArea::Outside ? intersect(reached, outline0) : reached;
     }
-    const double begin = startHeight(op, stock, machine, m.top + m.above, cleared, placeAngles(m));
-    if (begin > m.top + m.above) {
+    const double begin = !model ? startHeight(op, stock, machine, m.top + m.above, cleared, placeAngles(m)) : !typed ? top : std::max(top + m.above, standing->highest(grown(reachable->at(top + m.above), r)));
+    if (typed && begin > m.top + m.above + (model ? 0.02 : 0)) {
         Operation higher = op;
         higher.mill.above = begin - m.top;
         levels = millLevels(higher, tool);
@@ -122,7 +166,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     }
     path.retract = begin + op.clearance;
     path.safe = std::max(highest(stock, m), begin) + op.clearance;
-    path.bottom = m.top - levels.back();
+    path.bottom = top - levels.back();
     const double round = tool.mill.form == Ball || tool.mill.form == Lollipop ? r : std::min(r, tool.mill.corner), flat = std::max(r - round, 0.4 * r);
     if (m.sideStep > 2 * (r - round) && round < r) path.warnings.emplace_back("The stepover is wider than the flat bottom of the tool, and leaves ridges.");
 
@@ -170,27 +214,57 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     Region seen;
     double from = begin;
     bool narrow = false, cut = false, small = false;
-    for (const double depth : levels) {
-        const double z = m.top - depth;
+    std::vector<double> heights;
+    for (const double depth : levels) heights.push_back(top - depth);
+    const auto overShapes = [&](double z) {
         const Region outline = stockOutline(stock, m, z, machine.turns());
-        if ((steps.empty() && layers.list.empty()) || outline != seen) {
-            const Region part = m.area == RoughArea::Outside ? subtract(outline, drawn) : drawn.empty() ? outline : drawn;
-            Planner p{op, tool, r, flat, m.sideStep, 0, part, outline, open, m.area == RoughArea::Face && drawn.empty()};
-            if (m.area == RoughArea::Face && !drawn.empty()) { // a flat with all its sides open is cut from the outside, like a whole stock
-                const auto sides = clipped(loops(drawn), unite(strip(open, 0.03), {}), false);
-                double shut = 0;
-                for (const Polyline& l : sides) shut += lengthOf(l);
-                if (shut < 0.1) { p.whole = true; p.part = intersect(drawn, outline); }
-            }
-            if (dynamic) { p.prepare(); layers = dynamicLayers(p); } else p.plan();
-            steps = std::move(p.steps);
-            small = small || p.smallLeads;
-            seen = outline;
-            // Places as wide as half the tool that were not reached.
-            const Region left = grown(subtract(subtract(intersect(p.part, outline), strip(p.walls, op.finishStock + 0.05)), grown(p.centres, r)), -0.3 * r);
-            narrow = narrow || (!p.rest && area(left) > 0.01);
+        if (!standing && (!steps.empty() || !layers.list.empty()) && outline == seen) return;
+        const Region part = m.area == RoughArea::Outside ? subtract(outline, drawn) : drawn.empty() ? outline : drawn;
+        Planner p{op, tool, r, flat, m.sideStep, 0, part, outline, open, m.area == RoughArea::Face && drawn.empty()};
+        if (m.area == RoughArea::Face && !drawn.empty()) { // a flat with all its sides open is cut from the outside, like a whole stock
+            const auto sides = clipped(loops(drawn), unite(strip(open, 0.03), {}), false);
+            double shut = 0;
+            for (const Polyline& l : sides) shut += lengthOf(l);
+            if (shut < 0.1) { p.whole = true; p.part = intersect(drawn, outline); }
         }
-        const double start = std::min(from + 0.5, from + op.clearance);
+        p.prepare();
+        if (standing) p.only(standing->at(z), least);
+        if (dynamic && standing && !moves.empty()) p.at = Point{at.x, at.y};
+        if (dynamic) layers = dynamicLayers(p); else p.plan();
+        steps = std::move(p.steps);
+        small = small || p.smallLeads;
+        seen = outline;
+        // Places as wide as half the tool that were not reached.
+        const Region left = grown(subtract(subtract(intersect(p.part, outline), strip(p.walls, op.finishStock + 0.05)), grown(p.centres, r)), -0.3 * r);
+        narrow = narrow || (!p.rest && area(left) > 0.01);
+    };
+    // Every height of a model has an area of its own: what still stands there, and that the tool can reach.
+    Region footprint;
+    if (model) for (const double z : {begin - 0.01, heights.back()}) for (const Polyline& l : stockOutline(stock, m, z, machine.turns())) if (area({l}) > 0) footprint = unite(footprint, {l}); // the holes in it are open, too
+    struct Work { Region can, stands, todo; };
+    const auto workAt = [&](double z) {
+        Work w{reachable->at(z), standing->at(z), {}};
+        const Region under = grown(intersect(w.can, grown(footprint, r + std::max(0.2, m.overlap))), r);
+        w.todo = thickerThan(least, intersect(w.stands, under));
+        return w;
+    };
+    const auto overModel = [&](Work w) {
+        layers = {};
+        steps.clear();
+        if (area(w.todo) < 0.05) return;
+        Planner p{op, tool, r, flat, m.sideStep, 0, {}, footprint, {}};
+        p.prepare(std::move(w.can), std::move(w.stands), std::move(w.todo));
+        if (dynamic && !moves.empty()) p.at = Point{at.x, at.y};
+        if (dynamic) layers = dynamicLayers(p); else p.plan();
+        steps = std::move(p.steps);
+        small = small || p.smallLeads;
+    };
+    const auto cutAt = [&](double z) { // what is planned
+        // Down to here with rapid, and then with feed.
+        const auto startOver = [&](Point p) {
+            const double high = standing ? std::max(z, standing->over(p)) : from;
+            return std::min(high + 0.5, high + op.clearance);
+        };
         path.engagement = std::max(path.engagement, layers.most);
         path.engagementLimit = layers.limit;
         narrow = narrow || layers.left;
@@ -201,8 +275,9 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         };
         for (const Layer& s : layers.list) {
             cut = true;
+            if (s.way != Layer::Way::Down && s.way != Layer::Way::Spiral && at.z < z - 1e-9) go(MoveKind::Feed, {at.x, at.y, z}, m.linkFeed); // up from the cut below before it goes to the side
             switch (s.way) {
-            case Layer::Way::Stay: break;
+            case Layer::Way::Stay: go(MoveKind::Feed, {at.x, at.y, z}, m.linkFeed); break;
             case Layer::Way::Swing: { // up and down on the way
                 const std::size_t first = moves.size();
                 const double all = nc::lengthOf(s.swing), rise = std::min(all / 3, 6 * m.lift);
@@ -219,11 +294,11 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
                 break;
             case Layer::Way::Down:
                 over(s.at);
-                go(MoveKind::Rapid, {at.x, at.y, std::min(at.z, s.slow ? start : z + op.clearance)}, 0);
+                go(MoveKind::Rapid, {at.x, at.y, std::min(at.z, s.slow ? startOver(s.at) : z + op.clearance)}, 0);
                 go(MoveKind::Feed, {at.x, at.y, z}, m.plungeFeed);
                 for (const Point p : s.route) go(MoveKind::Feed, {p.z, p.x, z}, m.linkFeed);
                 break;
-            case Layer::Way::Spiral: spiralDown(s.at, s.ring, 0, start, z); break;
+            case Layer::Way::Spiral: spiralDown(s.at, s.ring, 0, startOver(s.at), z); break;
             }
             shape(s.in, m.feed * thin);
             for (const auto& [p, factor] : s.cuts) shape(p, m.feed * thin * factor, factor < 1);
@@ -242,16 +317,18 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
                 break;
             case Enter::Straight:
                 over(s.at);
-                go(MoveKind::Rapid, {at.x, at.y, std::min(at.z, start)}, 0);
+                go(MoveKind::Rapid, {at.x, at.y, std::min(at.z, startOver(s.at))}, 0);
                 go(MoveKind::Feed, {at.x, at.y, z}, m.plungeFeed);
                 break;
             case Enter::Spiral: {
                 const Point d = first - s.at;
-                spiralDown(s.at, s.ring, length(d) > 1e-6 ? std::atan2(d.x, d.z) : 0, start, z);
+                spiralDown(s.at, s.ring, length(d) > 1e-6 ? std::atan2(d.x, d.z) : 0, startOver(s.at), z);
                 break;
             }
             case Enter::Ramp: {
                 over(first);
+                double start = startOver(first);
+                if (standing) for (const Point p : samples(s.line, r / 2)) start = std::max(start, startOver(p));
                 go(MoveKind::Rapid, {at.x, at.y, std::min(at.z, start)}, 0);
                 const double all = nc::lengthOf(line), high = at.z;
                 const double todo = (high - z) / slope;
@@ -270,10 +347,40 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
             go(MoveKind::Feed, {first.z, first.x, z}, m.feed);
             along(line, z, z);
         }
+        if (standing) {
+            std::vector<Polyline> lines;
+            for (const Step& s : steps) { lines.push_back(s.line); if (s.enter != Enter::Link) lines.push_back({s.at, s.line.front()}); }
+            standing->follow(lines, z);
+            standing->cut(layers.reached, z);
+        }
         from = z;
+    };
+    double last = begin;
+    for (const double z : heights) {
+        if (!model) { overShapes(z); cutAt(z); continue; }
+        overModel(workAt(z));
+        cutAt(z);
+        // Then up again to the level places and the steps on what leans, all the way in one place before the next one.
+        const std::vector<double> up = heightsUp(z, last, flats, m.stepUp);
+        last = z;
+        Region all;
+        for (const double h : up) all = unite(all, workAt(h).todo);
+        std::vector<Region> places = components(grown(all, 0.05));
+        while (!places.empty()) {
+            const auto next = std::ranges::min_element(places, {}, [&](const Region& k) { double d = 1e18; for (const Point q : k[0]) d = std::min(d, distance(q, {at.x, at.y})); return d; });
+            const Region here = std::move(*next);
+            places.erase(next);
+            for (const double h : up) {
+                Work w = workAt(h);
+                w.todo = intersect(w.todo, here);
+                overModel(std::move(w));
+                cutAt(h);
+            }
+        }
     }
-    if (!cut) return std::unexpected(m.before > 0 ? "The tool before this one left nothing that this one can reach." : "There is no room for the tool in this area.");
+    if (!cut) return std::unexpected(standing ? kNothingLeft : m.before > 0 ? "The tool before this one left nothing that this one can reach." : "There is no room for the tool in this area.");
     go(MoveKind::Rapid, {at.x, at.y, path.safe}, 0);
+    if (model) { path.bottom = path.safe; for (const MillMove& k : moves) path.bottom = std::min(path.bottom, k.to.z); }
     if (narrow) path.notes.emplace_back("The tool is too large for a part of the area. A smaller one can take the rest.");
     if (small) path.notes.emplace_back("There is no room for the whole entry or exit along a part of the wall, so it is smaller or left out there.");
     finishMillPath(path, op, std::move(moves), machine);

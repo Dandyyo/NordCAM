@@ -55,7 +55,6 @@ Polyline thinned(const Polyline& l, double by) { // fewer points, and still with
     }
     return out;
 }
-Region opened(const Region& r, double by) { return by > 1e-6 ? grown(grown(r, -by), by) : r; }
 // The most at one of the places on a line, for the way there and the way on.
 double engaged(const Region& solid, const std::vector<Point>& line, std::size_t i, double r) {
     double most = 0;
@@ -277,6 +276,7 @@ class Dynamic {
 public:
     explicit Dynamic(Planner& planner) : p(planner), m(planner.op.mill), r(planner.r), d(2 * planner.r), step(planner.stepover), forward(planner.forward()) { all.limit = std::acos(std::clamp(1 - step / r, -1.0, 1.0)) * 180 / kPi; }
     Layers run() {
+        at = p.at;
         std::vector<Region> places;
         for (const Region& k : components(p.centres)) for (Region& c : apart(k)) places.push_back(std::move(c));
         while (!places.empty()) {
@@ -544,7 +544,18 @@ private:
     [[nodiscard]] static Box around(const Region& k, double by) { const Box b = *bounds(k); return {b.zMin - by, b.zMax + by, b.xMin - by, b.xMax + by}; }
     [[nodiscard]] std::vector<Region> left(const Region& goal) const {
         std::vector<Region> out = components(opened(subtract(goal, free), 0.004));
-        std::erase_if(out, [&](const Region& c) { return !worth(c, 0.02); });
+        if (out.empty()) return out;
+        const Region stands = intersect(p.solid, p.part);
+        const std::vector<Region> each = components(stands);
+        std::vector<Box> boxes;
+        for (const Region& k : each) boxes.push_back(around(k, 0));
+        std::erase_if(out, [&](const Region& c) {
+            const Region reached = grown(simplified(c, 0.003), r);
+            const Box b = around(reached, 0);
+            double sum = 0;
+            for (std::size_t i = 0; i < each.size() && sum <= 0.02; ++i) if (const Box& k = boxes[i]; k.zMin < b.zMax && k.zMax > b.zMin && k.xMin < b.xMax && k.xMax > b.xMin) sum += area(intersect(each[i], reached));
+            return sum <= 0.02;
+        });
         return out;
     }
     // One place at a time, and all of it before the next one.
@@ -568,13 +579,16 @@ private:
         if (wide < 0.05 * d) { all.left = true; return; } // it would cut with its full width
         double round = m.minRadius > 0 ? m.minRadius : 0.5 * d;
         beyond.clear();
-        if (p.air) beyond = subtract(subtract(grown(p.stock, r + p.margin + 2.5 * round), grown(p.stock, r + p.margin - 0.02)), strip(p.walls, r + p.op.finishStock));
+        if (p.air) {
+            beyond = subtract(grown(p.stock, r + p.margin + 2.5 * round), grown(p.stock, r + p.margin - 0.02));
+            beyond = p.known ? intersect(beyond, *p.known) : subtract(beyond, strip(p.walls, r + p.op.finishStock));
+        }
         free = opened(subtract(room, grown(p.solid, r - 0.005)), 0.02);
         part = 1;
         if (area(free) < 1e-3) {
             round = std::min(round, 0.85 * wide);
             if (!start(wide, round)) { all.left = true; return; } // it would leave a core
-        } else { at.reset(); leaves.reset(); } // the tool is somewhere else
+        } else { leaves.reset(); if (at && !within(free, *at)) at.reset(); } // the tool can be somewhere else
         // Everything that is wider than a corner first.
         Region goal = free;
         for (const Region& c : components(intersect(subtract(opened(unite(room, beyond), round), free), room))) if (!grown(c, -0.15 * d).empty()) goal = unite(goal, c);
@@ -594,6 +608,7 @@ private:
         }
         for (const Polyline& l : walls) wall(l);
         all.left = all.left || std::ranges::any_of(left(room), [&](const Region& c) { return worth(c, 0.3); });
+        all.reached = unite(all.reached, free);
     }
     void wall(const Polyline& line) { // but not into what no layer came to
         for (Polyline& l : joined(clipped({line}, grown(free, 0.1 * r)))) lastCut(std::move(l));

@@ -50,7 +50,7 @@ struct Hole {
 // Where the drawn shape lies: on the surface, at the bottom of the cut, or somewhere that has nothing to do with it.
 // Auto takes a face on a model as the bottom, up to the surface of the stock, and geometry as the surface.
 enum class MillTop { Shape, Below, Own, Auto };
-enum class RoughArea { Inside, Outside, Face };       // a pocket, everything around the shape, or a flat over all of it
+enum class RoughArea { Inside, Outside, Face, Model }; // a pocket, everything around the shape, a flat over all of it, or down to a model
 enum class RoughWay { Rings, Inwards, Rows, OneWay }; // from the middle and out, from the outside and in, both ways, one way
 enum class RoughEntry { Auto, Spiral, Ramp, Straight, Hole };
 enum class SurfaceWork { Both, Pattern, Levels };     // levels where it is steep and a pattern on the rest, or one of them all over
@@ -122,6 +122,8 @@ struct Milling {
     double slopeFrom{0}, slopeTo{90}; // only the surfaces that lean this much
     bool onlyLeft{false};       // only where the stock stands more than `leftOver` over the finished surface
     double leftOver{0.1};
+    // Clearing down to a model goes up again in steps of this height after each deep cut, on what leans; 0 = not.
+    double stepUp{0};
     // A thread at every hole, or around every boss, with the measures of a thread from the operation: the diameter is
     // the hole inside and the major one outside, and the depth is in radius. The length of the full thread is `depth`.
     bool threadOutside{false}, threadLeft{false};
