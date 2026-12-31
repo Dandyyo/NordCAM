@@ -210,6 +210,8 @@ nc::cad::Result<nc::Profile> latheProfile(const State& s, const std::vector<int>
 // The turned outline of a model. It takes time for a detailed model, so the last ones are remembered.
 std::shared_ptr<const nc::cad::Result<nc::cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape);
 bool turnedModelReady(const TopoDS_Shape& shape);
+// A model in triangles, for milling directly on it, seen from the spindle. The last ones are remembered.
+std::shared_ptr<const nc::ModelMesh> milledModel(const State& s, const Body& b, nc::Side side);
 // The outline of a model seen from the spindle it stands at.
 nc::cad::Result<nc::Workpiece> seatedModel(const State& s, const Body& b);
 // The line on a model that an outside or inside tool follows, seen from one spindle.

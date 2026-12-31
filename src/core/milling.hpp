@@ -22,6 +22,7 @@ struct Reach {
     double front{0}, radius{0}, back{-1e4};
     std::optional<Box3> block{};
     const Solid* solid{nullptr}; // as it is when the operation starts
+    const ModelMesh* model{nullptr}; // the one that the operation mills directly
 };
 // Where the work of an operation starts, at the surface or higher: at the material that stands over a part of its plane, at
 // each of the angles.

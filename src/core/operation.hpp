@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 
 namespace nc {
 
@@ -105,6 +106,10 @@ struct Milling {
     // Dynamic: thin cuts at the full depth, and quick moves back with the tool lifted a little.
     double minRadius{0};        // of the way of the tool in corners; 0 = from the tool
     double lift{0.5}, linkFeed{5000};
+    // Directly on the model of the operation: the faces of it that are milled, by their numbers, and how many it had when they
+    // were picked. Empty = all of it. The shapes above are then the border around the work.
+    std::vector<int> faces;
+    int faceCount{0};
     // A thread at every hole, or around every boss, with the measures of a thread from the operation: the diameter is
     // the hole inside and the major one outside, and the depth is in radius. The length of the full thread is `depth`.
     bool threadOutside{false}, threadLeft{false};
@@ -254,6 +259,23 @@ struct Workpiece {
     friend bool operator==(const Workpiece&, const Workpiece&) = default;
 };
 
+// A model in triangles, for milling directly on it. The nodes are shared by the triangles that meet there, and each one
+// runs against the clock seen from outside.
+struct ModelMesh {
+    std::vector<Point3> nodes;
+    std::vector<std::array<int, 3>> triangles;
+    std::vector<int> faces;     // for every triangle, the number of the face of the model it is a part of
+    int faceCount{0};
+    // Out of loose triangles: nodes that are closer than `close` become one, and triangles without an area go away.
+    static ModelMesh joined(const std::vector<std::array<Point3, 3>>& loose, const std::vector<int>& faces, double close = 1e-5);
+};
+struct ModelAt {                // seen from the spindle that has the part
+    int id{0};
+    Side side{Side::Main};
+    std::shared_ptr<const ModelMesh> mesh;
+    friend bool operator==(const ModelAt&, const ModelAt&) = default;
+};
+
 struct Box3 {
     double x0{0}, x1{0}, y0{0}, y1{0}, z0{0}, z1{0};
     friend bool operator==(const Box3&, const Box3&) = default;
@@ -298,6 +320,7 @@ struct Job {
     bool cutterCentre{false};   // milling with cutter compensation: the program has the path of the centre, and otherwise the shape itself
     std::vector<Tool> tools;
     std::vector<Operation> operations;
+    std::vector<ModelAt> models; // the ones that the operations mill directly
     friend bool operator==(const Job&, const Job&) = default;
 };
 
