@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [32](#rev-32) | 2026-12-31 | Milling can start above the surface, entry and exit in roughing | Yes | PR 32 |
 | [31](#rev-31) | 2026-12-31 | Milling while the C axis turns, G12.1 and G7.1 | Yes | PR 31 |
 | [30](#rev-30) | 2026-12-31 | The program no longer hangs when it is closed | No | PR 30 |
 | [29](#rev-29) | 2026-12-31 | Milling with the head tilted | Yes | PR 26 |
@@ -37,6 +38,15 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 32
+2026-12-31 · [PR 32](https://github.com/Dandyyo/NordCam/pull/32)
+
+Operations that do not use the new choices give the same paths as before.
+
+- **Added:** **Start above the surface** for contours, roughing and dynamic milling. The first cut starts this far over the surface, for a workpiece that stands higher or a ramp that begins in the air. The depth is still from the surface.
+- **Added:** Your own depths can be above the surface, with a minus sign.
+- **Added:** **Entry and exit along the wall** in **Rough (mill)**, for when it also finishes the wall. The last cut along the wall starts and ends on an arc that touches it, at every depth. They are made smaller where there is no room, and NordCAM tells you.
 
 ## Rev. 31
 2026-12-31 · [PR 31](https://github.com/Dandyyo/NordCam/pull/31)

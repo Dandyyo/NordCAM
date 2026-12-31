@@ -2,7 +2,10 @@
 #pragma once
 #include "dialogs.hpp"
 #include "units.hpp"
+#include <array>
 
+class QBoxLayout;
+class QCheckBox;
 class QComboBox;
 class QFormLayout;
 class QLabel;
@@ -30,5 +33,13 @@ struct PlacesFor {
     std::function<void(const HoleGroup&)> chosen;     // sets the rest of the dialog
 };
 PlacesPage placesPage(const nc::Operation& op, const nc::Machine& machine, const MillAt& at, const PlacesFor& use);
+// The way onto the shape and off it: a tick, a radius, an angle and a line for each.
+struct LeadRow {
+    QCheckBox* on;
+    QDoubleSpinBox *radius, *angle, *length;
+    [[nodiscard]] nc::Lead read() const;
+};
+std::array<LeadRow, 2> leadRows(QBoxLayout* to, const nc::Operation& op, const QString& entry, const QString& exit, const char* entryName, const char* exitName);
+QDoubleSpinBox* aboveRow(QFormLayout* f, const nc::Milling& m); // how far over the surface the first cut starts
 std::vector<double> typedDepths(const QString& text); // with a semicolon or a space between them
 void suggestMillOperation(nc::Operation& o, const nc::Tool& tool, const nc::Machine& machine, int material); // speed and feed

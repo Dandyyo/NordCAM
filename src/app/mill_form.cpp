@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QCoreApplication>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QPainter>
@@ -64,6 +65,32 @@ std::vector<double> millAngles(const Milling& m) {
     std::vector<double> out;
     for (int i = 0; i < m.count; ++i) { const double a = std::remainder(m.angle + i * m.stepAngle(), 360.0); out.push_back(a < -1e-9 ? a + 360 : a); }
     return out;
+}
+Lead LeadRow::read() const { return {on->isChecked(), radius->value(), angle->value(), length->value()}; }
+std::array<LeadRow, 2> leadRows(QBoxLayout* to, const Operation& op, const QString& entry, const QString& exit, const char* entryName, const char* exitName) {
+    auto* t = new QGridLayout;
+    to->addLayout(t);
+    const QStringList heads{Text::tr("Radius"), Text::tr("Angle"), Text::tr("Line")};
+    for (int i = 0; i < 3; ++i) t->addWidget(new QLabel(heads[i]), 0, i + 1);
+    std::array<LeadRow, 2> out;
+    for (const int i : {0, 1}) {
+        const Lead& l = i ? op.exit : op.entry;
+        const QByteArray name = i ? exitName : entryName;
+        auto* on = named(new QCheckBox(i ? exit : entry), name);
+        on->setChecked(l.on);
+        LeadRow& r = out[static_cast<std::size_t>(i)];
+        r = {on, named(takes(number(l.radius, 0, 500), Takes::Radius), name + "Radius"), named(number(l.angle, 0, 180, kDeg, 1), name + "Angle"), named(number(l.length, 0, 500), name + "Line")};
+        t->addWidget(on, i + 1, 0);
+        int c = 1;
+        for (auto* b : {r.radius, r.angle, r.length}) { t->addWidget(b, i + 1, c++); b->setEnabled(l.on); QObject::connect(on, &QCheckBox::toggled, b, &QWidget::setEnabled); }
+    }
+    return out;
+}
+QDoubleSpinBox* aboveRow(QFormLayout* f, const Milling& m) {
+    auto* above = named(number(m.above, 0, 1000), "startAbove");
+    above->setToolTip(Text::tr("0 starts the first cut at the surface. Use more when the workpiece stands higher than the surface, or when the tool is to be on its way down before it meets the material. The depth is still from the surface."));
+    f->addRow(Text::tr("Start above the surface"), above);
+    return above;
 }
 std::vector<double> typedDepths(const QString& text) {
     std::vector<double> out;

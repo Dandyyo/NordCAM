@@ -44,7 +44,7 @@ bool cutsOnLeft(const Operation& op, const Tool& tool);  // of the way it goes
 bool runsBackwards(const Operation& op, const Tool& tool); // against the way the shape is drawn
 double wallRadius(const Tool& tool, const Milling& m);   // from the axis to the wall it makes
 double thinChipFactor(double sideStep, double diameter); // how much faster a thin cut is fed, so that the chip is as thick as in a cut of half the tool
-std::vector<double> millLevels(const Operation& op, const Tool& tool); // depths from the surface
+std::vector<double> millLevels(const Operation& op, const Tool& tool); // depths from the surface, below 0 when the cut starts over it
 
 Polyline cutterProfile(const Tool& tool); // half of what cuts, from the tip and back
 // Half of the rest: the shank and the holder. They go a little inside the cutter behind it, so that nothing is counted twice.

@@ -64,6 +64,7 @@ struct Milling {
     bool onCylinder{false};     // the shape was taken from a cylinder on a model, so it is rolled out already and C has to turn
     double centreX{0}, centreY{0}; // the places are turned around this point on a machine without a C axis
     double top{0};              // height of the surface: Z in front, the radius on the side
+    double above{0};            // along a shape and over an area: the first cut starts this far over the surface
     double feed{300};           // mm/min
     double dwell{0};            // seconds at the bottom
     bool climb{true};
