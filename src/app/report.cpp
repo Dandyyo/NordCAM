@@ -58,6 +58,7 @@ QString toolId(const Tool& t) { return QStringLiteral("T%1.%2").arg(t.number).ar
 QString toolMeasures(const Tool& t) {
     const auto l = [&](double mm) { return len(mm, t.inch) + (t.inch ? " in" : " mm"); };
     if (!t.centre.empty() && t.kind == ToolKind::Drill) return QString::fromStdString(t.centre) + " " + l(t.diameter) + " / " + l(t.bodyDiameter);
+    if (t.milling()) return millMeasures(t);
     if (t.kind == ToolKind::Drill) return "⌀" + l(t.diameter) + ", " + num(t.pointAngle, 1) + "°";
     QString out = "R " + l(t.noseRadius);
     if (t.groove()) return Text::tr("width %1").arg(l(t.width)) + ", " + out;

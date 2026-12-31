@@ -51,17 +51,22 @@ QIcon toolIcon(const Tool& t) {
         Region s = t.outline();
         if (!t.centre.empty() && t.kind == ToolKind::Drill) { for (Point& q : s.back()) q.z = std::min(q.z, t.centreProfile().back().z + t.bodyDiameter / 2); s = unite(s, {}); }
         else if (t.kind == ToolKind::Drill) for (Point& q : s[0]) q.z = std::min(q.z, t.diameter * 3);
+        if (t.milling()) { // the end of the tool; the rest of a long one says nothing
+            const double end = std::max(s[0].size() > 1 ? bounds({s[0]})->zMax * 1.3 : 0.0, t.largest() * 1.4);
+            for (Polyline& part : s) for (Point& q : part) q.z = std::min(q.z, end);
+        }
         const Box b = *bounds(s);
         const double k = 74.0 / std::max({b.zMax - b.zMin, b.xMax - b.xMin, 0.1});
         p.setPen(QPen(kDark, 3));
         p.setBrush(t.kind == ToolKind::Drill ? kMetal : kInsert);
         QPolygonF poly;
         for (const Polyline& part : s) {
+        if (t.milling() && &part != &s[0]) p.setBrush(kMetal);
         poly.clear();
         for (Point q : part) poly << QPointF(48 + (q.z - (b.zMin + b.zMax) / 2) * k, 48 - (q.x - (b.xMin + b.xMax) / 2) * k);
         p.drawPolygon(poly);
         }
-        if (!t.groove() && t.kind != ToolKind::Drill) { p.setBrush(kDark); p.drawEllipse(poly.boundingRect().center(), 7, 7); }
+        if (!t.groove() && !t.onAxis()) { p.setBrush(kDark); p.drawEllipse(poly.boundingRect().center(), 7, 7); }
     });
 }
 namespace {

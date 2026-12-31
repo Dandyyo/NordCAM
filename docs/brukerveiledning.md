@@ -90,6 +90,18 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 
 I prosessen **Hull** skriver du enten **Dybde til spissen** eller **Diameter ved endeflaten**. Det andre tallet regnes ut. Går boret dypere enn konusen, får du en melding. Turtallet og matingen som foreslås, er anslått.
 
+### Freseverktøy
+
+Trykk **Fresing** øverst i verktøydialogen, og velg formen: endefres, radiefres med hjørneradius eller kule, hjørnefres, planfres, høymatingsfres, fasefres, lollipop, gjengefres med én eller flere tenner, skivefres og T-sporfres, svalehalefres, hjørnerundingsfres, konisk fres, gjengetapp, brotsj, utboringsstål eller egen profil. NC-bor lages som vanlig bor med riktig spissvinkel. På en fresemaskin vises bare fresing og bor.
+
+- **Mål.** Når du endrer diameteren, følger skjærlengde, skaft, hals og antall tenner med til du har skrevet dem selv. Målene er vanlige verdier, så sjekk dem mot verktøyet ditt.
+- **Skjæredata.** Skriv skjærehastighet og mating per tann, så vises turtall og mating i minuttet. Turtallet stopper på grensen for fresespindelen i MDD. **Typiske verdier** fyller inn anslag for hardmetall i materialet i dokumentet. Bruk tabellen fra produsenten når du har den.
+- **Gjengefres.** Tannen regnes ut fra gjengeform, stigning og om gjengen er innvendig eller utvendig. Med én tann oppgir du minste og største stigning.
+- **Høymatingsfres.** Tegnes med radiusen den skal programmeres med, ikke med den virkelige formen på skjæret.
+- **Egen profil.** Skriv punktene i tabellen, eller tegn halve verktøyet med aksen langs H, radien langs V og spissen til venstre, velg formen og trykk **Fra tegningen**.
+
+Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dreieprosessene, og freseprosessene er ikke laget ennå.
+
 ### Simulere én operasjon, og stoppe underveis
 
 - **Simuler** i simuleringen har alle operasjonene i en liste. Velg én, og emnet tegnes slik det er når den starter. Glidebryteren og knappene holder seg da innenfor den operasjonen. Velg **Alle operasjoner** for å gå tilbake.
@@ -256,6 +268,6 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 - Stikking er ikke prøvd på maskinen. Hvert lag i «lag for lag» og «drei sidelengs» har samme dybde, så på skrå vegger står det igjen trapper som finkjøringen tar. Undersnitt i spor støttes ikke.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
-- Fresing er ikke laget ennå, bare valg av fresemaskin og firkantemne. Det er heller ikke flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
+- Fresing er ikke laget ennå, bare valg av fresemaskin, firkantemne og freseverktøy. Det er heller ikke flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
 - Klaringsflater for Air og Rapid på geometri lagres og vises, men påvirker ikke verktøybanene.
 - Deler som ikke er runde, dreies til formen de dekker når de roterer (hull og fresinger regnes som fylte der noe av snittet har materiale).

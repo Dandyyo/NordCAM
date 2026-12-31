@@ -26,7 +26,21 @@ template <class T> struct Sheet {
     std::function<T()> read;
     std::function<QString()> problem = [] { return QString(); };
 };
-Sheet<nc::Tool> toolEditor(const nc::Tool& t);
+// What the tool dialog has to know about where the tool is used.
+struct ToolPlace {
+    bool turns{true}, mills{true}; // what the machine can do
+    double millRpm{0};             // the limit of the milling spindle; 0 = not known
+    int material{0};
+    std::function<std::vector<nc::Point>()> drawing; // the selected lines as a profile, from the tip and back; empty when there is none
+};
+Sheet<nc::Tool> toolEditor(const nc::Tool& t, const ToolPlace& at = {});
+QString millFormName(nc::MillForm f);
+QString millMeasures(const nc::Tool& t);  // the most important ones, for lists
+std::string millName(const nc::Tool& t);  // the name it gets by itself
+void suggestMilling(nc::Tool& t, int material); // cautious cutting data for carbide
+// The part of the tool dialog that is only for milling tools.
+struct MillPage { QWidget* widget{nullptr}; std::function<void(const nc::Tool&)> show; };
+MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::function<void(nc::Tool&)>)> change, std::function<const nc::Tool&()> now);
 nc::Tool newTool(nc::ToolKind kind, bool inch = false); // a complete standard tool to start from
 // `pick` returns the extents (z min, z max, x min, x max) of the
 // selection in the model, in the frame of the given spindle.
