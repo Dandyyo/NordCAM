@@ -91,7 +91,7 @@ Relief::Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::
     for (const Point3 p : mesh.nodes) nodes.push_back(f.local(p));
     std::vector<char> on(idx(std::max(1, mesh.faceCount)), only.empty() ? 1 : 0);
     for (const int k : only) if (k >= 0 && k < mesh.faceCount) on[idx(k)] = 1;
-    struct Edge { int first{-1}, second{-1}; int a{0}, b{0}; }; // the triangles, and the way the first one runs along it
+    struct Edge { int first{-1}, second{-1}; int a{0}, b{0}; bool sharp{true}; }; // the triangles, and the way the first one runs along it
     std::unordered_map<std::uint64_t, Edge> edges;
     std::vector<char> tried(nodes.size(), 0);
     std::vector<std::array<int, 3>> used;
@@ -104,23 +104,25 @@ Relief::Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::
         const double size = length(k);
         if (size < 1e-14) continue;
         k = k * (1 / size);
-        Face one{p, k.z < 0 ? k * -1 : k, std::max({p[0].z, p[1].z, p[2].z}), mesh.faces[i], {}, {}, {}};
+        Face one{p, k.z < 0 ? k * -1 : k, std::max({p[0].z, p[1].z, p[2].z}), std::min({p[0].z, p[1].z, p[2].z}), mesh.faces[i], {}, {}, {}, {}, {}, {}};
         const int me = static_cast<int>(faces_.size());
         for (int e = 0; e < 3; ++e) {
             const int a = t[idx(e)], b = t[idx((e + 1) % 3)];
             const std::uint64_t key = (static_cast<std::uint64_t>(std::min(a, b)) << 32) | static_cast<std::uint32_t>(std::max(a, b));
             Edge& x = edges[key];
-            if (x.first < 0) { x = {me, -1, a, b}; one.edge[idx(e)] = one.sharp[idx(e)] = true; }
+            if (x.first < 0) { x = {me, -1, a, b}; one.edge[idx(e)] = one.sharp[idx(e)] = one.border[idx(e)] = true; }
             else if (x.second < 0) {
                 x.second = me;
                 // What lies between the two faces decides if the tool can touch the edge at all, and if it is sharp.
                 Face& other = faces_[idx(x.first)];
                 const bool sameWay = x.a != a; // both see the outside on the same side
                 const double turn = std::acos(std::clamp(dot(out[idx(x.first)], k) * (sameWay ? 1 : -1), -1.0, 1.0));
+                x.sharp = turn > kEdge;
                 const Point3 far3 = p[idx((e + 2) % 3)] - p[idx(e)];
                 for (std::size_t j = 0; j < 3; ++j) if (used[idx(x.first)][j] == x.a) {
                     if (sameWay && dot(out[idx(x.first)], far3) > 1e-9 * length(far3)) other.edge[j] = false; // hollow
-                    other.sharp[j] = turn > kEdge;
+                    other.sharp[j] = x.sharp;
+                    other.border[j] = false;
                 }
             }
             if (!tried[idx(a)]) { tried[idx(a)] = 1; one.corner[idx(e)] = true; }
@@ -136,6 +138,9 @@ Relief::Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::
         }
     }
     if (!bounds_) return;
+    std::vector<char> kind(nodes.size(), 0);
+    for (const auto& [key, x] : edges) for (const int n0 : {x.a, x.b}) kind[idx(n0)] |= static_cast<char>((x.sharp ? 1 : 0) | (x.second < 0 ? 2 : 0));
+    for (std::size_t i = 0; i < faces_.size(); ++i) for (std::size_t k = 0; k < 3; ++k) { faces_[i].sharpCorner[k] = kind[idx(used[i][k])] & 1; faces_[i].borderCorner[k] = kind[idx(used[i][k])] & 2; }
     // The cells that the tool can touch each face from.
     const double r = nose_.radius, w = bounds_->zMax - bounds_->zMin + 2 * r, h = bounds_->xMax - bounds_->xMin + 2 * r;
     cell_ = std::max({0.5 * r, std::sqrt(w * h / 40'000), 0.05});
@@ -167,8 +172,9 @@ Relief::Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::
     for (const std::uint32_t i : order) each(faces_[i], [&](std::size_t c) { list_[next[c]++] = i; });
 }
 
-Relief::Touch Relief::touch(Point p) const {
+Relief::Touch Relief::touch(Point p, double over, double under) const {
     Touch best;
+    best.height = over;
     const int ci = static_cast<int>(std::floor((p.z - x0_) / cell_)), cj = static_cast<int>(std::floor((p.x - y0_) / cell_));
     if (!bounds_ || ci < 0 || cj < 0 || ci >= nx_ || cj >= ny_) return best;
     const double r = nose_.radius, wall = radians(nose_.slope);
@@ -180,28 +186,29 @@ Relief::Touch Relief::touch(Point p) const {
         if (k >= nose_.corner * std::sin(wall)) return nose_.slope >= 90 ? 1e12 : std::tan(wall);
         return k / std::sqrt(std::max(1e-18, nose_.corner * nose_.corner - k * k));
     };
-    const auto take = [&](Point3 at, double d, int face, bool edge) {
+    const auto take = [&](Point3 at, double d, int face, bool edge, bool border) {
         const double z = at.z - nose_.rise(d);
         if (z <= best.height) return;
         const double t = std::atan(steep(d));
-        best = {z, at, d > 1e-9 ? Point3{(p.z - at.x) / d * std::sin(t), (p.x - at.y) / d * std::sin(t), std::cos(t)} : Point3{0, 0, 1}, face, edge};
+        best = {z, at, d > 1e-9 ? Point3{(p.z - at.x) / d * std::sin(t), (p.x - at.y) / d * std::sin(t), std::cos(t)} : Point3{0, 0, 1}, face, edge, border};
     };
     const std::size_t c = idx(cj * nx_ + ci);
     for (std::uint32_t q = from_[c]; q < from_[c + 1]; ++q) {
         const Face& t = faces_[list_[q]];
         if (t.top <= best.height) break;
+        if (t.low >= under) continue;
         if (t.n.z > 1e-9) { // on the face itself
             const double lean = std::hypot(t.n.x, t.n.y), d = lean > 1e-9 ? nose_.reach(std::atan2(lean, t.n.z)) : 0;
             const Point at = lean > 1e-9 ? Point{p.z - t.n.x / lean * d, p.x - t.n.y / lean * d} : p;
             const double turn = across(t.p[0], t.p[1], {t.p[2].x, t.p[2].y}), s = turn > 0 ? 1 : -1, slack = -1e-12;
             if (across(t.p[0], t.p[1], at) * s >= slack && across(t.p[1], t.p[2], at) * s >= slack && across(t.p[2], t.p[0], at) * s >= slack) {
                 const double z = t.p[0].z - (t.n.x * (at.z - t.p[0].x) + t.n.y * (at.x - t.p[0].y)) / t.n.z, up = z - nose_.rise(d);
-                if (up > best.height) best = {up, {at.z, at.x, z}, t.n, t.face, false};
+                if (up > best.height) best = {up, {at.z, at.x, z}, t.n, t.face, false, false};
             }
         }
         for (std::size_t k = 0; k < 3; ++k) {
             const Point3 a = t.p[k];
-            if (t.corner[k] && a.z > best.height) if (const double d = std::hypot(a.x - p.z, a.y - p.x); d <= r) take(a, d, t.face, t.sharp[k] || t.sharp[(k + 2) % 3]);
+            if (t.corner[k] && a.z > best.height) if (const double d = std::hypot(a.x - p.z, a.y - p.x); d <= r) take(a, d, t.face, t.sharpCorner[k], t.borderCorner[k]);
             if (!t.edge[k]) continue;
             const Point3 b = t.p[(k + 1) % 3];
             if (std::max(a.z, b.z) <= best.height) continue;
@@ -224,7 +231,7 @@ Relief::Touch Relief::touch(Point p) const {
                 s = (x + y) / 2;
             }
             const double w = (foot + s) / l;
-            take(lerp(a, b, w), std::min(r, std::hypot(s, off)), t.face, t.sharp[k]);
+            take(lerp(a, b, w), std::min(r, std::hypot(s, off)), t.face, t.sharp[k], t.border[k]);
         }
     }
     return best;

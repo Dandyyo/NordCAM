@@ -3,6 +3,7 @@
 // Point has X in `z` and Y in `x`, as in the shapes of milling.
 #pragma once
 #include "core/milling.hpp"
+#include <algorithm>
 #include <functional>
 
 namespace nc {
@@ -15,8 +16,9 @@ struct Nose {
     double radius{0};           // the widest place
     static Nose of(const Tool& t);
     // Away from walls only, so that something is left on them; or the same distance everywhere, which also lifts the tip by it.
+    // Less than nothing makes it smaller.
     [[nodiscard]] Nose wider(double by) const { return {flat + by, corner, slope, radius + by}; }
-    [[nodiscard]] Nose thicker(double by) const { return {flat, corner + by, slope, radius + by}; }
+    [[nodiscard]] Nose thicker(double by) const { return {std::max(0.0, flat + std::min(0.0, corner + by)), std::max(0.0, corner + by), slope, std::max(0.0, radius + by)}; }
     [[nodiscard]] double rise(double d) const;       // from the tip to the edge at this distance from the axis
     [[nodiscard]] double reach(double tilt) const;   // how far from the axis it touches a surface that leans this much, radians
 };
@@ -41,11 +43,13 @@ public:
         Point3 at{}, normal{0, 0, 1}; // where it touches, and the way out of the model there
         int face{-1};             // of the model
         bool edge{false};         // on a sharp edge or a corner, so that the tool rolls around it
+        bool border{false};       // on an edge where the chosen faces end
     };
     // With `faces` only those of the model are there, and nothing else is in the way.
     Relief(const ModelMesh& mesh, const Frame& f, const Nose& n, const std::vector<int>& faces = {});
     [[nodiscard]] double height(Point p) const { return touch(p).height; } // the tip rests on the model here
-    [[nodiscard]] Touch touch(Point p) const;
+    // Only what makes the tool stand higher than `over`, and has a part of it lower than `under`.
+    [[nodiscard]] Touch touch(Point p, double over = kNothing, double under = 1e18) const;
     [[nodiscard]] std::vector<double> heights(const Grid& g) const;
     // Where the tip can be at this height. `at` has the heights at the nodes.
     [[nodiscard]] Region free(const Grid& g, const std::vector<double>& at, double height) const;
@@ -61,9 +65,10 @@ private:
     struct Face {
         std::array<Point3, 3> p;
         Point3 n;                 // up
-        double top;
+        double top, low;
         int face;
-        std::array<bool, 3> edge, sharp, corner; // the ones that are tried here: what two faces share is tried once
+        std::array<bool, 3> edge, sharp, border; // the edges that are tried here: what two faces share is tried once
+        std::array<bool, 3> corner, sharpCorner, borderCorner;
     };
     std::vector<Face> faces_;
     Nose nose_;
