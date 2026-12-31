@@ -65,7 +65,7 @@ std::vector<double> plunges(const Toolpath& p, Approach a) { // where the tool g
 TEST(Groove, EveryStrategyFinishesEveryGroove) {
     for (const Approach a : {Approach::Outside, Approach::Inside, Approach::Face})
         for (const auto& [width, radius] : {std::pair{3.0, 0.2}, {4.0, 2.0}, {2.0, 0.0}})
-            for (int rough = 0; rough < 5; ++rough)
+            for (const int rough : {0, 1, 2, 3, 4, static_cast<int>(GrooveRough::Dynamic)})
                 for (int finish = 0; finish < 3; ++finish)
                     for (const bool reverse : {false, true}) {
                         SCOPED_TRACE(testing::Message() << "approach " << int(a) << " width " << width << " rough " << rough << " finish " << finish << " reverse " << reverse);
@@ -314,5 +314,59 @@ TEST(Groove, ContourWithAGroovingInsert) {
         const auto left = [&](const Region& stock) { return area(subtract(intersect(stock, rectangle({-23, -20, 0, 30})), j.work.part)); };
         EXPECT_GT(left(r[0].stockAfter), 0.8);
         EXPECT_LT(left(r[1].stockAfter), 0.01);
+    }
+}
+
+// Deep and wide: thin layers from wall to wall, without a plunge into solid material.
+TEST(Groove, DynamicRollsIntoThinLayers) {
+    std::vector<Profile> loop(1);
+    const std::vector<Point> p{{0, 0}, {0, 60}, {-20, 60}, {-20, 35}, {-60, 35}, {-60, 60}, {-80, 60}, {-80, 0}};
+    for (std::size_t i = 0; i < p.size(); ++i) loop[0].push_back({p[i], p[(i + 1) % p.size()], {}, false});
+    const Workpiece w = makeWorkpiece(loop, rectangle({-80, 0, 0, 60}));
+    const Tool t = blade(ToolKind::Groove, 4, 2);
+    for (const auto& [reverse, zigzag] : {std::pair{false, true}, {true, true}, {false, false}, {true, false}}) {
+        SCOPED_TRACE(testing::Message() << "reverse " << reverse << " both ways " << zigzag);
+        Operation o;
+        o.zigzag = zigzag; o.process = Process::Groove; o.grooveRough = GrooveRough::Dynamic; o.depthOfCut = 0.6; o.limits.zStart = -20; o.limits.zEnd = -60; o.feed = 0.1; o.finishPass = false; o.grooveReverse = reverse;
+        const auto path = makeToolpath(o, t, w);
+        ASSERT_TRUE(path) << path.error();
+        EXPECT_TRUE(path->notes.empty());
+        // The stock before every move, and how much of it the move takes for its length.
+        Region stock = w.stock;
+        const Polyline insert = t.shape();
+        const Point off = t.tipOffset();
+        double thickest = 0, straightDown = 0;
+        int arcs = 0, rapids = 0;
+        for (std::size_t i = 1; i < path->moves.size(); ++i) {
+            const Move& m = path->moves[i];
+            const Point from = path->moves[i - 1].to;
+            if (m.kind == MoveKind::Rapid) { ++rapids; continue; }
+            arcs += m.kind == MoveKind::Arc;
+            Polyline line{from - off};
+            appendPoints(Segment{from - off, m.to - off, m.center ? std::optional(*m.center - off) : std::nullopt, m.ccw}, 0.01, line);
+            const Region cut = unite(sweepAlong(line, insert), {});
+            double run = 0;
+            for (std::size_t k = 1; k < line.size(); ++k) run += distance(line[k - 1], line[k]);
+            const double taken = area(intersect(stock, cut));
+            if (run > 1) thickest = std::max(thickest, taken / run);
+            if (std::abs(m.to.z - from.z) < 1e-6) straightDown += taken;
+            stock = subtract(stock, cut);
+        }
+        EXPECT_LT(thickest, zigzag ? 1.35 : 1.0); // over the whole of a move, and at a wall two layers when it cuts both ways
+        if (zigzag) { EXPECT_LT(straightDown, 0.1); }
+        EXPECT_GT(arcs, 60);
+        if (zigzag) { EXPECT_LT(rapids, 12); }
+        // Down to the bottom, and into both corners.
+        const Region left = intersect(stock, rectangle({-59.9, -20.1, 35.05, 60}));
+        EXPECT_LT(area(left), 2 * (2 * 2 - 3.1416) + 0.3) << area(left);
+        EXPECT_NEAR(bounds(intersect(stock, rectangle({-45, -35, 0, 60})))->xMax, 35, 0.01);
+        // The feed is raised for the thin chip, but not above three times.
+        double fastest = 0;
+        for (const Move& m : path->moves) if (m.kind != MoveKind::Rapid) fastest = std::max(fastest, m.feed);
+        EXPECT_GT(fastest, 0.12);
+        EXPECT_LT(fastest, 0.31);
+        Job j; j.work = w; j.tools = {t}; j.operations = {o};
+        const auto r = calculate(j);
+        EXPECT_TRUE(r[0].problems.empty()) << r[0].problems[0];
     }
 }

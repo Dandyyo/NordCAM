@@ -12,6 +12,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QDialogButtonBox>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -110,6 +112,7 @@ private slots:
         // The tests change the MDD, so they have a folder of their own.
         machineDir() = dir.filePath("mdd");
         QVERIFY(QDir().mkpath(machineDir()));
+        jawDir() = dir.filePath("jaws");
         QVERIFY(QFile::copy(NORDCAM_MDD "/" + Setup{}.machine, machineFile(Setup{}.machine)));
         w = std::make_unique<MainWindow>(doc);
         w->show();
@@ -864,7 +867,7 @@ private slots:
         v->lookAt(doc.state().plane());
         v->select(doc.state().sketch.connected(1).features);
         w->processList()->select({1});
-        QVERIFY(v->offsetCircle(Offset::Outer) && v->offsetCircle(Offset::Inner) && !v->offsetCircle(Offset::On)); // roughing needs a side
+        QVERIFY(v->offsetCircle(Offset::Outer) && v->offsetCircle(Offset::Inner) && v->offsetCircle(Offset::On));
         w->processList()->select({2});
         QVERIFY(v->offsetCircle(Offset::On));
         shot("offsetsirkler");
@@ -897,6 +900,307 @@ private slots:
         doc.edit("model", [](State& s) { s.addBody("Bushing", bushing()); });
         w->selectBody(doc.state().bodies[0].uid);
         QVERIFY(v->offsetCircle(Offset::Outer) && !v->offsetCircle(Offset::Inner));
+    }
+    // A ring that is drawn as a closed shape: outside is away from it, whatever way it was drawn.
+    void sidesOfAClosedShape() {
+        for (const bool turned : {false, true}) {
+            doc.reset();
+            Profile ring{line(0, 120, 0, 80), line(0, 80, -20, 80), line(-20, 80, -20, 120), line(-20, 120, 0, 120)};
+            if (turned) { std::ranges::reverse(ring); for (Segment& s : ring) std::swap(s.a, s.b); }
+            draw(ring);
+            doc.edit("processes", [](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = 126; s.setup.stockBore = 70; s.setup.partLength = 20; s.setup.faceAllowance = 3;
+                ProcessTile a{1, true, true, {}};
+                a.op.approach = Approach::Face;
+                s.processes = {a};
+            });
+            Viewer* v = w->viewer();
+            v->lookAt(doc.state().plane());
+            v->select(doc.state().sketch.connected(1).features);
+            w->processList()->select({1});
+            QTest::qWait(50);
+            w->placeMarker(turned, {0, 40});
+            w->placeMarker(!turned, {0, 60});
+            v->fitAll();
+            QTest::qWait(50);
+            QVERIFY(v->offsetCircle(Offset::Outer) && v->offsetCircle(Offset::On) && v->offsetCircle(Offset::Inner));
+            QVERIFY((*v->offsetCircle(Offset::Outer) - v->markerHandle(false, MarkerGrip::Circle)).manhattanLength() > 30); // not under the marker
+            shot(turned ? "side_ring_motsatt" : "side_ring");
+            const QPoint outer = *v->offsetCircle(Offset::Outer), on = *v->offsetCircle(Offset::On), inner = *v->offsetCircle(Offset::Inner);
+            QVERIFY2(outer.x() > on.x() + 20 && on.x() > inner.x() + 20, qPrintable(QString("%1 %2 %3").arg(outer.x()).arg(on.x()).arg(inner.x()))); // the front is to the right
+            QTest::mouseClick(v, Qt::LeftButton, {}, inner);
+            QTest::qWait(50);
+            QVERIFY(doc.state().processes[0].op.within);
+            QTest::mouseClick(v, Qt::LeftButton, {}, *v->offsetCircle(Offset::On));
+            QTest::qWait(50);
+            QVERIFY(doc.state().processes[0].op.onLine && !doc.state().processes[0].op.within);
+            QTest::mouseClick(v, Qt::LeftButton, {}, *v->offsetCircle(Offset::Outer));
+            QTest::qWait(50);
+            QVERIFY(!doc.state().processes[0].op.onLine && !doc.state().processes[0].op.within);
+        }
+    }
+    void centreDrill() {
+        w->openTool(50);
+        Palette* p = w->toolPalette();
+        const auto tool = [&] { for (const Tool& t : doc.state().tools) if (t.tile == 50) return t; return Tool{}; };
+        QTest::mouseClick(p->findChild<QToolButton*>("kind_centre"), Qt::LeftButton);
+        w->commitForms();
+        QCOMPARE(tool().centre, std::string("A"));
+        QVERIFY2(tool().problem().empty(), tool().problem().c_str());
+        auto *form = p->findChild<QComboBox*>("centreForm"), *size = p->findChild<QComboBox*>("centreSize");
+        QCOMPARE(size->count(), 15); // 14 sizes, and own measures
+        for (const int k : {1, 2, 0}) {
+            form->setCurrentIndex(k);
+            emit form->activated(k);
+            for (int i = 0; i + 1 < size->count(); ++i) {
+                size->setCurrentIndex(i);
+                emit size->activated(i);
+                w->commitForms();
+                QVERIFY2(tool().problem().empty(), tool().problem().c_str());
+                QCOMPARE(size->currentIndex(), i);
+            }
+            shot(k == 1 ? "senterbor_b" : k == 2 ? "senterbor_r" : "senterbor_a");
+        }
+        const int at = size->findText("A 4 / 10");
+        QVERIFY(at >= 0);
+        size->setCurrentIndex(at);
+        emit size->activated(at);
+        w->commitForms();
+        QCOMPARE(tool().diameter, 4.0);
+        QCOMPARE(tool().bodyDiameter, 10.0);
+        p->close();
+        // The depth and the diameter at the front follow each other.
+        doc.edit("process", [](State& s) {
+            s.setup.stockDiameter = 50; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Drill;
+            for (std::size_t i = 0; i < s.tools.size(); ++i) if (s.tools[i].tile == 50) a.op.toolId = static_cast<int>(i);
+            s.processes = {a};
+        });
+        w->openProcess(1);
+        auto *depth = w->processPalette()->findChild<QDoubleSpinBox*>("holeDepth"), *mouth = w->processPalette()->findChild<QDoubleSpinBox*>("mouth");
+        QVERIFY(depth && mouth && !mouth->isHidden());
+        mouth->setValue(8.5);
+        QVERIFY(std::abs(tool().centreMouth(depth->value()) - 8.5) < 0.01);
+        shot("senterbor_prosess");
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto& r = w->results().back();
+        QVERIFY2(r.error.empty() && r.problems.empty(), (r.error + (r.problems.empty() ? "" : r.problems[0])).c_str());
+        const Region cone = r.stockAfter;
+        double wide = 1e9;
+        for (const Polyline& l : cone) for (const Point q : l) if (std::abs(q.z) < 1e-3) wide = std::min(wide, q.x);
+        QVERIFY2(std::abs(wide - 4.25) < 0.02, qPrintable(QString::number(wide)));
+        w->setPlayback(w->playbackLength() - 1);
+        w->viewer()->fitAll();
+        shot("senterbor_simulering");
+    }
+    void dynamicGroove() {
+        doc.edit("groove", [](State& s) {
+            s.setup.stockDiameter = 120; s.setup.partLength = 100; s.setup.faceAllowance = 0;
+            s.part = subtract(cylinderStock(100, 120, 0, 0, 0), {{{-60, 30}, {-20, 30}, {-20, 70}, {-60, 70}}});
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Groove; a.op.limits.zStart = -20; a.op.limits.zEnd = -60;
+            for (std::size_t i = 0; i < s.tools.size(); ++i) if (s.tools[i].kind == ToolKind::Groove) {
+                a.op.toolId = static_cast<int>(i);
+                s.tools[i].width = 6; s.tools[i].noseRadius = 3; s.tools[i].edgeLength = 40;
+                s.tools[i].fitHolder();
+            }
+            s.processes = {a};
+        });
+        w->openProcess(1);
+        Palette* p = w->processPalette();
+        QComboBox* how = nullptr;
+        for (auto* c : p->findChildren<QComboBox*>()) if (c->count() == kGrooveRoughs) how = c;
+        QVERIFY(how);
+        how->setCurrentIndex(static_cast<int>(GrooveRough::Dynamic));
+        emit how->activated(static_cast<int>(GrooveRough::Dynamic));
+        QVERIFY(!p->findChild<QDoubleSpinBox*>("rollRadius")->isHidden() && !p->findChild<QCheckBox*>("thinChips")->isHidden());
+        shot("dynamisk_prosess");
+        p->close();
+        QCOMPARE(doc.state().processes[0].op.grooveRough, GrooveRough::Dynamic);
+        QVERIFY(std::abs(doc.state().processes[0].op.depthOfCut - 0.9) < 1e-9);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto& r = w->results()[0];
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str());
+        w->operationList()->select({1});
+        w->viewer()->lookAt(doc.state().plane());
+        w->viewer()->fitAll();
+        shot("dynamisk_baner");
+        w->setPlayback(w->playbackLength() / 3);
+        shot("dynamisk_simulering");
+    }
+    // One operation by itself, and stops that are chosen before operations.
+    void simulateOneAndStop() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 1;
+            s.part = {{{0, 0}, {0, 20}, {-30, 20}, {-30, 30}, {-60, 30}, {-60, 0}}};
+            Operation a; a.tile = 1; a.limits.zEnd = -50;
+            Operation b = a; b.tile = 2; b.process = Process::Contour; b.toolId = 1;
+            Operation c = b; c.tile = 3;
+            s.operations = {a, b, c};
+        });
+        w->waitForPaths();
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        const int one = static_cast<int>(w->results()[0].path.moves.size()), two = static_cast<int>(w->results()[1].path.moves.size());
+        auto *only = w->simPalette()->findChild<QComboBox*>("simOnly");
+        auto *slider = w->simPalette()->findChild<QSlider*>("simWhere"), *speed = w->simPalette()->findChild<QSlider*>("speed");
+        auto *play = w->findChild<QToolButton*>("play"), *stops = w->findChild<QToolButton*>("simStops");
+        w->simPalette()->open();
+        QCOMPARE(only->count(), 4);
+        only->setCurrentIndex(2);
+        emit only->activated(2);
+        QCOMPARE(slider->minimum(), one);
+        QCOMPARE(slider->maximum(), one + two);
+        QCOMPARE(w->played(), static_cast<double>(one));
+        QCOMPARE(w->shownStock(), w->results()[1].before.stock); // drawn to where it starts
+        shot("simuler_en");
+        speed->setValue(100);
+        const auto run = [&] { play->setChecked(true); return QTest::qWaitFor([&] { return !play->isChecked(); }, 20000); };
+        QVERIFY(run());
+        QCOMPARE(w->played(), static_cast<double>(one + two));
+        w->setPlayback(0);
+        QCOMPARE(w->played(), static_cast<double>(one)); // stays inside
+        w->simulateOnly(0);
+        QCOMPARE(slider->minimum(), 0);
+        QCOMPARE(slider->maximum(), w->playbackLength());
+        // Stops. They are saved with the operation, and change no toolpath.
+        const auto* const before = w->results().data(); // the same results all the time
+        w->stopBefore({2}, true);
+        QVERIFY(doc.state().operations[1].simulationStop);
+        const QString file = dir.filePath("stopp.ncam");
+        QVERIFY(doc.save(file).isEmpty());
+        w->setPlayback(0);
+        QVERIFY(run());
+        QCOMPARE(w->played(), static_cast<double>(one));
+        shot("simuler_stopp");
+        QVERIFY(run()); // goes on
+        QCOMPARE(w->played(), static_cast<double>(w->playbackLength()));
+        stops->setChecked(false);
+        w->setPlayback(0);
+        QVERIFY(run());
+        QCOMPARE(w->played(), static_cast<double>(w->playbackLength()));
+        stops->setChecked(true);
+        emit stops->menu()->aboutToShow();
+        QStringList names;
+        for (const QAction* a : stops->menu()->actions()) if (a->isCheckable()) names << a->text() + (a->isChecked() ? " *" : "");
+        QCOMPARE(names.size(), 5);
+        QVERIFY(!names[0].endsWith('*') && names[1].endsWith('*') && !names[2].endsWith('*'));
+        for (QAction* a : stops->menu()->actions()) if (a->text() == names[3]) a->setChecked(true); // every tool change
+        w->stopBefore({2}, false);
+        w->setPlayback(0);
+        QVERIFY(run());
+        QCOMPARE(w->played(), static_cast<double>(one));
+        QSettings().setValue("simStopTool", false);
+        w->simulateTo(3);
+        QCOMPARE(w->played(), static_cast<double>(one + two));
+        QCOMPARE(w->results().data(), before);
+        // The operation that was chosen is gone.
+        w->simulateOnly(3);
+        doc.edit("fewer", [](State& s) { s.operations.pop_back(); });
+        w->waitForPaths();
+        QCOMPARE(slider->minimum(), 0);
+        QCOMPARE(slider->maximum(), one + two);
+        speed->setValue(48);
+        w->simPalette()->close();
+    }
+    void drawnJaws() {
+        // The files that come with the program can all be used.
+        const QString mine = jawDir();
+        jawDir() = NORDCAM_JAWS;
+        const QStringList examples = jawFiles();
+        QVERIFY(examples.size() >= 4);
+        for (const QString& f : examples) QVERIFY2(loadJaw(f), qPrintable(f));
+        jawDir() = mine;
+        QVERIFY(QDir().mkpath(mine));
+        for (const QString& f : examples) QVERIFY(QFile::copy(QString(NORDCAM_JAWS) + "/" + f, mine + "/" + f) || QFile::exists(mine + "/" + f));
+        { QFile f(mine + "/broken.ncamjaw"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("{}"); }
+        QVERIFY(!loadJaw("broken.ncamjaw"));
+        QVERIFY(QFile::remove(mine + "/broken.ncamjaw"));
+
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 80; s.setup.stockDiameter = 120; s.setup.faceAllowance = 0; s.setup.backAllowance = 35;
+            s.part = cylinderStock(80, 110, 0, 0, 0);
+            Operation o; o.process = Process::Contour; o.tile = 1; o.limits.zEnd = -60;
+            s.operations = {o};
+        });
+        w->openSetup();
+        auto* tabs = w->setupPalette()->findChild<QTabWidget*>("setupTabs");
+        tabs->setCurrentIndex(1);
+        auto* page = tabs->findChild<QWidget*>("chuckPage0");
+        page->findChild<QCheckBox*>("on")->setChecked(true);
+        QString trouble;
+        QTimer::singleShot(300, w.get(), [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || d->objectName() != "jawDialog") { trouble = "no window"; if (d) d->reject(); return; }
+            auto* list = d->findChild<QListWidget*>("jawFiles");
+            const auto found = list->findItems("three steps", Qt::MatchContains);
+            if (list->count() < 4 || found.isEmpty()) { trouble = "no files"; d->reject(); return; }
+            for (int i = 0; i < list->count(); ++i) {
+                emit list->itemClicked(list->item(i));
+                QTest::qWait(60);
+                if (const QString folder = qEnvironmentVariable("NORDCAM_SHOTS"); !folder.isEmpty()) d->grab().save(folder + QString("/bakker_eksempel%1.png").arg(i));
+            }
+            emit list->itemClicked(list->findItems("three steps", Qt::MatchContains)[0]);
+            auto* table = d->findChild<QTableWidget*>("jawSteps");
+            if (table->rowCount() != 3) trouble = "steps";
+            table->item(1, 1)->setText("124,5");
+            QTest::qWait(20);
+            table->item(1, 2)->setText("5");
+            QTest::qWait(20);
+            table->selectRow(1);
+            auto* use = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            if (!use->isEnabled()) trouble = "problem: " + d->findChild<QLabel*>("jawProblem")->text();
+            table->item(0, 0)->setText("30"); // deeper than the next one
+            QTest::qWait(20);
+            if (use->isEnabled()) trouble = "wrong measures were taken";
+            table->item(0, 0)->setText("12");
+            QTest::qWait(20);
+            QTimer::singleShot(200, d, [&] {
+                auto* n = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                if (!n) { trouble = "no name"; return; }
+                n->setTextValue("Mine 124");
+                n->accept();
+            });
+            d->findChild<QPushButton*>("jawSaveAs")->click();
+            if (const QString folder = qEnvironmentVariable("NORDCAM_SHOTS"); !folder.isEmpty()) d->grab().save(folder + "/bakker_tegne.png");
+            for (auto* b : d->findChildren<QWidget*>()) if ((qobject_cast<QAbstractSpinBox*>(b) || qobject_cast<QPushButton*>(b)) && b->objectName() != "" && helpFor(b, {}, true).isEmpty()) trouble = "no balloon: " + b->objectName();
+            d->accept();
+        });
+        page->findChild<QPushButton*>("drawJaws")->click();
+        QVERIFY2(trouble.isEmpty(), qPrintable(trouble));
+        const auto saved = loadJaw("Mine 124.ncamjaw");
+        QVERIFY(saved);
+        QCOMPARE(saved->steps[1].diameter, 124.5);
+        QCOMPARE(saved->steps[1].angle, 5.0);
+        QCOMPARE(page->findChild<QComboBox*>("jaws")->currentIndex(), static_cast<int>(JawKind::Drawn));
+        QCOMPARE(page->findChild<QComboBox*>("holdStep")->count(), 3);
+        QCOMPARE(page->findChild<QComboBox*>("holdStep")->currentIndex(), 1);
+        QCOMPARE(page->findChild<QDoubleSpinBox*>("grip")->value(), 26.0);
+        shot("bakker_dokument");
+        w->setupPalette()->close();
+        const Chucking& c = doc.state().setup.chucking[0];
+        QVERIFY(c.shape() && *c.drawn == *saved && c.holdStep == 1);
+        // The jaw is in the part, so it is there without the file.
+        const QString file = dir.filePath("bakker.ncam");
+        QVERIFY(doc.save(file).isEmpty());
+        Document other;
+        QVERIFY(other.load(file).isEmpty());
+        QCOMPARE(other.state().setup.chucking[0], c);
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        w->setPlayback(w->playbackLength() / 2);
+        w->viewer()->fitAll();
+        shot("bakker_simulering");
+        w->findChild<QToolButton*>("play");
+        w->simPalette()->close();
+        w->viewer()->fitAll();
+        shot("bakker_3d");
     }
     void processGroupsInTheChoice() {
         QSettings().setValue("processGroups", dir.filePath("grupper"));
@@ -1372,7 +1676,7 @@ private slots:
         });
         w->waitForPaths();
         auto* speed = w->simPalette()->findChild<QSlider*>("speed");
-        QVERIFY(speed && !w->simPalette()->findChild<QComboBox*>());
+        QVERIFY(speed);
         w->setPlayback(0);
         speed->setValue(0);
         auto* play = w->findChild<QToolButton*>("play");

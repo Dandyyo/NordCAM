@@ -22,6 +22,7 @@
 #include <QStackedWidget>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QTabWidget>
@@ -481,21 +482,50 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* finish = check(Text::tr("Finish pass along the shape"), op.finishPass), *under = check(Text::tr("Rough undercuts"), op.undercuts);
     if (op.process == Process::Rough) { g1->addRow(Text::tr("Depth of cut (radius)"), depth); g1->addRow(Text::tr("Pull off"), pull); }
     if (shaped) { g1->addRow(Text::tr("Finish stock"), stock); g1->addRow(Text::tr("X stock (diameter)"), xs); g1->addRow(Text::tr("Z stock"), zs); }
-    auto* on = check(Text::tr("Nose centre on the shape, no offset"), op.onLine);
-    on->setObjectName("onLine");
+    auto* on = new QComboBox;
+    on->setObjectName("noseSide");
+    on->addItems({Text::tr("Beside the shape"), Text::tr("Nose centre on the shape"), Text::tr("Inside the shape")});
+    on->setCurrentIndex(op.onLine ? 1 : op.within && op.approach == Approach::Face ? 2 : 0);
+    on->setToolTip(Text::tr("The large circles at the shape show it, and a click on another circle changes it. On the shape the tool cuts its nose radius past it, and inside the shape twice as much."));
     auto* turn = new QComboBox;
     turn->setObjectName("reverse");
     turn->addItems({Text::tr("From the start of the shape"), Text::tr("From the end of the shape")});
     turn->setCurrentIndex(op.reverse);
     turn->setToolTip(Text::tr("The blue arrow at the shape shows it, and a click on the other arrow changes it. The insert must be able to cut in that direction."));
     if (op.process == Process::Rough || op.process == Process::Contour) g1->addRow(Text::tr("Direction"), turn);
-    if (op.process == Process::Contour) {
-        g1->addRow(on);
-        const auto offset = [=] { for (auto* f : {stock, xs, zs}) f->setDisabled(on->isChecked()); };
-        QObject::connect(on, &QCheckBox::toggled, w, offset);
+    if (shaped) {
+        g1->addRow(Text::tr("Side of the shape"), on);
+        const auto offset = [=] {
+            const bool face = approach->currentIndex() == static_cast<int>(Approach::Face); // outside and inside have tools of their own
+            if (!face && on->currentIndex() == 2) on->setCurrentIndex(0);
+            qobject_cast<QStandardItemModel*>(on->model())->item(2)->setEnabled(face);
+            for (auto* f : {stock, xs, zs}) f->setDisabled(op.process == Process::Contour && on->currentIndex() == 1);
+        };
+        QObject::connect(on, &QComboBox::currentIndexChanged, w, offset);
+        QObject::connect(approach, &QComboBox::currentIndexChanged, w, offset);
         offset();
     }
-    if (op.process == Process::Drill) g1->addRow(Text::tr("Depth, full diameter"), hole);
+    if (op.process == Process::Drill) {
+        hole->setObjectName("holeDepth");
+        auto* mouth = takes(number(0, 0, 1000), Takes::Diameter);
+        mouth->setObjectName("mouth");
+        mouth->setToolTip(Text::tr("The diameter of the centre hole at the front face. It follows the depth, and the depth follows it."));
+        g1->addRow(Text::tr("Depth, full diameter"), hole);
+        g1->addRow(Text::tr("Diameter at the front"), mouth);
+        // A centre drill is measured to its tip.
+        const auto look = [=] {
+            const Tool t = toolNow();
+            const bool centre = !t.centre.empty();
+            g1->setRowVisible(mouth, centre);
+            qobject_cast<QLabel*>(g1->labelForField(hole))->setText(centre ? Text::tr("Depth to the tip") : Text::tr("Depth, full diameter"));
+            const QSignalBlocker quiet(mouth);
+            if (centre) mouth->setValue(t.centreMouth(hole->value()));
+        };
+        QObject::connect(hole, &QDoubleSpinBox::valueChanged, w, look);
+        QObject::connect(mouth, &QDoubleSpinBox::valueChanged, w, [=](double v) { const QSignalBlocker quiet(hole); hole->setValue(toolNow().centreDepth(v)); });
+        QObject::connect(tool, &QComboBox::currentIndexChanged, w, [=] { if (const Tool t = toolNow(); !t.centre.empty()) hole->setValue(t.centreDepth(centreMouthOf(t))); look(); });
+        look();
+    }
     if (op.process == Process::Drill || op.process == Process::CutOff) g1->addRow(Text::tr("Peck (0 = none)"), peck);
     if (op.process == Process::CutOff) g1->addRow(Text::tr("End diameter"), cut);
     g1->addRow(Text::tr("Clearance"), clr);
@@ -504,9 +534,15 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto *grooveRough = new QComboBox, *grooveFinish = new QComboBox, *begin = new QComboBox, *peckWay = new QComboBox;
     auto *step = number(op.stepover, 0, 100), *left_ = number(op.grooveStock, 0, 10), *retract = number(op.peckRetract, 0.05, 20), *firstFeed = number(op.firstFeed, 5, 200, " %", 0);
     auto *zigzag = check(Text::tr("Cut both ways"), op.zigzag), *peckFirst = check(Text::tr("Only for cuts into solid material"), op.peckFirst);
+    auto* roll = takes(number(op.rollRadius, 0, 100), Takes::Radius);
+    auto* thin = check(Text::tr("Faster feed for thin chips"), op.thinChips);
     if (op.process == Process::Groove) {
+        roll->setObjectName("rollRadius"); thin->setObjectName("thinChips"); firstFeed->setObjectName("firstFeed");
+        roll->setSpecialValueText(Text::tr("From the insert"));
+        roll->setToolTip(Text::tr("The tool rolls into every layer on an arc with this radius, and out of it again. From the insert: 1.25 times its width. It is made smaller where the groove is narrow."));
+        thin->setToolTip(Text::tr("The feed is then the thickness of the chip. A round edge makes a thinner chip in a thin layer, so the tool is fed faster, up to three times."));
         grooveRough->setObjectName("grooveRough"); grooveFinish->setObjectName("grooveFinish"); begin->setObjectName("grooveStart"); step->setObjectName("stepover"); peck->setObjectName("peck"); peckWay->setObjectName("peckWay"); depth->setObjectName("layer"); left_->setObjectName("grooveStock");
-        grooveRough->addItems({Text::tr("Plunge from one side"), Text::tr("Plunge from the middle"), Text::tr("Every other plunge, then the ribs"), Text::tr("Plunge layer by layer"), Text::tr("Plunge and turn sideways"), Text::tr("None, only finish")});
+        grooveRough->addItems({Text::tr("Plunge from one side"), Text::tr("Plunge from the middle"), Text::tr("Every other plunge, then the ribs"), Text::tr("Plunge layer by layer"), Text::tr("Plunge and turn sideways"), Text::tr("None, only finish"), Text::tr("Dynamic, thin layers with arcs")});
         grooveRough->setCurrentIndex(static_cast<int>(op.grooveRough));
         grooveFinish->addItems({Text::tr("From both walls to the middle"), Text::tr("All in one cut"), Text::tr("One corner first, then the rest"), Text::tr("None")});
         grooveFinish->setCurrentIndex(op.finishPass || op.grooveRough == GrooveRough::None ? static_cast<int>(op.grooveFinish) : 3);
@@ -525,6 +561,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         f1->addRow(Text::tr("Between the plunges"), step);
         f1->addRow(Text::tr("Depth of each layer"), depth);
         f1->addRow(zigzag);
+        f1->addRow(Text::tr("Radius into and out of the cut"), roll);
+        f1->addRow(thin);
         f1->addRow(Text::tr("Peck"), peck);
         f1->addRow(Text::tr("Between the pecks"), peckWay);
         f1->addRow(Text::tr("Retract"), retract);
@@ -534,8 +572,11 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         f2->addRow(Text::tr("Left for the finish pass"), left_);
         const auto rows = [=] {
             const auto r = static_cast<GrooveRough>(grooveRough->currentIndex());
-            const bool some = r != GrooveRough::None, layers = r == GrooveRough::Layers || r == GrooveRough::Turn, pecks = some && !layers;
-            f1->setRowVisible(step, some && r != GrooveRough::Turn);
+            const bool some = r != GrooveRough::None, rolls = r == GrooveRough::Dynamic, layers = r == GrooveRough::Layers || r == GrooveRough::Turn || rolls, pecks = some && !layers;
+            f1->setRowVisible(roll, rolls);
+            f1->setRowVisible(thin, rolls);
+            qobject_cast<QLabel*>(f1->labelForField(firstFeed))->setText(rolls ? Text::tr("Feed on the arc into the cut") : Text::tr("Feed into solid material"));
+            f1->setRowVisible(step, some && r != GrooveRough::Turn && !rolls);
             f1->setRowVisible(depth, layers);
             f1->setRowVisible(zigzag, layers);
             f1->setRowVisible(peck, pecks);
@@ -548,6 +589,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             begin->setItemText(1, face ? Text::tr("The smallest diameter") : Text::tr("The chuck side"));
         };
         QObject::connect(grooveRough, &QComboBox::currentIndexChanged, w, rows);
+        QObject::connect(grooveRough, &QComboBox::activated, w, [=](int i) { // the layers have to be thin
+            if (const Tool t = toolNow(); i == static_cast<int>(GrooveRough::Dynamic) && depth->value() > 0.25 * t.width) depth->setValue(std::max(0.05, std::round(t.width * 15) / 100));
+        });
         QObject::connect(grooveFinish, &QComboBox::currentIndexChanged, w, rows);
         QObject::connect(peckWay, &QComboBox::currentIndexChanged, w, rows);
         QObject::connect(approach, &QComboBox::currentIndexChanged, w, rows);
@@ -759,13 +803,14 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.limits = {z0.value(), z1.value(), x0.value(), x1.value()};
         n.depthOfCut = depth->value(); n.finishStock = stock->value(); n.xStock = xs->value() / 2; n.zStock = zs->value();
         n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
-        n.onLine = on->isChecked();
+        n.onLine = shaped ? on->currentIndex() == 1 : op.onLine;
+        n.within = shaped ? on->currentIndex() == 2 : op.within;
         if (const bool back = turn->currentIndex() == 1; op.process != Process::Groove && back != op.reverse) n.reverse = n.grooveReverse = back;
         for (std::size_t i = 0; i < leads.size(); ++i) (i ? n.exit : n.entry) = Lead{leads[i].on->isChecked(), leads[i].radius->value(), leads[i].angle->value(), leads[i].length->value()};
         if (op.process == Process::Groove) {
             n.grooveRough = static_cast<GrooveRough>(grooveRough->currentIndex());
             if (grooveFinish->currentIndex() < 3) n.grooveFinish = static_cast<GrooveFinish>(grooveFinish->currentIndex());
-            n.grooveReverse = begin->currentIndex() == 1; n.grooveStock = left_->value(); n.stepover = step->value(); n.zigzag = zigzag->isChecked();
+            n.grooveReverse = begin->currentIndex() == 1; n.grooveStock = left_->value(); n.stepover = step->value(); n.zigzag = zigzag->isChecked(); n.rollRadius = roll->value(); n.thinChips = thin->isChecked();
             n.peckFull = peckWay->currentIndex() == 1; n.peckFirst = peckFirst->isChecked(); n.peckRetract = retract->value(); n.firstFeed = firstFeed->value();
         }
         n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();

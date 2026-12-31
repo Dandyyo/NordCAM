@@ -52,6 +52,7 @@ QToolButton* choice(const QIcon& icon, const QString& text, const QString& tip, 
 
 // The name a tool gets by itself.
 std::string ownName(const Tool& t) {
+    if (t.kind == ToolKind::Drill && !t.centre.empty()) return "CENTRE DRILL " + t.centre + len(t.diameter, t.inch).toStdString();
     if (t.kind == ToolKind::Drill) return "D" + len(t.diameter, t.inch).toStdString() + " DRILL";
     if (t.groove()) return (t.facing() ? "FACE GROOVE " : "GROOVE ") + len(t.width, t.inch).toStdString() + (t.inch ? " IN R" : " MM R") + len(t.noseRadius, t.inch).toStdString();
     return insertCode(t);
@@ -81,6 +82,7 @@ void setKind(Tool& t, ToolKind kind) {
     if (now != before) {
         t.insert.clear();
         t.tipFlat = t.toothHeight = t.edgeOffset = 0;
+        t.centre.clear();
         if (now == 0) { applyInsertCode(t, t.inside() ? "CCMT 09T308" : "CNMG 120408"); setHolderStyle(t, 'L'); }
         if (now == 1) applyInsertCode(t, t.inside() ? "16IR AG60" : "16ER AG60");
         if (now == 2) { t.width = 3; t.noseRadius = 0.2; t.edgeLength = 20; }
@@ -116,7 +118,7 @@ protected:
             const double side = t.inside() ? -1.0 : 1.0, wide = 1000;
             p.setPen(Qt::NoPen);
             p.setBrush(work);
-            if (t.kind == ToolKind::Drill) p.drawRect(QRectF(at({-wide, wide}), at({t.diameter * 0.35, -wide})));
+            if (t.kind == ToolKind::Drill) p.drawRect(QRectF(at({-wide, wide}), at({t.centre.empty() ? t.diameter * 0.35 : t.centreDepth(centreMouthOf(t)), -wide})));
             else if (t.facing()) { p.drawRect(QRectF(at({-wide, wide}), at({0, -wide}))); p.drawRect(QRectF(at({-wide, -t.noseRadius}), at({t.edgeLength * 0.55, -wide}))); p.drawRect(QRectF(at({-wide, wide}), at({t.edgeLength * 0.55, t.width - t.noseRadius}))); }
             else if (t.groove()) { p.drawRect(QRectF(at({-wide, 0}), at({wide, side * -wide})).normalized()); p.drawRect(QRectF(at({-wide, side * t.edgeLength * 0.55}), at({-t.noseRadius, side * -wide})).normalized()); p.drawRect(QRectF(at({t.width - t.noseRadius, side * t.edgeLength * 0.55}), at({wide, side * -wide})).normalized()); }
             else if (t.threading()) p.drawRect(QRectF(at({-wide, side * (t.toothHeight > 0 ? t.toothHeight * 0.8 : 1.0) - side * t.noseRadius}), at({wide, side * -wide})).normalized());
@@ -166,7 +168,8 @@ protected:
             notes << (t.fullProfile ? "P " + num(t.pitchMax) : "P " + num(t.pitchMin) + "–" + num(t.pitchMax));
         } else {
             drawAll(area, shapes, b, true);
-            if (t.kind == ToolKind::Drill) notes << "⌀" + len(t.diameter, t.inch) << num(t.pointAngle) + kDeg;
+            if (t.kind == ToolKind::Drill && !t.centre.empty()) notes << QString::fromStdString(t.centre) + " " + len(t.diameter, t.inch) + " / " + len(t.bodyDiameter, t.inch) << (t.centre == "R" ? "R" + len(t.flareRadius, t.inch) : t.centre == "B" ? QStringLiteral("60° + 120°") : QStringLiteral("60°"));
+            else if (t.kind == ToolKind::Drill) notes << "⌀" + len(t.diameter, t.inch) << num(t.pointAngle) + kDeg;
             else if (t.groove()) notes << len(t.width, t.inch) + (t.inch ? " in" : " mm") << "R" + len(t.noseRadius, t.inch);
             else {
                 notes << "κ " + num(t.leadAngle) + kDeg;
@@ -212,6 +215,17 @@ Sheet<Tool> toolEditor(const Tool& first) {
         b->setObjectName(QStringLiteral("kind_%1").arg(static_cast<int>(k)));
         kinds->addButton(b, static_cast<int>(k));
         kindRow->addWidget(b);
+    }
+    constexpr int kCentreButton = 100; // a drill with a form of its own
+    {
+        Tool sample;
+        setKind(sample, ToolKind::Drill);
+        setCentreDrill(sample, 'A', 2.5);
+        auto* c = choice(toolIcon(sample), Text::tr("Centre drill"), Text::tr("Centre drill"), 40);
+        c->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        c->setObjectName("kind_centre");
+        kinds->addButton(c, kCentreButton);
+        kindRow->addWidget(c);
     }
     outer->addLayout(kindRow);
     auto* unit = new QComboBox;
@@ -379,6 +393,23 @@ Sheet<Tool> toolEditor(const Tool& first) {
     df->addRow(Text::tr("Diameter"), diameter);
     df->addRow(Text::tr("Point angle"), quick(point, {90, 118, 130, 135, 140, 179}));
     df->addRow(Text::tr("Length"), length);
+    auto* centreForm = new QComboBox, *centreSize = new QComboBox;
+    centreForm->setObjectName("centreForm");
+    centreSize->setObjectName("centreSize");
+    centreForm->addItem(Text::tr("A: 60° cone (ISO 866)"), "A");
+    centreForm->addItem(Text::tr("B: 60° cone and 120° protecting chamfer (ISO 2540)"), "B");
+    centreForm->addItem(Text::tr("R: radius (ISO 2541)"), "R");
+    auto* pilot = number(0.1, 200), *bodyWide = takes(number(0.2, 200), Takes::Diameter), *chamfer = takes(number(0.2, 200), Takes::Diameter), *flare = takes(number(0.1, 200), Takes::Radius);
+    pilot->setObjectName("pilotLength");
+    bodyWide->setObjectName("bodyDiameter");
+    chamfer->setObjectName("chamferDiameter");
+    flare->setObjectName("flareRadius");
+    df->insertRow(0, Text::tr("Form"), centreForm);
+    df->insertRow(1, Text::tr("Standard size"), centreSize);
+    df->addRow(Text::tr("Body diameter"), bodyWide);
+    df->addRow(Text::tr("Tip to the end of the pilot"), pilot);
+    df->addRow(Text::tr("Diameter where the chamfer starts"), chamfer);
+    df->addRow(Text::tr("Radius"), flare);
     pages->addWidget(drilling);
 
     // ---- The same for all tools
@@ -438,12 +469,35 @@ Sheet<Tool> toolEditor(const Tool& first) {
 
     // ---- From the tool to the fields
     const auto typing = std::make_shared<bool>(false); // leave the code field alone while it is typed in
+    const auto showCentre = [=](const Tool& t) {
+        const bool centre = t.kind == ToolKind::Drill && !t.centre.empty();
+        for (QWidget* x : std::initializer_list<QWidget*>{centreForm, centreSize, bodyWide, pilot}) df->setRowVisible(x, centre);
+        df->setRowVisible(chamfer, centre && t.centre == "B");
+        df->setRowVisible(flare, centre && t.centre == "R");
+        df->setRowVisible(point->parentWidget(), !centre);
+        qobject_cast<QLabel*>(df->labelForField(diameter))->setText(centre ? Text::tr("Pilot diameter") : Text::tr("Diameter"));
+        if (!centre) return;
+        const std::vector<QSignalBlocker> quiet = [&] { std::vector<QSignalBlocker> q; for (QObject* o : std::initializer_list<QObject*>{centreForm, centreSize, bodyWide, pilot, chamfer, flare}) q.emplace_back(o); return q; }();
+        centreForm->setCurrentIndex(std::max(0, centreForm->findData(QString::fromStdString(t.centre))));
+        centreSize->clear();
+        int now = -1;
+        for (const CentreDrillSize& c : centreDrillSizes(t.centre[0])) {
+            Tool standard = t;
+            setCentreDrill(standard, c.form, c.pilot);
+            if (std::tie(standard.diameter, standard.bodyDiameter, standard.pilotLength, standard.chamferDiameter, standard.flareRadius) == std::tie(t.diameter, t.bodyDiameter, t.pilotLength, t.chamferDiameter, t.flareRadius)) now = centreSize->count();
+            centreSize->addItem(QStringLiteral("%1 %2 / %3").arg(QLatin1Char(c.form)).arg(num(c.pilot), num(c.body)), c.pilot);
+        }
+        centreSize->addItem(Text::tr("Own measures"));
+        centreSize->setCurrentIndex(now < 0 ? centreSize->count() - 1 : now);
+        bodyWide->setValue(t.bodyDiameter); pilot->setValue(t.pilotLength); chamfer->setValue(t.chamferDiameter); flare->setValue(t.flareRadius);
+    };
     const auto show = [=] {
         const Tool& t = *cur;
+        showCentre(t);
         const QList<QObject*> fields{unit, code, size, clearance, thickness, radius, nose, tip, lead, edge, threadCode, form, range, pitch, tpi, threadSize, threadNose, offset, tooth, width, corner, reach, round, sides, measured, crossing, faceMin, faceMax, diameter, point, length, name, kinds, shapes, styles, shank, shankOffset, shankLength, mount, hole, life};
         std::vector<QSignalBlocker> quiet;
         for (QObject* o : fields) quiet.emplace_back(o);
-        kinds->button(static_cast<int>(t.groove() ? ToolKind::Groove : t.kind))->setChecked(true);
+        kinds->button(t.kind == ToolKind::Drill && !t.centre.empty() ? kCentreButton : static_cast<int>(t.groove() ? ToolKind::Groove : t.kind))->setChecked(true);
         if (t.groove()) sides->button(static_cast<int>(t.kind))->setChecked(true);
         measured->setItemText(0, t.facing() ? Text::tr("Nearest the centre") : Text::tr("Nearest the chuck"));
         measured->setItemText(1, t.facing() ? Text::tr("Farthest from the centre") : Text::tr("Farthest from the chuck"));
@@ -525,7 +579,21 @@ Sheet<Tool> toolEditor(const Tool& first) {
         if (const std::string now = ownName(*cur); mine && !now.empty() && now != before) cur->name = now;
         show();
     };
-    QObject::connect(kinds, &QButtonGroup::idClicked, w, [=](int id) { if (id != static_cast<int>(ToolKind::Groove) || !cur->groove()) setKind(*cur, static_cast<ToolKind>(id)); show(); });
+    QObject::connect(kinds, &QButtonGroup::idClicked, w, [=](int id) {
+        const bool drill = id == kCentreButton || id == static_cast<int>(ToolKind::Drill);
+        if (drill) {
+            if (cur->kind == ToolKind::Drill && cur->centre.empty() == (id != kCentreButton)) return;
+            const std::string old = ownName(*cur);
+            const bool mine = cur->name.empty() || cur->name == old || cur->kind != ToolKind::Drill;
+            if (cur->kind != ToolKind::Drill) setKind(*cur, ToolKind::Drill);
+            cur->centre.clear();
+            if (id == kCentreButton) setCentreDrill(*cur, 'A', 2.5);
+            else { cur->diameter = 20; cur->pointAngle = 140; cur->edgeLength = 60; }
+            cur->fitHolder();
+            if (mine) cur->name = ownName(*cur);
+        } else if (id != static_cast<int>(ToolKind::Groove) || !cur->groove()) setKind(*cur, static_cast<ToolKind>(id));
+        show();
+    });
     QObject::connect(sides, &QButtonGroup::idClicked, w, [=](int id) { setKind(*cur, static_cast<ToolKind>(id)); show(); });
     QObject::connect(measured, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.otherCorner = i == 1; }); });
     QObject::connect(unit, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.inch = i == 1; }); });
@@ -610,6 +678,18 @@ Sheet<Tool> toolEditor(const Tool& first) {
     QObject::connect(round, &QCheckBox::toggled, w, [=](bool on) { change([&](Tool& t) { t.noseRadius = on ? t.width / 2 : std::min(0.2, t.width / 4); }); });
     edit(diameter, [](Tool& t, double v) { t.diameter = v; });
     edit(point, [](Tool& t, double v) { t.pointAngle = v; });
+    edit(bodyWide, [](Tool& t, double v) { t.bodyDiameter = v; });
+    edit(pilot, [](Tool& t, double v) { t.pilotLength = v; });
+    edit(chamfer, [](Tool& t, double v) { t.chamferDiameter = v; });
+    edit(flare, [](Tool& t, double v) { t.flareRadius = v; });
+    QObject::connect(centreForm, &QComboBox::activated, w, [=](int i) {
+        change([&](Tool& t) {
+            const char f = centreForm->itemData(i).toString().toStdString()[0];
+            const auto all = centreDrillSizes(f);
+            setCentreDrill(t, f, std::ranges::min_element(all, {}, [&](const CentreDrillSize& c) { return std::abs(c.pilot - t.diameter); })->pilot);
+        });
+    });
+    QObject::connect(centreSize, &QComboBox::activated, w, [=](int i) { if (centreSize->itemData(i).isValid()) change([&](Tool& t) { setCentreDrill(t, t.centre[0], centreSize->itemData(i).toDouble()); }); });
     edit(length, [](Tool& t, double v) { t.edgeLength = v; });
     edit(shank, [](Tool& t, double v) { t.holderWidth = v; });
     edit(life, [](Tool& t, double v) { t.life = v; });

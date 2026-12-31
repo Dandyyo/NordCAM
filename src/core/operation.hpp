@@ -14,7 +14,9 @@ enum class Approach { Outside, Inside, Face };
 enum class Side { Main, Sub };
 // How a groove is opened: plunges from one side, from the middle and outwards, every other one with the ribs afterwards,
 // the full width one layer at a time, or a plunge and a cut sideways in every layer. None leaves only the finishing.
-enum class GrooveRough { Side, Centre, Alternate, Layers, Turn, None };
+// Dynamic cuts thin layers sideways without a plunge: it rolls into each layer on an arc, and out of it at the other wall.
+enum class GrooveRough { Side, Centre, Alternate, Layers, Turn, None, Dynamic };
+inline constexpr int kGrooveRoughs = 7;
 // From both walls to the middle, all in one cut, or the far corner first and then the rest.
 enum class GrooveFinish { BothWalls, OneCut, CornerFirst };
 
@@ -72,7 +74,9 @@ struct Operation {
     bool peckFull{false};       // out of the groove for every peck
     bool peckFirst{false};      // only the plunges into solid material
     double peckRetract{0.2};
-    double firstFeed{100};      // percent, for plunges into solid material
+    double firstFeed{100};      // percent, for plunges into solid material; dynamic: for the arcs into the cut
+    double rollRadius{0};       // dynamic: radius of those arcs; 0 = from the insert
+    bool thinChips{true};       // dynamic: the feed is the thickness of the chip, and a thin layer is fed faster
     // Code
     std::string code;
     Lead entry, exit;           // contour: the way onto the shape, and off it
@@ -92,6 +96,9 @@ struct Operation {
     Point markerA, markerB;     // machining markers on that geometry
     double beyondA{0}, beyondB{0}; // how far the cut goes past them, outside the shape
     bool onLine{false};         // the nose centre follows the shape itself, without an offset to either side
+    bool within{false};         // facing: the nose runs on the other side of the shape, where the material is
+    // How far past the shape the nose may go, for the side that was chosen.
+    [[nodiscard]] double past(double noseRadius) const { return onLine ? noseRadius : within && approach == Approach::Face ? 2 * noseRadius : 0.0; }
     bool reverse{false};        // the cut runs from the end of the shape to its start; a grooving insert has grooveReverse
     Profile line;               // that line, in the frame of the spindle
     bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
@@ -99,6 +106,7 @@ struct Operation {
     int tile{0};
     int link{0};                // operations made by the same Do It
     int step{0};                // the process of that Do It; the same one can cut several shapes
+    bool simulationStop{false}; // the simulation waits before this one; the program is not changed
     bool lockData{false};       // Redo keeps speed, feed, coolant and comment
     int stop{0};                // 0 none, 1 optional stop, 2 program stop, after the operation
     std::string textBefore, textAfter;

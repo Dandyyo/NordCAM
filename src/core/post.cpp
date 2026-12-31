@@ -63,6 +63,7 @@ const char* name(JawKind k) {
     case JawKind::SoftHigh: return "high soft jaws";
     case JawKind::Own: return "jaws";
     case JawKind::Segment: return "segment jaws";
+    case JawKind::Drawn: return "drawn jaws";
     }
     return "";
 }

@@ -10,8 +10,10 @@ MAPPENE
   posts   postprosessorene (.lua), vanlige tekstfiler som kan endres
   mdd     maskindefinisjonene (.mdd). Kopier filen til samme mappe på en
           annen PC for å få samme maskin der.
+  jaws    bakkene du tegner selv (.ncamjaw), med noen eksempler. De flyttes
+          til en annen PC på samme måte.
   docs    brukerveiledning, postprosessoren forklart og revisjonshistorikk
 
 Ny versjon: pakk den ut i en ny mappe, og kopier med deg filene du har endret
-i posts og mdd. Innstillingene og standardene dine ligger i brukermappen, og
+i posts, mdd og jaws. Innstillingene og standardene dine ligger i brukermappen, og
 følger med av seg selv.

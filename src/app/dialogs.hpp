@@ -1,10 +1,13 @@
 #pragma once
 #include "document.hpp"
+#include <QColor>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <array>
 #include <functional>
 #include <optional>
+
+class QPainter;
 
 // A small dialog with number fields; returns nothing when cancelled.
 struct NumberField { QString label; double value{0}; double min{-10000}; double max{10000}; QString unit{" mm"}; };
@@ -43,6 +46,9 @@ struct StockInfo { QString stock; bool part{false}; double partLength{0}; std::f
 Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const nc::Machine& machine = nc::integrexMachine(), const StockOf& stock = {}, const std::array<StockInfo, 2>& info = {});
 Sheet<std::array<nc::Chucking, 2>> chuckEditor(const std::array<nc::Chucking, 2>& c, const nc::Machine& machine, const StockOf& stock);
 QString jawName(nc::JawKind k);
+// The window for drawing a jaw, and the step that holds the work.
+std::optional<std::pair<nc::JawShape, int>> editJaw(QWidget* parent, const nc::JawShape& start, int step, int count);
+void drawJawEnd(QPainter& p, const nc::Held& h, const nc::HeldJaw& j, double k, const QColor& colour); // seen from the tool, the jaw up
 
 struct Material { QString name; double rough, finish, thread, drill, feed, density; }; // suggested m/min and mm/rev, and g/cm³
 const std::vector<Material>& materials();

@@ -56,6 +56,7 @@ QString turns() { return Text::tr("rpm"); }
 QString toolId(const Tool& t) { return QStringLiteral("T%1.%2").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')); }
 QString toolMeasures(const Tool& t) {
     const auto l = [&](double mm) { return len(mm, t.inch) + (t.inch ? " in" : " mm"); };
+    if (!t.centre.empty() && t.kind == ToolKind::Drill) return QString::fromStdString(t.centre) + " " + l(t.diameter) + " / " + l(t.bodyDiameter);
     if (t.kind == ToolKind::Drill) return "⌀" + l(t.diameter) + ", " + num(t.pointAngle, 1) + "°";
     QString out = "R " + l(t.noseRadius);
     if (t.groove()) return Text::tr("width %1").arg(l(t.width)) + ", " + out;
@@ -98,7 +99,7 @@ QString jaws(const Chucking& c, const ChuckType* type, const Held& held) {
     const bool segment = c.jaws == JawKind::Segment;
     return facts({
         {Text::tr("Chuck"), type ? esc(type->name) : QString()},
-        {Text::tr("Jaws"), jawName(c.jaws).toHtmlEscaped()},
+        {Text::tr("Jaws"), (c.shape() ? QString::fromStdString(c.drawn->name) : jawName(c.jaws)).toHtmlEscaped()},
         {Text::tr("Number of jaws"), QString::number(c.count)},
         {Text::tr("Placed at"), angles},
         {Text::tr("Holds the work at"), held.workRadius > 0 ? "⌀" + lenUnit(2 * held.workRadius) : QString()},

@@ -49,7 +49,8 @@ QColor cutColour() { return theme().accent; }
 QIcon toolIcon(const Tool& t) {
     return draw([=](QPainter& p) {
         Region s = t.outline();
-        if (t.kind == ToolKind::Drill) for (Point& q : s[0]) q.z = std::min(q.z, t.diameter * 3);
+        if (!t.centre.empty() && t.kind == ToolKind::Drill) { for (Point& q : s.back()) q.z = std::min(q.z, t.centreProfile().back().z + t.bodyDiameter / 2); s = unite(s, {}); }
+        else if (t.kind == ToolKind::Drill) for (Point& q : s[0]) q.z = std::min(q.z, t.diameter * 3);
         const Box b = *bounds(s);
         const double k = 74.0 / std::max({b.zMax - b.zMin, b.xMax - b.xMin, 0.1});
         p.setPen(QPen(kDark, 3));
@@ -184,10 +185,10 @@ QIcon uiIcon(const QString& name) {
     static const QHash<QString, QString> files{
         {"document", "file-settings"}, {"workgroups", "stack-2"}, {"geometry", "geometry"}, {"dimensions", "ruler-measure"}, {"solids", "cube"}, {"bag", "briefcase"}, {"sim", "player-play"}, {"post", "code"}, {"report", "clipboard-list"},
         {"view", "eye"}, {"eye_off", "eye-off"}, {"balloon", "help-circle"}, {"save", "device-floppy"}, {"open", "folder-open"}, {"import", "file-import"}, {"new", "file-plus"}, {"undo", "arrow-back-up"}, {"redo", "arrow-forward-up"},
-        {"trash", "trash"}, {"lock", "lock"}, {"rewind", "player-skip-back"}, {"play", "player-play"}, {"pause", "player-pause"}, {"step", "arrow-bar-to-right"}, {"next_op", "player-track-next"}, {"to_end", "player-skip-forward"},
+        {"trash", "trash"}, {"lock", "lock"}, {"rewind", "player-skip-back"}, {"play", "player-play"}, {"pause", "player-pause"}, {"step", "arrow-bar-to-right"}, {"next_op", "player-track-next"}, {"prev_op", "player-track-prev"}, {"to_end", "player-skip-forward"},
         {"labels", "tag"}, {"model", "cube-plus"}, {"plus", "plus"}, {"fold", "minus"}, {"close", "x"}, {"alert", "alert-triangle"}};
     static const QHash<QString, QString> pictures{
-        {"point", "P 16 16"}, {"line", "L 5 27 27 5 p 5 27 p 27 5"}, {"circle", "C 16 16 11"}, {"shape", "R 4 5 12 9 C 23 9 5 Z 3 10 28 16 17 22 28"},
+        {"op_stop", "Z 8 11 4 21 4 28 11 28 21 21 28 11 28 4 21 4 11 T 16 21 M1"}, {"point", "P 16 16"}, {"line", "L 5 27 27 5 p 5 27 p 27 5"}, {"circle", "C 16 16 11"}, {"shape", "R 4 5 12 9 C 23 9 5 Z 3 10 28 16 17 22 28"},
         {"curve", "A 10 16 7 0 180 A 24 16 7 180 180"}, {"corner", "L 5 27 5 14 L 14 5 27 5 A 14 14 9 90 90"}, {"solidgeo", "r 5 12 14 14 l 5 12 12 5 l 19 12 26 5 l 12 5 26 5 l 26 5 26 19 l 26 19 19 26 L 5 26 19 26 L 19 12 19 26"},
         {"connect", "l 5 27 27 5 l 5 5 27 27 S 16 16"}, {"expert", "r 4 5 24 22 l 4 12 28 12 l 4 19 28 19 l 12 5 12 27 l 20 5 20 27 L 14 15 18 15"},
         {"p_explicit", "T 16 18 x,y P 16 26"}, {"p_polar", "l 5 26 27 26 l 5 26 23 9 a 5 26 13 0 42 P 23 9"}, {"p_bolt", "c 16 16 10 P 16 6 P 25 21 P 7 21"},

@@ -463,12 +463,18 @@ void Viewer::drawMarkers() {
         context_->Display(below, 0, -1, false);
         markers_.push_back(below);
         const auto way = [](Point a, Point b) { return (b - a) * (1 / std::max(1e-9, distance(a, b))); };
+        // The shape runs from the front, so away from the work is to the right. A closed one runs the way it was drawn.
+        double turns = 0; // twice its area, positive when the work is to the left
+        if (isClosed(markerShape_, 1e-3)) { const Polyline all = toPolyline(markerShape_, 0.02); for (std::size_t i = 1; i < all.size(); ++i) turns += all[i - 1].z * all[i].x - all[i - 1].x * all[i].z; }
+        const double away = turns < 0 ? -1.0 : 1.0;
         if (cut.size() > 1 && !offset_.can.empty()) { // beside the middle of the longest straight piece
             std::size_t k = 1;
             for (std::size_t i = 2; i < cut.size(); ++i) if (distance(cut[i - 1], cut[i]) > distance(cut[k - 1], cut[k]) + 1e-6) k = i;
-            const Point d = way(cut[k - 1], cut[k]), out{d.x, -d.z}; // the shape runs from the front, so away from the axis is to the right
+            const Point d = way(cut[k - 1], cut[k]), out = Point{d.x, -d.z} * away;
+            // On a short piece the arrows and the squares of the markers are in the way, so the circles stand outside them.
+            const double half = distance(cut[k - 1], cut[k]) / 2, beyond = pixels(half < pixels(95) ? 84 : 36), into = pixels(half < pixels(36) ? 78 : 36);
             for (const Offset c : offset_.can) {
-                const Point at = lerp(cut[k - 1], cut[k], 0.5) + out * (c == Offset::Outer ? pixels(36) : c == Offset::Inner ? -pixels(36) : 0.0);
+                const Point at = lerp(cut[k - 1], cut[k], 0.5) + out * (c == Offset::Outer ? beyond : c == Offset::Inner ? -into : 0.0);
                 circles_[c] = at;
                 const bool now = c == offset_.now;
                 disc(at, 16, now ? white : black);
@@ -478,7 +484,7 @@ void Viewer::drawMarkers() {
         }
         for (const int i : {1, 0}) { // the start is on top
             const Point p = markerEnds_[static_cast<std::size_t>(i)], d = cut.size() < 2 ? Point{-1, 0} : i ? way(cut[cut.size() - 2], cut.back()) : way(cut[0], cut[1]);
-            const Point out{d.x, -d.z}, ring = p + out * pixels(42), square = p - out * pixels(42);
+            const Point out = Point{d.x, -d.z} * away, ring = p + out * pixels(42), square = p - out * pixels(42);
             const bool start = (i == 0) != offset_.reverse;
             const Quantity_Color in = start ? white : black, rim = start ? black : white;
             stem(p, ring, 3, rim); stem(p, square, 3, rim);
@@ -712,7 +718,9 @@ void Viewer::showChucks(const std::array<Held, 2>& held, double length, bool sec
             const auto at = [&](Point p, double z) { return gp_Pnt(p.x * std::cos(a) - p.z * std::sin(a), p.x * std::sin(a) + p.z * std::cos(a), z); };
             for (std::size_t part = 0; part < pieces.size(); ++part) {
                 const Box b = *bounds({pieces[part]});
-                const Polyline p = h.across(j, b.xMin);
+                HeldJaw layer = j;
+                if (h.drawn) layer.outer = b.xMax; // a chamfer at the outer edge
+                const Polyline p = h.across(layer, b.xMin);
                 const int n = static_cast<int>(p.size()), side = n / 2;
                 for (const double z : {b.zMin, b.zMax}) {
                     const int base = static_cast<int>(nodes.size()) + 1;

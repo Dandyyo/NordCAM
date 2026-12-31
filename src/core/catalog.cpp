@@ -329,4 +329,40 @@ std::string insertCode(const Tool& t) {
     return t.insert + t.insertType + " " + size + thick + nose;
 }
 
+// ---- Centre drills. The pilot length has a range in the standards; this is the middle of it, and so is the radius of form R.
+namespace {
+constexpr CentreDrillSize kCentres[]{ // form, pilot, body, pilot length, chamfer, radius, mouth
+    {'A', 0.5, 3.15, 0.9, 0, 0, 1.06}, {'A', 0.63, 3.15, 1.05, 0, 0, 1.32}, {'A', 0.8, 3.15, 1.3, 0, 0, 1.7}, {'A', 1, 3.15, 1.6, 0, 0, 2.12},
+    {'A', 1.25, 3.15, 1.9, 0, 0, 2.65}, {'A', 1.6, 4, 2.4, 0, 0, 3.35}, {'A', 2, 5, 2.9, 0, 0, 4.25}, {'A', 2.5, 6.3, 3.6, 0, 0, 5.3},
+    {'A', 3.15, 8, 4.4, 0, 0, 6.7}, {'A', 4, 10, 5.6, 0, 0, 8.5}, {'A', 5, 12.5, 6.9, 0, 0, 10.6}, {'A', 6.3, 16, 8.6, 0, 0, 13.2},
+    {'A', 8, 20, 10.8, 0, 0, 17}, {'A', 10, 25, 13.5, 0, 0, 21.2}, {'B', 1, 4, 1.6, 2.12, 0, 3.15}, {'B', 1.25, 5, 1.9, 2.65, 0, 4},
+    {'B', 1.6, 6.3, 2.4, 3.35, 0, 5}, {'B', 2, 8, 2.9, 4.25, 0, 6.3}, {'B', 2.5, 10, 3.6, 5.3, 0, 8}, {'B', 3.15, 11.2, 4.4, 6.7, 0, 10},
+    {'B', 4, 14, 5.6, 8.5, 0, 12.5}, {'B', 5, 18, 6.9, 10.6, 0, 16}, {'B', 6.3, 20, 8.6, 13.2, 0, 18}, {'B', 8, 25, 10.8, 17, 0, 22.4},
+    {'B', 10, 31.5, 13.5, 21.2, 0, 28}, {'R', 1, 3.15, 3, 0, 2.825, 2.12}, {'R', 1.25, 3.15, 3.35, 0, 3.575, 2.65}, {'R', 1.6, 4, 4.25, 0, 4.5, 3.35},
+    {'R', 2, 5, 5.3, 0, 5.65, 4.25}, {'R', 2.5, 6.3, 6.7, 0, 7.15, 5.3}, {'R', 3.15, 8, 8.5, 0, 9.0, 6.7}, {'R', 4, 10, 10.6, 0, 11.25, 8.5},
+    {'R', 5, 12.5, 13.2, 0, 14.25, 10.6}, {'R', 6.3, 16, 17, 0, 18.0, 13.2}, {'R', 8, 20, 21.2, 0, 22.5, 17}, {'R', 10, 25, 26.5, 0, 28.25, 21.2}};
+} // namespace
+std::vector<CentreDrillSize> centreDrillSizes(char form) {
+    std::vector<CentreDrillSize> out;
+    for (const CentreDrillSize& c : kCentres) if (c.form == form) out.push_back(c);
+    return out;
+}
+bool setCentreDrill(Tool& t, char form, double pilot) {
+    for (const CentreDrillSize& c : kCentres) {
+        if (c.form != form || std::abs(c.pilot - pilot) > 1e-6) continue;
+        t.kind = ToolKind::Drill;
+        t.centre = std::string(1, form);
+        t.diameter = c.pilot; t.bodyDiameter = c.body; t.pilotLength = c.length; t.chamferDiameter = c.chamfer; t.flareRadius = c.radius;
+        t.noseRadius = 0;
+        t.pointAngle = 120;
+        t.edgeLength = std::ceil(std::max(3 * c.body, t.centreProfile().back().z + c.body)); // how far it reaches out of its holder; typical
+        return true;
+    }
+    return false;
+}
+double centreMouthOf(const Tool& t) {
+    for (const CentreDrillSize& c : kCentres) if (t.centre == std::string(1, c.form) && std::abs(c.pilot - t.diameter) < 1e-6 && c.mouth <= t.bodyDiameter) return c.mouth;
+    return std::min(2.12 * t.diameter, t.bodyDiameter);
+}
+
 } // namespace nc

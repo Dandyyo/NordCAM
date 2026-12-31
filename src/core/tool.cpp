@@ -1,4 +1,5 @@
 #include "core/tool.hpp"
+#include <algorithm>
 #include <string_view>
 
 namespace nc {
@@ -153,8 +154,47 @@ void Tool::fitHolder() {
     else holderOffset = s.f - s.width / 2.0;
 }
 
+Polyline Tool::centreProfile() const {
+    if (centre.empty()) return {};
+    const double r = diameter / 2, body = std::max(r, bodyDiameter / 2), tip = r / std::tan(radians(60));
+    Polyline p{{0, 0}, {tip, r}};
+    if (centre == "R") {
+        // Tangent to the pilot, and out at the body.
+        const double rise = std::min(body - r, flareRadius), run = std::sqrt(std::max(0.0, flareRadius * flareRadius - (flareRadius - rise) * (flareRadius - rise)));
+        const double start = std::max(tip, pilotLength - run);
+        constexpr int n = 16;
+        for (int i = 0; i <= n; ++i) { const double z = run * i / n; p.push_back({start + z, r + flareRadius - std::sqrt(std::max(0.0, flareRadius * flareRadius - z * z))}); }
+        if (rise < body - r - 1e-6) p.push_back({start + run + 1e-3, body});
+    } else {
+        const double end = centre == "B" ? std::clamp(chamferDiameter / 2, r, body) : body, start = std::max(tip, pilotLength);
+        p.push_back({start, r});
+        p.push_back({start + (end - r) / std::tan(radians(30)), end});
+        if (end < body) p.push_back({p.back().z + (body - end) / std::tan(radians(60)), body});
+    }
+    return p;
+}
+double Tool::centreDepth(double mouth) const {
+    const Polyline p = centreProfile();
+    for (std::size_t i = 1; i < p.size(); ++i) if (p[i].x > p[i - 1].x && mouth / 2 <= p[i].x + 1e-9) return lerp(p[i - 1], p[i], std::clamp((mouth / 2 - p[i - 1].x) / (p[i].x - p[i - 1].x), 0.0, 1.0)).z;
+    return p.empty() ? 0 : p.back().z;
+}
+double Tool::centreMouth(double depth) const {
+    const Polyline p = centreProfile();
+    for (std::size_t i = 1; i < p.size(); ++i) if (depth <= p[i].z) return 2 * lerp(p[i - 1], p[i], std::clamp((depth - p[i - 1].z) / std::max(1e-9, p[i].z - p[i - 1].z), 0.0, 1.0)).x;
+    return p.empty() ? 0 : 2 * p.back().x;
+}
+Region Tool::pieces() const {
+    if (centre.empty() || kind != ToolKind::Drill) return {shape()};
+    Region out;
+    Polyline p = centreProfile();
+    p.push_back({p.back().z + 1000, p.back().x});
+    for (std::size_t i = 1; i < p.size(); ++i) if (p[i].z - p[i - 1].z > 1e-9) out.push_back(convexHull({p[i - 1], p[i], {p[i].z, -p[i].x}, {p[i - 1].z, -p[i - 1].x}}));
+    return out;
+}
+
 Region Tool::outline() const {
-    Region out{shape()};
+    Region out = pieces();
+    if (!centre.empty() && kind == ToolKind::Drill) { for (Point& q : out.back()) q.z = std::min(q.z, std::max(edgeLength, centreProfile().back().z + 0.1)); return out; }
     if (kind == ToolKind::Drill) for (Point& p : out[0]) p.z = std::min(p.z, edgeLength + 40);
     if (Polyline b = body(); !b.empty()) out.push_back(std::move(b));
     return out;
@@ -163,6 +203,7 @@ Region Tool::outline() const {
 Polyline Tool::shape(double extra) const {
     const double side = inside() ? -1.0 : 1.0; // the body points away from the material
     if (kind == ToolKind::Drill) {
+        if (!centre.empty()) { Polyline all; for (const Polyline& p : pieces()) all.insert(all.end(), p.begin(), p.end()); return convexHull(std::move(all)); }
         const double r = diameter / 2.0;
         const double tip = r / std::tan(radians(pointAngle / 2.0));
         return convexHull({{0, 0}, {tip, r}, {tip, -r}, {tip + 1000.0, r}, {tip + 1000.0, -r}});
@@ -218,6 +259,7 @@ Polyline Tool::shape(double extra) const {
 std::string Tool::problem() const {
     if (number < 1 || number > 999) return "Tool number must be between 1 and 999.";
     if (holderWidth < 0 || holderLength < 0 || mountDiameter < 0) return "The holder measures cannot be negative.";
+    if (kind == ToolKind::Drill && !centre.empty()) return diameter > 0 && bodyDiameter > diameter && pilotLength > 0 && (centre != "R" || flareRadius > 0) && (centre != "B" || (chamferDiameter > diameter && chamferDiameter <= bodyDiameter)) ? "" : "The measures of the centre drill are not valid.";
     if (kind == ToolKind::Drill) return diameter > 0 && pointAngle > 10 && pointAngle <= 179 ? "" : "The drill diameter or point angle is not valid.";
     if (noseRadius < 0) return "The nose radius cannot be negative.";
     if (groove() && width < 2.0 * noseRadius - 1e-9) return "The nose radius cannot be more than half the groove width.";
