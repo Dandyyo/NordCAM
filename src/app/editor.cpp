@@ -1,4 +1,5 @@
 #include "editor.hpp"
+#include "graphics_card.hpp"
 #include "theme.hpp"
 #include <QAction>
 #include <QCloseEvent>
@@ -154,11 +155,25 @@ QString findChipHappens() {
 
 QString editorChoice() { return QSettings().value("editor", findChipHappens().isEmpty() ? "builtin" : "chiphappens").toString(); }
 
+bool startOutside(const QString& program, const QStringList& arguments) {
+    QProcess p;
+    auto environment = QProcessEnvironment::systemEnvironment();
+    for (const char* name : fastCardVariables()) environment.remove(name);
+    p.setProcessEnvironment(environment);
+    p.setProgram(program);
+    p.setArguments(arguments);
+    return p.startDetached();
+}
+bool openOutside(const QString& path) {
+    if (!fastCardVariables().empty() && startOutside("xdg-open", {path})) return true;
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
 QString openInEditor(const QString& file, QWidget* parent) {
     const QSettings s;
     // ChipHappens is for NC code; post processor files open in the built-in editor instead.
     const QString choice = file.endsWith(".lua") && editorChoice() == "chiphappens" ? "builtin" : editorChoice();
-    if (choice == "system") return QDesktopServices::openUrl(QUrl::fromLocalFile(file)) ? QString() : Editor::tr("No program is set up for this file type.");
+    if (choice == "system") return openOutside(file) ? QString() : Editor::tr("No program is set up for this file type.");
     if (choice == "chiphappens" || choice == "custom") {
         const QString command = choice == "custom" ? s.value("customEditor").toString() : s.value("chiphappens", findChipHappens()).toString();
         // A plain path may contain spaces; otherwise split it like a command line.
@@ -166,7 +181,7 @@ QString openInEditor(const QString& file, QWidget* parent) {
         if (parts.isEmpty()) return Editor::tr("Choose the editor under Settings first.");
         const QString program = parts.takeFirst();
         if (parts.filter("{file}").isEmpty()) parts << file; else parts.replaceInStrings("{file}", file);
-        return QProcess::startDetached(program, parts) ? QString() : Editor::tr("Could not start %1.").arg(program);
+        return startOutside(program, parts) ? QString() : Editor::tr("Could not start %1.").arg(program);
     }
     auto* e = new Editor(file, file.endsWith(".lua"), parent);
     e->show();

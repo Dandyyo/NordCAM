@@ -8,7 +8,6 @@
 #include <BRep_Builder.hxx>
 #include <Geom_Axis2Placement.hxx>
 #include <Graphic3d_ArrayOfSegments.hxx>
-#include <Graphic3d_ArrayOfTriangles.hxx>
 #include <OpenGl_GraphicDriver.hxx>
 #include <PrsMgr_PresentationManager.hxx>
 #include <Prs3d_DatumAspect.hxx>
@@ -22,8 +21,10 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <TColStd_HArray1OfByte.hxx>
+#include <TColStd_IndexedDataMapOfStringString.hxx>
 #include <TCollection_ExtendedString.hxx>
 #include <QTimer>
+#include <QtConcurrent>
 #include <SelectMgr_EntityOwner.hxx>
 #include <StdSelect_BRepOwner.hxx>
 #include <TopoDS_Compound.hxx>
@@ -50,7 +51,7 @@ public:
     std::vector<Area> areas; // flat colours, drawn after the lines and each on top of the one before
     Handle(Poly_Triangulation) mesh;
     Quantity_Color meshColor;
-    std::shared_ptr<const Solid::Mesh> faces; // of a milled workpiece, instead of the mesh
+    Handle(Graphic3d_ArrayOfTriangles) ready; // instead of the mesh, when it was made beforehand
     std::function<Quantity_Color(int)> colourOf; // for each node, instead of the one colour
     float transparency{0};
 private:
@@ -73,12 +74,7 @@ private:
             g->SetGroupPrimitivesAspect(fill);
             g->AddPrimitiveArray(a);
         }
-        if (faces && faces->faces()) {
-            Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(static_cast<int>(faces->nodes.size()), static_cast<int>(faces->faces() * 6), true);
-            for (std::size_t i = 0; i < faces->nodes.size(); ++i) { const auto &p = faces->nodes[i], &n = faces->normals[i]; a->AddVertex(p[0], p[1], p[2], n[0], n[1], n[2]); }
-            for (int f = 0; f < static_cast<int>(faces->faces()); ++f) { const int k = 4 * f + 1; a->AddEdges(k, k + 1, k + 2); a->AddEdges(k, k + 2, k + 3); }
-            paint(prs, a);
-        }
+        if (!ready.IsNull()) paint(prs, ready);
         if (!mesh.IsNull()) {
             Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(mesh->NbNodes(), mesh->NbTriangles() * 3, true, static_cast<bool>(colourOf));
             for (int i = 1; i <= mesh->NbNodes(); ++i) if (colourOf) a->AddVertex(mesh->Node(i), mesh->Normal(i), colourOf(i)); else a->AddVertex(mesh->Node(i), mesh->Normal(i));
@@ -104,6 +100,13 @@ private:
     }
     void ComputeSelection(const Handle(SelectMgr_Selection)&, const Standard_Integer) override {}
 };
+Handle(Graphic3d_ArrayOfTriangles) arrayOf(const Solid::Mesh& m) {
+    const int faces = static_cast<int>(m.faces());
+    Handle(Graphic3d_ArrayOfTriangles) a = new Graphic3d_ArrayOfTriangles(4 * faces, 6 * faces, true);
+    for (std::size_t i = 0; i < m.nodes.size(); ++i) { const auto &p = m.nodes[i], &n = m.normals[i]; a->AddVertex(p[0], p[1], p[2], n[0], n[1], n[2]); }
+    for (int k = 1; k < 4 * faces; k += 4) { a->AddEdges(k, k + 1, k + 2); a->AddEdges(k, k + 2, k + 3); }
+    return a;
+}
 // Small filled square: connectors, terminators and machining markers.
 Handle(Prs3d_PointAspect) square(const Quantity_Color& c, int size) {
     const int bytes = (size + 7) / 8;
@@ -604,7 +607,7 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
 }
 
 void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std::vector<ThreadCut>, 2>& threads, double length, bool cut, bool translucent,
-                       const std::array<std::shared_ptr<const Solid>, 2>& solids) {
+                       const std::array<std::shared_ptr<const Solid>, 2>& solids, const std::array<SolidBlocks, 2>& made) {
     simulating_ = true;
     clear(outlines_);
     dropHover();
@@ -614,18 +617,16 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
         const bool solid = solids[i] && !solids[i]->empty() && finished_[i].empty();
         ShownStock next{solid ? Region{} : stocks[i], solid ? std::vector<ThreadCut>{} : threads[i], i ? length : 0, cut, translucent, finished_[i], solid};
         const bool same = next == shownStock_[i];
-        if (solid) { // only the slices that changed are drawn again
+        if (solid) { // only the blocks that changed are drawn again
             if (!stock_[i].IsNull()) context_->Remove(stock_[i], false);
             stock_[i].Nullify();
             compared_[i] = {};
             shownStock_[i] = std::move(next);
-            Solid shown = i ? solids[i]->flipped(length) : *solids[i];
-            if (cut) shown.removeQuarter(true);
-            showSolid(i, &shown, !same);
+            showSolid(i, *solids[i], !same, made[i]);
             continue;
         }
         if (same) continue; // the one that waits stays as it is
-        dropSlices(i);
+        dropBlocks(i);
         shownStock_[i] = std::move(next);
         compared_[i] = {};
         if (!stock_[i].IsNull()) context_->Remove(stock_[i], false);
@@ -669,29 +670,61 @@ void Viewer::showStock(const std::array<Region, 2>& stocks, const std::array<std
     for (const auto& [uid, b] : bodies_) if (context_->IsDisplayed(b.object)) context_->Erase(b.object, false); // they would hide the stock
     // showTool draws the picture; twice would be half as fast.
 }
-void Viewer::dropSlices(std::size_t spindle) {
-    for (Slice& s : slices_[spindle]) if (!s.object.IsNull()) context_->Remove(s.object, false);
-    slices_[spindle].clear();
+void Viewer::dropBlocks(std::size_t spindle) {
+    for (Block& b : blocks_[spindle]) if (!b.object.IsNull()) context_->Remove(b.object, false);
+    blocks_[spindle].clear();
 }
-void Viewer::showSolid(std::size_t spindle, const Solid* solid, bool renew) {
-    auto& have = slices_[spindle];
-    if (renew || have.size() != static_cast<std::size_t>(solid->slices())) dropSlices(spindle);
-    have.resize(static_cast<std::size_t>(solid->slices()));
-    for (int k = 0; k < solid->slices(); ++k) {
-        Slice& s = have[static_cast<std::size_t>(k)];
-        if (s.stamp == solid->stamp(k)) continue;
-        s.stamp = solid->stamp(k);
-        if (!s.object.IsNull()) context_->Remove(s.object, false);
-        s.object.Nullify();
-        auto mesh = std::make_shared<const Solid::Mesh>(solid->mesh(k));
-        if (!mesh->faces()) continue;
-        Handle(Primitives) o = new Primitives;
-        o->faces = std::move(mesh);
-        o->meshColor = rgb(176, 184, 190);
-        o->transparency = shownStock_[spindle].translucent ? 0.6f : 0.0f;
-        context_->Display(o, 0, -1, false);
-        s.object = o;
+SolidBlocks Viewer::drawnBlocks(std::size_t spindle, bool section) const {
+    SolidBlocks out;
+    out.open = !section ? Solid::Open::No : spindle ? Solid::Open::Below : Solid::Open::Above;
+    if (shownStock_[spindle].section == section) for (std::size_t k = 0; k < blocks_[spindle].size(); ++k) out.blocks.push_back({k, blocks_[spindle][k].stamp, {}});
+    return out;
+}
+SolidBlocks Viewer::newBlocks(const Solid& solid, const SolidBlocks& drawn) {
+    SolidBlocks out;
+    out.open = drawn.open;
+    const auto all = static_cast<std::size_t>(solid.blocks());
+    for (std::size_t k = 0; k < all; ++k) {
+        const std::uint64_t stamp = solid.stamp(static_cast<int>(k));
+        if (drawn.blocks.size() != all || drawn.blocks[k].stamp != stamp) out.blocks.push_back({k, stamp, {}});
     }
+    QtConcurrent::blockingMap(out.blocks, [&](SolidBlocks::Block& b) { if (const Solid::Mesh mesh = solid.mesh(static_cast<int>(b.number), out.open); mesh.faces()) b.triangles = arrayOf(mesh); });
+    return out;
+}
+std::size_t Viewer::solidFaces() const {
+    std::size_t n = 0;
+    for (const auto& spindle : blocks_) for (const Block& b : spindle) n += b.faces;
+    return n;
+}
+// The solid is drawn as its own spindle sees it, and the second one is turned around by the graphics card.
+void Viewer::showSolid(std::size_t spindle, const Solid& solid, bool renew, const SolidBlocks& made) {
+    auto& have = blocks_[spindle];
+    const ShownStock& look = shownStock_[spindle];
+    if (renew || have.size() != static_cast<std::size_t>(solid.blocks())) dropBlocks(spindle);
+    have.resize(static_cast<std::size_t>(solid.blocks()));
+    gp_Trsf place;
+    if (spindle) { place.SetRotation(gp_Ax1(gp_Pnt(), gp_Dir(1, 0, 0)), std::numbers::pi); place.SetTranslationPart(gp_Vec(0, 0, -look.length)); }
+    const auto draw = [&](const SolidBlocks& from) {
+        for (const SolidBlocks::Block& m : from.blocks) {
+            if (m.number >= have.size() || m.stamp != solid.stamp(static_cast<int>(m.number))) continue; // of another solid
+            Block& b = have[m.number];
+            if (b.stamp == m.stamp) continue;
+            b.stamp = m.stamp;
+            if (!b.object.IsNull()) context_->Remove(b.object, false);
+            b.object.Nullify();
+            b.faces = m.triangles.IsNull() ? 0 : static_cast<std::size_t>(m.triangles->EdgeNumber() / 6);
+            if (m.triangles.IsNull()) continue;
+            Handle(Primitives) o = new Primitives;
+            o->ready = m.triangles;
+            o->meshColor = rgb(176, 184, 190);
+            o->transparency = look.translucent ? 0.6f : 0.0f;
+            if (spindle) o->SetLocalTransformation(place);
+            context_->Display(o, 0, -1, false);
+            b.object = o;
+        }
+    };
+    if (made.open == drawnBlocks(spindle, look.section).open) draw(made);
+    draw(newBlocks(solid, drawnBlocks(spindle, look.section)));
 }
 void Viewer::setFinished(const std::array<Region, 2>& parts) {
     finished_ = parts;
@@ -757,7 +790,7 @@ void Viewer::hideStock() {
     simulating_ = false;
     setMeeting(false);
     for (Object& o : stock_) { if (!o.IsNull()) context_->Remove(o, false); o.Nullify(); }
-    for (const std::size_t k : {0u, 1u}) dropSlices(k);
+    for (const std::size_t k : {0u, 1u}) dropBlocks(k);
     shownStock_ = {};
     setFinished({});
     compared_ = {};
@@ -933,7 +966,7 @@ void Viewer::fitAll() {
     for (const auto& [uid, b] : bodies_) add(b.object);
     for (const auto* list : {&geometry_, &paths_, &dimensions_}) for (const Object& o : *list) add(o);
     for (const Object& o : stock_) add(o);
-    for (const auto& list : slices_) for (const Slice& k : list) add(k.object);
+    for (const auto& list : blocks_) for (const Block& b : list) add(b.object);
     if (!outlines_.empty()) if (const auto o = Handle(Primitives)::DownCast(outlines_[0]); !o.IsNull())
         for (const gp_Pnt& p : o->lines[0].points) if ((p.Z() > secondZ_ / 2) == atSecond_) all.Add(p);
     if (simulating_) for (const Object& o : chucks_) add(o);
@@ -1033,6 +1066,13 @@ void Viewer::redraw() {
     if (!isVisible() || window()->isMinimized()) return; // paintEvent() draws it when it is seen again
     ++drawings_;
     view_->Redraw();
+}
+QString Viewer::graphics() const {
+    TColStd_IndexedDataMapOfStringString all;
+    view_->DiagnosticInformation(all, Graphic3d_DiagnosticInfo_Basic);
+    QStringList out;
+    for (const char* key : {"GLdevice", "GLversion"}) if (const TCollection_AsciiString* v = all.Seek(key)) out << QString::fromUtf8(v->ToCString());
+    return out.join(", ");
 }
 // Open CASCADE draws by itself when the camera or the size changes.
 void Viewer::showEvent(QShowEvent* e) { QWidget::showEvent(e); view_->SetImmediateUpdate(true); }

@@ -91,14 +91,52 @@ TEST(Solid, TheSlicesAreTheWholeSurface) {
     s.cut(kFlat, {}, {{0, 0, 1}, {0, 0, -5}, {20, 7, -5}}, 1);
     std::size_t faces = 0;
     double v = 0;
-    for (int i = 0; i < s.slices(); ++i) { const auto m = s.mesh(i); faces += m.faces(); v += enclosed(m); }
+    for (int i = 0; i < s.blocks(); ++i) { const auto m = s.mesh(i); faces += m.faces(); v += enclosed(m); }
     EXPECT_EQ(faces, s.mesh().faces());
     EXPECT_NEAR(v, enclosed(s.mesh()), 1);
-    // Only the front is another one now, also seen from behind.
-    EXPECT_EQ(s.stamp(0), before.stamp(0));
-    EXPECT_NE(s.stamp(s.slices() - 1), before.stamp(before.slices() - 1));
-    EXPECT_NE(s.flipped(50).stamp(0), before.flipped(50).stamp(0));
-    EXPECT_EQ(s.flipped(50).stamp(s.slices() - 1), before.flipped(50).stamp(s.slices() - 1));
+    // Only what is around the hole is another one now, also seen from behind.
+    const auto same = [](const Solid::Mesh& a, const Solid::Mesh& b) { return a.nodes == b.nodes && a.normals == b.normals; };
+    const auto compare = [&](const Solid& now, const Solid& then, Solid::Open open) {
+        int fresh = 0;
+        for (int i = 0; i < now.blocks(); ++i) {
+            if (now.stamp(i) != then.stamp(i)) ++fresh;
+            else EXPECT_TRUE(same(now.mesh(i, open), then.mesh(i, open))) << "block " << i;
+        }
+        EXPECT_GT(fresh, 0);
+        EXPECT_LT(fresh, now.blocks() / 3);
+    };
+    for (const auto open : {Solid::Open::No, Solid::Open::Above, Solid::Open::Below}) { compare(s, before, open); compare(s.flipped(50), before.flipped(50), open); }
+}
+TEST(Solid, TheFacesWhereItIsCutOpenFollowAWideCut) {
+    // Blocks that lie wholly inside what goes away have no end of a ray, but they had faces where the workpiece is cut open.
+    const Solid drilled = Solid::revolved(rectangle({-100, 0, 0, 25})), parted = Solid::revolved(rectangle({-100, 0, 0, 40}));
+    Solid hole = drilled, rest = parted;
+    hole.cut({{0, 0}, {0, 10}, {60, 10}}, {}, {{0, 0, 5}, {0, 0, -40}}, 1);
+    rest.removeRevolved(rectangle({-40, 0, 0, 50}), 2);
+    for (const auto& [now, then] : {std::pair{&hole, &drilled}, std::pair{&rest, &parted}}) for (const auto open : {Solid::Open::No, Solid::Open::Above, Solid::Open::Below}) {
+        int stale = 0;
+        for (int i = 0; i < now->blocks(); ++i) if (now->stamp(i) == then->stamp(i) && now->mesh(i, open).nodes != then->mesh(i, open).nodes) ++stale;
+        EXPECT_EQ(stale, 0);
+    }
+}
+TEST(Solid, ALookInsideLeavesOutAQuarter) {
+    const Solid s = Solid::block({-30, 30, -20, 20, -50, 0});
+    for (const auto open : {Solid::Open::Above, Solid::Open::Below}) {
+        const auto m = s.mesh(-1, open);
+        EXPECT_NEAR(enclosed(m), 0.75 * 60 * 40 * 50, 100);
+        for (const auto& p : m.nodes) EXPECT_FALSE(p[0] > 0.5 && (open == Solid::Open::Above ? p[1] : -p[1]) > 0.5);
+    }
+    EXPECT_NEAR(s.volume(), 60 * 40 * 50, 1000); // it is only how it is drawn
+}
+TEST(Solid, ARayCanGoInAndOutManyTimes) {
+    // Forty grooves across a long bar: every one has to be there, and the material between them.
+    Solid s = Solid::block({-10, 10, -10, 10, -100, 0});
+    for (int i = 0; i < 40; ++i) s.cut({{0, 0}, {0, 4}, {1, 4}}, {}, {{-20, 8, -2.0 - 2.4 * i}, {20, 8, -2.0 - 2.4 * i}}, 1);
+    for (int i = 0; i < 40; ++i) {
+        EXPECT_FALSE(s.contains({0, 8, -1.5 - 2.4 * i})) << i;
+        EXPECT_TRUE(s.contains({0, 8, -2.7 - 2.4 * i})) << i;
+    }
+    EXPECT_NEAR(enclosed(s.mesh()), 20 * 20 * 100 - 40 * 20 * 6, 150);
 }
 
 TEST(Solid, ASlopeTakesWhatTheToolPasses) {

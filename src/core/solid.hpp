@@ -32,12 +32,13 @@ public:
     // The longest piece of a ray that the profile would take on that way, but nothing is removed.
     [[nodiscard]] double touched(const Polyline& half, const Frame& f, const std::vector<Point3>& path) const;
     void removeRevolved(const Region& r, std::uint8_t tag);
-    void removeQuarter(bool behind);                      // opens it for a look inside: x > 0, and y > 0 or below
     [[nodiscard]] Solid flipped(double length) const;     // seen from the other spindle
-    // The surface is made in slices along Z, so that only what was changed has to be made again.
-    [[nodiscard]] Mesh mesh(int slice = -1) const;        // -1 = all of it
-    [[nodiscard]] int slices() const { return static_cast<int>(stamps_.size()); }
-    [[nodiscard]] std::uint64_t stamp(int slice) const { return stamps_[static_cast<std::size_t>(slice)]; } // another number after every change
+    // The surface is made in blocks, so that only what was changed has to be made again. Several threads can make blocks at
+    // the same time. A quarter can be left out for a look inside: x > 0, and y above or below 0.
+    enum class Open { No, Above, Below };
+    [[nodiscard]] Mesh mesh(int block = -1, Open open = Open::No) const; // -1 = all of it
+    [[nodiscard]] int blocks() const { return static_cast<int>(stamps_.size()); }
+    [[nodiscard]] std::uint64_t stamp(int block) const { return stamps_[static_cast<std::size_t>(block)]; } // another number after every change
     [[nodiscard]] double volume() const;
     [[nodiscard]] bool contains(Point3 p) const;          // by the nearest ray along Z
     [[nodiscard]] double step() const { return h_; }
@@ -74,15 +75,18 @@ private:
     std::array<int, 3> n_{};
     double h_{1};
     std::vector<std::uint64_t> stamps_;
-    static constexpr int kSlice = 16; // nodes
+    std::array<int, 3> m_{};          // blocks along each axis
+    static constexpr int kBlock = 32; // nodes along each side
 
     void grid(const Box3& b, int rays);
     [[nodiscard]] double place(int axis, int i) const { return o_[static_cast<std::size_t>(axis)] + h_ * i; }
     [[nodiscard]] Ray& edit(int axis, int b, int c);
-    using Changed = std::vector<char>; // slices
-    void touch(Changed& to, int axis, int b, int c, const Hit& h) const;
+    using Changed = std::vector<char>; // blocks
+    void touch(Changed& to, int axis, int b, int c, double at) const; // an end of a ray that came or went
     void stampAll(const Changed& c);
-    static bool remove(Ray& ray, const Hit& h, std::uint8_t tag);
+    // Tells where every end was that came or went.
+    template <class F> static bool remove(Ray& ray, const Hit& h, std::uint8_t tag, F&& changed);
+    void add(Mesh& to, const std::array<int, 3>& block, Open open) const;
     template <class F> void eachRay(int axis, const Box3& b, F&& f) const;
     void intervals(const Region& r, int axis, int b, int c, const std::vector<std::vector<struct Slice>>& slices, std::vector<Hit>& out) const;
     [[nodiscard]] std::vector<std::vector<struct Slice>> slicesOf(const Region& r) const;
