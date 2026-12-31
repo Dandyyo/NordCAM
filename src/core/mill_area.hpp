@@ -99,13 +99,15 @@ struct Planner {
     std::vector<Polyline> walls{};
     Region allowed{}, centres{};      // where the centre may be, without and with the walls
     bool air{false};
+    Region behind{};                  // the material that stands beside an open side
     Region solid{}, dirty{};          // what is left for the full radius, and for the flat of the bottom
     std::optional<Region> rest{};
     std::vector<Step> steps{};
     std::optional<Point> at{};
     bool smallLeads{false};           // an entry or exit was made smaller, or left out
 
-    struct Room { std::vector<Polyline> walls; Region allowed; bool air; };
+    static constexpr double kBehind = 0.02; // the walls themselves decide where they are
+    struct Room { std::vector<Polyline> walls; Region allowed; bool air; Region behind{}; };
     [[nodiscard]] Room room(double radius) const {
         Room out{{}, part, false};
         std::vector<Polyline> sides = loops(part), open;
@@ -136,9 +138,14 @@ struct Planner {
             w.push_back(b);
         }
         if (out.air) out.allowed = intersect(unite(part, outward(open, far_)), grown(stock, radius + margin));
+        // Out there it must not come at a wall from behind. Only what stands on past a side that is marked as open may be cut.
+        if (out.air && !whole) out.behind = grown(subtract(subtract(stock, part), outward(openSides, far_ + radius + 1)), -kBehind);
         return out;
     }
-    [[nodiscard]] Region centresFor(const Room& k, double d) const { return k.walls.empty() ? k.allowed : subtract(k.allowed, strip(k.walls, d)); }
+    [[nodiscard]] Region centresFor(const Room& k, double d) const {
+        const Region out = k.walls.empty() ? k.allowed : subtract(k.allowed, strip(k.walls, d));
+        return k.behind.empty() ? out : subtract(out, grown(k.behind, d));
+    }
     [[nodiscard]] bool straight(Point a, Point b) const { return distance(a, b) < 1e-6 || clipped({{a, b}}, reachable, false).empty(); }
     Region reachable{};               // the centres, and a hair more
 
@@ -256,9 +263,10 @@ struct Planner {
     }
 
     // The lines around a piece of the area, without the parts that only follow an open side.
-    [[nodiscard]] std::vector<Polyline> around(const Region& piece, bool turned) const {
+    [[nodiscard]] std::vector<Polyline> around(const Region& piece, bool turned, double inside = 0) const { // `inside` is how far it is from the last ring at the walls
         std::vector<Polyline> out = loops(piece);
         if (air && !whole) out = joined(clipped(out, grown(allowed, -0.02)));
+        if (!behind.empty()) out = joined(clipped(out, grown(behind, r + op.finishStock + inside + kBehind / 2), false));
         if (rest) out = joined(clipped(out, grown(*rest, r - 0.05)));
         if (turned) for (Polyline& p : out) std::ranges::reverse(p);
         return out;
@@ -272,7 +280,7 @@ struct Planner {
         struct Node { Region piece; std::vector<std::size_t> inner; };
         std::vector<std::vector<Node>> level;
         for (int k = 0; k < 5000; ++k) {
-            const Region now = whole ? grown(part, flat - stepover * (k + 1)) : centresFor({walls, allowed, air}, r + op.finishStock + stepover * k);
+            const Region now = whole ? grown(part, flat - stepover * (k + 1)) : centresFor({walls, allowed, air, behind}, r + op.finishStock + stepover * k);
             std::vector<Node> nodes;
             for (Region& c : components(now)) if (area(c) > 1e-4) nodes.push_back({std::move(c), {}});
             if (nodes.empty() && k == 0 && whole) nodes.push_back({part, {}}); // narrower than the tool
@@ -284,7 +292,7 @@ struct Planner {
             const Node& n = level[k][i];
             // What is left lies outside the ring on the way out, and inside it on the way in.
             const bool turned = forward() == (inwards && (k > 0 || whole));
-            const auto cut = [&] { for (Polyline& p : around(n.piece, turned)) if (k) go(std::move(p), false); else goWall(std::move(p), turned); };
+            const auto cut = [&] { for (Polyline& p : around(n.piece, turned, stepover * k)) if (k) go(std::move(p), false); else goWall(std::move(p), turned); };
             if (inwards) cut();
             std::vector<std::size_t> todo = n.inner;
             while (!todo.empty()) { // the nearest one first
@@ -354,7 +362,8 @@ struct Planner {
         walls = std::move(k.walls);
         allowed = std::move(k.allowed);
         air = k.air;
-        centres = centresFor({walls, allowed, air}, r + op.finishStock);
+        behind = std::move(k.behind);
+        centres = centresFor({walls, allowed, air, behind}, r + op.finishStock);
         reachable = grown(centres, 0.01);
         solid = dirty = stock;
         if (rest) solid = dirty = unite(subtract(stock, part), unite(*rest, op.finishStock > 0 && !walls.empty() ? intersect(strip(walls, op.finishStock), part) : Region{}));
@@ -368,11 +377,12 @@ struct Planner {
     }
 };
 
-// Dynamic milling: the front of the cut moves forward by one thin layer at a time.
+// Dynamic milling: one long cut that opens up, or one thin layer.
 struct Layer {
-    enum class Way { Stay, Route, Down, Spiral }; // to its start: there already, through the open, or down from above
+    enum class Way { Stay, Swing, Route, Down, Spiral }; // to its start: there already, through the open, or down from above
     Way way{Way::Route};
-    Polyline route;                  // from the last place with the tool lifted, or from where it went down
+    Profile swing;                   // from the last place with the tool lifted, in one soft curve
+    Polyline route;                  // the same where there is no room for that, or from where it went down
     Point at{};                      // where it goes down, or the centre of the spiral
     bool slow{false};                // down with feed all the way
     double ring{0};
