@@ -5,15 +5,17 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 
 namespace nc {
 
-enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour, MillRough, MillThread, MillDynamic };
-inline constexpr int kProcesses = 13;
+enum class Process { Rough, Contour, Groove, Thread, Drill, CutOff, Code, Transfer, Holes, MillContour, MillRough, MillThread, MillDynamic, Mill3D };
+inline constexpr int kProcesses = 14;
 inline bool mills(Process p) { return p >= Process::Holes; } // with a tool that turns in the milling spindle
 // Add G-code and the utilities work without a tool.
 inline bool followsShape(Process p) { return p == Process::MillContour; } // milling along what is drawn or picked
 inline bool clearsArea(Process p) { return p == Process::MillRough || p == Process::MillDynamic; }    // milling away everything inside or beside the shapes
+inline bool followsModel(Process p) { return p == Process::Mill3D; } // milling over the surfaces of a model
 inline bool atPlaces(Process p) { return p == Process::Holes || p == Process::MillThread; } // milling at points, not along a shape
 inline bool usesTool(Process p) { return p != Process::Code && p != Process::Transfer; }
 inline bool canRun(const Machine& m, Process p) { return p == Process::Code || (mills(p) ? m.mills() : m.turns()); }
@@ -51,6 +53,8 @@ enum class MillTop { Shape, Below, Own, Auto };
 enum class RoughArea { Inside, Outside, Face };       // a pocket, everything around the shape, or a flat over all of it
 enum class RoughWay { Rings, Inwards, Rows, OneWay }; // from the middle and out, from the outside and in, both ways, one way
 enum class RoughEntry { Auto, Spiral, Ramp, Straight, Hole };
+enum class SurfaceWork { Both, Pattern, Levels };     // levels where it is steep and a pattern on the rest, or one of them all over
+enum class BorderAt { Inside, On, Past };             // the tool stays inside the shape, or its centre does, or it goes past it
 struct Milling {
     MillPlane plane{MillPlane::Front};
     double tilt{45};            // the B axis when it is tilted, from the front: more than 0 and less than 90
@@ -106,6 +110,19 @@ struct Milling {
     // Dynamic: thin cuts at the full depth, and quick moves back with the tool lifted a little.
     double minRadius{0};        // of the way of the tool in corners; 0 = from the tool
     double lift{0.5}, linkFeed{5000};
+    // Directly on the model of the operation: the faces of it that are milled, by their numbers, and how many it had when they
+    // were picked. Empty = all of it. The shapes above are then the border around the work.
+    std::vector<int> faces;
+    int faceCount{0};
+    // Over the surfaces: `way` is the pattern, with `sideStep` between the lines, and the levels are `depthOfCut` apart.
+    // On the steep parts and the others they go over each other by `overlap`.
+    SurfaceWork surface{SurfaceWork::Both};
+    BorderAt border{BorderAt::Inside};
+    double steep{45};           // degrees from level
+    double slopeFrom{0}, slopeTo{90}; // only the surfaces that lean this much
+    bool ownAim{false};         // the plane and the angle are chosen, otherwise they come from the faces that are picked
+    bool onlyLeft{false};       // only where the stock stands more than `leftOver` over the finished surface
+    double leftOver{0.1};
     // A thread at every hole, or around every boss, with the measures of a thread from the operation: the diameter is
     // the hole inside and the major one outside, and the depth is in radius. The length of the full thread is `depth`.
     bool threadOutside{false}, threadLeft{false};
@@ -204,6 +221,7 @@ struct Operation {
     std::string textBefore, textAfter;
     friend bool operator==(const Operation&, const Operation&) = default;
 };
+inline bool onModel(const Operation& o) { return followsModel(o.process); } // made on a model or its faces, with shapes as the border around them
 
 enum class MoveKind { Rapid, Feed, Arc, Thread };
 struct Move {
@@ -256,6 +274,23 @@ struct Workpiece {
     friend bool operator==(const Workpiece&, const Workpiece&) = default;
 };
 
+// A model in triangles, for milling directly on it. The nodes are shared by the triangles that meet there, and each one
+// runs against the clock seen from outside.
+struct ModelMesh {
+    std::vector<Point3> nodes;
+    std::vector<std::array<int, 3>> triangles;
+    std::vector<int> faces;     // for every triangle, the number of the face of the model it is a part of
+    int faceCount{0};
+    // Out of loose triangles: nodes that are closer than `close` become one, and triangles without an area go away.
+    static ModelMesh joined(const std::vector<std::array<Point3, 3>>& loose, const std::vector<int>& faces, double close = 1e-5);
+};
+struct ModelAt {                // seen from the spindle that has the part
+    int id{0};
+    Side side{Side::Main};
+    std::shared_ptr<const ModelMesh> mesh;
+    friend bool operator==(const ModelAt&, const ModelAt&) = default;
+};
+
 struct Box3 {
     double x0{0}, x1{0}, y0{0}, y1{0}, z0{0}, z1{0};
     friend bool operator==(const Box3&, const Box3&) = default;
@@ -300,6 +335,7 @@ struct Job {
     bool cutterCentre{false};   // milling with cutter compensation: the program has the path of the centre, and otherwise the shape itself
     std::vector<Tool> tools;
     std::vector<Operation> operations;
+    std::vector<ModelAt> models; // the ones that the operations mill directly
     friend bool operator==(const Job&, const Job&) = default;
 };
 

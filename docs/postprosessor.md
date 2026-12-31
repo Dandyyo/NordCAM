@@ -167,7 +167,7 @@ Finnes i alle blokkene.
 |---|---|
 | `index` | Nummer på operasjonen i programmet |
 | `sequence` | Løpenummer for verktøyskift, brukes etter N |
-| `process` | `rough`, `contour`, `groove`, `thread`, `drill`, `cutoff`, `code`, `transfer` eller `holes` |
+| `process` | `rough`, `contour`, `groove`, `thread`, `drill`, `cutoff`, `code`, `transfer`, `holes`, `mill_contour`, `mill_rough`, `mill_thread`, `mill_dynamic` eller `mill_3d` |
 | `title` | Navnet på prosessen fra `titles` |
 | `approach` | `outside`, `inside` eller `face`. Stikking på plan er `groove` med `face`. |
 | `comment` | Kommentaren til operasjonen, tom når kommentarer er slått av under Innstillinger |

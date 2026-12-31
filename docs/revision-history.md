@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
 | [37](#rev-37) | 2026-12-31 | Selecting faces, holes and outlines on models | Yes | PR 37 |
 | [36](#rev-36) | 2026-12-31 | Dynamic milling opens up in one spiral, then takes the corners one by one | Yes | PR 36 |
 | [35](#rev-35) | 2026-12-31 | Dynamic grooving opens the middle first and takes the corners last | Yes | PR 35 |
@@ -43,6 +44,18 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 38
+2026-12-31 · [PR 38](https://github.com/Dandyyo/NordCam/pull/38)
+
+**The new process has not been tried on the machine. Dry-run it, and start with a part where the tool stands far from the chuck.** The toolpaths of the other processes are the same.
+
+- **Added:** **3D (mill)** finishes the surfaces of a model with a ball nose, a corner radius or another milling tool that cuts with its end. Select the model, or only some of its faces.
+- **Added:** Levels where it is steep and rows or rings on the rest, or one of them everywhere. The height of the ridges sets the stepover and the height between the levels.
+- **Added:** The work can be kept to some heights, some slopes, inside a shape or edges on the model, or to the places where stock is left after the operations before it.
+- **Added:** The tool stays clear of the whole model, also when only some faces are chosen. NordCAM finds from where the chosen faces are seen best: the front, or an angle from the side.
+- **Added:** Both posts write the new process, with the name `3D MILLING` or `MILL 3D`.
+- **Changed:** Milling moves that go up or down at a slant are simulated several times faster.
 
 ## Rev. 37
 2026-12-31 · [PR 37](https://github.com/Dandyyo/NordCam/pull/37)

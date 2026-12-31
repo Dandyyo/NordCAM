@@ -210,6 +210,8 @@ nc::cad::Result<nc::Profile> latheProfile(const State& s, const std::vector<int>
 // The turned outline of a model. It takes time for a detailed model, so the last ones are remembered.
 std::shared_ptr<const nc::cad::Result<nc::cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape);
 bool turnedModelReady(const TopoDS_Shape& shape);
+// A model in triangles, for milling directly on it, seen from the spindle. The last ones are remembered.
+std::shared_ptr<const nc::ModelMesh> milledModel(const State& s, const Body& b, nc::Side side);
 // The outline of a model seen from the spindle it stands at.
 nc::cad::Result<nc::Workpiece> seatedModel(const State& s, const Body& b);
 // The line on a model that an outside or inside tool follows, seen from one spindle.
@@ -233,6 +235,7 @@ void findOpenSides(const State& s, const TopoDS_Shape& body, nc::Side side, Mill
 bool samePlane(const MillOutline& a, const MillOutline& b);
 void setArea(nc::Operation& op, const std::vector<MillOutline>& from); // out of a model
 std::string refreshArea(const State& s, nc::Operation& op);
+std::string refreshSurface(const State& s, nc::Operation& op); // the border around milling on a model
 // Grooves in the front face, where the markers are at the two walls.
 bool faceGroove(const std::vector<nc::Tool>& tools, const nc::Operation& op);
 nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach, bool groove = false);

@@ -13,6 +13,7 @@ NordCAM mills with the milling spindle of the Integrex, and on 3-axis milling ma
 | [Contour (mill)](#contours) | Follows a shape outside, inside or on the line, and makes chamfers |
 | [Rough (mill)](#roughing) | Pockets with islands, the material around a shape, and flats |
 | [Dynamic (mill)](#dynamic-milling) | The same areas, with thin cuts at the full depth |
+| [3D (mill)](#milling-on-a-model-in-3d) | Finishes the surfaces of a model, or only some of its faces |
 | [Thread (mill)](#threads) | Threads in holes and around bosses |
 
 They work in three directions: **in the front (B0)**, **from the side (B90)** and **[tilted](#tilted-planes)** between them.
@@ -81,6 +82,34 @@ Between the cuts the tool leaves on an arc, lifts a little, and swings back to t
 - Places narrower than 1.1 times the tool are left, and NordCAM tells you. This also goes for a narrow passage between two rooms, and each room is then cleared on its own.
 
 NordCAM does not raise the cutting speed for dynamic milling. Start with a small stepover and watch the first cuts.
+
+## Milling on a model in 3D
+
+![A bowl with a knob, milled in levels and rings](images/surface-milling.png)
+
+**3D (mill)** follows the surfaces of a model with a ball nose, a corner radius or another milling tool that cuts with its end. It is for finishing: rough the part first.
+
+1. Put a tool and **3D (mill)** in the process list.
+2. Click the faces that are to be milled, or click three times to take the whole model. With nothing selected, NordCAM takes the finished part, or the only model there is.
+3. Press **Do It**.
+
+The tool rests on the whole model at every place, also when only some faces are chosen, so it does not cut into the rest of it. It stops where the chosen faces end.
+
+- **Method**: levels where it is steep and a pattern on the rest, a pattern over everything, or levels everywhere. **Steep from** tells where the levels take over, and **Over each other** hides the line between them.
+- **Pattern**: rows back and forth or one way, at any angle, or rings from the middle or from the outside.
+- **Height of the ridges** sets the stepover and the height between the levels from the radius of the tool, and shows the ridges when you type a stepover. On a slope of 45° they are up to twice as high.
+- **Only a part of the surfaces**: between two heights, or between two slopes, such as 0 to 5° for the level places.
+- **A border around the work**: select closed geometry, or edges on the model, together with the model or its faces. The tool stays inside it, with its centre on it, or goes past it by its radius. A shape inside another is left out.
+- **Only where stock is left** mills the places where the stock stands higher than a limit over the surface. NordCAM takes the stock as it stands after the operations before this one, so a small tool goes only where a larger one could not.
+- **Where the tool comes from**: automatic looks for the direction that sees the most of the chosen faces, in the front or at an angle from the side. You can also choose the front, the side or a tilt yourself. A border decides the direction.
+- **Entry and exit** are arcs that touch the surface.
+
+Cuts that only go through air are left out. NordCAM warns when the stock stands more than half the radius of the tool over the surface.
+
+B and C stand still while the tool cuts, so surfaces that lean under themselves are not reached. The path is made of short lines, within 0.01 mm of the triangles that the model is divided into. How close the triangles are to the model is **Tolerance for curves from models** in the document.
+
+> [!CAUTION]
+> The holder is checked against the stock in the simulation, but not against the finished part. Simulate the operation and look at the holder in deep places.
 
 ## Threads
 

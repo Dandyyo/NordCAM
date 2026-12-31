@@ -22,6 +22,7 @@ struct Reach {
     double front{0}, radius{0}, back{-1e4};
     std::optional<Box3> block{};
     const Solid* solid{nullptr}; // as it is when the operation starts
+    const ModelMesh* model{nullptr}; // the one that the operation mills directly
 };
 // Where the work of an operation starts, at the surface or higher: at the material that stands over a part of its plane, at
 // each of the angles.
@@ -41,6 +42,13 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
 std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+// Where the tool sees the most of some faces: from the front, or from the side at an angle.
+struct Aim { MillPlane plane{MillPlane::Front}; double angle{0}; };
+Aim aimAt(const ModelMesh& mesh, const std::vector<int>& faces, const Machine& machine);
+// How high the ridges are between two lines this far apart, on a level place or on a wall, and the other way round.
+double cuspHeight(const Tool& tool, double step, bool wall = false);
+double cuspStep(const Tool& tool, double cusp, bool wall = false);
 double millThreadDepth(ThreadForm form, double pitch, bool inside, const Tool& tool); // in radius, so that the flanks of this cutter end up in the right place
 bool threadRunsCcw(const Milling& m);                    // the way round, seen along the tool
 bool threadClimbs(const Milling& m, const Tool& tool);
