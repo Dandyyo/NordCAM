@@ -1042,6 +1042,31 @@ private slots:
         QCOMPARE(tool(50).tipAngle, 80.0);
         QCOMPARE(tool(50).noseRadius, 0.8);
         shot("verktoy_wnmg");
+        // DCKNR and DCRNR: the 100 degree corner follows the holder, also when the code is typed again.
+        code->selectAll();
+        QTest::keyClicks(code, "CNMG 120408");
+        click("style_K");
+        w->commitForms();
+        QCOMPARE(tool(50).tipAngle, 100.0);
+        QCOMPARE(tool(50).leadAngle, 95.0);
+        shot("verktoy_dcknr");
+        code->selectAll();
+        QTest::keyClicks(code, "CNMG 160612");
+        w->commitForms();
+        QCOMPARE(tool(50).style, std::string("K"));
+        QCOMPARE(tool(50).tipAngle, 100.0);
+        click("style_R");
+        w->commitForms();
+        QCOMPARE(tool(50).tipAngle, 100.0);
+        QCOMPARE(tool(50).leadAngle, 75.0);
+        QVERIFY(problem()->text().isEmpty());
+        shot("verktoy_dcrnr");
+        click("kind_1");
+        w->commitForms();
+        QCOMPARE(tool(50).kind, ToolKind::Inside);
+        QCOMPARE(tool(50).tipAngle, 100.0);
+        shot("verktoy_75_innvendig");
+        click("kind_0");
         click("kind_4"); // outside thread
         w->commitForms();
         QCOMPARE(tool(50).kind, ToolKind::Thread);

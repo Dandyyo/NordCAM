@@ -66,9 +66,6 @@ char usualStyle(char shape) {
     default: return 'L';
     }
 }
-void setStyle(Tool& t, char letter) {
-    for (const HolderStyle& h : holderStyles()) if (h.letter == letter) { t.style = std::string(1, letter); t.leadAngle = leadAngleOf(h, t.tipAngle); }
-}
 bool typicalHolder(const Tool& t) {
     Tool u = t;
     u.fitHolder();
@@ -84,7 +81,7 @@ void setKind(Tool& t, ToolKind kind) {
     if (now != before) {
         t.insert.clear();
         t.tipFlat = t.toothHeight = t.edgeOffset = 0;
-        if (now == 0) { applyInsertCode(t, t.inside() ? "CCMT 09T308" : "CNMG 120408"); setStyle(t, 'L'); }
+        if (now == 0) { applyInsertCode(t, t.inside() ? "CCMT 09T308" : "CNMG 120408"); setHolderStyle(t, 'L'); }
         if (now == 1) applyInsertCode(t, t.inside() ? "16IR AG60" : "16ER AG60");
         if (now == 2) { t.width = 3; t.noseRadius = 0.2; t.edgeLength = 20; }
         if (now == 3) { t.noseRadius = 0; t.edgeLength = 60; }
@@ -190,7 +187,7 @@ Tool newTool(ToolKind kind, bool inch) {
     Tool t;
     t.inch = inch;
     applyInsertCode(t, "CNMG 120408");
-    setStyle(t, 'L');
+    setHolderStyle(t, 'L');
     t.name = insertCode(t);
     t.fitHolder();
     setKind(t, kind);
@@ -262,7 +259,7 @@ Sheet<Tool> toolEditor(const Tool& first) {
     hg->setSpacing(1);
     n = 0;
     for (const HolderStyle& h : holderStyles()) {
-        auto* b = choice(holderIcon(h), QString(QLatin1Char(h.letter)) + "  " + num(h.angle) + kDeg, (h.endCutting ? Text::tr("For facing") : Text::tr("For turning along")) + ", " + (h.straight ? Text::tr("straight shank") : Text::tr("offset shank")));
+        auto* b = choice(holderIcon(h), QString(QLatin1Char(h.letter)) + "  " + num(h.angle) + kDeg, (h.endCutting ? Text::tr("For facing") : Text::tr("For turning along")) + ", " + (h.straight ? Text::tr("straight shank") : Text::tr("offset shank")) + (cornerOf(h, *insertShape("C")) > 90 ? "\n" + Text::tr("C inserts cut with the 100° corner") : QString()));
         b->setObjectName(QStringLiteral("style_") + QLatin1Char(h.letter));
         styles->addButton(b, h.letter);
         hg->addWidget(b, n / 7, n % 7);
@@ -542,8 +539,8 @@ Sheet<Tool> toolEditor(const Tool& first) {
             if (!applyInsertCode(other, text.toStdString())) return;
             t = other;
         }
-        if (family(t) == 0 && t.insert != "R" && t.leadAngle + t.tipAngle > 180.5) setStyle(t, usualStyle(t.insert[0]));
-        else if (!t.style.empty()) setStyle(t, t.style[0]);
+        if (family(t) == 0 && t.insert != "R" && t.leadAngle + t.tipAngle > 180.5) setHolderStyle(t, usualStyle(t.insert[0]));
+        else if (!t.style.empty()) setHolderStyle(t, t.style[0]);
         t.name = ownName(t);
         if (typicalHolder(*cur)) t.fitHolder();
         *cur = t;
@@ -562,11 +559,11 @@ Sheet<Tool> toolEditor(const Tool& first) {
             t.inscribed = std::ranges::min_element(sizes, {}, [&](const CodeValue& c) { return std::abs(c.value - t.inscribed); })->value;
             if (s->letter == 'R') t.noseRadius = t.inscribed / 2; else { t.tipAngle = s->angle; if (was) t.noseRadius = 0.8; }
             t.edgeLength = t.cornerLength();
-            if (s->letter != 'R' && t.leadAngle + t.tipAngle > 180.5) setStyle(t, usualStyle(s->letter));
-            else if (!t.style.empty()) setStyle(t, t.style[0]);
+            if (s->letter != 'R' && t.leadAngle + t.tipAngle > 180.5) setHolderStyle(t, usualStyle(s->letter));
+            else if (!t.style.empty()) setHolderStyle(t, t.style[0]);
         });
     });
-    QObject::connect(styles, &QButtonGroup::idClicked, w, [=](int id) { change([&](Tool& t) { setStyle(t, static_cast<char>(id)); }); });
+    QObject::connect(styles, &QButtonGroup::idClicked, w, [=](int id) { change([&](Tool& t) { setHolderStyle(t, static_cast<char>(id)); }); });
     QObject::connect(size, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.inscribed = size->itemData(i).toDouble(); if (t.insert == "R") t.noseRadius = t.inscribed / 2; t.edgeLength = t.cornerLength(); }); });
     QObject::connect(radius, &QComboBox::activated, w, [=](int i) { change([&](Tool& t) { t.noseRadius = radius->itemData(i).toDouble(); }); });
     QObject::connect(clearance, &QComboBox::activated, w, [=](int i) {

@@ -189,6 +189,8 @@ Polyline Tool::shape(double extra) const {
         // The path of the nose centres: the same shape, one nose radius smaller all round.
         const double half = std::max(0.01, inscribed / 2.0 - noseRadius);
         std::vector<double> angles = corners(s->letter), lengths;
+        // The other corner of a rhombic insert, as in a 75 degree holder for C inserts.
+        if (angles.size() == 4 && std::abs(tipAngle - angles[1]) < 0.5) std::swap(angles[0], angles[1]), std::swap(angles[2], angles[3]);
         if (s->longSided) {
             angles = {tipAngle, 180.0 - tipAngle, tipAngle, 180.0 - tipAngle};
             const double across = 2.0 * half / std::sin(radians(tipAngle));
