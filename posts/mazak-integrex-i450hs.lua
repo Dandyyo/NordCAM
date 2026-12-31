@@ -21,9 +21,9 @@ return {
 
   -- 1 = main spindle, 2 = second spindle
   spindles = {
-    { label = "MAIN SPINDLE", select = "M901", wcs = "G54", turning = "M202", axis = "C", mill = "M200", clamp = "M210", unclamp = "M212", cw = "M203", ccw = "M204", stop = "M205", r = "R1",
+    { label = "MAIN SPINDLE", select = "M901", wcs = "G54", turning = "M202", axis = "C", mill = "M200", clamp = "M210", brake = "M211", unclamp = "M212", cw = "M203", ccw = "M204", stop = "M205", r = "R1",
       open = "M206", close = "M207", sync = "M511", sync_off = "M513" },
-    { label = "2ND SPINDLE",  select = "M902", wcs = "G55", turning = "M302", axis = "U", mill = "M300", clamp = "M310", unclamp = "M312", cw = "M303", ccw = "M304", stop = "M305", r = "R2",
+    { label = "2ND SPINDLE",  select = "M902", wcs = "G55", turning = "M302", axis = "U", mill = "M300", clamp = "M310", brake = "M311", unclamp = "M312", cw = "M303", ccw = "M304", stop = "M305", r = "R2",
       open = "M306", close = "M307", sync = "M512", sync_off = "M513" },
   },
 
@@ -36,6 +36,8 @@ return {
   -- The normal home position, in machine coordinates and always in millimetres. The document can give another X and Z.
   home = { x = 0, z = 0 },
 
+  -- true: G12.1, an option of the control. false: many short G1 lines with X, C and the time of each one (G93), without G41 and G42.
+  polar = true,
   tilts = true, -- mill_start can lean the head between the front and the side
   titles = {
     rough = "TURN ROUGH", contour = "TURN CONTOUR", groove = "TURN GROOVE",
@@ -148,7 +150,8 @@ G17
 {?mill.around}{Z}
 {?mill.tilted}G0G94{X}{Y}{Z}{spindle.axis}{c}{coolant}
 {?coolant_more}{coolant_more}
-{spindle.clamp}
+{!mill.turning}{spindle.clamp}
+{?mill.turning}{spindle.brake}
 ]],
 
   mill_same_tool = [[
@@ -164,7 +167,8 @@ G97S{rpm}{turn}
 {?raise}G0{Z}
 {?turned}{spindle.unclamp}
 {?turned}G0G94{X}{Y}{spindle.axis}{c}
-{?turned}{spindle.clamp}
+{?turned}{!mill.turning}{spindle.clamp}
+{?mill.turning}{spindle.brake}
 {!turned}G0G94{X}{Y}
 {!raise}{Z}
 ]],
@@ -173,9 +177,29 @@ G97S{rpm}{turn}
   mill_position = [[
 {?turned}{spindle.unclamp}
 {?turned}G0{X}{Y}{spindle.axis}{c}
-{?turned}{spindle.clamp}
+{?turned}{!mill.turning}{spindle.clamp}
+{?mill.turning}{spindle.brake}
 {!turned}G0{X}{Y}
 ]],
+
+  -- Milling while the C axis turns, with its brake half on. Both are turned on and off over the work.
+  -- The zero moves in G91 tell the control which two axes the plane has.
+  -- On the side C is written in degrees, and the arcs and the feed are measured on the cylinder with this radius.
+  -- In the front C is a length across X, and the control counts from the angle where G12.1 is.
+  rolled_on = [[
+G17G91X0.{spindle.axis}0.
+G90
+G07.1{spindle.axis}{mill.radius}
+]],
+  rolled_off = "G07.1{spindle.axis}0.",
+  polar_on = [[
+G17G91X0.{spindle.axis}0.
+G90
+G12.1
+]],
+  polar_off = "G13.1",
+  points_on = "G93",
+  points_off = "G94",
 
   hole_cycle = [[
 {cycle.back}{cycle.code}{X}{Y}Z{cycle.bottom}R{cycle.retract}{cycle.q}{cycle.p}F{cycle.f}

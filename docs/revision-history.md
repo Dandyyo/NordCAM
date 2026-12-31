@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [31](#rev-31) | 2026-12-31 | Milling while the C axis turns, G12.1 and G7.1 | Yes | PR 31 |
 | [30](#rev-30) | 2026-12-31 | The program no longer hangs when it is closed | No | PR 30 |
 | [29](#rev-29) | 2026-12-31 | Milling with the head tilted | Yes | PR 26 |
 | [28](#rev-28) | 2026-12-31 | Dynamic milling, faster simulation of milling | Yes | PR 25 |
@@ -36,6 +37,18 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 31
+2026-12-31 · [PR 31](https://github.com/Dandyyo/NordCam/pull/31)
+
+X and C move together, and Y stays on the centre line. **Nothing of it has been tried on the machine. G12.1 is an option of the control and is written from the manual. Check which way C turns, the second place, and that the front of the second spindle is not mirrored.**
+
+- **Added:** **C axis: Turns during the cut** under **Rotation**, for contours, roughing and dynamic milling, on both spindles.
+- **Added:** In the front, shapes that are larger than Y can reach (G12.1). NordCAM warns when the cut is so near the centre that C has to turn very fast.
+- **Added:** From the side, a shape drawn flat is rolled around the part, also several times round (G7.1). A pocket or edges that follow the cylinder on a model are rolled out when they are selected.
+- **Added:** The simulation, the toolpaths and the collision check follow the turning C axis.
+- **Added:** `polar = false` in the Mazak post writes short lines with G93 for a machine without G12.1.
+- **Added:** `spindle.brake`, `mill.turning`, `mill.polar`, `mill.rolled`, `mill.radius`, `mill.rapid_feed`, and the blocks `rolled_on`, `polar_on` and `points_on` with their `_off` for post processors.
 
 ## Rev. 30
 2026-12-31 · [PR 30](https://github.com/Dandyyo/NordCam/pull/30)

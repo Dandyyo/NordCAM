@@ -2075,6 +2075,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::roughOperations(c
     if (cuts->empty()) {
         if (base.mill.area != RoughArea::Face || !viewer_->selection().empty()) return std::unexpected("Select closed shapes: connected geometry, or faces and edges on a model.");
         base.mill.plane = MillPlane::Front;
+        base.mill.onCylinder = false;
         base.mill.shapeAngle = base.mill.shapeHeight = 0;
         refreshArea(s, base);
         return std::vector{base};
@@ -2182,7 +2183,7 @@ bool MainWindow::doIt(bool redo) {
                 o.model = milled ? 0 : todo[k].model;
                 if (milled) {
                     o.mill.outline.clear();
-                    if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.tilt = todo[k].outline->tilt; o.mill.shapeAngle = todo[k].outline->angle; o.mill.shapeHeight = todo[k].outline->height; }
+                    if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.tilt = todo[k].outline->tilt; o.mill.shapeAngle = todo[k].outline->angle; o.mill.onCylinder = todo[k].outline->rolled; o.mill.shapeHeight = todo[k].outline->height; }
                     if (const auto e = refreshMill(n, o); !e.empty()) { error(e); return false; }
                 } else if (cutsShape(o.process)) {
                     if (const auto e = refreshShape(n, o); !e.empty()) { error(e); return false; }
@@ -2285,7 +2286,7 @@ void MainWindow::openOperation(int tile) {
         tiles.insert(o.tile);
         Cut cut{o.features, o.features.empty() ? o.model : 0, {}, {}};
         if (followsShape(o.process)) {
-            if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, {}, o.mill.tilt}; if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
+            if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, {}, o.mill.tilt, o.mill.onCylinder}; if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
             else if (std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
             if (auto line = cut.outline ? cad::Result<MillOutline>(*cut.outline) : millOutline(s, o.features, o.side)) {
                 const bool closed = isClosed(line->line, 1e-3);
@@ -2295,7 +2296,7 @@ void MainWindow::openOperation(int tile) {
         if (clearsArea(o.process) && o.features.empty()) {
             for (std::size_t j = 0; j < o.mill.shapes.size(); ++j) {
                 Cut one;
-                one.outline = MillOutline{o.mill.shapes[j], o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, j ? Profile{} : o.mill.open, o.mill.tilt};
+                one.outline = MillOutline{o.mill.shapes[j], o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, j ? Profile{} : o.mill.open, o.mill.tilt, o.mill.onCylinder};
                 if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(one); })) reopened_.push_back(std::move(one));
             }
         } else if (clearsArea(o.process) && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
@@ -2852,7 +2853,7 @@ void MainWindow::playMilling(std::size_t i, double n, std::array<Region, 2>& sto
     viewer_->showMillingTool(tool, frame, at.at, shownSub_, home, touches);
     viewer_->lookAtSpindle(shownSub_);
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool.number);
-    if (machine_.turns()) t += "   C" + num(at.angle, 3) + "°";
+    if (machine_.turns()) t += "   C" + num(at.angle - 360 * std::floor(at.angle / 360 + 1e-9), 3) + "°";
     if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
     for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
     if (tool.holderShape().empty()) t += "   <span style='color:#d9a441'>" + tr("The holder is not checked; its measures are missing in the tool.") + "</span>";

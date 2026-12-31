@@ -57,6 +57,11 @@ struct Milling {
     int count{1};               // places in all
     bool even{true};            // the places are spread over a full turn, otherwise `step` degrees apart
     double step{0};
+    // The C axis turns in the cut, along a shape or over an area: X and C together in the front (G12.1), or the length of the
+    // part and C on the side (G7.1). There the shape is drawn flat and rolled around the part, on this radius; 0 = `top`.
+    bool turning{false};
+    double rolled{0};
+    bool onCylinder{false};     // the shape was taken from a cylinder on a model, so it is rolled out already and C has to turn
     double centreX{0}, centreY{0}; // the places are turned around this point on a machine without a C axis
     double top{0};              // height of the surface: Z in front, the radius on the side
     double feed{300};           // mm/min
@@ -230,6 +235,10 @@ struct Toolpath {
     double safe{0};                   // milling: a height over everything, where the C axis can turn
     double retract{0}, bottom{0};     // the heights of a drilling cycle
     double engagement{0}, engagementLimit{0}; // dynamic milling: how much of the tool is in the cut, degrees
+    bool polar{false};                // milling in the front with X and C
+    double rolled{0};                 // milling on the side with C: Y of the moves is the length around the part at this radius
+    double turnSpeed{0};              // the fastest the C axis turns in the cut, rpm
+    [[nodiscard]] bool turning() const { return polar || rolled > 0; }
     double tableRadius{0};            // milling with G41 and G42: the radius of the cutter there
     [[nodiscard]] bool empty() const { return moves.empty() && stations.empty(); }
 };

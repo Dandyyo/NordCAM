@@ -565,12 +565,12 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
         Handle(Primitives) o = new Primitives;
         Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0}, heavy{{}, rgb(255, 190, 60), Aspect_TOL_SOLID, 2.0};
         for (const MillStation& station : results[i].path.stations) {
-            const Frame f = millFrame(s.operations[i].mill, station.angle);
-            const auto there = [&](Point3 q) { const Point3 p = f.at(q); return sub ? gp_Pnt(p.x, -p.y, s.secondZ - p.z) : gp_Pnt(p.x, p.y, p.z); };
+            const OperationResult& r = results[i];
+            const auto there = [&](Point3 q) { const MillPlaceNow at = millPlace(r.path, station.angle, q); const Point3 p = millFrame(s.operations[i].mill, at.angle).at(at.at); return sub ? gp_Pnt(p.x, -p.y, s.secondZ - p.z) : gp_Pnt(p.x, p.y, p.z); };
             Point3 from = station.moves.front().to;
             for (const MillMove& m : station.moves) {
                 auto& target = m.kind == MoveKind::Rapid ? rapid : m.heavy ? heavy : m.kind == MoveKind::Arc ? arc : cut;
-                for (const Point3 p : millPoints(from, m, 0.01)) { target.points.push_back(there(from)); target.points.push_back(there(p)); from = p; }
+                for (const Point3 p : roundPoints(r.path, from, millPoints(from, m, 0.01))) { target.points.push_back(there(from)); target.points.push_back(there(p)); from = p; }
             }
         }
         Point at = moves.empty() ? Point{} : moves.front().to;

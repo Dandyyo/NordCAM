@@ -33,6 +33,7 @@ inline double distance(Point3 a, Point3 b) { return length(a - b); }
 inline Point3 lerp(Point3 a, Point3 b, double t) { return a + (b - a) * t; }
 
 inline double radians(double deg) { return deg * std::numbers::pi / 180.0; }
+inline double degrees(double rad) { return rad * 180.0 / std::numbers::pi; }
 
 // Straight line, or circular arc when `center` is set. "ccw" is seen with
 // +Z to the right and +X up, which is G3 on the Integrex main spindle.

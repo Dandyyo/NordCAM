@@ -2002,6 +2002,110 @@ private slots:
         QCOMPARE(doc.load(file), QString());
         QCOMPARE(doc.state().operations, operations);
     }
+    void turningMilling() {
+        // A bar with a pocket that follows the cylinder: 60 degrees of it, 5 mm deep.
+        doc.edit("part", [&](State& s) {
+            s.tools = testTools();
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+            s.setup.stockDiameter = 80; s.setup.partLength = 80; s.setup.faceAllowance = 0;
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -80}, gp_Dir(0, 0, 1)), 40, 80).Shape();
+            const gp_Ax2 at({0, 0, -50}, gp_Dir(0, 0, 1), gp_Dir(1, 0, 0));
+            const TopoDS_Shape piece = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(at, 60, 30, std::numbers::pi / 3).Shape(), BRepPrimAPI_MakeCylinder(at, 35, 30).Shape()).Shape();
+            s.addBody("Curved pocket", BRepAlgoAPI_Cut(bar, piece).Shape());
+        });
+        w->placeProcess(Process::MillRough, 1, 41);
+        w->processPalette()->close();
+        auto* v = w->viewer();
+        v->setPickMode(PickMode::Faces);
+        const double a = std::numbers::pi / 6;
+        v->setView(gp_Dir(std::cos(a), std::sin(a), 0.4), gp_Dir(0, 0, 1));
+        v->fitAll();
+        QTest::qWait(200);
+        QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(gp_Pnt(35 * std::cos(a), 35 * std::sin(a), -35)));
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto fine = [&] { const OperationResult& r = w->results().back(); return QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])); };
+        QCOMPARE(fine(), QString());
+        const Operation pocket = doc.state().operations.back();
+        QVERIFY(pocket.mill.turning && pocket.mill.onCylinder);
+        QCOMPARE(pocket.mill.plane, MillPlane::Around);
+        QVERIFY(std::abs(pocket.mill.shapeAngle - 30) < 1e-3 && std::abs(pocket.mill.rolled - 35) < 1e-3 && std::abs(pocket.depth - 5) < 0.01);
+        QVERIFY(pocket.mill.open.empty());
+        const auto b = bounds({toPolyline(pocket.mill.shapes[0], 0.01)});
+        QVERIFY(std::abs(b->zMin - 20) < 1e-3 && std::abs(b->zMax - 50) < 1e-3 && std::abs(b->xMax - 35 * a) < 1e-3 && std::abs(b->xMin + 35 * a) < 1e-3);
+        shot("caksen_lomme");
+        v->clearSelection();
+        w->setPlayback(w->playbackLength() * 6 / 10);
+        shot("caksen_underveis");
+        w->setPlayback(w->playbackLength());
+        shot("caksen_ferdig");
+        w->simPalette()->close();
+        // The same as in the model: what is left over is only the corners and the ridges.
+        const auto& r = w->results().back();
+        const double gone = r.solidBefore->volume() - r.solidAfter->volume(), model = std::numbers::pi / 6 * (40 * 40 - 35 * 35) * 30;
+        QVERIFY2(gone > 0.96 * model && gone < 1.005 * model, qPrintable(QString("%1 %2").arg(gone).arg(model)));
+
+        // A square in the front with the C axis turning, and a groove drawn flat that goes around the bar.
+        doc.edit("next", [](State& s) {
+            s.processes.clear();
+            s.activePlane = 1;
+            const std::array<Point, 5> c{{{25, -25}, {25, 25}, {-25, 25}, {-25, -25}, {25, -25}}};
+            Profile p;
+            for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+            s.pen().shape(p);
+        });
+        w->placeProcess(Process::MillContour, 1, 41);
+        QWidget* form = w->processPalette();
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(2);
+        auto* turns = form->findChild<QComboBox*>("cAxis");
+        QVERIFY(turns && !turns->isHidden());
+        QCOMPARE(turns->currentIndex(), 0);
+        turns->setCurrentIndex(1);
+        shot("caksen_valg");
+        form->findChild<QDoubleSpinBox*>("millDepth")->setValue(4);
+        form->findChild<QCheckBox*>("compensation")->setChecked(true);
+        w->processPalette()->close();
+        v->setPickMode(PickMode::Bodies);
+        v->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(fine(), QString());
+        QVERIFY(w->results().back().path.polar);
+        v->clearSelection();
+        shot("caksen_front");
+
+        doc.edit("groove", [](State& s) {
+            s.processes.clear();
+            Cs side; side.name = "Side"; side.origin = gp_Pnt(40, 0, 0); side.h = gp_Dir(0, 0, 1); side.v = gp_Dir(0, -1, 0);
+            s.planes.push_back(side);
+            s.activePlane = static_cast<int>(s.planes.size()) - 1;
+            s.pen().shape({{{-60, 0}, {-75, 251.3274}, {}, false}}); // all the way round
+        });
+        int line = 0;
+        for (const Element& e : doc.state().sketch.items) if (e.feature()) line = e.id;
+        w->placeProcess(Process::MillContour, 1, 41);
+        form = w->processPalette();
+        form->findChild<QComboBox*>("cAxis")->setCurrentIndex(1);
+        form->findChild<QComboBox*>("millSide")->setCurrentIndex(1);
+        form->findChild<QDoubleSpinBox*>("millDepth")->setValue(3);
+        w->processPalette()->close();
+        v->select({line});
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(fine(), QString());
+        QVERIFY(std::abs(w->results().back().path.rolled - 40) < 1e-6);
+        v->clearSelection();
+        w->setPlayback(w->playbackLength());
+        shot("caksen_spor");
+        w->simPalette()->close();
+        const auto operations = doc.state().operations;
+        const QString file = dir.filePath("turning.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+    }
     void roughMilling() {
         // A pocket with an island drawn on the front, and a part with an open pocket in the side.
         doc.edit("part", [&](State& s) {

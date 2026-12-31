@@ -289,8 +289,7 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
     if (comp && noLine) return std::unexpected("G41 and G42 need a straight line in the entry and in the exit, and there is no room for one here.");
     if (tight) path.warnings.emplace_back("The entry or the exit goes into the shape.");
 
-    path.stations = repeated(m, moves, machine);
-    if (machine.turns() && machine.travel[1] > 0) for (const MillMove& k : moves) if (std::abs(k.to.y) > machine.travel[1] / 2) { path.warnings.emplace_back("Y is outside the travel of the machine."); break; }
+    finishMillPath(path, op, std::move(moves), machine);
     return path;
 }
 

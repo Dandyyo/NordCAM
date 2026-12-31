@@ -10,6 +10,10 @@ namespace nc {
 // The plane of an operation seen from the spindle that has the part, with the C axis at this angle.
 Frame millFrame(MillPlane plane, double angle, double tilt);
 inline Frame millFrame(const Milling& m, double angle) { return millFrame(m.plane, angle, m.tilt); }
+// Whether the C axis turns in the cut, and the radius that a shape on the side is rolled around.
+inline bool cutsTurning(const Operation& op) { return op.mill.turning && (followsShape(op.process) || clearsArea(op.process)); }
+inline double rolledRadius(const Milling& m) { return m.rolled > 0 ? m.rolled : m.top; }
+inline constexpr double kTurningRapid = 5; // m/min: quick moves with the C axis are written with this feed
 inline double toolTilt(const Milling& m) { return m.plane == MillPlane::Front ? 0 : m.plane == MillPlane::Around ? 90 : m.tilt; }
 std::string millPlaneProblem(const Milling& m, const Machine& machine); // empty when the machine can do it
 
@@ -51,6 +55,12 @@ double diameterAtDepth(const Tool& tool, double depth);
 
 // The flat list of the moves: a whole number is a place between two of them.
 struct MillPlaceNow { Point3 at; double angle{0}; };
+// Where the tool and the C axis are for a place in the path: with a turning C axis Y stays at the centre line.
+// With more points where a line is bent around the part.
+std::vector<Point3> roundPoints(const Toolpath& path, Point3 from, const std::vector<Point3>& line);
+MillPlaceNow millPlace(const Toolpath& path, double angle, Point3 p);
+// The moves at every place, made fit for the C axis when it turns in the cut.
+void finishMillPath(Toolpath& path, const Operation& op, std::vector<MillMove> moves, const Machine& machine);
 double millMoves(const Toolpath& path);
 MillPlaceNow millPosition(const Toolpath& path, double moves);
 double millMinutes(const Toolpath& path, std::size_t move, double rapid = 20); // for one move, rapid in m/min

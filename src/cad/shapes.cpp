@@ -1,5 +1,6 @@
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
+#include "core/offset.hpp"
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
@@ -730,6 +731,89 @@ Result<Plane> planeOf(const std::vector<TopoDS_Shape>& edges, const gp_Trsf& spi
         const gp_Vec along(points[0], points[8]);
         if (out.Magnitude() < 1e-6 || std::abs(out.Dot(along)) > 1e-6) return std::unexpected("The edges do not lie in one plane.");
         return make(points[0], gp_Dir(out));
+    });
+}
+Result<Rolled> rolledOut(const std::vector<TopoDS_Shape>& picked, const gp_Trsf& toSpindle) {
+    return guarded([&]() -> Result<Rolled> {
+        const char* const why = "Select a face or edges on a cylinder around the spindle.";
+        TopTools_IndexedMapOfShape all;
+        for (const TopoDS_Shape& s : picked) {
+            if (s.ShapeType() != TopAbs_FACE) { TopExp::MapShapes(s, TopAbs_EDGE, all); continue; }
+            const TopoDS_Face face = TopoDS::Face(s);
+            std::vector<TopoDS_Shape> here;
+            for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) here.push_back(e.Current());
+            for (const TopoDS_Shape& e : here) if (std::ranges::count_if(here, [&](const TopoDS_Shape& o) { return o.IsSame(e); }) == 1) all.Add(e); // the seam is there twice
+        }
+        Rolled out;
+        std::vector<Polyline> lines;
+        for (int i = 1; i <= all.Extent(); ++i) {
+            const TopoDS_Edge e = TopoDS::Edge(all(i));
+            if (BRep_Tool::Degenerated(e)) continue;
+            const BRepAdaptor_Curve c(e);
+            const double length = GCPnts_AbscissaPoint::Length(c);
+            const int n = c.GetType() == GeomAbs_Line ? 1 : std::max(12, static_cast<int>(std::ceil(length / 0.25)));
+            Polyline line;
+            for (int k = 0; k <= n; ++k) {
+                const gp_Pnt p = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / n).Transformed(toSpindle);
+                const double r = std::hypot(p.X(), p.Y());
+                if (out.radius <= 0) out.radius = r;
+                if (r < 1e-3 || std::abs(r - out.radius) > 1e-3) return std::unexpected(why);
+                double a = std::atan2(p.Y(), p.X());
+                if (!line.empty()) a = line.back().x + std::remainder(a - line.back().x, 2 * std::numbers::pi);
+                line.push_back({-p.Z(), a});
+            }
+            if (n == 1 && std::abs(line[0].x - line[1].x) > 1e-6) return std::unexpected(why); // a line across the cylinder is not on it
+            lines.push_back(std::move(line));
+        }
+        if (lines.empty()) return std::unexpected(why);
+        // The edges are put side by side: each one starts or ends where another one does, on the same turn.
+        const double turn = 2 * std::numbers::pi;
+        std::vector<char> placed(lines.size(), 0);
+        const auto meets = [&](Point a, Point b) { return std::abs(a.z - b.z) < 1e-3 && std::abs(std::remainder(a.x - b.x, turn)) * out.radius < 1e-3; };
+        const auto near_ = [&](double from, double to) { return to + turn * std::round((from - to) / turn); };
+        for (std::size_t first = 0; first < lines.size(); ++first) {
+            if (placed[first]) continue;
+            if (first > 0) { const double d = near_(lines[0][0].x, lines[first][0].x) - lines[first][0].x; for (Point& p : lines[first]) p.x += d; }
+            std::vector<std::size_t> todo{first};
+            placed[first] = 1;
+            while (!todo.empty()) {
+                const Polyline now = lines[todo.back()];
+                todo.pop_back();
+                for (std::size_t k = 0; k < lines.size(); ++k) if (!placed[k]) for (const Point end : {now.front(), now.back()}) {
+                    const bool a = meets(end, lines[k].front()), b = meets(end, lines[k].back());
+                    if (!a && !b) continue;
+                    const double at = a ? lines[k].front().x : lines[k].back().x, d = near_(end.x, at) - at;
+                    for (Point& p : lines[k]) p.x += d;
+                    placed[k] = 1;
+                    todo.push_back(k);
+                    break;
+                }
+            }
+        }
+        double low = 1e18, high = -1e18;
+        for (const Polyline& l : lines) for (const Point p : l) low = std::min(low, p.x), high = std::max(high, p.x);
+        const double middle = (low + high) / 2;
+        out.angle = std::round(std::remainder(middle, turn) * 180 / std::numbers::pi * 1e6) / 1e6;
+        if (std::abs(out.angle) < 1e-6) out.angle = 0;
+        if (out.angle < 0) out.angle += 360;
+        for (Polyline& l : lines) {
+            for (Point& p : l) p.x = (p.x - middle) * out.radius;
+            // Straight pieces that go on in the same direction are one line.
+            std::vector<Segment> pieces;
+            std::vector<Point> between;
+            for (const Segment& g : withArcs(l)) {
+                if (!pieces.empty() && !pieces.back().center && !g.center) {
+                    between.push_back(g.a);
+                    const Point from = pieces.back().a, way = g.b - from;
+                    const double all_ = length(way);
+                    if (all_ > 1e-9 && std::ranges::all_of(between, [&](Point q) { const Point d = q - from; return std::abs(d.z * way.x - d.x * way.z) / all_ < 1e-4; })) { pieces.back().b = g.b; continue; }
+                }
+                between.clear();
+                pieces.push_back(g);
+            }
+            out.segments.insert(out.segments.end(), pieces.begin(), pieces.end());
+        }
+        return out;
     });
 }
 std::vector<bool> filled(const TopoDS_Shape& s, const std::vector<gp_Pnt>& at) {
