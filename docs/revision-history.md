@@ -55,7 +55,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 2026-12-31 · [PR NN](https://github.com/Dandyyo/NordCam/pull/NN)
 
 - **Added:** When the operations take time to calculate, a small window shows the operation, whether its toolpath is being found or tried on the workpiece, and how far the whole has come in percent. It opens by itself when there is more than about half a second left, and closes when the work is done. The percentage also stands below the operations.
-- **Added:** The same window tells when the outline of a detailed model is read, after **Do It**, **Use as finished part** and **Use as stock**. The window of the program is drawn meanwhile, instead of hanging.
+- **Added:** The same window tells when a detailed model is read, after **Do It**, **Use as finished part** and **Use as stock**. The window of the program is drawn meanwhile, instead of hanging. A simpler model that is selected for turning is still read at the click, without the window.
 - **Changed:** A calculation stops when something is changed, and starts over at once. Before, the old one was finished first.
 - **Changed:** The check of the shank and the holder against a milled workpiece uses all the cores of the processor, and finds the same as before.
 

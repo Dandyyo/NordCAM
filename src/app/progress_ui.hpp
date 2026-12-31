@@ -20,6 +20,7 @@ class ProgressWindow : public Palette {
 public:
     explicit ProgressWindow(QWidget* owner, QWidget* over); // it opens over the middle of that one
     std::function<Underway()> underway;
+    int patience{400};             // ms before anything is said, and what there has to be left of it
     void follow();                 // something has begun or ended
 signals:
     void moved(int percent);       // for as long as it takes some time

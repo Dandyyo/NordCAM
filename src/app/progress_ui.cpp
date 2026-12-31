@@ -1,12 +1,10 @@
 #include "progress_ui.hpp"
 #include "theme.hpp"
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QProgressBar>
 
-namespace {
-constexpr int kWidth = 340;
-constexpr qint64 kPatience = 400; // ms before anything is said, and what there has to be left of it
-}
+namespace { constexpr int kWidth = 340; }
 
 ProgressWindow::ProgressWindow(QWidget* owner, QWidget* over) : Palette(tr("Calculating"), owner), over_(over) {
     what_ = new QLabel;
@@ -50,10 +48,11 @@ void ProgressWindow::follow() {
     const double done = seen_->done();
     const auto time = clock_.elapsed();
     const int percent = std::min(99, static_cast<int>(100 * done)); // all of it is when the answer is here
-    if (time >= kPatience) emit moved(percent);
+    if (time >= patience) emit moved(percent);
     if (isVisible()) return tell(now, percent);
-    const bool nearly = static_cast<double>(time) * (1 - done) < static_cast<double>(kPatience) * done;
-    if (unwanted_ || time < kPatience || nearly || !over_->isVisible() || over_->window()->isMinimized()) return;
+    const bool nearly = static_cast<double>(time) * (1 - done) < patience * done;
+    if (QApplication::activeModalWidget()) return; // not over a question that has to be answered first
+    if (unwanted_ || time < patience || nearly || !over_->isVisible() || over_->window()->isMinimized()) return;
     tell(now, percent);
     adjustSize();
     place(over_->mapTo(parentWidget(), over_->rect().center()) - rect().center());

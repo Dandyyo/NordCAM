@@ -64,7 +64,7 @@ All operations are calculated again when something is changed. Turning is done a
 - You can go on working. If you change or undo something, the calculation stops and starts over with the change.
 - The time each operation takes is remembered while the program is open. The first time it is guessed, so the bar can go a little unevenly.
 - Close the window if it is in the way, and it stays away until the calculation is done. If you drag it to another place, it opens there the next time.
-- The first time **Do It** needs the outline of a detailed model, the window shows **Reading the model**. The program waits for that before you can click again.
+- The first time **Do It**, **Use as finished part** or **Use as stock** needs to read a detailed model, the window shows **Reading the model**. The program waits for that before you can click again. For turning, all but the most detailed models are read already when you select them, without the window.
 
 ### Deactivate an operation
 

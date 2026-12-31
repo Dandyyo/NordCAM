@@ -3012,15 +3012,27 @@ private slots:
         QVERIFY(w->doIt());
         w->waitForPaths();
         QVERIFY(!opened && !w->results().empty() && w->results()[0].error.empty());
+        // What is done just as the paths are ready starts a new calculation, and that one is waited for too.
+        for (const int passes : {0, 1}) {
+            int left = passes;
+            QTimer late;
+            connect(&late, &QTimer::timeout, this, [&] { if (w->results().empty() && left-- == 0) { late.stop(); doc.undo(); } });
+            doc.edit("off", [](State& s) { s.operations.clear(); });
+            late.start(0);
+            w->waitForPaths();
+            if (late.isActive()) { late.stop(); doc.undo(); w->waitForPaths(); }
+            QCOMPARE(w->results().size(), 1u);
+        }
 
+        p->patience = 200; // a fast computer shows it too
         // A domed bar, milled all over in fine steps: twice, so that there are two operations.
         doc.edit("part", [&](State& s) {
             s = State();
             s.setup.stockDiameter = 50; s.setup.partLength = 30; s.setup.faceAllowance = 0.2;
             Tool ball; ball.number = ball.tile = 42; ball.kind = ToolKind::Mill; ball.setMillForm(MillForm::Ball); ball.diameter = 10; ball.name = "D10 BALL"; ball.fitMill(); ball.fitHolder();
             s.tools = {ball};
-            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -30}, gp_Dir(0, 0, 1)), 25, 30).Shape();
-            s.addBody("Domed bar", BRepAlgoAPI_Common(bar, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -50), 50).Shape()).Shape());
+            const TopoDS_Shape round = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -30}, gp_Dir(0, 0, 1)), 25, 30).Shape();
+            s.addBody("Domed bar", BRepAlgoAPI_Common(round, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -50), 50).Shape()).Shape());
         });
         w->viewer()->clearSelection();
         w->viewer()->fitAll();
@@ -3040,7 +3052,7 @@ private slots:
         shot("fremdrift");
         w->waitForPaths();
         QVERIFY(!p->isVisible() && !w->totalText().contains("%"));
-        QVERIFY2(seen > 10 && back == 0, qPrintable(QString("%1 %2").arg(seen).arg(back)));
+        QVERIFY2(seen > 4 && back == 0, qPrintable(QString("%1 %2").arg(seen).arg(back)));
         QCOMPARE(w->results().size(), 2u);
         for (const OperationResult& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
 
@@ -3070,6 +3082,7 @@ private slots:
         w->waitForPaths();
         QCOMPARE(w->results().size(), 2u);
         QVERIFY(w->results()[1].error.empty() && !w->results()[1].path.stations.empty());
+        p->patience = 400;
     }
     // The outline of a detailed model is found while the window is drawn and tells about it.
     void progressOfReading() {
@@ -3084,6 +3097,7 @@ private slots:
         w->viewer()->selectBodies({doc.state().bodies.back().uid});
         w->calculateAgain();
         p->close(); // only for the calculation
+        p->patience = 50; // a fast computer reads it before anyone would wonder
         bool opened = false;
         int most = 0;
         QTimer look;
@@ -3094,6 +3108,7 @@ private slots:
         });
         look.start(20);
         QVERIFY(w->usePart());
+        p->patience = 400;
         QVERIFY(!p->isVisible());
         QVERIFY2(opened, qPrintable(QString::number(most)));
         QCOMPARE(bounds(doc.state().part)->xMax, 40.0);

@@ -39,7 +39,7 @@ Alle operasjonene regnes på nytt når noe er endret. Dreiing er ferdig med en g
 - Du kan jobbe videre imens. Endrer eller angrer du noe, stopper utregningen og starter på nytt med endringen.
 - Programmet husker hvor lang tid hver operasjon tok, så lenge det er åpent. Første gang er det anslått, så linjen kan gå litt ujevnt.
 - Lukk vinduet hvis det er i veien. Da er det borte til utregningen er ferdig. Drar du det til et annet sted, åpnes det der neste gang.
-- Første gang **Do It** trenger omrisset av en detaljert modell, viser vinduet **Leser modellen**. Da venter programmet til det er ferdig før du kan klikke igjen.
+- Første gang **Do It**, **Bruk som ferdig del** eller **Bruk som emne** må lese en detaljert modell, viser vinduet **Leser modellen**. Da venter programmet til det er ferdig før du kan klikke igjen. Til dreiing leses alle unntatt de mest detaljerte modellene allerede når du velger dem, uten vinduet.
 
 ### Velge på modellen
 

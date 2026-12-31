@@ -2846,8 +2846,10 @@ void MainWindow::recalculate(bool force) {
 }
 void MainWindow::waitForPaths() {
     commitForms();
-    while (waiting_) QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents | QEventLoop::WaitForMoreEvents);
-    QCoreApplication::processEvents();
+    do {
+        while (waiting_) QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents | QEventLoop::WaitForMoreEvents);
+        QCoreApplication::processEvents(); // what the user did meanwhile, and that can start it again
+    } while (waiting_);
 }
 Underway MainWindow::underway() const {
     if (reading_.progress || !waiting_) return reading_;

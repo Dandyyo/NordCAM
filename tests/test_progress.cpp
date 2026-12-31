@@ -109,7 +109,7 @@ TEST(Progress, WhatIsNotWantedAnyMoreStops) {
     EXPECT_LT(count, 900);
     EXPECT_THROW(tell(1.0), Progress::Stopped);
 }
-// The bar goes evenly from one end to the other, and the answer is the same as when no one looks.
+// The bar goes from one end to the other and never back, and the answer is the same as when no one looks.
 TEST(Progress, FollowsACalculation) {
     const Job j = job();
     Progress p;
@@ -138,13 +138,25 @@ TEST(Progress, FollowsACalculation) {
     for (const auto& e : p.took) EXPECT_GT(e.path, 0);
     for (const auto& e : p.took) EXPECT_GT(e.trying, 0);
     EXPECT_GT(std::set(dots.begin(), dots.end()).size(), 20u);
-    // The next time the parts are as they were measured, also when there is an operation that is off.
+    // The next time the parts are as they were measured. An operation that is off takes no part of it.
     Job less = j;
     less.operations[1].off = true;
     Progress q;
-    q.expected = p.took;
-    q.expected[1] = {};
+    q.expected = {{1, 0}, {}, {1, 0}, {1, 1}};
+    over = false;
+    std::thread follow([&] {
+        while (!over) {
+            const int from = q.operation();
+            const double done = q.done();
+            if (from == 3) { EXPECT_GE(done, 0.499); }
+            if (q.operation() < 3) { EXPECT_LE(done, 0.501); }
+            if (q.operation() < 2) { EXPECT_LE(done, 0.251); }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
     calculate(less, &q);
+    over = true;
+    follow.join();
     EXPECT_EQ(q.done(), 1);
     EXPECT_EQ(q.took[1].trying, 0);
 }
