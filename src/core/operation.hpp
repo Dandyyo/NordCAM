@@ -126,6 +126,7 @@ struct Milling {
     MillPlane aimPlane{MillPlane::Front};
     double aimAngle{0}, aimTilt{45};
     std::string aimName;
+    bool typedPlaces{false};    // the places of holes and threads were typed in that plane, so they go along when it is turned
     bool onlyLeft{false};       // only where the stock stands more than `leftOver` over the finished surface
     double leftOver{0.1};
     // Clearing down to a model goes up again in steps of this height after each deep cut, on what leans; 0 = not.

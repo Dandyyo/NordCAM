@@ -6,7 +6,8 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
-| [43](#rev-43) | 2026-12-31 | A small window shows how far the calculation has come | No | PR NN |
+| [44](#rev-44) | 2026-12-31 | A small window shows how far the calculation has come | No | PR NN |
+| [43](#rev-43) | 2026-12-31 | The lock to a coordinate plane holds for all drilling and threading | Yes | PR 43 |
 | [42](#rev-42) | 2026-12-31 | Locking the milling processes to a coordinate plane | Yes | PR 42 |
 | [41](#rev-41) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 41 |
 | [40](#rev-40) | 2026-12-31 | Smoother simulation, and the fast graphics card | No | PR 40 |
@@ -50,13 +51,22 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
 
-## Rev. 43
+## Rev. 44
 2026-12-31 · [PR NN](https://github.com/Dandyyo/NordCam/pull/NN)
 
 - **Added:** When the operations take time to calculate, a small window shows the operation, whether its toolpath is being found or tried on the workpiece, and how far the whole has come in percent. It opens by itself when there is more than about half a second left, and closes when the work is done. The percentage also stands below the operations.
 - **Added:** The same window tells when the outline of a detailed model is read, after **Do It**, **Use as finished part** and **Use as stock**. The window of the program is drawn meanwhile, instead of hanging.
 - **Changed:** A calculation stops when something is changed, and starts over at once. Before, the old one was finished first.
 - **Changed:** The check of the shank and the holder against a milled workpiece uses all the cores of the processor, and finds the same as before.
+
+## Rev. 43
+2026-12-31 · [PR 43](https://github.com/Dandyyo/NordCam/pull/43)
+
+- **Added:** The lock to a coordinate plane holds for every place in **Holes (mill)** and **Thread (mill)**, in all the hole work: drilling and centre drilling, chip breaking, pecking, tapping, reaming and milling in a spiral.
+- **Added:** Places that are typed in a locked process go along when the coordinate system is turned.
+- **Changed:** A typed C angle that is not in the plane of the lock is refused, and the dialog says why.
+- **Changed:** An operation turns red, and says why, when its holes or its shape no longer lie in the plane that it is locked to. Before, it could be calculated in the old plane.
+- **Fixed:** A process that already had places in another plane kept their numbers when it was locked, so the holes could end up somewhere else. Now those places are left out, and the dialog says how many. They come back when the lock is changed back before the dialog is closed.
 
 ## Rev. 42
 2026-12-31 · [PR 42](https://github.com/Dandyyo/NordCam/pull/42)

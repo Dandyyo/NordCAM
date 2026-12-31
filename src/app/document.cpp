@@ -254,7 +254,7 @@ void State::refresh() {
         if (work(k).stockFrom == Source::Workgroup && groupOutline(*this, work(k).stockId)) refreshStock(k);
     }
     placeSecond();
-    for (Operation& o : operations) if (onModel(o)) refreshSurface(*this, o); else if (followsShape(o.process)) refreshMill(*this, o); else if (clearsArea(o.process)) refreshArea(*this, o); else if (!o.features.empty() || o.model) refreshShape(*this, o);
+    for (Operation& o : operations) if (onModel(o)) refreshSurface(*this, o); else if (followsShape(o.process)) refreshMill(*this, o); else if (clearsArea(o.process)) refreshArea(*this, o); else if (atPlaces(o.process)) followAim(*this, o); else if (!o.features.empty() || o.model) refreshShape(*this, o);
     std::erase_if(dimensions, [this](const Dimension& d) { return !group(d.group) || std::ranges::any_of(d.on, [this](int id) { return id && !sketch.find(id); }); });
 }
 
@@ -506,26 +506,40 @@ cad::Plane millPlane(const State& s, Side side, const MillOutline& at) {
     p.v = gp_Dir(f.y.x, f.y.y, f.y.z).Transformed(t);
     return p;
 }
-std::optional<MillLock> lockOf(const Operation& op) {
-    if (!mills(op.process) || !op.mill.ownAim) return {};
-    return MillLock{millFrame(op.mill.aimPlane, op.mill.aimAngle, op.mill.aimTilt).z, onModel(op)};
-}
-bool liesIn(const MillLock& lock, const MillOutline& at) {
-    const Point3 z = millFrame(at.plane, at.angle, at.tilt).z;
-    const double along = z.x * lock.way.x + z.y * lock.way.y + z.z * lock.way.z;
-    return along > 1 - 1.5e-8 || (!lock.exact && std::abs(lock.way.z) < 1e-4 && along < 1.5e-8 - 1);
-}
+bool liesIn(const MillLock& lock, const MillOutline& at) { return liesIn(lock, at.plane, at.angle, at.tilt); }
 std::vector<NamedAim> millAims(const State& s, Side side) {
     std::vector<NamedAim> out;
     const gp_Trsf toSpindle = s.spindleFrame(side == Side::Sub).Inverted();
     for (const Cs& p : s.planes) if (p.second == (side == Side::Sub)) if (const auto m = millFrameOf(toSpindle, p.origin, p.normal())) out.push_back({p.name, m->plane, m->angle, m->tilt});
     return out;
 }
+namespace {
+// Typed places go along with the plane they were typed in.
+void carryPlaces(Milling& m, const Milling& was) {
+    const auto turned = [](const Milling& k) { return k.aimPlane == MillPlane::Front ? 0 : k.aimAngle; };
+    if (const double by = turned(m) - turned(was); std::abs(by) > 1e-9) for (Hole& h : m.holes) { h.angle = std::remainder(h.angle + by, 360.0); if (h.angle < -1e-9) h.angle += 360; }
+    m.plane = m.aimPlane;
+    m.tilt = m.aimTilt;
+}
+} // namespace
 void followAim(const State& s, Operation& op) {
     Milling& m = op.mill;
     if (!mills(op.process) || !m.ownAim) return;
+    const Milling was = m;
     if (!m.aimName.empty()) for (const NamedAim& a : millAims(s, op.side)) if (a.name == m.aimName) { m.aimPlane = a.plane; m.aimAngle = a.angle; m.aimTilt = a.tilt; break; }
-    if (onModel(op)) { m.plane = m.aimPlane; m.shapeAngle = m.aimPlane == MillPlane::Front ? 0 : m.aimAngle; m.tilt = m.aimTilt; }
+    // A border that was picked on the model stays where it is.
+    if (onModel(op) && (m.shapes.empty() || !op.features.empty())) { m.plane = m.aimPlane; m.shapeAngle = m.aimPlane == MillPlane::Front ? 0 : m.aimAngle; m.tilt = m.aimTilt; }
+    if (atPlaces(op.process) && m.typedPlaces) carryPlaces(m, was);
+}
+std::size_t moveLock(Operation& op, const Milling& was) {
+    Milling& m = op.mill;
+    const auto lock = lockOf(op);
+    if (!lock || !atPlaces(op.process)) return 0;
+    if (was.ownAim && m.typedPlaces) { carryPlaces(m, was); return 0; }
+    const std::size_t gone = std::erase_if(m.holes, [&](const Hole& h) { return !liesIn(*lock, m.plane, h.angle, m.tilt); });
+    m.plane = m.aimPlane;
+    m.tilt = m.aimTilt;
+    return gone;
 }
 void renamePlane(State& s, int plane, const std::string& name) {
     Cs& p = s.planes[static_cast<std::size_t>(plane)];
@@ -745,10 +759,11 @@ cad::Result<std::vector<MillOutline>> drawnShapes(const State& s, const Operatio
 }
 } // namespace
 std::string refreshSurface(const State& s, Operation& op) {
+    const Milling was = op.mill;
     followAim(s, op);
     if (op.features.empty()) return {};
     const auto all = drawnShapes(s, op, "The shape around the work has to be closed.");
-    if (!all) return all.error();
+    if (!all) { op.mill.plane = was.plane; op.mill.shapeAngle = was.shapeAngle; op.mill.tilt = was.tilt; return all.error(); } // where the old shape is
     setArea(op, *all);
     return {};
 }
@@ -770,9 +785,9 @@ std::string refreshArea(const State& s, Operation& op) {
 }
 std::string refreshMill(const State& s, Operation& op) {
     if (op.features.empty() && op.mill.outline.empty()) return {}; // it is chosen by Do It
+    followAim(s, op);
     MillOutline now{op.mill.outline, op.mill.plane, op.mill.shapeAngle, op.mill.shapeHeight, {}, op.mill.tilt, op.mill.onCylinder};
     if (!op.features.empty()) {
-        followAim(s, op);
         auto m = millOutline(s, op.features, op.side, lockOf(op));
         if (!m) return m.error();
         now = std::move(*m);
@@ -1039,7 +1054,7 @@ template <class V> void fields(V&& f, Operation& o) {
     if (mills(o.process)) {
         Milling& m = o.mill;
         f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("cTurns", m.turning); f("onCylinder", m.onCylinder); f("rolled", m.rolled); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
-        f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
+        f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("typedPlaces", m.typedPlaces); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
         f("ownAim", m.ownAim); f.range("aimPlane", m.aimPlane, kMillPlanes); f("aimAngle", m.aimAngle); f("aimTilt", m.aimTilt); f("aimName", m.aimName);
         f("plungeFeed", m.plungeFeed); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount);
         if (followsShape(o.process) || clearsArea(o.process)) {

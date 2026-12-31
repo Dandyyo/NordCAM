@@ -368,3 +368,45 @@ TEST(MillStart, AHigherWallBesideTheCutDoesNotCount) {
         EXPECT_NEAR(r[0].path.retract, -18, 1e-9) << static_cast<int>(p);
     }
 }
+
+TEST(Milling, TheLockHoldsForEveryKindOfHole) {
+    Job j = job();
+    Tool tap = endMill(6), cutter = endMill(7);
+    tap.setMillForm(MillForm::Tap); tap.pitchMin = tap.pitchMax = 1; tap.fitMill(); tap.fitHolder();
+    cutter.setMillForm(MillForm::ThreadSingle); cutter.pitchMin = 1; cutter.pitchMax = 2; cutter.fitThreadMill(); cutter.fitMill(); cutter.fitHolder();
+    j.tools = {drill(8), endMill(10), tap, cutter};
+    const auto run = [&](const Operation& o) { j.operations = {o}; return calculate(j)[0].error; };
+    std::vector<Operation> all;
+    for (int k = 0; k < kHoleWorks; ++k) {
+        Operation o = holes({{20, 0, 180}, {40, 0, 180}}, 8);
+        o.mill.work = static_cast<HoleWork>(k);
+        o.toolId = o.mill.work == HoleWork::Spiral ? 1 : o.mill.work == HoleWork::Tap ? 2 : 0;
+        o.mill.holeDiameter = 14; o.depthOfCut = 1; o.peck = 3;
+        all.push_back(o);
+    }
+    Tool centre = drill(3.15);
+    ASSERT_TRUE(setCentreDrill(centre, 'A', 2.5));
+    j.tools.push_back(centre);
+    all.push_back(holes({{20, 0, 180}, {40, 0, 180}}, 4));
+    all.back().toolId = 4;
+    Operation thread = holes({{20, 0, 180}}, 8);
+    thread.process = Process::MillThread; thread.toolId = 3; thread.pitch = 1.5; thread.threadDiameter = 14; thread.threadDepth = 0.9;
+    all.push_back(thread);
+    for (Operation& o : all) {
+        const std::string which = std::to_string(static_cast<int>(o.process)) + " " + std::to_string(static_cast<int>(o.mill.work));
+        o.mill.plane = MillPlane::Around; o.mill.top = 40;
+        EXPECT_EQ(run(o), "") << which;
+        o.mill.ownAim = true;
+        o.mill.aimPlane = MillPlane::Around; o.mill.aimAngle = 180;
+        EXPECT_EQ(run(o), "") << which;
+        o.mill.aimAngle = 0; // the same plane, seen from the other side
+        EXPECT_EQ(run(o), "") << which;
+        for (const auto& [plane, angle] : {std::pair{MillPlane::Around, 90.0}, {MillPlane::Around, 179.0}, {MillPlane::Front, 180.0}, {MillPlane::Tilted, 180.0}}) {
+            o.mill.aimPlane = plane; o.mill.aimAngle = angle; o.mill.aimTilt = 45;
+            EXPECT_NE(run(o).find("another plane"), std::string::npos) << which << " " << angle;
+        }
+        o.mill.aimPlane = MillPlane::Around; o.mill.aimAngle = 180;
+        o.mill.holes.push_back({30, 0, 90}); // only one of them
+        EXPECT_NE(run(o).find("another plane"), std::string::npos) << which;
+    }
+}

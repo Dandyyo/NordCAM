@@ -2505,7 +2505,7 @@ private slots:
         QVERIFY(!now().holes.empty() && std::ranges::all_of(now().holes, [](const Hole& h) { return std::abs(h.angle - 180) < 1e-6; }));
         QVERIFY(lock("Leaning"));
         form->findChild<QPushButton*>("pickHoles")->click();
-        QCOMPARE(now().holes.size(), 4u); // none of them, so they are as they were
+        QCOMPARE(form->findChild<QTableWidget*>("holes")->rowCount(), 1); // none of them
         form->close();
 
         // What is drawn has to lie in the plane, and an operation follows its coordinate system when that is turned.
@@ -2545,6 +2545,136 @@ private slots:
         QFile::remove(file);
         QCOMPARE(other.state().operations.back().mill.aimName, doc.state().operations.back().mill.aimName);
         QVERIFY(other.state().operations.back().mill == doc.state().operations.back().mill);
+    }
+    void drillingLockedToPlane() {
+        hub();
+        doc.edit("tools", [](State& s) {
+            const auto add = [&](int tile, ToolKind kind, double d, const char* name) -> Tool& { Tool t; t.number = t.tile = tile; t.kind = kind; t.diameter = d; t.name = name; s.tools.push_back(t); return s.tools.back(); };
+            add(42, ToolKind::Drill, 5, "D5").edgeLength = 40;
+            Tool& tap = add(43, ToolKind::Mill, 5, "M5"); tap.setMillForm(MillForm::Tap); tap.pitchMin = tap.pitchMax = 0.8; tap.fitMill(); tap.edgeLength = 45; tap.fitHolder();
+            Tool& thread = add(44, ToolKind::Mill, 10, "THREAD"); thread.setMillForm(MillForm::ThreadSingle); thread.pitchMin = 1; thread.pitchMax = 2; thread.fitThreadMill(); thread.fitMill(); thread.edgeLength = 45; thread.fitHolder();
+            Cs side; // the flat, seen from outside
+            side.name = "Side"; side.origin = gp_Pnt(-55, 0, -16); side.h = gp_Dir(0, 1, 0); side.v = gp_Dir(0, 0, 1);
+            if (side.normal().X() > 0) side.h = gp_Dir(0, -1, 0);
+            s.planes.push_back(side);
+            Cs lean; // 30 degrees from the front
+            lean.name = "Leaning"; lean.origin = gp_Pnt(60, 0, 0); lean.h = gp_Dir(0, 1, 0); lean.v = gp_Dir(-std::cos(radians(30)), 0, std::sin(radians(30)));
+            s.planes.push_back(lean);
+        });
+        auto* v = w->viewer();
+        QWidget* form = w->processPalette();
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto table = [&] { return form->findChild<QTableWidget*>("holes"); };
+        const auto type = [&](int r, int c, const char* text) { table()->item(r, c)->setText(text); QCoreApplication::processEvents(); };
+        const auto lock = [&](const QString& name) { auto* b = list("aim"); for (int i = 0; i < b->count(); ++i) if (b->itemText(i).startsWith(name + ":")) { b->setCurrentIndex(i); return true; } return false; };
+        const auto now = [&]() -> const Milling& { w->commitForms(); return doc.state().processes[0].op.mill; };
+        const auto fine = [&] { w->waitForPaths(); const OperationResult& r = w->results().back(); return QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])); };
+        const auto start = [&](Process p, int tool, const QString& name) { doc.edit("next", [](State& s) { s.processes.clear(); }); v->clearSelection(); w->placeProcess(p, 1, tool); return lock(name); };
+        const auto whole = [&] { v->selectBodies({doc.state().bodies[0].uid}); };
+
+        // The flat first, so there is no stock above the holes.
+        v->setView(gp_Dir(-1, 0.4, 0.6), gp_Dir(0, 0, 1));
+        v->fitAll();
+        w->placeProcess(Process::MillDynamic, 1, 41);
+        form->close();
+        v->setPickMode(PickMode::Faces);
+        QTest::qWait(200);
+        QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(gp_Pnt(-55, 18, -10)));
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+
+        // Every kind of drilling takes only what is made from the plane.
+        for (int k = 0; k <= kHoleWorks; ++k) {
+            const bool thread = k == kHoleWorks;
+            const QByteArray which = QByteArray::number(k);
+            const auto work = static_cast<HoleWork>(k);
+            QVERIFY2(start(thread ? Process::MillThread : Process::Holes, thread ? 44 : work == HoleWork::Spiral ? 41 : work == HoleWork::Tap ? 43 : 42, "Side"), which);
+            if (!thread) list("work")->setCurrentIndex(k);
+            if (work == HoleWork::Spiral) box("holeDiameter")->setValue(18);
+            box("holeDepth")->setValue(8);
+            whole();
+            form->findChild<QPushButton*>("pickHoles")->click();
+            for (int i = 0; i < list("foundHoles")->count(); ++i) if (thread || work == HoleWork::Spiral ? list("foundHoles")->itemText(i).contains("18") : list("foundHoles")->itemText(i).startsWith("4 ")) list("foundHoles")->setCurrentIndex(i);
+            box("holeDepth")->setValue(thread ? 5 : 8);
+            form->close();
+            QVERIFY2(w->doIt(), which);
+            QVERIFY2(fine().isEmpty(), qPrintable(which + ": " + fine()));
+            const Operation& o = doc.state().operations.back();
+            QVERIFY2(o.mill.plane == MillPlane::Around && o.mill.holes.size() == (thread || work == HoleWork::Spiral ? 1u : 4u), which);
+            QVERIFY2(std::ranges::all_of(o.mill.holes, [](const Hole& h) { return std::abs(h.angle - 180) < 1e-6; }), which);
+            const OperationResult& r = w->results().back();
+            QVERIFY2(r.path.stations.size() == 1 && std::abs(r.path.stations[0].angle - 180) < 1e-6, which);
+            if (work == HoleWork::Peck) shot("laas_boring");
+            if (work != HoleWork::Spiral) doc.edit("away", [](State& s) { s.operations.resize(1); }); // the thread needs that hole
+        }
+
+        // Places in another plane are left out when it is locked, and come back.
+        QVERIFY(start(Process::Holes, 42, "Side"));
+        whole();
+        form->findChild<QPushButton*>("pickHoles")->click();
+        QCOMPARE(now().holes.size(), 4u);
+        const auto holes = now().holes;
+        QVERIFY(lock("Main XY"));
+        QCOMPARE(now().holes.size(), 0u);
+        QCOMPARE(now().plane, MillPlane::Front);
+        shot("laas_boring_utelatt");
+        QVERIFY(lock("Side"));
+        QCOMPARE(now().holes, holes);
+        QCOMPARE(now().plane, MillPlane::Around);
+        // The angle is the one of the plane.
+        type(0, 2, "90");
+        QCOMPARE(now().holes, holes);
+        type(4, 0, "12");
+        QCOMPARE(now().holes.size(), 5u);
+        QVERIFY(std::abs(now().holes[4].angle - 180) < 1e-6 && !now().typedPlaces);
+        // Without the lock they are as they were chosen.
+        QVERIFY(lock("Leaning"));
+        QCOMPARE(now().holes.size(), 0u);
+        list("aim")->setCurrentIndex(0);
+        QCOMPARE(now().holes.size(), 5u);
+        QVERIFY(now().plane == MillPlane::Around && !now().ownAim);
+        QVERIFY(lock("Side"));
+        form->close();
+
+        // Holes that were picked stay in the model, so the operation is wrong when its plane is turned.
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+        const auto turn = [&](const char* name, gp_Dir h, gp_Dir up) { doc.edit("turn", [&](State& s) { for (Cs& p : s.planes) if (p.name == name) { p.h = h; p.v = up; } }); };
+        const gp_Dir h = doc.state().planes[doc.state().planes.size() - 2].h;
+        turn("Side", gp_Dir(1, 0, 0), gp_Dir(0, 0, 1));
+        QVERIFY(!fine().isEmpty());
+        QCOMPARE(doc.state().operations.back().mill.holes[0].angle, 180.0);
+        turn("Side", h, gp_Dir(0, 0, 1));
+        QCOMPARE(fine(), QString());
+        doc.edit("away", [](State& s) { s.operations.resize(1); });
+
+        // Places that are typed in the plane go along with it.
+        QVERIFY(start(Process::Holes, 42, "Leaning"));
+        type(0, 0, "50");
+        type(0, 1, "4");
+        QVERIFY(now().typedPlaces && now().holes.size() == 1 && now().plane == MillPlane::Tilted && std::abs(now().tilt - 30) < 1e-6);
+        box("top")->setValue(20);
+        form->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().back().error, std::string());
+        turn("Leaning", gp_Dir(0, 1, 0), gp_Dir(-std::cos(radians(50)), 0, std::sin(radians(50))));
+        w->waitForPaths();
+        QCOMPARE(w->results().back().error, std::string());
+        QVERIFY(std::abs(doc.state().operations.back().mill.tilt - 50) < 1e-6);
+        w->openProcess(1);
+        QVERIFY(lock("Side"));
+        QVERIFY(now().holes.size() == 1 && std::abs(now().holes[0].angle - 180) < 1e-6 && now().plane == MillPlane::Around);
+        form->close();
+        // The menu of the process list does the same.
+        Operation o = doc.state().processes[0].op;
+        o.mill.typedPlaces = false;
+        o.mill.holes.push_back({10, 0, 180});
+        const Milling was = o.mill;
+        o.mill.aimPlane = MillPlane::Front;
+        QCOMPARE(moveLock(o, was), 2u);
+        QVERIFY(o.mill.holes.empty() && o.mill.plane == MillPlane::Front);
     }
     void flatWithHoles() {
         hub();

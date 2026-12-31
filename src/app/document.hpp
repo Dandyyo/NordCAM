@@ -2,6 +2,7 @@
 // with undo by immutable snapshots.
 #pragma once
 #include "cad/shapes.hpp"
+#include "core/milling.hpp"
 #include "core/simulate.hpp"
 #include "core/sketch.hpp"
 #include <QObject>
@@ -225,21 +226,20 @@ std::string refreshShape(const State& s, nc::Operation& op);
 // ---- Milling along a shape ----
 // A shape in a plane that the milling spindle can reach. Closed ones run against the clock.
 struct MillOutline { nc::Profile line; nc::MillPlane plane{nc::MillPlane::Front}; double angle{0}, height{0}; nc::Profile open{}; double tilt{45}; bool rolled{false}; }; // `open`: the sides without a wall; `rolled`: it comes from a cylinder, so C has to turn
-// The plane that an operation is locked to, as the way out of the work from it. `exact`: the tool cannot come from the other side either.
-struct MillLock { nc::Point3 way; bool exact{false}; };
-std::optional<MillLock> lockOf(const nc::Operation& op);
 // The coordinate systems as directions for the tool, seen from a spindle.
 struct NamedAim { std::string name; nc::MillPlane plane{nc::MillPlane::Front}; double angle{0}, tilt{45}; };
-bool liesIn(const MillLock& lock, const struct MillOutline& at);
+bool liesIn(const nc::MillLock& lock, const struct MillOutline& at);
 std::vector<NamedAim> millAims(const State& s, nc::Side side);
 void followAim(const State& s, nc::Operation& op); // its coordinate system may have been turned
+// After the choice of plane has changed from what it `was`: typed places go along, and of the others only those in the plane stay. Gives how many went.
+std::size_t moveLock(nc::Operation& op, const nc::Milling& was);
 void renamePlane(State& s, int plane, const std::string& name); // together with what is locked to it
-nc::cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, nc::Side side, const std::optional<MillLock>& lock = {});
+nc::cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, nc::Side side, const std::optional<nc::MillLock>& lock = {});
 // The same out of picked faces and edges. A face gives its outline and the outlines of the holes in it.
 // Locked to a plane, walls along the tool give the line at their foot.
-nc::cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, nc::Side side, const std::optional<MillLock>& lock = {});
+nc::cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, nc::Side side, const std::optional<nc::MillLock>& lock = {});
 // Whether some of the faces do not lie in the plane, so that an area cannot be cleared down to them.
-bool standsInPlane(const State& s, const std::vector<TopoDS_Shape>& shapes, nc::Side side, const MillLock& lock);
+bool standsInPlane(const State& s, const std::vector<TopoDS_Shape>& shapes, nc::Side side, const nc::MillLock& lock);
 nc::cad::Plane millPlane(const State& s, nc::Side side, const MillOutline& at); // where it is in the workspace
 nc::Profile millLine(const nc::Profile& outline, const nc::Markers& m); // the part that is cut
 std::string refreshMill(const State& s, nc::Operation& op);

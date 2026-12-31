@@ -292,6 +292,7 @@
     QT_TRANSLATE_NOOP("Core", "The faces cannot be milled from the plane that the operation is locked to."),
     QT_TRANSLATE_NOOP("Core", "The shape has to be closed to clear an area."),
     QT_TRANSLATE_NOOP("Core", "The shape lies in another plane than the one the operation is locked to."),
+    QT_TRANSLATE_NOOP("Core", "Some of the places lie in another plane than the one the operation is locked to."),
     QT_TRANSLATE_NOOP("Core", "Select the shape or the face to clear down to. Only the front can be faced with nothing selected."),
     QT_TRANSLATE_NOOP("Core", "The stepover is wider than the flat bottom of the tool, and leaves ridges."),
     QT_TRANSLATE_NOOP("Core", "The tool before this one left nothing that this one can reach."),

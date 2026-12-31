@@ -184,7 +184,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.threadOutside = !inside(); o.threadLeft = hand->currentIndex() == 1; o.threadUp = up->currentIndex() == 0; o.evenChip = share->currentIndex() == 0;
         o.toTip = to->currentIndex() == 1; o.sideCuts = cuts->value(); o.nullCuts = null->value(); o.compensation = comp->isChecked(); o.innerFeed = slower->isChecked();
-        o.holes = places.read();
+        places.read(o);
         return n;
     };
     const auto look = [=] {
@@ -244,12 +244,10 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     for (auto* b : {major, pitch, deep, depth, top, outside}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
     for (auto* b : {plane, kind, hand, form, up, share, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
     const auto locked = [=] {
-        const Operation n = aimNow();
-        if (n.mill.ownAim) {
-            tilt->setValue(n.mill.aimTilt);
-            plane->setCurrentIndex(static_cast<int>(n.mill.aimPlane));
-            if (n.mill.aimPlane == MillPlane::Around && outside->value() <= 0) outside->setValue(2 * at.stockRadius(n.side));
-        }
+        const auto [now, lean] = places.relock();
+        tilt->setValue(lean);
+        plane->setCurrentIndex(static_cast<int>(now));
+        if (now == MillPlane::Around && outside->value() <= 0) outside->setValue(2 * at.stockRadius(aimNow().side));
         look();
     };
     QObject::connect(head.aim.plane, &QComboBox::currentIndexChanged, w, locked);
