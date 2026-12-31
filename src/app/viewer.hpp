@@ -136,7 +136,7 @@ private:
     void setTaking(bool on);
     [[nodiscard]] std::optional<std::pair<nc::cad::Reading, bool>> readAt(QPoint p);
     void activate(const Object& o);
-    int flatLayer_{0};
+    int flatLayer_{0}, pathLayer_{0}, lineLayer_{0}; // the handles, over the toolpaths, over the line between the markers
     Handle(AIS_InteractiveObject) cube_;    // the directions, in the corner
     void drawMarkers();
     void drawDimensions(const State& s);

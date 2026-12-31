@@ -199,7 +199,8 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
     const Polyline shape = tool.shape(), body = tool.body();
     const Region holder = to > 1e11 ? tool.holderShape() : Region{}; // playback has no use for the check
     const Point toCentre = tool.tipOffset() * -1.0;
-    const Region safePart = part.empty() || tool.threading() ? Region{} : inflate(part, -0.004);
+    // A hole may be drilled before the inside is drawn, or without drawing it at all.
+    const Region safePart = part.empty() || tool.threading() || tool.kind == ToolKind::Drill ? Region{} : inflate(part, -0.004);
     const auto start = static_cast<std::size_t>(std::max(0.0, from));
     Point at = positionAt(path, from);
     Region gouge;
@@ -490,9 +491,14 @@ std::vector<OperationResult> calculate(const Job& job) {
                 if (const auto hole = holeFor(*tool, r.path, w.stock); hole && *hole < needs - 0.01) r.problems.emplace_back("The hole is smaller than the smallest one this bar can work in.");
             r.cuttingTime = s.cuttingTime;
             r.rapidTime = s.rapidTime;
-            // A cut that goes past its shape may meet another part of the finished part.
-            if (const Region& whole = here.base.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty())
-                if (area(intersect(subtract(w.stock, s.stock), inflate(whole, -0.02))) > 0.02) r.problems.emplace_back("Past the end of the shape the tool cuts into the finished part.");
+            // A cut that goes past its shape may meet another part of the finished part. Only what lies at the extension counts:
+            // the finished part can be older than the shape, and then differs from it at a corner somewhere else.
+            if (const Region& whole = here.base.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty()) {
+                Region extension;
+                for (const auto& [mark, past] : {std::pair{op.markerA, op.beyondA}, std::pair{op.markerB, op.beyondB}})
+                    if (past > 0) extension = unite(extension, rectangle({mark.z - past, mark.z + past, mark.x - past, mark.x + past}));
+                if (area(inflate(intersect(intersect(subtract(w.stock, s.stock), extension), whole), -0.2)) > 0.01) r.problems.emplace_back("Past the end of the shape the tool cuts into the finished part.");
+            }
             r.stockAfter = std::move(s.stock);
             if (r.together) { // the piece in front of the cut stays in the other chuck
                 Place& there = at[1 - side];

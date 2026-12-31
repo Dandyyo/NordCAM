@@ -135,7 +135,8 @@ void Viewer::init() {
     flat.SetEnableDepthTest(false);
     flat.SetEnableDepthWrite(false);
     flat.SetImmediate(true); // as the two layers it is over
-    viewer_->InsertLayerAfter(flatLayer_, flat, Graphic3d_ZLayerId_TopOSD);
+    // The toolpaths lie on the shape, so they are drawn over it. Each new layer comes below the one before.
+    for (int* layer : {&flatLayer_, &pathLayer_, &lineLayer_}) viewer_->InsertLayerAfter(*layer, flat, Graphic3d_ZLayerId_TopOSD);
     view_ = viewer_->CreateView();
 #ifdef _WIN32
     Handle(WNT_Window) window = new WNT_Window(reinterpret_cast<Aspect_Handle>(winId()));
@@ -456,7 +457,11 @@ void Viewer::drawMarkers() {
         draw(edge, cut);
         draw(cutLine, cut);
         markerEnds_ = cut.empty() ? std::array{marker_.a, marker_.b} : std::array{cut.front(), cut.back()};
-        o->lines = {std::move(rest), std::move(edge), std::move(cutLine)};
+        Handle(Primitives) below = new Primitives;
+        below->lines = {std::move(rest), std::move(edge), std::move(cutLine)};
+        below->SetZLayer(lineLayer_);
+        context_->Display(below, 0, -1, false);
+        markers_.push_back(below);
         const auto way = [](Point a, Point b) { return (b - a) * (1 / std::max(1e-9, distance(a, b))); };
         if (cut.size() > 1 && !offset_.can.empty()) { // beside the middle of the longest straight piece
             std::size_t k = 1;
@@ -534,15 +539,17 @@ void Viewer::showPaths(const std::vector<OperationResult>& results, const State&
         Handle(Primitives) o = new Primitives;
         Primitives::Lines rapid{{}, rgb(255, 120, 90), Aspect_TOL_DASH, 1.0}, cut{{}, rgb(110, 240, 130), Aspect_TOL_SOLID, 2.0}, arc{{}, rgb(60, 235, 215), Aspect_TOL_SOLID, 2.0};
         Point at = moves.front().to;
-        for (const Move& m : moves) {
+        const auto& shown = results[i].path.shown;
+        for (std::size_t n = 0; n < moves.size(); ++n) {
+            const Move& m = moves[n];
             Polyline line{at};
-            appendPoints({at, m.to, m.center, m.ccw}, 0.01, line);
+            if (n < shown.size()) line = shown[n]; else appendPoints({at, m.to, m.center, m.ccw}, 0.01, line);
             auto& target = m.kind == MoveKind::Rapid ? rapid : m.kind == MoveKind::Arc ? arc : cut;
             for (std::size_t k = 1; k < line.size(); ++k) { target.points.push_back(world(line[k - 1])); target.points.push_back(world(line[k])); }
             at = m.to;
         }
         o->lines = {std::move(rapid), std::move(cut), std::move(arc)};
-        o->SetZLayer(Graphic3d_ZLayerId_Top);
+        o->SetZLayer(pathLayer_);
         context_->Display(o, 0, -1, false);
         paths_.push_back(o);
     }

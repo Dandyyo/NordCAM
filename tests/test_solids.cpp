@@ -205,6 +205,26 @@ TEST(CutShape, ExtensionIntoThePartIsReported) {
     ASSERT_EQ(r.problems.size(), 1u);
     EXPECT_EQ(r.problems[0], "Past the end of the shape the tool cuts into the finished part.");
 }
+TEST(CutShape, ExtensionPastThePartIsNoProblem) {
+    // The shape has a rounded corner that the finished part does not have yet, and the cut goes 0.8 mm past the back of it.
+    const Profile sharp{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-25, 20}, {}, false}, {{-25, 20}, {-25, 40}, {}, false}, {{-25, 40}, {-50, 40}, {}, false}};
+    Profile round = sharp;
+    round[2].b = {-25, 38}; round[3].a = {-27, 40};
+    round.insert(round.begin() + 3, Segment{{-25, 38}, {-27, 40}, Point{-27, 38}, true});
+    Job j;
+    j.partLength = 50;
+    j.work.stock = cylinderStock(50, 90, 0, 0, 20);
+    j.work.part = cutShape(sharp, false, j.work.stock)->region;
+    j.tools = {Tool{}};
+    Operation o;
+    o.process = Process::Contour;
+    o.markerA = {0, 20}; o.markerB = {-50, 40}; o.beyondB = 0.8; o.limits.zEnd = -50.8;
+    o.shape = cutShape(markedMaterial(round, {o.markerA, o.markerB, 0, 0.8}), false, j.work.stock)->region;
+    j.operations = {o};
+    const auto r = calculate(j)[0];
+    EXPECT_EQ(r.error, "");
+    EXPECT_TRUE(r.problems.empty()) << r.problems.front();
+}
 TEST(Lead, ArcAndLineTouchTheCut) {
     // A cut towards the chuck, with the tool outside: in from the front and above, out ahead and above.
     const Lead quarter{true, 2, 90, 3};

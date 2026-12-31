@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [20](#rev-20) | 2026-12-31 | Toolpaths drawn on the geometry, fewer false alarms | No | PR 15 |
 | [19](#rev-19) | 2026-12-31 | 75° holders for C inserts, facing, outside and inside | Yes | PR 14 |
 | [18](#rev-18) | 2026-12-30 | Rapid and shoulder fixes, inches, library, job report, clearer markers | Yes | PR 12 |
 | [17](#rev-17) | 2026-12-30 | Machine definition as a file, first zip files | No | PR 10 |
@@ -25,6 +26,14 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 20
+2026-12-31 · [PR 15](https://github.com/Dandyyo/NordCam/pull/15)
+
+- **Fixed:** Toolpaths are drawn where the insert touches the work, so a finishing cut lies on the geometry. Before, the programmed point was drawn, and it lies inside the shape on arcs and slopes, most of all for tools measured to the crossing point. The NC code still has the programmed point, as before.
+- **Changed:** Toolpaths are drawn over the geometry, so that a finishing cut can be seen.
+- **Fixed:** A cut that goes past the end of the part gives no alarm when the finished part only differs from the shape somewhere else. A cut that goes on into another part of the finished part still turns red.
+- **Changed:** Drilling into the finished part gives no alarm. A hole that is too large or too deep is therefore not reported.
 
 ## Rev. 19
 2026-12-31 · [PR 14](https://github.com/Dandyyo/NordCam/pull/14)
