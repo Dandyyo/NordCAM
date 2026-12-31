@@ -75,7 +75,7 @@ Operation over(const Tool&, double step = 0.8) {
 Solid roughed(double left) { // with a little on it
     static std::map<double, Solid> known;
     if (const auto f = known.find(left); f != known.end()) return f->second;
-    Solid s = Solid::block({-40, 40, -30, 30, -20, 0});
+    Solid s = Solid::block({-40, 40, -30, 30, -20, left});
     const Tool t = mill(MillForm::Ball, 8);
     const Relief r(model(), {}, Nose::of(t).thicker(left));
     for (double y = -35; y <= 35; y += 1) { std::vector<Point3> w; for (double x = -46; x <= 46; x += 1) w.push_back({x, y, std::max(-21.0, r.height({x, y}) + left)}); s.cut(cutterProfile(t), {}, w, 1); }

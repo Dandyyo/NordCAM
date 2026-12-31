@@ -769,9 +769,11 @@ private slots:
         // A right click offers what is under the mouse, and what belongs together with it.
         v->clearSelection();
         QStringList with;
-        QTimer::singleShot(400, w.get(), [&] {
+        QTimer wait; // the menu can be slow to come on a busy computer
+        wait.callOnTimeout(w.get(), [&] {
             auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
             if (!m) return;
+            wait.stop();
             if (auto* many = m->findChild<QMenu*>("selectWith")) {
                 for (const QAction* a : many->actions()) with << a->text();
                 m->setActiveAction(many->menuAction());
@@ -782,6 +784,7 @@ private slots:
             }
             m->close();
         });
+        wait.start(200);
         move(floor);
         QTest::mouseClick(v, Qt::RightButton, {}, v->onScreen(floor));
         QVERIFY(with.size() >= 2);
@@ -2400,6 +2403,18 @@ private slots:
         const OperationResult& bowl = w->results()[0];
         QVERIFY2(bowl.error.empty(), bowl.error.c_str());
         QVERIFY(fine().startsWith("The stock stands more than half the radius")); // out of the solid
+        // The same bowl roughed in the lathe, with 0.3 mm left on it.
+        doc.edit("stock", [&](State& s) {
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 30, 50).Shape();
+            const TopoDS_Shape open = BRepAlgoAPI_Cut(bar, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 9), 25.7).Shape()).Shape();
+            s.addBody("Roughed", BRepAlgoAPI_Fuse(open, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -17), 9.3).Shape()).Shape());
+            s.bodies.back().visible = false;
+            s.stockFrom = Source::Model; s.stockId = s.bodies.back().uid;
+            QCOMPARE(s.refreshStock(), std::string());
+        });
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        QCOMPARE(fine(), QString());
         v->clearSelection();
         shot("fres3d_skaal");
         w->setPlayback(w->playbackLength());
