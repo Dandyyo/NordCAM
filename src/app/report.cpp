@@ -101,11 +101,13 @@ QString detailsOf(const Operation& o) {
     case Process::MillRough:
     case Process::MillDynamic:
         out << Text::tr("depth %1").arg(lenUnit(o.depth)) << Text::tr("stepover %1").arg(lenUnit(o.mill.sideStep));
+        if (o.process == Process::MillRough && (o.entry.on || o.exit.on)) out << Text::tr("entry and exit along the wall");
         if (o.mill.before > 0) out << Text::tr("rest after ⌀%1").arg(lenUnit(o.mill.before));
         if (o.mill.count > 1) out << Text::tr("%1 places from C%2°").arg(o.mill.count).arg(num(o.mill.angle + o.mill.shapeAngle));
         break;
     default: break;
     }
+    if (o.mill.above > 0 && (followsShape(o.process) || clearsArea(o.process))) out << Text::tr("starts %1 above the surface").arg(lenUnit(o.mill.above));
     if (o.mill.turning && (followsShape(o.process) || clearsArea(o.process))) out << Text::tr("C axis turning");
     if (mills(o.process) && o.mill.plane == MillPlane::Tilted) out << QStringLiteral("B%1°").arg(num(o.side == Side::Sub ? 180 - o.mill.tilt : o.mill.tilt));
     if (o.finishStock > 0 && (o.process == Process::Rough || clearsArea(o.process))) out << Text::tr("leaves %1").arg(lenUnit(o.finishStock));

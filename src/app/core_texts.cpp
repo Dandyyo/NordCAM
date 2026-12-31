@@ -255,6 +255,8 @@
     QT_TRANSLATE_NOOP("Core", "The tool does not touch the workpiece."),
     QT_TRANSLATE_NOOP("Core", "This machine cannot mill."),
     QT_TRANSLATE_NOOP("Core", "Choose a milling tool that cuts with its side."),
+    QT_TRANSLATE_NOOP("Core", "The start above the surface cannot be negative."),
+    QT_TRANSLATE_NOOP("Core", "There is no room for the whole entry or exit along a part of the wall, so it is smaller or left out there."),
     QT_TRANSLATE_NOOP("Core", "The depths must be positive, and each one deeper than the one before."),
     QT_TRANSLATE_NOOP("Core", "The cuts sideways need a distance."),
     QT_TRANSLATE_NOOP("Core", "The overlap and the number of null cuts cannot be negative."),

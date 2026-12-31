@@ -3,6 +3,7 @@
 #include "core/milling.hpp"
 #include "core/offset.hpp"
 #include <algorithm>
+#include <array>
 #include <functional>
 
 namespace nc::clearing {
@@ -84,7 +85,8 @@ inline Polyline from(const Polyline& loop, Point q) {
 }
 
 enum class Enter { Link, Free, Spiral, Ramp, Straight };
-struct Step { Polyline line; Enter enter{Enter::Link}; Point at{}; double ring{0}; }; // `at` is where it goes down, or the centre of the spiral
+// `at` is where it goes down, or the centre of the spiral. `exact` is the same line with an arc onto the wall and off it.
+struct Step { Polyline line; Enter enter{Enter::Link}; Point at{}; double ring{0}; Profile exact{}; };
 
 struct Planner {
     const Operation& op;
@@ -101,6 +103,7 @@ struct Planner {
     std::optional<Region> rest{};
     std::vector<Step> steps{};
     std::optional<Point> at{};
+    bool smallLeads{false};           // an entry or exit was made smaller, or left out
 
     struct Room { std::vector<Polyline> walls; Region allowed; bool air; };
     [[nodiscard]] Room room(double radius) const {
@@ -141,11 +144,11 @@ struct Planner {
 
     [[nodiscard]] bool forward() const { return op.mill.climb == (tool.rotation == Rotation::Cw); } // with what is left on the right
 
-    void go(Polyline line, bool canTurn) {
+    void go(Polyline line, bool canTurn, Profile exact = {}) {
         if (line.size() < 2 || lengthOf(line) < 0.02) return;
         const Region mine = strip({line}, r);
         if (area(intersect(intersect(mine, solid), part)) < 0.02) return; // only air
-        const bool closed = closedLine(line);
+        const bool closed = exact.empty() && closedLine(line);
         const Region blocked = grown(solid, r + 0.1);
         const auto open = [&](Point p) { return !strictlyInside(blocked, p); };
         const Milling& m = op.mill;
@@ -155,12 +158,56 @@ struct Planner {
         if (at && distance(*at, line.front()) < 3 * 2 * r && straight(*at, line.front())) { s.enter = Enter::Link; }
         else if (!enterAt(s, line, closed, open, blocked, m)) s.enter = Enter::Straight, s.at = line.front();
         s.line = std::move(line);
+        s.exact = std::move(exact);
         at = s.line.back();
         if (s.enter == Enter::Spiral) solid = subtract(solid, grown({circle(s.at, s.ring + r)}, 0));
         if (s.enter != Enter::Link) { const Region way = strip({{s.at, s.line.front()}}, r); solid = subtract(solid, way); }
         solid = subtract(solid, mine);
         dirty = subtract(dirty, strip({s.line}, flat));
         steps.push_back(std::move(s));
+    }
+    // The last cut along a wall, with the entry and the exit of the operation. The wall is on the left or the right of it.
+    void goWall(Polyline line, bool wallLeft) {
+        const Lead &in = op.entry, &out = op.exit;
+        if (op.process != Process::MillRough || whole || walls.empty() || (!in.on && !out.on) || line.size() < 2) { go(std::move(line), false); return; }
+        const auto lead = [&](const Lead& l, double k, Point p, Point way, bool exit) { return l.on ? leadPath({true, l.radius * k, l.angle, l.length * k}, p, way, wallLeft, exit) : Profile{}; };
+        const auto fits = [&](const Profile& p) { return p.empty() || clipped({toPolyline(p, kFine)}, reachable, false).empty(); };
+        const auto run = [&](Polyline cut, const Profile& a, const Profile& b, double k) {
+            smallLeads = smallLeads || k < 1;
+            Profile exact = a;
+            for (const Segment& s : withArcs(cut)) exact.push_back(s);
+            exact.insert(exact.end(), b.begin(), b.end());
+            Polyline all = toPolyline(exact, kFine);
+            go(std::move(all), false, std::move(exact));
+        };
+        const std::array sizes{1.0, 0.7, 0.5, 0.35, 0.2};
+        if (closedLine(line)) { // it starts at the nearest place that has room for both
+            std::vector<Point> places = samples(line, r / 2);
+            const Point q = at.value_or(line.front());
+            std::ranges::stable_sort(places, {}, [&](Point p) { return distance(p, q); });
+            for (const double k : sizes) for (const Point p : places) {
+                Polyline c = from(line, p);
+                c.erase(std::unique(c.begin(), c.end(), [](Point x, Point y) { return distance(x, y) < 1e-6; }), c.end());
+                if (c.size() < 3) continue;
+                const auto unit = [](Point d) { return d * (1 / std::max(1e-12, length(d))); };
+                const Point a = unit(c[1] - c[0]), b = unit(c.back() - c[c.size() - 2]);
+                if (a.z * b.z + a.x * b.x < std::cos(radians(10))) continue; // in a corner
+                const Profile x = lead(in, k, p, a + b, false), y = lead(out, k, p, a + b, true);
+                if (fits(x) && fits(y)) { run(std::move(c), x, y, k); return; }
+            }
+            smallLeads = true;
+            go(std::move(line), false);
+            return;
+        }
+        // An end that lies past the stock is in the open already.
+        const auto end = [&](const Lead& l, Point p, Point way, bool exit) {
+            if (!l.on || !strictlyInside(stock, p)) return Profile{};
+            for (const double k : sizes) if (Profile x = lead(l, k, p, way, exit); fits(x)) { smallLeads = smallLeads || k < 1; return x; }
+            smallLeads = true;
+            return Profile{};
+        };
+        const Profile a = end(in, line.front(), line[1] - line[0], false), b = end(out, line.back(), line.back() - line[line.size() - 2], true);
+        if (a.empty() && b.empty()) go(std::move(line), false); else run(std::move(line), a, b, 1);
     }
     static Polyline circle(Point c, double radius) { Polyline p; for (int i = 0; i < 90; ++i) { const double a = 2 * kPi * i / 90; p.push_back(c + Point{radius * std::cos(a), radius * std::sin(a)}); } return p; }
 
@@ -236,7 +283,8 @@ struct Planner {
         const std::function<void(std::size_t, std::size_t)> run = [&](std::size_t k, std::size_t i) {
             const Node& n = level[k][i];
             // What is left lies outside the ring on the way out, and inside it on the way in.
-            const auto cut = [&] { for (Polyline& p : around(n.piece, forward() == (inwards && (k > 0 || whole)))) go(std::move(p), false); };
+            const bool turned = forward() == (inwards && (k > 0 || whole));
+            const auto cut = [&] { for (Polyline& p : around(n.piece, turned)) if (k) go(std::move(p), false); else goWall(std::move(p), turned); };
             if (inwards) cut();
             std::vector<std::size_t> todo = n.inner;
             while (!todo.empty()) { // the nearest one first
@@ -287,7 +335,7 @@ struct Planner {
             }
         }
         if (oneWay) at.reset();
-        if (!walls.empty()) for (Polyline& p : around(centres, !forward())) go(std::move(p), false);
+        if (!walls.empty()) for (Polyline& p : around(centres, !forward())) goWall(std::move(p), !forward());
         tidy(centres);
     }
     void prepare() {

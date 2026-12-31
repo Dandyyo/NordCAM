@@ -90,7 +90,8 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     if (dynamic && (m.minRadius < 0 || m.lift < 0 || m.linkFeed <= 0)) return std::unexpected("The smallest radius and the lift cannot be negative, and the feed on the way back must be positive.");
     if (m.before > 0 && m.before <= 2 * r) return std::unexpected("The tool before this one must be larger.");
     const std::vector<double> levels = millLevels(op, tool);
-    for (std::size_t i = 0; i < levels.size(); ++i) if (levels[i] <= (i ? levels[i - 1] : 0) + 1e-9) return std::unexpected("The depths must be positive, and each one deeper than the one before.");
+    if (m.above < 0) return std::unexpected("The start above the surface cannot be negative.");
+    for (std::size_t i = 0; i < levels.size(); ++i) if (levels[i] <= (i ? levels[i - 1] : -m.above) + 1e-9) return std::unexpected("The depths must be positive, and each one deeper than the one before.");
 
     Region drawn;
     for (const Profile& p : m.shapes) {
@@ -104,8 +105,9 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     for (const Segment& s : m.open) open.push_back(toPolyline({s}, kFine));
 
     Toolpath path;
-    path.retract = m.top + op.clearance;
-    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
+    const double begin = m.top + m.above; // where the first cut starts
+    path.retract = begin + op.clearance;
+    path.safe = std::max(highest(stock, m), begin) + op.clearance;
     path.bottom = m.top - levels.back();
     const double round = tool.mill.form == Ball || tool.mill.form == Lollipop ? r : std::min(r, tool.mill.corner), flat = std::max(r - round, 0.4 * r);
     if (m.sideStep > 2 * (r - round) && round < r) path.warnings.emplace_back("The stepover is wider than the flat bottom of the tool, and leaves ridges.");
@@ -151,8 +153,8 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     Layers layers;
     std::vector<Step> steps;
     Region seen;
-    double from = m.top;
-    bool narrow = false, cut = false;
+    double from = begin;
+    bool narrow = false, cut = false, small = false;
     for (const double depth : levels) {
         const double z = m.top - depth;
         const Region outline = stockOutline(stock, m, z, machine.turns());
@@ -167,6 +169,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
             }
             if (dynamic) { p.prepare(); layers = dynamicLayers(p); } else p.plan();
             steps = std::move(p.steps);
+            small = small || p.smallLeads;
             seen = outline;
             // Places as wide as half the tool that were not reached.
             const Region left = grown(subtract(subtract(intersect(p.part, outline), strip(p.walls, op.finishStock + 0.05)), grown(p.centres, r)), -0.3 * r);
@@ -204,7 +207,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         }
         for (const Step& s : steps) {
             cut = true;
-            const Profile line = withArcs(s.line);
+            const Profile line = s.exact.empty() ? withArcs(s.line) : s.exact;
             const Point first = s.line.front();
             switch (s.enter) {
             case Enter::Link: break;
@@ -228,7 +231,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
                 go(MoveKind::Rapid, {at.x, at.y, std::min(at.z, start)}, 0);
                 const double all = nc::lengthOf(line), high = at.z;
                 const double todo = (high - z) / slope;
-                if (closedLine(s.line)) {
+                if (s.exact.empty() && closedLine(s.line)) {
                     along(stretch(line, 0, todo), high, z);
                     along(stretch(line, todo, todo + all), z, z);
                     continue;
@@ -248,6 +251,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     if (!cut) return std::unexpected(m.before > 0 ? "The tool before this one left nothing that this one can reach." : "There is no room for the tool in this area.");
     go(MoveKind::Rapid, {at.x, at.y, path.safe}, 0);
     if (narrow) path.notes.emplace_back("The tool is too large for a part of the area. A smaller one can take the rest.");
+    if (small) path.notes.emplace_back("There is no room for the whole entry or exit along a part of the wall, so it is smaller or left out there.");
     finishMillPath(path, op, std::move(moves), machine);
     return path;
 }

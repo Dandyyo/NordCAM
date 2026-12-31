@@ -6,7 +6,6 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFormLayout>
-#include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -26,7 +25,7 @@ QDoubleSpinBox* number(double v, double lo, double hi, const QString& unit = QSt
 class CutPicture : public QWidget {
 public:
     std::vector<double> levels;
-    double stock{0}, floor{0}, radius{5}, step{0};
+    double stock{0}, floor{0}, radius{5}, step{0}, above{0};
     int cuts{1};
     bool spiral{false}, onLine{false};
     double chamfer{0}, below{0}; // the width of a chamfer, and how far the tip goes under it
@@ -37,8 +36,8 @@ public:
         if (levels.empty()) return;
         if (chamfer > 0) { paintChamfer(p); return; }
         const double deep = levels.back() + floor, wide = 2 * radius + stock + (onLine ? 0 : (cuts - 1) * step);
-        const double k = std::min((width() - 90) / std::max(1.0, wide * 1.25), (height() - 40) / std::max(1.0, deep * 1.15));
-        const double x0 = 64, y0 = 22; // the drawn wall and the surface
+        const double k = std::min((width() - 90) / std::max(1.0, wide * 1.25), (height() - 40) / std::max(1.0, (deep + above) * 1.15));
+        const double x0 = 64, y0 = 22 + above * k; // the drawn wall and the surface
         const auto at = [&](double x, double z) { return QPointF(x0 + x * k, y0 + z * k); };
         p.setPen(Qt::NoPen);
         p.setBrush(QColor("#8fb4d6"));
@@ -48,12 +47,12 @@ public:
         p.drawRect(QRectF(at(left, 0) - QPointF(0, y0), at(onLine ? 2 * radius : wide, levels.back())));
         QPen lines(QColor("#1f6fd0"), 1.2);
         p.setPen(lines);
-        double before = 0;
+        double before = -above;
         for (const double z : levels) {
             if (spiral) p.drawLine(at(left, before), at(onLine ? 2 * radius : wide, z)); else p.drawLine(at(left, z), at(onLine ? 2 * radius : wide, z));
             before = z;
         }
-        if (!onLine) for (int i = 1; i < cuts; ++i) p.drawLine(at(stock + i * step, 0), at(stock + i * step, levels.back()));
+        if (!onLine) for (int i = 1; i < cuts; ++i) p.drawLine(at(stock + i * step, -above), at(stock + i * step, levels.back()));
         p.setPen(QPen(theme().accent, 2));
         if (!onLine) p.drawLine(at(0, -0.02 * deep), at(0, deep));
         p.setPen(theme().text);
@@ -69,19 +68,19 @@ private:
     // The edge with the chamfer, and the cone that cuts it.
     void paintChamfer(QPainter& p) const {
         const double tip = levels.back(), high = std::max(1e-6, tip - below), slope = chamfer / high;
-        const double above = 0.6 * tip, flat = std::max(0.0, radius - below * slope), wide = radius + (tip + above) * slope + flat;
+        const double over = 0.6 * tip, flat = std::max(0.0, radius - below * slope), wide = radius + (tip + over) * slope + flat;
         const double k = std::min((width() - 60) / std::max(0.1, wide + 2 * chamfer), (height() - 20) / std::max(0.1, 2.4 * tip));
-        const double x0 = 40 + 2 * chamfer * k, y0 = 10 + above * k;
+        const double x0 = 40 + 2 * chamfer * k, y0 = 10 + over * k;
         const auto at = [&](double x, double z) { return QPointF(x0 + x * k, y0 + z * k); };
         p.setPen(Qt::NoPen);
         p.setBrush(QColor("#8fb4d6"));
         p.drawPolygon(QPolygonF{QPointF(0, y0), at(-chamfer, 0), at(0, high), QPointF(x0, height()), QPointF(0, height())});
         p.setBrush(QColor(230, 180, 60, 110));
         p.setPen(QPen(theme().dim, 1));
-        const double edge = radius - flat, top = edge + (tip + above) * slope - edge;
-        p.drawPolygon(QPolygonF{at(radius - flat - top, -above), at(radius - flat, tip), at(radius + flat, tip), at(radius + flat + top, -above)});
+        const double edge = radius - flat, top = edge + (tip + over) * slope - edge;
+        p.drawPolygon(QPolygonF{at(radius - flat - top, -over), at(radius - flat, tip), at(radius + flat, tip), at(radius + flat + top, -over)});
         p.setPen(QPen(theme().dim, 1, Qt::DashDotLine));
-        p.drawLine(at(radius, -above), at(radius, tip * 1.25));
+        p.drawLine(at(radius, -over), at(radius, tip * 1.25));
         p.setPen(QPen(theme().accent, 2));
         p.drawLine(at(-chamfer, 0), at(0, high));
     }
@@ -114,7 +113,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     for (const double d : m.depths) typed << len(d);
     auto* depths = named(new QLineEdit(typed.join("; ")), "depths");
     depths->setPlaceholderText(Text::tr("shared evenly"));
-    depths->setToolTip(Text::tr("Your own depths from the surface, with a semicolon between them, such as 5; 9; 12. The last one is the bottom."));
+    depths->setToolTip(Text::tr("Your own depths from the surface, with a semicolon between them, such as 5; 9; 12. The last one is the bottom. With a minus sign they are above it."));
     auto* spiral = tick(Text::tr("Down in a spiral all the way round, and once more at the bottom"), m.spiral, "spiral");
     auto *chamfer = named(number(m.chamfer, 0, 100), "chamfer"), *below = named(number(m.chamferBelow, 0, 100), "chamferBelow");
     below->setToolTip(Text::tr("How far the tip goes under the chamfer. It moves the cut up along the edge, away from the tip."));
@@ -123,6 +122,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     f->addRow(Text::tr("Direction"), way);
     f->addRow(Text::tr("The shape lies"), height);
     f->addRow(m.plane == MillPlane::Tilted ? Text::tr("Surface, along the tool") : m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
+    auto* above = aboveRow(f, m);
     f->addRow(Text::tr("Depth"), depth);
     f->addRow(Text::tr("Depth of each cut, at most"), step);
     f->addRow(Text::tr("Depth of the last cut"), last);
@@ -163,21 +163,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     auto* leads = new QGroupBox(Text::tr("Entry and exit"));
     auto* right = new QVBoxLayout(leads);
     rows->addWidget(leads, 1);
-    auto* t = new QGridLayout;
-    right->addLayout(t);
-    const QStringList heads{Text::tr("Radius"), Text::tr("Angle"), Text::tr("Line")};
-    for (int i = 0; i < 3; ++i) t->addWidget(new QLabel(heads[i]), 0, i + 1);
-    struct LeadRow { QCheckBox* on; QDoubleSpinBox *radius, *angle, *length; [[nodiscard]] Lead read() const { return {on->isChecked(), radius->value(), angle->value(), length->value()}; } };
-    std::array<LeadRow, 2> lead;
-    for (const int i : {0, 1}) {
-        const Lead& l = i ? op.exit : op.entry;
-        const QByteArray name = i ? "exit" : "entry";
-        LeadRow& r = lead[static_cast<std::size_t>(i)];
-        r = {tick(i ? Text::tr("Own exit") : Text::tr("Own entry"), l.on, name), named(takes(number(l.radius, 0, 500), Takes::Radius), name + "Radius"), named(number(l.angle, 0, 180, QStringLiteral("°"), 1), name + "Angle"), named(number(l.length, 0, 500), name + "Line")};
-        t->addWidget(r.on, i + 1, 0);
-        int c = 1;
-        for (auto* b : {r.radius, r.angle, r.length}) { t->addWidget(b, i + 1, c++); b->setEnabled(l.on); QObject::connect(r.on, &QCheckBox::toggled, b, &QWidget::setEnabled); }
-    }
+    const std::array<LeadRow, 2> lead = leadRows(right, op, Text::tr("Own entry"), Text::tr("Own exit"), "entry", "exit");
     auto* about = new QLabel(Text::tr("The arc touches the shape and turns this angle away from it, and the line continues the arc. Unticked, they are made as large as there is room for. Radius and line are for the centre of the tool."));
     about->setWordWrap(true);
     right->addWidget(about);
@@ -207,7 +193,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         Milling& o = n.mill;
         o.climb = way->currentIndex() == 0;
         o.height = static_cast<MillTop>(height->currentIndex());
-        o.top = top->value();
+        o.top = top->value(); o.above = above->value();
         o.lastCut = last->value(); o.floorStock = floor->value(); o.depths = list(); o.spiral = spiral->isChecked();
         if (!o.depths.empty() && !o.spiral) n.depth = o.depths.back() + o.floorStock;
         o.sideCuts = cuts->value(); o.sideStep = apart->value(); o.nullCuts = nulls->value(); o.overlap = over->value();
@@ -221,7 +207,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         const bool bevel = k.milling() && k.mill.form == MillForm::Chamfer, own = !list().empty() && !n.mill.spiral, flat = bevel && n.mill.chamfer > 0;
         f->setRowVisible(chamfer, bevel);
         f->setRowVisible(below, bevel);
-        for (QWidget* x : std::initializer_list<QWidget*>{depth, step, last, depths, floor, spiral}) f->setRowVisible(x, !flat);
+        for (QWidget* x : std::initializer_list<QWidget*>{above, depth, step, last, depths, floor, spiral}) f->setRowVisible(x, !flat);
         depth->setEnabled(!own);
         step->setEnabled(!own);
         last->setEnabled(!own && !n.mill.spiral);
@@ -232,16 +218,16 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         angle->setEnabled(ramp->isChecked());
         ramp->setEnabled(!n.mill.spiral && !flat);
         picture->levels = millLevels(n, k);
-        picture->stock = n.finishStock; picture->floor = n.mill.floorStock; picture->radius = wallRadius(k, n.mill); picture->step = n.mill.sideStep; picture->cuts = n.mill.sideCuts;
+        picture->stock = n.finishStock; picture->floor = n.mill.floorStock; picture->above = flat ? 0 : n.mill.above; picture->radius = wallRadius(k, n.mill); picture->step = n.mill.sideStep; picture->cuts = n.mill.sideCuts;
         picture->spiral = n.mill.spiral; picture->onLine = n.onLine; picture->chamfer = flat ? n.mill.chamfer : 0; picture->below = n.mill.chamferBelow;
         picture->update();
         QString line;
         if (flat) line = Text::tr("The tip goes %1 down, and the centre is %2 from the shape.").arg(lenUnit(picture->levels.back()), lenUnit(picture->radius));
-        else if (n.mill.spiral) line = Text::tr("%1 rounds down, %2 for each.").arg(picture->levels.size()).arg(lenUnit(picture->levels.front()));
-        else line = Text::tr("%1 depths, %2 for the first one.").arg(picture->levels.size()).arg(lenUnit(picture->levels.front()));
+        else if (n.mill.spiral) line = Text::tr("%1 rounds down, %2 for each.").arg(picture->levels.size()).arg(lenUnit(picture->levels.front() + n.mill.above));
+        else line = Text::tr("%1 depths, %2 for the first one.").arg(picture->levels.size()).arg(lenUnit(picture->levels.front() + n.mill.above));
         says->setText(line + " " + Text::tr("Select the shape in the workspace: connected geometry, or faces and edges of a model. The markers there set the start, the end and the side."));
     };
-    for (auto* b : {depth, step, last, floor, chamfer, below, apart, stock}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
+    for (auto* b : {above, depth, step, last, floor, chamfer, below, apart, stock}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
     for (auto* b : {cuts, nulls}) QObject::connect(b, &QSpinBox::valueChanged, w, look);
     for (auto* b : {side, height}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
     for (auto* b : {spiral, ramp, comp}) QObject::connect(b, &QCheckBox::toggled, w, look);

@@ -39,7 +39,7 @@ They work in three directions: **in the front (B0)**, **from the side (B90)** an
 
 | Group | Choices |
 |---|---|
-| Depth | Shared evenly, a last cut of its own, or your own depths such as `5; 9; 12`. A closed shape can go down in a spiral. |
+| Depth | Shared evenly, a last cut of its own, or your own depths such as `5; 9; 12`. A closed shape can go down in a spiral. See also [start above the surface](#start-above-the-surface). |
 | Wall | Several cuts sideways, null cuts at the finished measure, stock left on wall and bottom |
 | Outside corners | Rolled around, or run out to a point |
 | Entry and exit | A line and an arc that are worked out to fit, or typed. A ramp along the shape replaces the plunge. |
@@ -54,8 +54,13 @@ They work in three directions: **in the front (B0)**, **from the side (B90)** an
 - **Way of the tool**: rings from the middle or from the wall, or rows back and forth or one way, at any angle.
 - **Open sides** have no wall. The tool goes past them and prefers to go down there. Sides at the edge of the stock are open when that is ticked, and geometry marked as **Air** is open.
 - **Way down**: automatic, spiral, ramp along the cut, straight down, or in a hole that is there.
+- **Entry and exit along the wall**: tick them when this operation also finishes the wall. The last cut along the wall then starts and ends on an arc that touches it. Where there is no room, they are made smaller and NordCAM tells you.
 - **Rest milling**: tick **Only what a larger tool left** and type the diameter of that tool.
 - **The shape lies: Automatic** uses a face or an edge on a model as the bottom, and works out the depth from the stock.
+
+### Start above the surface
+
+In **Contour (mill)**, **Rough (mill)** and **Dynamic (mill)**, **Start above the surface** moves the start of the first cut up. Use it when the workpiece stands higher than the surface, or to let a ramp or a spiral begin in the air. The depth is still measured from the surface, and the extra height is shared into the cuts. 0 starts at the surface. Your own depths can be above it too, with a minus sign, such as `-2; 3; 6`.
 
 ## Dynamic milling
 

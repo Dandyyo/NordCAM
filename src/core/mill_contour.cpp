@@ -90,11 +90,11 @@ std::vector<double> millLevels(const Operation& op, const Tool& tool) {
     const Milling& m = op.mill;
     if (tool.milling() && tool.mill.form == MillForm::Chamfer && m.chamfer > 0) return {m.chamfer / std::tan(radians(tool.mill.angle / 2)) + m.chamferBelow};
     if (!m.depths.empty() && !m.spiral) return m.depths;
-    const double all = op.depth - m.floorStock, last = m.lastCut > 0 && m.lastCut < all - 1e-9 && !m.spiral ? m.lastCut : 0;
+    const double all = op.depth - m.floorStock + m.above, last = m.lastCut > 0 && m.lastCut < all - 1e-9 && !m.spiral ? m.lastCut : 0;
     const int n = std::max(1, static_cast<int>(std::ceil((all - last) / std::max(0.001, op.depthOfCut) - 1e-9)));
     std::vector<double> out;
-    for (int i = 1; i <= n; ++i) out.push_back((all - last) * i / n);
-    if (last > 0) out.push_back(all);
+    for (int i = 1; i <= n; ++i) out.push_back((all - last) * i / n - m.above);
+    if (last > 0) out.push_back(all - m.above);
     return out;
 }
 
@@ -132,7 +132,8 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
     if (!chamfer && op.depth - m.floorStock <= 0) return std::unexpected("The depth must be positive.");
     if (!chamfer && m.depths.empty() && op.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
     const std::vector<double> levels = millLevels(op, tool);
-    for (std::size_t i = 0; i < levels.size(); ++i) if (levels[i] <= (i ? levels[i - 1] : 0) + 1e-9) return std::unexpected("The depths must be positive, and each one deeper than the one before.");
+    if (m.above < 0) return std::unexpected("The start above the surface cannot be negative.");
+    for (std::size_t i = 0; i < levels.size(); ++i) if (levels[i] <= (i ? levels[i - 1] : -m.above) + 1e-9) return std::unexpected("The depths must be positive, and each one deeper than the one before.");
     if (m.sideCuts < 1 || (m.sideCuts > 1 && m.sideStep <= 0)) return std::unexpected("The cuts sideways need a distance.");
     if (m.nullCuts < 0 || m.overlap < 0) return std::unexpected("The overlap and the number of null cuts cannot be negative.");
 
@@ -190,8 +191,9 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
     };
 
     path.tableRadius = comp ? wall : 0;
-    path.retract = m.top + op.clearance;
-    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
+    const double begin = m.top + (chamfer ? 0 : m.above); // where the first cut starts
+    path.retract = begin + op.clearance;
+    path.safe = std::max(highest(stock, m), begin) + op.clearance;
     path.bottom = m.top - levels.back();
     std::vector<MillMove> moves;
     Point3 at{};
@@ -277,9 +279,9 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
         }
     };
     if (spiral) {
-        for (const Rail& r : rails) { pass(r, m.top, m.top - levels.back()); }
+        for (const Rail& r : rails) { pass(r, begin, m.top - levels.back()); }
     } else {
-        double from = m.top;
+        double from = begin;
         for (const double depth : levels) {
             for (const Rail& r : rails) pass(r, from, m.top - depth);
             from = m.top - depth;

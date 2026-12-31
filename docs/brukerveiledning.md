@@ -130,6 +130,7 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 **Form og dybde**
 - **Formen ligger** i overflaten, i bunnen av kuttet, eller et annet sted som du skriver selv. **Automatisk** bruker en flate eller kant på en modell som bunn og starter på overflaten av emnet.
 - Dybden deles jevnt i kutt som ikke er større enn det du skriver. Siste kutt kan ha egen dybde. I **Egne dybder** kan du skrive hver dybde selv, for eksempel `5; 9; 12`.
+- **Start over flaten** flytter starten av det første kuttet opp. Bruk den når emnet står høyere enn overflaten, eller når en rampe eller spiral skal begynne i luften. Dybden måles fortsatt fra overflaten, og den ekstra høyden fordeles på kuttene. 0 starter i overflaten. Egne dybder kan også ligge over den, med minus foran, for eksempel `-2; 3; 6`. Feltet er likt i **Grov (fres)** og **Dynamisk (fres)**. Med en fasefres brukes det ikke.
 - **Ned i spiral** går nedover hele veien rundt en lukket form, og tar en runde til i bunnen.
 - **Fas:** velg en fasefres. Da skriver du bredden på fasen og hvor langt spissen skal gå under den. Dybden og avstanden regnes ut, og bildet viser skjæret mot kanten.
 
@@ -160,6 +161,7 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 - **Bane:** ringer fra midten og ut, ringer fra veggen og inn, rader frem og tilbake, eller rader én vei. Radene kan ha en vinkel. **Rader, én vei** holder samme freseretning hele veien.
 - **Åpne sider** er sider uten vegg. Fresen går forbi dem og går helst ned der. Sider ved kanten av emnet er åpne når det er haket av for det. Geometri merket som **Luft** er også åpen, og det samme er sidene av en flate på en modell når ingenting står ved siden av dem.
 - **Vei ned:** automatisk, spiral, rampe langs kuttet, rett ned, eller i et hull som er der. Automatisk starter fra en åpen side når det finnes en, ellers i spiral der det er plass, og ellers med rampe.
+- **Inngang og utgang langs veggen:** hak av når operasjonen også finfreser veggen. Det siste kuttet langs veggen starter og slutter da på en bue som tangerer den, på hver dybde. Du skriver radius, vinkel og linje. Fresen går inn der det er plass til begge, nærmest mulig der den er. Er det trangt, blir de mindre, og programmet sier fra. Uten hake går fresen rett til veggen. Velg **Ringer, fra midten og ut** når veggen skal bli fin, for da tas den til slutt. Skal du bruke G41 eller G42, bruker du **Kontur (fres)**.
 - **Restfresing:** haker du av for **Bare det et større verktøy lot stå**, og skriver diameteren på det verktøyet, freses bare hjørnene og de trange stedene det ikke nådde.
 
 Programmet varsler når verktøyet er for stort for en del av området, og når sideforflytningen er så bred at det blir stående rygger.

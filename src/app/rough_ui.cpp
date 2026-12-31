@@ -44,7 +44,7 @@ public:
         o.mill.shapes.clear();
         o.mill.open.clear();
         o.mill.depths.clear();
-        o.mill.floorStock = o.mill.lastCut = 0;
+        o.mill.floorStock = o.mill.lastCut = o.mill.above = 0;
         o.depth = o.depthOfCut = 1;
         o.clearance = std::max(0.1, o.clearance);
         if (o.mill.area == RoughArea::Inside) o.mill.shapes = {box(-w / 2 + 0.4 * d, -h / 2 + 0.4 * d, w / 2, h / 2 - 0.4 * d), box(-0.5 * d, -0.2 * d, 0.6 * d, 0.7 * d)};
@@ -127,11 +127,12 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     for (const double d : m.depths) typed << len(d);
     auto* depths = named(new QLineEdit(typed.join("; ")), "depths");
     depths->setPlaceholderText(Text::tr("shared evenly"));
-    depths->setToolTip(Text::tr("Your own depths from the surface, with a semicolon between them, such as 5; 9; 12. The last one is the bottom."));
+    depths->setToolTip(Text::tr("Your own depths from the surface, with a semicolon between them, such as 5; 9; 12. The last one is the bottom. With a minus sign they are above it."));
     last->setToolTip(Text::tr("0 makes it as deep as the others."));
     f->addRow(Text::tr("Area"), area);
     f->addRow(Text::tr("The shape lies"), height);
     f->addRow(m.plane == MillPlane::Tilted ? Text::tr("Surface, along the tool") : m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
+    auto* above = aboveRow(f, m);
     f->addRow(Text::tr("Depth"), depth);
     f->addRow(Text::tr("Depth of each cut, at most"), step);
     f->addRow(Text::tr("Depth of the last cut"), last);
@@ -194,6 +195,14 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     df->addRow(Text::tr("Hole at X"), hx);
     df->addRow(Text::tr("Hole at Y"), hy);
     df->addRow(Text::tr("Clearance"), clear);
+    auto* leads = new QGroupBox(Text::tr("Entry and exit along the wall"));
+    auto* lf = new QVBoxLayout(leads);
+    const std::array<LeadRow, 2> lead = leadRows(lf, op, Text::tr("Entry"), Text::tr("Exit"), "leadIn", "leadOut");
+    auto* about = new QLabel(Text::tr("The last cut along the wall starts and ends on an arc that touches it, and the line continues the arc. Use it when this operation finishes the wall. Radius and line are for the centre of the tool, and they are made smaller where there is no room."));
+    about->setWordWrap(true);
+    lf->addWidget(about);
+    leads->setVisible(!dynamic);
+    left->addWidget(leads);
     auto* restBox = new QGroupBox(Text::tr("Rest milling"));
     auto* rf = new QFormLayout(restBox);
     left->addWidget(restBox);
@@ -213,13 +222,14 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         rotation.read(n);
         data.read(n);
         n.depth = depth->value(); n.depthOfCut = step->value(); n.clearance = clear->value(); n.finishStock = stock->value();
+        if (!dynamic) { n.entry = lead[0].read(); n.exit = lead[1].read(); }
         Milling& o = n.mill;
         o.area = static_cast<RoughArea>(area->currentIndex());
         o.way = static_cast<RoughWay>(way->currentIndex());
         o.entry = static_cast<RoughEntry>(entry->currentData().toInt());
         o.height = static_cast<MillTop>(height->currentIndex());
         o.climb = climb->currentIndex() == 0;
-        o.top = top->value(); o.lastCut = last->value(); o.floorStock = floor->value(); o.depths = typedDepths(depths->text());
+        o.top = top->value(); o.above = above->value(); o.lastCut = last->value(); o.floorStock = floor->value(); o.depths = typedDepths(depths->text());
         if (!o.depths.empty()) n.depth = o.depths.back() + o.floorStock;
         o.sideStep = beside->value(); o.rowAngle = angle->value(); o.overlap = past->value(); o.openEdges = edges->isChecked();
         o.spiralDiameter = spiral->value(); o.rampAngle = ramp->value(); o.holeX = hx->value(); o.holeY = hy->value();
@@ -246,7 +256,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         beforeStock->setEnabled(rest->isChecked());
         picture->set(n, k);
         const std::vector<double> levels = millLevels(n, k);
-        QString line = Text::tr("%1 depths, %2 for the first one.").arg(levels.size()).arg(lenUnit(levels.front()));
+        QString line = Text::tr("%1 depths, %2 for the first one.").arg(levels.size()).arg(lenUnit(levels.front() + n.mill.above));
         line += " " + Text::tr("The stepover is %1 % of the tool.").arg(QString::number(100 * n.mill.sideStep / std::max(0.001, k.largest()), 'f', 0));
         if (dynamic && picture->path().engagementLimit > 0) line += " " + Text::tr("The cut takes %1° of the tool along a straight wall.").arg(QString::number(picture->path().engagementLimit, 'f', 0));
         if (dynamic && n.thinChips) line += " " + Text::tr("The feed is raised to %1 mm/min for the thin chips.").arg(QString::number(std::round(n.mill.feed * thinChipFactor(n.mill.sideStep, k.largest())), 'f', 0));
@@ -259,9 +269,10 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     wait->setInterval(200);
     QObject::connect(wait, &QTimer::timeout, w, look);
     const auto later = [=] { if (dynamic) wait->start(); else look(); };
-    for (auto* b : {depth, step, last, floor, stock, beside, angle, past, spiral, ramp, before, beforeStock, radius, lift, between}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
+    for (auto* b : {above, depth, step, last, floor, stock, beside, angle, past, spiral, ramp, before, beforeStock, radius, lift, between}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
     for (auto* b : {area, height, way, climb, entry}) QObject::connect(b, &QComboBox::currentIndexChanged, w, later);
-    for (auto* b : {edges, rest, thin}) QObject::connect(b, &QCheckBox::toggled, w, later);
+    for (auto* b : {edges, rest, thin, lead[0].on, lead[1].on}) QObject::connect(b, &QCheckBox::toggled, w, later);
+    for (const LeadRow& l : lead) for (auto* b : {l.radius, l.angle, l.length}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
     QObject::connect(depths, &QLineEdit::editingFinished, w, look);
     QObject::connect(head.tool, &QComboBox::activated, w, [=] {
         Operation n = read();

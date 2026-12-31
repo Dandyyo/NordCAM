@@ -278,3 +278,92 @@ TEST(MillRough, SaysWhatIsMissing) {
     o.mill.before = 8;
     EXPECT_NE(error(o), "");
 }
+TEST(MillRough, StartsAboveTheSurface) {
+    // The surface is 4 mm down in the stock, so the first cuts are over it.
+    Operation o = rough({rectangleOf(-30, -20, 30, 20)}, 6);
+    o.mill.top = -4;
+    const auto low = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(low[0].error, "");
+    o.mill.above = 4;
+    EXPECT_EQ(millLevels(o, mill(10)), (std::vector<double>{1, 6})); // 10 mm in two cuts
+    for (const Process p : {Process::MillRough, Process::MillDynamic, Process::MillContour}) {
+        Operation n = o;
+        n.process = p;
+        if (p == Process::MillDynamic) n.mill.sideStep = 1;
+        if (p == Process::MillContour) { n.line = n.mill.shapes[0]; n.within = true; n.depthOfCut = 3; }
+        const auto r = calculate(plate({mill(10)}, {n}));
+        ASSERT_EQ(r[0].error, "") << static_cast<int>(p);
+        EXPECT_EQ(all(r[0].problems), "") << static_cast<int>(p);
+        EXPECT_NEAR(r[0].path.retract, 3, 1e-9);
+        EXPECT_NEAR(r[0].path.bottom, -10, 1e-9);
+        double first = 1e9; // the height of the first move across at cutting depth
+        Point3 at = r[0].path.stations[0].moves[0].to;
+        for (const auto& m : r[0].path.stations[0].moves) { if (m.kind != MoveKind::Rapid && std::abs(m.to.z - at.z) < 1e-9) { first = m.to.z; break; } at = m.to; }
+        EXPECT_LT(first, 0);
+        EXPECT_GT(first, -6) << static_cast<int>(p);
+        if (p != Process::MillContour) { EXPECT_NEAR(removed(r[0]), (60 * 40 - corners(5, 4)) * 10, 260) << static_cast<int>(p); }
+    }
+    Operation spiral = o;
+    spiral.process = Process::MillContour;
+    spiral.line = o.mill.shapes[0];
+    spiral.within = spiral.mill.spiral = true;
+    const auto r = calculate(plate({mill(10)}, {spiral}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    EXPECT_NEAR(r[0].path.bottom, -10, 1e-9);
+    // Own depths can lie over the surface too, but not over the start.
+    o.mill.depths = {-2, 3, 6};
+    EXPECT_EQ(calculate(plate({mill(10)}, {o}))[0].error, "");
+    o.mill.depths = {-5, 6};
+    EXPECT_NE(calculate(plate({mill(10)}, {o}))[0].error, "");
+}
+TEST(MillRough, EntryAndExitAlongTheWall) {
+    const std::vector<Profile> pocket{rectangleOf(-30, -20, 30, 20)}, round{ring(25)}, boss{rectangleOf(-20, -15, 20, 15)};
+    struct Case { std::vector<Profile> shape; RoughArea area; RoughWay way; bool climb; };
+    for (const Case& c : {Case{pocket, RoughArea::Inside, RoughWay::Rings, true}, Case{pocket, RoughArea::Inside, RoughWay::Rings, false}, Case{pocket, RoughArea::Inside, RoughWay::Rows, true}, Case{pocket, RoughArea::Inside, RoughWay::OneWay, true}, Case{pocket, RoughArea::Inside, RoughWay::Inwards, true},
+                          Case{round, RoughArea::Inside, RoughWay::Rings, true}, Case{boss, RoughArea::Outside, RoughWay::Rings, true}, Case{boss, RoughArea::Outside, RoughWay::Rings, false}}) {
+        const std::string name = std::to_string(static_cast<int>(c.area)) + " " + std::to_string(static_cast<int>(c.way)) + " " + std::to_string(c.climb) + " " + std::to_string(c.shape[0].size());
+        Operation o = rough(c.shape, 5);
+        o.mill.area = c.area;
+        o.mill.way = c.way;
+        o.mill.climb = c.climb;
+        const auto without = calculate(plate({mill(10)}, {o}));
+        o.entry = {true, 3, 90, 2};
+        o.exit = {true, 4, 60, 1};
+        const auto r = calculate(plate({mill(10)}, {o}));
+        ASSERT_EQ(r[0].error, "") << name;
+        EXPECT_EQ(all(r[0].problems), "") << name;
+        EXPECT_EQ(r[0].path.notes, without[0].path.notes) << name;
+        EXPECT_NEAR(removed(r[0]), removed(without[0]), 0.005 * removed(without[0])) << name;
+        EXPECT_NEAR(nearest(r[0], c.shape), 5, 0.01) << name;
+        // One arc onto the wall and one off it. They touch it, and their other end is clear of it.
+        int in = 0, out = 0;
+        const auto& moves = r[0].path.stations[0].moves;
+        for (std::size_t i = 1; i < moves.size(); ++i) {
+            if (!moves[i].centre) continue;
+            const Point3 a = moves[i - 1].to, b = moves[i].to, k = *moves[i].centre;
+            const double radius = std::hypot(b.x - k.x, b.y - k.y), da = distanceTo(c.shape[0], {a.x, a.y}), db = distanceTo(c.shape[0], {b.x, b.y});
+            const double turn = degrees(std::acos(std::clamp(((a.x - k.x) * (b.x - k.x) + (a.y - k.y) * (b.y - k.y)) / (radius * radius), -1.0, 1.0)));
+            if (std::abs(radius - 3) < 1e-3 && std::abs(turn - 90) < 0.1 && std::abs(db - 5) < 0.01 && da > 6.5) ++in;
+            if (std::abs(radius - 4) < 1e-3 && std::abs(turn - 60) < 0.1 && std::abs(da - 5) < 0.01 && db > 6) ++out;
+        }
+        EXPECT_EQ(in, 1) << name;
+        EXPECT_EQ(out, 1) << name;
+    }
+    // Where there is no room for them they are smaller, and it says so.
+    Operation o = rough({rectangleOf(-30, -8, 30, 8)}, 5);
+    o.entry = o.exit = {true, 10, 90, 5};
+    const auto r = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    EXPECT_NEAR(nearest(r[0], o.mill.shapes), 5, 0.01);
+    EXPECT_NE(all(r[0].path.notes).find("room for the whole entry"), std::string::npos);
+    // An open side: the ends of the wall are in the air, so nothing is added there.
+    Operation open = rough({rectangleOf(20, -15, 50, 15)}, 5);
+    const auto before = calculate(plate({mill(10)}, {open}));
+    open.entry = open.exit = {true, 3, 90, 1};
+    const auto after = calculate(plate({mill(10)}, {open}));
+    ASSERT_EQ(after[0].error, "");
+    EXPECT_EQ(all(after[0].problems), "");
+    EXPECT_EQ(after[0].path.stations[0].moves.size(), before[0].path.stations[0].moves.size());
+}

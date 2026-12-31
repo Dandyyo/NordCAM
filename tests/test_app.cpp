@@ -2137,8 +2137,16 @@ private slots:
         box("millDepth")->setValue(12);
         box("depthOfCut")->setValue(6);
         box("wallStock")->setValue(0.3);
+        box("startAbove")->setValue(1);
+        QVERIFY(form->findChild<QLabel*>("millSays")->text().startsWith("3 ")); // 13 mm in all
         shot("fresegrov_omraade");
         form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        for (const char* n : {"leadIn", "leadOut"}) {
+            auto* on = form->findChild<QCheckBox*>(n);
+            QVERIFY(on && !on->isChecked() && !box((QByteArray(n) + "Radius").constData())->isEnabled());
+            on->setChecked(true);
+            box((QByteArray(n) + "Radius").constData())->setValue(3);
+        }
         shot("fresegrov_kutt");
         w->processPalette()->close();
         auto* v = w->viewer();
@@ -2153,6 +2161,9 @@ private slots:
         QVERIFY2(w->results()[1].error.empty(), w->results()[1].error.c_str());
         QVERIFY2(w->results()[1].problems.empty(), w->results()[1].problems.empty() ? "" : w->results()[1].problems[0].c_str());
         QCOMPARE(doc.state().operations[1].mill.shapes.size(), 2u);
+        QCOMPARE(doc.state().operations[1].mill.above, 1.0);
+        QCOMPARE(doc.state().operations[1].entry, (Lead{true, 3, 90, 1}));
+        QCOMPARE(doc.state().operations[1].exit, (Lead{true, 3, 90, 1}));
         v->clearSelection();
         w->setPlayback(w->playbackLength());
         shot("fresegrov_ferdig");
@@ -2226,7 +2237,10 @@ private slots:
         QVERIFY(list("millSide") && box("millDepth"));
         box("millDepth")->setValue(12);
         box("depthOfCut")->setValue(4);
+        box("startAbove")->setValue(4);
+        QVERIFY(form->findChild<QLabel*>("millSays")->text().startsWith("4 ")); // 16 mm in all
         shot("fresekontur_dybder");
+        box("startAbove")->setValue(0);
         form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
         form->findChild<QSpinBox*>("nullCuts")->setValue(1);
         shot("fresekontur_vegg");
