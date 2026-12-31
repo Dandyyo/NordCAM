@@ -31,12 +31,36 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 
 Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
 
+### Velge på modellen
+
+Hold musen over modellen. Det et klikk tar, lyser opp, og teksten ved musen sier hva det er, med mål.
+
+| Mus | Velger |
+|---|---|
+| Klikk | En flate, et helt hull eller en kant |
+| Dobbeltklikk | Det som hører sammen: alle hull som er like, en lomme med veggene, eller hele konturen |
+| Tre klikk | Hele modellen |
+| Ctrl eller Shift + klikk | Én til, eller én mindre |
+| Tab | Det neste under musen, også bak modellen. Klikk for å ta det |
+| Dra en ramme mot høyre | Det som er helt innenfor |
+| Dra en ramme mot venstre | Også det rammen berører |
+
+Etter et øyeblikk sier statuslinjen nederst hva et dobbeltklikk vil ta.
+
+Linjen over arbeidsområdet velger hva et klikk tar. **Auto** følger prosessen som venter: hull til boring og gjengefresing, flater til dreiing, og hele konturen til fresing når du peker på en kant. Velg **Flater**, **Hull**, **Konturer**, **Kanter**, **Punkter** eller **Modeller** for å ta bare det. Det som er valgt, blir stående når du bytter. **Legg til** er det samme som å holde Ctrl, og teksten til høyre sier hva som er valgt.
+
+- **På modellen…** er en liste over alle hull, plane flater, diametre og radier, sortert etter størrelse. Hold musen over en linje for å se hvor det er, og klikk for å velge.
+- **Høyreklikk** har **Under musen**, med alt som ligger der, og **Velg sammen med den**, med det som hører sammen.
+- Geometri i en annen arbeidsgruppe er grå. Dobbeltklikk på den for å gjøre den arbeidsgruppen til den gjeldende.
+- **Slett** fjerner bare modeller som er valgt som helhet.
+- Er en hel lomme valgt, freses bunnen. Er bare veggene valgt, eller et hull, brukes linjen ved foten av dem.
+
 ### Dreie direkte på en modell
 
 Modellen må være rettet inn mot spindelen med fronten i Z0. Du trenger ikke å tegne geometri.
 
-- **Hele modellen**: klikk på den. Utvendige verktøy følger utsiden, og innvendige følger hullet.
-- **Bare noen flater**: velg **Velg flater** under Visning og klikk på flatene, med Ctrl for flere. Markørene settes rundt dem.
+- **Hele modellen**: klikk tre ganger på den. Utvendige verktøy følger utsiden, og innvendige følger hullet.
+- **Bare noen flater**: klikk på flatene, med Ctrl for flere. Markørene settes rundt dem. Se [Velge på modellen](#velge-på-modellen).
 - Operasjonen husker modellen. Endres den, regnes formen på nytt, men start og slutt i Z blir stående til du kjører Redo. Dobbeltklikk på operasjonen henter modell og markører tilbake.
 - Modellen blir også den ferdige delen. En ferdig del som alt er valgt, brukes fortsatt når ingenting er markert.
 
@@ -199,7 +223,7 @@ Kuttdata for dynamisk fresing er høyere enn for vanlig fresing. NordCAM foresl�
 **3D (fres)** følger flatene på en modell med en kulefres, en fres med hjørneradius eller en annen fres som skjærer med enden. Den er laget for finfresing, så grovfres først.
 
 1. Legg en fres og **3D (fres)** på prosesslisten.
-2. Velg modellen, eller bare de flatene som skal freses. Uten noe valgt tar NordCAM den ferdige delen, eller den eneste modellen som finnes.
+2. Klikk på flatene som skal freses, eller klikk tre ganger for å ta hele modellen. Uten noe valgt tar NordCAM den ferdige delen, eller den eneste modellen som finnes.
 3. Trykk **Do It**.
 
 Fresen hviler på hele modellen overalt, også når bare noen flater er valgt. Derfor skjærer den ikke inn i resten. Den stopper der de valgte flatene slutter.
@@ -217,7 +241,7 @@ Kutt som bare går i luft, blir ikke med. Programmet varsler når emnet står me
 
 B og C står stille mens fresen skjærer, så flater som heller innunder seg selv, blir ikke frest. Banen består av korte linjer, og ligger innenfor 0,01 mm fra trekantene modellen deles opp i. **Toleranse for kurver fra modeller** i dokumentet bestemmer hvor nær trekantene ligger modellen. Holderen sjekkes mot emnet i simuleringen, men ikke mot den ferdige delen. Simuler, og se på holderen i dype steder.
 
-Åpner du en operasjon igjen, husker den flatene og rammen til du velger noe annet. Endrer du modellen så den får et annet antall flater, ber programmet deg velge flatene på nytt.
+Åpner du en operasjon igjen, blir flatene og geometrien valgt på nytt. Er rammen laget av kanter, huskes den til du velger noe annet. Endrer du modellen så den får et annet antall flater, ber programmet deg velge flatene på nytt.
 
 ### Gjengefresing
 
@@ -370,7 +394,7 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 
 ### Mus
 
-Venstre velger, Ctrl eller Shift + venstre legger til, midtknappen roterer, høyre (eller Ctrl + venstre, eller Shift + midtknappen) flytter bildet når du drar, og hjulet zoomer. Høyreklikk åpner menyen eller avslutter tegning.
+Venstre velger, dobbeltklikk tar det som hører sammen, Ctrl eller Shift + venstre legger til, midtknappen roterer, høyre (eller Ctrl + venstre, eller Shift + midtknappen) flytter bildet når du drar, og hjulet zoomer. Høyreklikk åpner menyen eller avslutter tegning.
 
 ## Maskindefinisjon (MDD)
 

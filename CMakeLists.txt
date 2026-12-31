@@ -48,7 +48,7 @@ target_include_directories(nordcam_core PUBLIC src PRIVATE SYSTEM ${LUA_INCLUDE_
 target_link_libraries(nordcam_core PUBLIC nordcam_flags PRIVATE ${NORDCAM_CLIPPER} ${LUA_LIBRARIES})
 
 find_package(OpenCASCADE REQUIRED)
-add_library(nordcam_cad STATIC src/cad/shapes.cpp src/cad/solids.cpp src/cad/holes.cpp src/cad/triangles.cpp)
+add_library(nordcam_cad STATIC src/cad/shapes.cpp src/cad/solids.cpp src/cad/holes.cpp src/cad/pick.cpp src/cad/triangles.cpp)
 target_include_directories(nordcam_cad SYSTEM PUBLIC ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(nordcam_cad PUBLIC nordcam_core TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo
   TKTopAlgo TKPrim TKBO TKBool TKFillet TKOffset TKShHealing TKMesh TKDESTEP TKDESTL TKDEIGES TKXSBase)
@@ -56,7 +56,7 @@ target_link_libraries(nordcam_cad PUBLIC nordcam_core TKernel TKMath TKG2d TKG3d
 enable_testing()
 find_package(GTest REQUIRED)
 include(GoogleTest)
-add_executable(nordcam_tests tests/test_core.cpp tests/test_groove.cpp tests/test_chuck.cpp tests/test_mill.cpp tests/test_solid.cpp tests/test_milling.cpp tests/test_mill_contour.cpp tests/test_mill_rough.cpp tests/test_mill_thread.cpp tests/test_mill_dynamic.cpp tests/test_mill_tilted.cpp tests/test_mill_turning.cpp tests/test_mill_surface.cpp tests/test_relief.cpp tests/test_sketch.cpp tests/test_solids.cpp tests/test_cad.cpp)
+add_executable(nordcam_tests tests/test_core.cpp tests/test_groove.cpp tests/test_chuck.cpp tests/test_mill.cpp tests/test_solid.cpp tests/test_milling.cpp tests/test_mill_contour.cpp tests/test_mill_rough.cpp tests/test_mill_thread.cpp tests/test_mill_dynamic.cpp tests/test_mill_tilted.cpp tests/test_mill_turning.cpp tests/test_mill_surface.cpp tests/test_relief.cpp tests/test_sketch.cpp tests/test_solids.cpp tests/test_cad.cpp tests/test_pick.cpp)
 target_link_libraries(nordcam_tests PRIVATE nordcam_cad GTest::gtest_main)
 target_compile_definitions(nordcam_tests PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(nordcam_tests DISCOVERY_TIMEOUT 60)

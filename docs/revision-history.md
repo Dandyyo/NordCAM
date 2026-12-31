@@ -6,6 +6,8 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [38](#rev-38) | 2026-12-31 | Milling on a model in 3D | Yes | PR 38 |
+| [37](#rev-37) | 2026-12-31 | Selecting faces, holes and outlines on models | Yes | PR 37 |
 | [36](#rev-36) | 2026-12-31 | Dynamic milling opens up in one spiral, then takes the corners one by one | Yes | PR 36 |
 | [35](#rev-35) | 2026-12-31 | Dynamic grooving opens the middle first and takes the corners last | Yes | PR 35 |
 | [34](#rev-34) | 2026-12-31 | Operations can be deactivated and activated again | Yes | PR 34 |
@@ -42,6 +44,36 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 38
+2026-12-31 · [PR 38](https://github.com/Dandyyo/NordCam/pull/38)
+
+**The new process has not been tried on the machine. Dry-run it, and start with a part where the tool stands far from the chuck.** The toolpaths of the other processes are the same.
+
+- **Added:** **3D (mill)** finishes the surfaces of a model with a ball nose, a corner radius or another milling tool that cuts with its end. Select the model, or only some of its faces.
+- **Added:** Levels where it is steep and rows or rings on the rest, or one of them everywhere. The height of the ridges sets the stepover and the height between the levels.
+- **Added:** The work can be kept to some heights, some slopes, inside a shape or edges on the model, or to the places where stock is left after the operations before it.
+- **Added:** The tool stays clear of the whole model, also when only some faces are chosen. NordCAM finds from where the chosen faces are seen best: the front, or an angle from the side.
+- **Added:** Both posts write the new process, with the name `3D MILLING` or `MILL 3D`.
+- **Changed:** Milling moves that go up or down at a slant are simulated several times faster.
+
+## Rev. 37
+2026-12-31 · [PR 37](https://github.com/Dandyyo/NordCam/pull/37)
+
+Selecting on models is made anew. **A click now takes a face, a whole hole or an edge. Click three times for the whole model**, or choose **Models** over the workspace.
+
+- **Added:** What a click takes lights up before the click, and a text beside the mouse tells what it is, such as *Hole ⌀8, 15 deep*.
+- **Added:** Double-click selects what belongs together: all the holes that are alike, a pocket with its walls, the whole outline, or faces that run into each other.
+- **Added:** A bar over the workspace with **Auto**, **Faces**, **Holes**, **Outlines**, **Edges**, **Points** and **Models**. **Auto** follows the process that waits. The bar also tells what is selected.
+- **Added:** **On the model…** lists the holes, flat faces, diameters and radii of the model. Click a line to select them.
+- **Added:** **Tab** goes on to what lies behind, and right-click has **Under the mouse** and **Select with it**.
+- **Added:** A box that is drawn to the left also takes what it touches.
+- **Added:** A whole pocket, its walls, or a hole can be selected for milling. The bottom, or the line at the foot of the walls, is used.
+- **Added:** Double-click grey geometry to work in its workgroup.
+- **Changed:** The selection stays when you change what a click takes. The buttons for it are moved from **View** to the bar.
+- **Changed:** **Delete** leaves the model alone when only faces or edges are selected.
+- **Fixed:** The rounded ends of slots are no longer taken for holes by **From the selection**.
+- **Fixed:** Faces on mirrored models were taken to look the wrong way, so a plane could be turned around.
 
 ## Rev. 36
 2026-12-31 · [PR 36](https://github.com/Dandyyo/NordCam/pull/36)

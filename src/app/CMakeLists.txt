@@ -1,8 +1,8 @@
 find_package(Qt6 REQUIRED COMPONENTS Widgets Svg Concurrent PrintSupport LinguistTools Test)
 set(CMAKE_AUTOMOC ON)
 
-add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer.hpp mainwindow.cpp mainwindow.hpp
-  palette.cpp palette.hpp geometry_ui.cpp geometry_ui.hpp panels.cpp panels.hpp
+add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer_pick.cpp viewer.hpp mainwindow.cpp mainwindow.hpp
+  palette.cpp palette.hpp geometry_ui.cpp geometry_ui.hpp panels.cpp panels.hpp pick_ui.cpp pick_ui.hpp
   models_ui.cpp library.cpp library.hpp report.cpp report.hpp units.cpp units.hpp
   dialogs.cpp chuck_ui.cpp jaw_ui.cpp tool_ui.cpp mill_ui.cpp hole_ui.cpp mill_form.cpp contour_ui.cpp rough_ui.cpp surface_ui.cpp thread_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp)
 # Icons, fonts and the style sheet are built into the program.

@@ -37,7 +37,7 @@ They work in three directions: **in the front (B0)**, **from the side (B90)** an
 ## Contours
 
 1. Put a milling tool and **Contour (mill)** in the process list.
-2. Select connected geometry, or faces and edges on a model. The plane follows from what you select.
+2. Select connected geometry, or [faces, holes and edges on a model](Geometry-and-models#select-on-a-model). The plane follows from what you select. Of a whole pocket the bottom is used, and of walls or a hole alone the line at their foot.
 3. The markers set start, end and side, as in [turning](Turning#markers). Click the arrow to change between climb and conventional milling.
 
 | Group | Choices |
@@ -90,7 +90,7 @@ NordCAM does not raise the cutting speed for dynamic milling. Start with a small
 **3D (mill)** follows the surfaces of a model with a ball nose, a corner radius or another milling tool that cuts with its end. It is for finishing: rough the part first.
 
 1. Put a tool and **3D (mill)** in the process list.
-2. Select the model, or only the faces that are to be milled. With nothing selected, NordCAM takes the finished part, or the only model there is.
+2. Click the faces that are to be milled, or click three times to take the whole model. With nothing selected, NordCAM takes the finished part, or the only model there is.
 3. Press **Do It**.
 
 The tool rests on the whole model at every place, also when only some faces are chosen, so it does not cut into the rest of it. It stops where the chosen faces end.
