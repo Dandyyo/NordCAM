@@ -6,6 +6,7 @@
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
 #include <AIS_Triangulation.hxx>
+#include <Graphic3d_ArrayOfTriangles.hxx>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
@@ -40,6 +41,13 @@ struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; bool
 struct LeftBand { double upTo; QColor colour; };
 const std::vector<LeftBand>& leftBands();
 
+// The surface of a solid in blocks, ready for the graphics card.
+struct SolidBlocks {
+    struct Block { std::size_t number; std::uint64_t stamp; Handle(Graphic3d_ArrayOfTriangles) triangles; }; // no triangles: nothing is there
+    nc::Solid::Open open{nc::Solid::Open::No};
+    std::vector<Block> blocks;
+};
+
 class Viewer : public QWidget {
     Q_OBJECT
 public:
@@ -52,7 +60,11 @@ public:
     void showPaths(const std::vector<nc::OperationResult>& results, const State& s, const std::set<int>& operations); // empty = all
     // Stocks and chucks are each seen from their own spindle. `length` tells where the second one is: a point there is at Z = -(z + length).
     void showStock(const std::array<nc::Region, 2>& stocks, const std::array<std::vector<nc::ThreadCut>, 2>& threads, double length, bool section, bool translucent,
-                   const std::array<std::shared_ptr<const nc::Solid>, 2>& solids = {}); // a stock that is not round any more is shown from its solid
+                   const std::array<std::shared_ptr<const nc::Solid>, 2>& solids = {}, // a stock that is not round any more is shown from its solid
+                   const std::array<SolidBlocks, 2>& made = {});                       // what is made of its surface already
+    // The surface of a solid, beside the window. `drawn` is what the window has of it, and only the rest is made.
+    [[nodiscard]] SolidBlocks drawnBlocks(std::size_t spindle, bool section) const;
+    [[nodiscard]] static SolidBlocks newBlocks(const nc::Solid& solid, const SolidBlocks& drawn);
     void hideStock();
     void setFinished(const std::array<nc::Region, 2>& parts); // what the stock is coloured against; empty = not at all
     [[nodiscard]] const nc::Comparison& comparison(std::size_t spindle) const { return compared_[spindle]; }
@@ -64,7 +76,8 @@ public:
     void showTool(const nc::Tool* tool, nc::Point tip, bool sub, double partLength, bool holderHit = false);
     // A tool that turns in the milling spindle. `hit` colours the holder red.
     void showMillingTool(const nc::Tool& tool, const nc::Frame& frame, nc::Point3 tip, bool sub, double partLength, bool hit = false);
-    [[nodiscard]] std::size_t solidSlices() const { return slices_[0].size() + slices_[1].size(); } // for tests
+    [[nodiscard]] std::size_t solidBlocks() const { return blocks_[0].size() + blocks_[1].size(); } // for tests
+    [[nodiscard]] std::size_t solidFaces() const; // what is drawn of them
     void setPickMode(PickMode m);
     [[nodiscard]] PickMode pickMode() const { return mode_; }
     void setPickFor(PickFor f);
@@ -90,6 +103,7 @@ public:
     void setMeeting(bool on);            // both spindles are at the same part, so both are shown
     [[nodiscard]] bool atSecond() const { return atSecond_; }
     [[nodiscard]] int drawings() const { return drawings_; } // how many times it was drawn, for tests
+    [[nodiscard]] QString graphics() const;                  // the graphics card that draws, and its driver
     [[nodiscard]] std::size_t chuckParts() const { return chucks_.size(); } // for tests
     void zoom(double factor);
     void setDrawing(bool on);            // clicks give points in the active plane
@@ -221,10 +235,10 @@ private:
     std::array<Object, 2> stock_;
     struct ShownStock { nc::Region stock; std::vector<nc::ThreadCut> threads; double length{0}; bool section{false}, translucent{false}; nc::Region finished; bool solid{false}; friend bool operator==(const ShownStock&, const ShownStock&) = default; };
     std::array<ShownStock, 2> shownStock_;
-    struct Slice { Object object; std::uint64_t stamp{0}; }; // of a solid; only the changed ones are made again
-    std::array<std::vector<Slice>, 2> slices_;
-    void showSolid(std::size_t spindle, const nc::Solid* solid, bool renew);
-    void dropSlices(std::size_t spindle);
+    struct Block { Object object; std::uint64_t stamp{0}; std::size_t faces{0}; }; // of a solid; only the changed ones are made again
+    std::array<std::vector<Block>, 2> blocks_;
+    void showSolid(std::size_t spindle, const nc::Solid& solid, bool renew, const SolidBlocks& made);
+    void dropBlocks(std::size_t spindle);
     std::array<nc::Region, 2> finished_;
     std::array<nc::Comparison, 2> compared_;
     [[nodiscard]] std::optional<std::pair<gp_Pnt, double>> leftAt(QPoint p) const;

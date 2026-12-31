@@ -9,6 +9,8 @@
 #include "pick_ui.hpp"
 #include "report.hpp"
 #include "viewer.hpp"
+#include "playback.hpp"
+#include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QPointer>
@@ -57,6 +59,7 @@ public:
     void activateSelected();              // the other way than now; one that is on turns all of them off
     [[nodiscard]] int playbackLength() const;
     [[nodiscard]] const nc::Region& shownStock() const { return shownStock_; }
+    [[nodiscard]] bool pictureIsShown() const { return !cutting_; } // the simulation has no picture on its way
     bool post(const QString& file, bool selectedOnly = false);
     [[nodiscard]] const std::vector<nc::OperationResult>& results() const { return results_; }
     [[nodiscard]] Viewer* viewer() const { return viewer_; }
@@ -145,8 +148,10 @@ private:
     void showResults();
     struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
     [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
-    void showPlayback();
-    void playMilling(std::size_t i, double n, std::array<nc::Region, 2>& stocks, std::array<nc::Threads, 2>& threads, std::array<std::shared_ptr<const nc::Solid>, 2>& solids, const std::function<void(double, int)>& show);
+    void showPlayback();                 // the picture is there when it returns
+    void playOn();                       // it comes when it is made, and the window goes on meanwhile
+    void settlePlayback();               // waits for the picture that is on its way, and leaves it
+    void showPicture(std::size_t i, double n, PlayPicture picture);
     void showRange();                     // the operations that can be chosen, and how far the slider goes
     void fillStops();
     [[nodiscard]] int startOf(std::size_t operation) const; // moves
@@ -275,7 +280,11 @@ private:
     QFutureWatcher<std::vector<nc::OperationResult>> watcher_;
     std::vector<nc::OperationResult> results_;
     nc::Job job_;                       // the job the results belong to
-    struct SimAt { int operation{-1}; double moves{0}; nc::Region stock; nc::Threads threads; std::shared_ptr<const nc::Solid> solid{}; } simAt_;
+    Playback playback_;
+    QFutureWatcher<PlayPicture> cutter_;  // makes the next picture of the simulation beside the window
+    std::pair<std::size_t, double> cuttingAt_;
+    bool cutting_{false}, behind_{false}, shownSolid_{false};
+    QElapsedTimer clock_;                 // since the last step of the playing
     nc::Threads shownThreads_;
     nc::Region shownStock_;             // from the simulation, in the frame it was made
     bool waiting_{false};               // for the paths of job_: the results are still those of the one before

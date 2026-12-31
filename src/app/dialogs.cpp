@@ -1,5 +1,6 @@
 #include "dialogs.hpp"
 #include "editor.hpp"
+#include "graphics_card.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
 #include "units.hpp"
@@ -1324,8 +1325,13 @@ bool editSettings(QWidget* parent) {
     level->setCurrentIndex(s.value("level", 2).toInt() - 1);
     auto* comments = check(Text::tr("Write comments for each operation"), s.value("comments", true).toBool());
     auto* send = new QLineEdit(s.value("sendFolder").toString());
+    auto* card = check(Text::tr("Draw with the NVIDIA card"), s.value("fastCard", true).toBool());
+    card->setObjectName("fastCard");
+    card->setToolTip(Text::tr("On a computer with two graphics cards the workspace turns more evenly with the faster one, but it uses more power. It counts from the next time NordCAM is started. Help > About tells which card draws now."));
     form->addRow(Text::tr("Language"), lang);
     form->addRow(Text::tr("Interface"), level);
+    form->addRow(Text::tr("Graphics card"), card);
+    form->setRowVisible(card, hasFastGraphicsCard());
     form->addRow(Text::tr("Posted programs"), comments);
     form->addRow(Text::tr("Open posted programs in"), editor);
     auto* chipRow = rowWidget({browse(chip), chip});
@@ -1350,6 +1356,7 @@ bool editSettings(QWidget* parent) {
     s.setValue("language", lang->currentData());
     s.setValue("level", level->currentIndex() + 1);
     s.setValue("comments", comments->isChecked());
+    if (hasFastGraphicsCard()) s.setValue("fastCard", card->isChecked());
     s.setValue("sendFolder", send->text());
     s.setValue("editor", editor->currentData());
     s.setValue("chiphappens", chip->text());

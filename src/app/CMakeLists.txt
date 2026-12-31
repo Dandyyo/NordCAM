@@ -1,7 +1,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Widgets Svg Concurrent PrintSupport LinguistTools Test)
 set(CMAKE_AUTOMOC ON)
 
-add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer_pick.cpp viewer.hpp mainwindow.cpp mainwindow.hpp
+add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer_pick.cpp viewer.hpp mainwindow.cpp mainwindow.hpp playback.cpp playback.hpp graphics_card.cpp graphics_card.hpp
   palette.cpp palette.hpp geometry_ui.cpp geometry_ui.hpp panels.cpp panels.hpp pick_ui.cpp pick_ui.hpp
   models_ui.cpp library.cpp library.hpp report.cpp report.hpp units.cpp units.hpp
   dialogs.cpp chuck_ui.cpp jaw_ui.cpp tool_ui.cpp mill_ui.cpp hole_ui.cpp mill_form.cpp contour_ui.cpp rough_ui.cpp surface_ui.cpp thread_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp)
@@ -14,7 +14,7 @@ target_precompile_headers(nordcam_app PRIVATE <QtWidgets> <AIS_InteractiveContex
 target_link_libraries(nordcam_app PUBLIC nordcam_cad Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport TKV3d TKOpenGl TKService)
 if(UNIX AND NOT APPLE)
   find_package(X11 REQUIRED)
-  target_link_libraries(nordcam_app PUBLIC X11::X11)
+  target_link_libraries(nordcam_app PUBLIC X11::X11 ${CMAKE_DL_LIBS})
 endif()
 
 qt_add_executable(nordcam WIN32 main.cpp)
@@ -41,6 +41,10 @@ if(NOT NORDCAM_NO_TESTS)
   target_link_libraries(nordcam_app_tests PRIVATE nordcam_app Qt6::Test)
   target_compile_definitions(nordcam_app_tests PRIVATE NORDCAM_QM="$<TARGET_FILE_DIR:nordcam>/nordcam_nb.qm" NORDCAM_MDD="${CMAKE_SOURCE_DIR}/mdd" NORDCAM_JAWS="${CMAKE_SOURCE_DIR}/jaws" NORDCAM_PRIVATE="${CMAKE_SOURCE_DIR}/testdata/privat")
   add_dependencies(nordcam_app_tests nordcam)
+  # Plays the simulation and measures it. Built with: cmake --build --preset release --target nordcam_bench
+  add_executable(nordcam_bench EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/tests/bench_playback.cpp)
+  target_link_libraries(nordcam_bench PRIVATE nordcam_app Qt6::Test)
+  target_compile_definitions(nordcam_bench PRIVATE NORDCAM_MDD="${CMAKE_SOURCE_DIR}/mdd")
   find_program(XVFB_RUN xvfb-run)
   if(XVFB_RUN) # keeps the test off the desktop
     add_test(NAME App COMMAND ${XVFB_RUN} -a -s "-screen 0 1440x900x24" $<TARGET_FILE:nordcam_app_tests>)

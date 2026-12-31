@@ -1,3 +1,4 @@
+#include "graphics_card.hpp"
 #include "mainwindow.hpp"
 #include "theme.hpp"
 #include <QApplication>
@@ -10,10 +11,19 @@
 #include <functional>
 #include <memory>
 
+#if defined(_WIN32)
+// The drivers look for these in the program file, and give it the faster of two graphics cards.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 int main(int argc, char** argv) {
 #if defined(__linux__)
     // The Open CASCADE viewer needs an X11 window; on Wayland that is XWayland.
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "xcb");
+    if (QSettings("NordCAM", "NordCAM").value("fastCard", true).toBool()) useFastGraphicsCard();
 #endif
     QApplication app(argc, argv);
     std::setlocale(LC_NUMERIC, "C"); // Qt switches to the desktop locale; files need a decimal point

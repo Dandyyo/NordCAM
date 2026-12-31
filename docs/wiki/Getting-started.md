@@ -18,6 +18,10 @@
 
 NordCAM starts in Norwegian. Choose **Fil → Innstillinger… → Språk → English**. In English the same place is **File → Preferences… → Language**.
 
+### Choose the graphics card
+
+On a laptop with two graphics cards, NordCAM draws with the one from NVIDIA when its driver works. It turns more evenly there, but uses more power. On Linux, **Draw with the NVIDIA card** in **File → Preferences…** turns it off. **Help → About** tells which card draws.
+
 ### Update to a new version
 
 Unpack the new version in a folder of its own, and copy the files you have changed in `posts`, `mdd` and `jaws`. Your settings are in your user folder and come along by themselves.
