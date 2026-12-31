@@ -230,11 +230,14 @@ nc::cad::Plane millPlane(const State& s, nc::Side side, const MillOutline& at); 
 nc::Profile millLine(const nc::Profile& outline, const nc::Markers& m); // the part that is cut
 std::string refreshMill(const State& s, nc::Operation& op);
 // ---- Clearing an area ----
-// Finds the sides of a shape on a model where nothing stands beside it.
-void findOpenSides(const State& s, const TopoDS_Shape& body, nc::Side side, MillOutline& m);
+// Finds the sides of a shape on a model where nothing stands beside it. `hole`: it lies inside another shape.
+void findOpenSides(const State& s, const TopoDS_Shape& body, nc::Side side, bool hole, MillOutline& m);
+// A hole in a floor is inside its outline, but it is no island: nothing stands there, and the tool goes straight over it.
+void withoutHoles(const State& s, const Body& b, nc::Side side, std::vector<MillOutline>& shapes);
 bool samePlane(const MillOutline& a, const MillOutline& b);
 void setArea(nc::Operation& op, const std::vector<MillOutline>& from); // out of a model
 std::string refreshArea(const State& s, nc::Operation& op);
+std::string refreshSurface(const State& s, nc::Operation& op); // the border around milling on a model
 // Grooves in the front face, where the markers are at the two walls.
 bool faceGroove(const std::vector<nc::Tool>& tools, const nc::Operation& op);
 nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach, bool groove = false);

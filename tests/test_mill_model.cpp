@@ -158,6 +158,24 @@ TEST(MillModel, GoesDeepFirstAndThenUpInSteps) {
     EXPECT_EQ(std::ranges::count_if(two, [&](double v) { return std::abs(v - p.bottom) < 1e-6; }), 1);
 }
 
+TEST(MillModel, DeepCutsEndOnLevelPlaces) {
+    using clearing::deepCuts;
+    EXPECT_EQ(deepCuts(0, -20, 20, {-8}), (std::vector<double>{-20})); // one cut is enough
+    EXPECT_EQ(deepCuts(0, -20, 12, {-9}), (std::vector<double>{-9, -20}));
+    EXPECT_EQ(deepCuts(0, -20, 12, {-5}), (std::vector<double>{-10, -20})); // it would take one more
+    EXPECT_EQ(deepCuts(0, -30, 11, {-9, -10.5, -20}), (std::vector<double>{-10.5, -20, -30}));
+}
+
+TEST(MillModel, CutsNoDeeperThanTheEdgesReach) {
+    const Tool t = mill(MillForm::End, 5); // 11 mm
+    const Toolpath p = path(clear(12, 0.6), t);
+    EXPECT_EQ(p.notes.size(), 1u);
+    const std::vector<double> z = order(p, clear(12, 0.6), kPocket);
+    ASSERT_FALSE(z.empty());
+    EXPECT_GE(z.front(), -11.01);
+    EXPECT_TRUE(path(clear(10, 0.6), t).notes.empty());
+}
+
 TEST(MillModel, RestMillsWhatALargerToolLeft) {
     const Tool large = mill(MillForm::End, 9), small = mill(MillForm::End, 5);
     Operation a = clear(12, 1), b = clear(12, 0.6);

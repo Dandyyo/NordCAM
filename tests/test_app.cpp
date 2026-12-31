@@ -21,6 +21,9 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <TopExp_Explorer.hxx>
 #include <QMenuBar>
 #include <QScrollBar>
@@ -766,9 +769,11 @@ private slots:
         // A right click offers what is under the mouse, and what belongs together with it.
         v->clearSelection();
         QStringList with;
-        QTimer::singleShot(400, w.get(), [&] {
+        QTimer wait; // the menu can be slow to come on a busy computer
+        wait.callOnTimeout(w.get(), [&] {
             auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
             if (!m) return;
+            wait.stop();
             if (auto* many = m->findChild<QMenu*>("selectWith")) {
                 for (const QAction* a : many->actions()) with << a->text();
                 m->setActiveAction(many->menuAction());
@@ -779,6 +784,7 @@ private slots:
             }
             m->close();
         });
+        wait.start(200);
         move(floor);
         QTest::mouseClick(v, Qt::RightButton, {}, v->onScreen(floor));
         QVERIFY(with.size() >= 2);
@@ -2263,6 +2269,480 @@ private slots:
         QCOMPARE(doc.save(file), QString());
         QCOMPARE(doc.load(file), QString());
         QCOMPARE(doc.state().operations, operations);
+    }
+    void flatWithHoles() {
+        // A hub in front of a flange, with a flat on its side that has holes in it. Only the flange stands beside it.
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 170; s.setup.partLength = 72; s.setup.faceAllowance = 0;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 16; end.name = "D16 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+            const auto round = [](double r, double z0, double z1) { return BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, z0}, gp_Dir(0, 0, 1)), r, z1 - z0).Shape(); };
+            const auto across = [](double y, double z, double r, double deep) { return BRepPrimAPI_MakeCylinder(gp_Ax2({-60, y, z}, gp_Dir(1, 0, 0)), r, deep).Shape(); };
+            TopoDS_Shape b = BRepAlgoAPI_Fuse(round(70, -32, 0), round(85, -72, -32)).Shape();
+            b = BRepAlgoAPI_Cut(b, round(30, -110, 10)).Shape();
+            b = BRepAlgoAPI_Cut(b, BRepPrimAPI_MakeBox(gp_Pnt(-90, -100, -32), gp_Pnt(-55, 100, 10)).Shape()).Shape();
+            b = BRepAlgoAPI_Cut(b, across(0, -14, 9, 40)).Shape();
+            for (const double y : {-28.0, 28.0}) for (const double z : {-7.0, -25.0}) b = BRepAlgoAPI_Cut(b, across(y, z, 2.5, 20)).Shape();
+            s.addBody("Hub", b);
+        });
+        auto* v = w->viewer();
+        v->setView(gp_Dir(-1, 0.4, 0.6), gp_Dir(0, 0, 1));
+        v->fitAll();
+        w->placeProcess(Process::MillDynamic, 1, 41);
+        const auto pick = [&] { v->setPickMode(PickMode::Faces); QTest::qWait(200); QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(gp_Pnt(-55, 18, -10))); };
+        w->processPalette()->close();
+        pick();
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        // The holes are no islands: the tool goes over them, and in from the side.
+        const OperationResult r = w->results().back();
+        QCOMPARE(QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])), QString());
+        const Operation above = doc.state().operations.back();
+        QCOMPARE(above.mill.shapes.size(), 1u);
+        QCOMPARE(above.mill.plane, MillPlane::Around);
+        const auto outside = [](const Point3& p) { return p.x < -8 || std::abs(p.y) > 43.3 + 8 || p.z > 85; }; // the plane has -Z of the part as X
+        Point3 at = r.path.stations[0].moves[0].to;
+        double lowest = 1e9;
+        for (const MillMove& m : r.path.stations[0].moves) {
+            if (m.to.z < at.z - 1 && std::hypot(m.to.x - at.x, m.to.y - at.y) < 1e-6) QVERIFY2(outside(m.to), qPrintable(QString("down at %1 %2 %3").arg(m.to.x).arg(m.to.y).arg(m.to.z)));
+            if (std::hypot(m.to.x - 14, m.to.y) < 6) lowest = std::min(lowest, m.to.z);
+            at = m.to;
+        }
+        QCOMPARE(lowest, 55.0);
+        v->clearSelection();
+        shot("fresflate_ovenfra");
+
+        // The same flat with the tool from the front.
+        w->openOperation(1);
+        QWidget* form = w->processPalette();
+        form->findChild<QComboBox*>("area")->setCurrentIndex(3);
+        form->findChild<QComboBox*>("plane")->setCurrentIndex(1);
+        pick();
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt(true));
+        w->waitForPaths();
+        w->processPalette()->close();
+        const OperationResult front = w->results().back();
+        QCOMPARE(QString::fromStdString(front.error + (front.problems.empty() ? "" : front.problems[0])), QString());
+        const Operation o = doc.state().operations.back();
+        QCOMPARE(o.mill.plane, MillPlane::Front);
+        QCOMPARE(o.mill.faces.size(), 1u);
+        const auto taken = [](const OperationResult& k) { return k.solidBefore->volume() - k.solidAfter->volume(); };
+        QVERIFY2(std::abs(taken(front) / taken(r) - 1) < 0.1, qPrintable(QString("%1 %2").arg(taken(front)).arg(taken(r))));
+        QVERIFY(std::abs(front.path.bottom + 32) < 0.01);
+        v->clearSelection();
+        shot("fresflate_forfra");
+        w->setPlayback(w->playbackLength());
+        shot("fresflate_ferdig");
+        w->simPalette()->close();
+    }
+    void clearingOnTheModel() {
+        // The front of a bar: a block with a pocket in it, and a slope down on one side of it.
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 50; s.setup.faceAllowance = 0;
+            const auto tool = [&](int tile, double d) { Tool t; t.number = t.tile = tile; t.kind = ToolKind::Mill; t.setMillForm(MillForm::End); t.diameter = d; t.name = QString("D%1 END").arg(d).toStdString(); t.fitMill(); t.fitHolder(); s.tools.push_back(t); };
+            tool(41, 14); tool(42, 6);
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 45, 50).Shape();
+            const auto cut = [](const TopoDS_Shape& from, const TopoDS_Shape& what) { return BRepAlgoAPI_Cut(from, what).Shape(); };
+            TopoDS_Shape b = cut(bar, cut(BRepPrimAPI_MakeBox(gp_Pnt(-60, -60, -15), gp_Pnt(60, 60, 5)).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(-24, -24, -20), gp_Pnt(60, 24, 10)).Shape()));
+            b = cut(b, BRepPrimAPI_MakeBox(gp_Ax2({14, -60, 0}, gp_Dir(0.5, 0, std::sqrt(0.75)), gp_Dir(std::sqrt(0.75), 0, -0.5)), 80, 120, 40).Shape()); // 30 degrees down towards X+
+            s.addBody("Block", cut(b, BRepPrimAPI_MakeBox(gp_Pnt(-17, -16, -12), gp_Pnt(7, 16, 5)).Shape()));
+        });
+        const Uid body = doc.state().bodies.back().uid;
+        auto* v = w->viewer();
+        v->setView(gp_Dir(0.9, -0.7, 1.2), gp_Dir(1, 0, 0));
+        v->fitAll();
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        const auto fine = [&] { w->waitForPaths(); const OperationResult& r = w->results().back(); return QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])); };
+        const auto gone = [&](std::size_t k) { const OperationResult& r = w->results()[k]; return r.solidBefore->volume() - r.solidAfter->volume(); };
+        // Once more from the operation, without a new selection: the same comes out of it.
+        const auto again = [&] {
+            const Operation was = doc.state().operations.back();
+            w->openOperation(static_cast<int>(doc.state().operations.size()));
+            QVERIFY(w->doIt(true));
+            QCOMPARE(fine(), QString());
+            Operation now = doc.state().operations.back();
+            now.link = was.link;
+            QVERIFY(now == was);
+            w->processPalette()->close();
+        };
+        double whole = 0;
+        for (const Process kind : {Process::MillRough, Process::MillDynamic}) {
+            const QString name = kind == Process::MillRough ? "grov" : "dynamisk";
+            doc.edit("again", [](State& s) { s.operations.clear(); s.processes.clear(); });
+            v->clearSelection();
+            w->placeProcess(kind, 1, 41);
+            QVERIFY(box("stepUp")->isHidden() && list("border")->isHidden() && !list("height")->isHidden());
+            list("area")->setCurrentIndex(3);
+            QVERIFY(!box("stepUp")->isHidden() && !list("border")->isHidden() && list("height")->isHidden() && box("millDepth")->isHidden());
+            box("depthOfCut")->setValue(kind == Process::MillRough ? 5 : 15);
+            box("stepUp")->setValue(1);
+            box("wallStock")->setValue(0.2);
+            QTest::qWait(300);
+            shot(qPrintable("modell_" + name + "_omraade"));
+            form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+            QVERIFY(form->findChild<QCheckBox*>("rest")->isHidden() && !box("leftOver")->isHidden() && !list("plane")->isHidden());
+            shot(qPrintable("modell_" + name + "_kutt"));
+            w->processPalette()->close();
+            QVERIFY(w->doIt()); // nothing is selected, and there is only one model
+            QCOMPARE(fine(), QString());
+            QCOMPARE(doc.state().operations.back().model, body);
+            again();
+            shot(qPrintable("modell_" + name + "_bane"));
+            // What is left is what the tool does not reach: the corners of the pocket, and less than a step on the slope.
+            const double left = [&] { const OperationResult& r = w->results().back(); return r.solidAfter->volume(); }();
+            // A smaller tool after it takes only that.
+            doc.edit("next", [](State& s) { s.processes.clear(); });
+            w->placeProcess(kind, 1, 42);
+            list("area")->setCurrentIndex(3);
+            box("depthOfCut")->setValue(kind == Process::MillRough ? 3 : 12);
+            box("stepUp")->setValue(0.5);
+            box("wallStock")->setValue(0.2);
+            w->processPalette()->close();
+            QVERIFY(w->doIt());
+            QCOMPARE(fine(), QString());
+            QVERIFY2(gone(1) > 50 && gone(1) < gone(0) / 20, qPrintable(QString("%1 of %2").arg(gone(1)).arg(gone(0))));
+            again();
+            shot(qPrintable("modell_" + name + "_rest"));
+            w->setPlayback(w->playbackLength());
+            shot(qPrintable("modell_" + name + "_ferdig"));
+            w->simPalette()->close();
+            QVERIFY(left > 0);
+            if (whole > 0) QVERIFY2(std::abs(gone(0) / whole - 1) < 0.02, qPrintable(QString("%1 %2").arg(gone(0)).arg(whole)));
+            whole = gone(0);
+        }
+        // Only the slope, and kept inside a shape that is drawn on the front.
+        doc.edit("again", [](State& s) {
+            s.operations.clear(); s.processes.clear();
+            s.activePlane = 1;
+            Profile p;
+            const std::array<Point, 5> c{{{0, -60}, {60, -60}, {60, 0}, {0, 0}, {0, -60}}};
+            for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+            s.pen().shape(p);
+        });
+        w->placeProcess(Process::MillDynamic, 1, 41);
+        list("area")->setCurrentIndex(3);
+        w->processPalette()->close();
+        v->setPickMode(PickMode::Faces);
+        QTest::qWait(200);
+        QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(gp_Pnt(24, 2, -10 / std::sqrt(3.0))));
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+        QCOMPARE(doc.state().operations.back().mill.faces.size(), 1u);
+        const double slope = gone(0);
+        QVERIFY2(slope > 1000 && slope < whole / 2, qPrintable(QString::number(slope)));
+        again();
+        v->clearSelection();
+        shot("modell_flate");
+        doc.edit("again", [](State& s) { s.operations.clear(); s.processes.clear(); });
+        w->placeProcess(Process::MillDynamic, 1, 41);
+        list("area")->setCurrentIndex(3);
+        w->processPalette()->close();
+        v->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+        for (const MillMove& m : w->results()[0].path.stations[0].moves) QVERIFY(m.to.x > 6.99 && m.to.y < -6.99);
+        again();
+        v->clearSelection();
+        shot("modell_ramme");
+        const auto operations = doc.state().operations;
+        const auto moves = w->results()[0].path.stations[0].moves;
+        const QString file = dir.filePath("model.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+        w->waitForPaths();
+        QCOMPARE(w->results()[0].path.stations[0].moves.size(), moves.size());
+    }
+    void openAndClosedShapes() {
+        // A flat on the side of a bar, drawn on a coordinate system that lies on it: a wall at the back, and air on the three other sides.
+        for (const bool turned : {false, true}) for (const Process kind : {Process::MillRough, Process::MillDynamic}) {
+            const QString name = QString(kind == Process::MillRough ? "grov" : "dynamisk") + (turned ? "_motsatt" : "");
+            doc.reset();
+            doc.edit("part", [&](State& s) {
+                s.setup.stockDiameter = 140; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+                Cs flat;
+                flat.name = "Flat"; flat.origin = gp_Pnt(60, 0, 0); flat.h = gp_Dir(0, 1, 0); flat.v = gp_Dir(0, 0, 1);
+                s.planes.push_back(flat);
+                s.activePlane = static_cast<int>(s.planes.size()) - 1;
+                std::vector<Point> c{{-30, -35}, {30, -35}, {30, 0}, {-30, 0}, {-30, -35}};
+                if (turned) std::ranges::reverse(c);
+                Profile p;
+                for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+                s.pen().shape(p);
+                for (Element& e : s.sketch.items) if (e.feature()) { const Profile k = s.sketch.segments(e.id); e.air = std::abs(k[0].a.x + 35) + std::abs(k[0].b.x + 35) > 1e-6; }
+                Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 16; end.name = "D16 END"; end.fitMill(); end.fitHolder();
+                s.tools.push_back(end);
+            });
+            QCOMPARE(std::ranges::count_if(doc.state().sketch.items, [](const Element& e) { return e.air; }), 3);
+            w->placeProcess(kind, 1, 41);
+            QWidget* form = w->processPalette();
+            form->findChild<QDoubleSpinBox*>("millDepth")->setValue(5);
+            QVERIFY(!form->findChild<QCheckBox*>("openEdges")->isChecked());
+            w->processPalette()->close();
+            auto* v = w->viewer();
+            v->setView(gp_Dir(1, 0.4, 0.7), gp_Dir(0, 0, 1));
+            v->fitAll();
+            std::vector<int> all;
+            for (const Element& e : doc.state().sketch.items) if (e.feature()) all.push_back(e.id);
+            v->select(all);
+            QVERIFY(w->doIt());
+            // How far the centre goes to the sides, and between the wall and the front, while it is down.
+            const auto span = [&] {
+                w->waitForPaths();
+                const OperationResult r = w->results().back();
+                Box b{1e9, -1e9, 1e9, -1e9};
+                if (!r.error.empty() || !r.problems.empty()) return b;
+                Point3 at{};
+                for (const MillMove& m : r.path.stations[0].moves) { if (m.kind != MoveKind::Rapid && m.to.z < 59.9) for (const Point3 q : millPoints(at, m)) b = {std::min(b.zMin, q.x), std::max(b.zMax, q.x), std::min(b.xMin, q.y), std::max(b.xMax, q.y)}; at = m.to; }
+                return b;
+            };
+            const auto says = [&](const Box& b) { return qPrintable(QString("%1: %2 %3 %4 %5").arg(name).arg(b.zMin).arg(b.zMax).arg(b.xMin).arg(b.xMax)); };
+            const Box open = span(); // the plane has -Z of the part as X
+            v->clearSelection();
+            shot(qPrintable("luft_" + name));
+            QVERIFY2(open.zMin < -0.5 && std::abs(open.zMax - 27) < 0.02 && open.xMin < -30.5 && open.xMax > 30.5, says(open));
+            // The same shape closed: the tool stays inside.
+            doc.edit("wall", [](State& s) { for (Element& e : s.sketch.items) e.air = false; });
+            const Box shut = span();
+            shot(qPrintable("lukket_" + name));
+            QVERIFY2(std::abs(shut.zMin - 8) < 0.02 && std::abs(shut.zMax - 27) < 0.02 && std::abs(shut.xMin + 22) < 0.02 && std::abs(shut.xMax - 22) < 0.02, says(shut));
+        }
+        // On a model: the edges around the top of a pocket and of a boss are walls too, and only the side of the pocket that comes out in the open is not.
+        for (const bool boss : {false, true}) for (const Process kind : {Process::MillRough, Process::MillDynamic}) {
+            doc.reset();
+            doc.edit("part", [&](State& s) {
+                s.setup.stockDiameter = 100; s.setup.partLength = 50; s.setup.faceAllowance = 0;
+                const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 50, 50).Shape(), box = BRepPrimAPI_MakeBox(gp_Pnt(-20, -15, -8), gp_Pnt(20, 15, 10)).Shape();
+                s.addBody("Part", boss ? BRepAlgoAPI_Cut(bar, BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -8}, gp_Dir(0, 0, 1)), 60, 20).Shape(), box).Shape()).Shape() : BRepAlgoAPI_Cut(bar, box).Shape());
+                Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+                s.tools.push_back(end);
+            });
+            w->placeProcess(kind, 1, 41);
+            QWidget* form = w->processPalette();
+            form->findChild<QDoubleSpinBox*>("millDepth")->setValue(8);
+            form->findChild<QComboBox*>("area")->setCurrentIndex(boss ? 1 : 0);
+            form->findChild<QComboBox*>("height")->setCurrentIndex(0);
+            w->processPalette()->close();
+            auto* v = w->viewer();
+            v->setView(gp_Dir(0.3, -0.2, 1), gp_Dir(1, 0, 0));
+            v->fitAll();
+            v->setPickMode(PickMode::Outlines);
+            QTest::qWait(200);
+            QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(gp_Pnt(20, 3, 0)));
+            QCOMPARE(v->selection().shapes.size(), 4u);
+            QVERIFY(w->doIt());
+            w->waitForPaths();
+            const OperationResult r = w->results().back();
+            const Operation o = doc.state().operations.back();
+            v->clearSelection();
+            shot(boss ? "kant_boss" : "kant_lomme");
+            QCOMPARE(QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])), QString());
+            QVERIFY2(o.mill.open.empty(), qPrintable(QString::number(o.mill.open.size())));
+        }
+    }
+    void millDataIsKept() {
+        // Speed and feed that are typed stay, for every kind of milling, also when the cursor is still in the field.
+        const auto tool = [&](int tile, MillForm form, double d) { Tool t; t.number = t.tile = tile; t.kind = ToolKind::Mill; t.setMillForm(form); t.diameter = d; t.name = "MILL"; t.fitMill(); t.fitHolder(); return t; };
+        doc.edit("tools", [&](State& s) { s.tools = {tool(1, MillForm::End, 12), tool(2, MillForm::End, 8), tool(3, MillForm::ThreadSingle, 12), tool(4, MillForm::ThreadSingle, 10)}; });
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto type = [&](const char* n, const char* text) { form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(form->findChild<QTabWidget*>("millTabs")->count() - 1); box(n)->setFocus(); box(n)->selectAll(); QTest::keyClicks(box(n), text); };
+        const auto now = [&]() -> const Operation& { return doc.state().processes[0].op; };
+        for (const Process p : {Process::Holes, Process::MillContour, Process::MillRough, Process::MillDynamic, Process::MillThread, Process::Mill3D}) {
+            const int one = p == Process::MillThread ? 3 : 1, two = one + 1;
+            w->placeProcess(p, 1, one);
+            type("millSpeed", "87");
+            w->openProcess(1); // which takes what is in the form
+            type("toothFeed", "0.041");
+            w->openProcess(1);
+            const double rpm = std::round(87000 / (std::numbers::pi * doc.state().tools[static_cast<std::size_t>(one - 1)].largest()));
+            const int teeth = std::max(1, doc.state().tools[static_cast<std::size_t>(one - 1)].mill.teeth);
+            const QString which = QString::number(static_cast<int>(p));
+            QVERIFY2(now().rpm == rpm && std::abs(now().mill.feed - 0.041 * teeth * rpm) < 0.1, qPrintable(which + QString(": %1 %2").arg(now().rpm).arg(now().mill.feed)));
+            type("plungeFeed", "77");
+            w->openProcess(1);
+            if (!box("plungeFeed")->isHidden()) QCOMPARE(now().mill.plungeFeed, 77.0);
+            QVERIFY2(std::abs(box("millSpeed")->value() - 87) < 0.11 && std::abs(box("toothFeed")->value() - 0.041) < 2e-4, qPrintable(which + QString(": %1 %2").arg(box("millSpeed")->value()).arg(box("toothFeed")->value())));
+            // They are not touched by the same tool once more, or by new data in the tool; another tool brings its own.
+            const Operation typed = now();
+            auto* tools = form->findChild<QComboBox*>("tool");
+            emit tools->activated(tools->currentIndex());
+            w->openProcess(1);
+            QVERIFY2(now() == typed, qPrintable(which));
+            form->close();
+            w->placeTool(one, 1);
+            QVERIFY2(now() == typed, qPrintable(which));
+            w->placeTool(two, 1);
+            const Operation other = now();
+            QVERIFY2(other.toolId == two - 1 && other.rpm > rpm * 1.05 && other.mill.feed != typed.mill.feed, qPrintable(which));
+            // What nobody changed follows the tool.
+            w->openTool(two);
+            auto* speed = w->toolPalette()->findChild<QDoubleSpinBox*>("millSpeed");
+            QVERIFY(speed);
+            speed->setValue(50);
+            w->toolPalette()->close();
+            QVERIFY2(std::abs(now().rpm - std::round(50000 / (std::numbers::pi * doc.state().tools[static_cast<std::size_t>(two - 1)].largest()))) <= 1, qPrintable(which + QString(": %1").arg(now().rpm)));
+            w->openProcess(1);
+            QVERIFY(std::abs(box("millSpeed")->value() - 50) < 0.2);
+            form->close();
+            doc.edit("again", [&](State& s) { s.processes.clear(); s.tools[static_cast<std::size_t>(two - 1)] = tool(two, p == Process::MillThread ? MillForm::ThreadSingle : MillForm::End, two == 2 ? 8 : 10); });
+        }
+    }
+    void surfaceMilling() {
+        // A bar with a domed front, and a hollow along the side at C90.
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 60; s.setup.partLength = 50; s.setup.faceAllowance = 0.2;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 12; end.name = "D12 END"; end.fitMill(); end.fitHolder();
+            Tool ball = end; ball.number = ball.tile = 42; ball.setMillForm(MillForm::Ball); ball.diameter = 10; ball.name = "D10 BALL"; ball.fitMill(); ball.fitHolder();
+            s.tools.push_back(end); s.tools.push_back(ball);
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 30, 50).Shape();
+            const TopoDS_Shape domed = BRepAlgoAPI_Common(bar, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -200), 200).Shape()).Shape();
+            s.addBody("Domed bar", BRepAlgoAPI_Cut(domed, BRepPrimAPI_MakeCylinder(gp_Ax2({0, 46, -80}, gp_Dir(0, 0, 1)), 18, 100).Shape()).Shape());
+        });
+        const Uid body = doc.state().bodies.back().uid;
+        auto* v = w->viewer();
+        v->setView(gp_Dir(0.3, 1, 0.8), gp_Dir(1, 0, 0));
+        v->fitAll();
+        w->placeProcess(Process::Mill3D, 1); // a ball nose is the first choice
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        QCOMPARE(doc.state().processes[0].op.toolId, static_cast<int>(doc.state().tools.size()) - 1);
+        // The stepover and the height of the ridges follow each other.
+        QCOMPARE(box("sideStep")->value(), 0.63);
+        QVERIFY(std::abs(box("ridge")->value() - 0.01) < 2e-4);
+        box("ridge")->setValue(0.05);
+        QVERIFY(std::abs(box("sideStep")->value() - 1.41) < 0.01 && std::abs(box("depthOfCut")->value() - 1.41) < 0.01);
+        box("sideStep")->setValue(1.5);
+        QVERIFY(std::abs(box("ridge")->value() - 0.0566) < 2e-4);
+        shot("fres3d_flater");
+        list("surfaceWork")->setCurrentIndex(1);
+        QVERIFY(box("depthOfCut")->isHidden() && box("steep")->isHidden() && !box("sideStep")->isHidden());
+        list("surfaceWork")->setCurrentIndex(0);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        QVERIFY(box("top")->isHidden() && box("aimAngle")->isHidden());
+        shot("fres3d_grenser");
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(0);
+        w->processPalette()->close();
+        const auto fine = [&] { w->waitForPaths(); const OperationResult& r = w->results().back(); return QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])); };
+
+        // The hollow is only seen from the side, so the tool comes from there.
+        const auto pick = [&](const gp_Pnt& p) { v->setPickMode(PickMode::Faces); QTest::qWait(200); QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(p)); };
+        pick(gp_Pnt(0, 28, -25));
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+        const Operation hollow = doc.state().operations.back();
+        QCOMPARE(hollow.model, body);
+        QCOMPARE(hollow.mill.faces.size(), 1u);
+        QCOMPARE(hollow.mill.plane, MillPlane::Around);
+        QVERIFY(std::abs(hollow.mill.shapeAngle - 90) < 1e-6);
+        const auto gone = [&](std::size_t k) { const OperationResult& r = w->results()[k]; return r.solidBefore->volume() - r.solidAfter->volume(); };
+        // What the circle of 18 takes out of the one of 30: 17.745 mm² along 50 mm, and a little into the bar behind it.
+        QVERIFY2(gone(0) > 17.745 * 50 && gone(0) < 17.745 * 54, qPrintable(QString::number(gone(0))));
+        v->clearSelection();
+        shot("fres3d_side");
+        w->setPlayback(w->playbackLength() * 6 / 10);
+        shot("fres3d_underveis");
+        w->simPalette()->close();
+
+        // It comes back with its face, and a Redo without a new selection gives the same.
+        w->openOperation(1);
+        QVERIFY(form->findChild<QLabel*>("millSays")->text().contains("1"));
+        QCOMPARE(list("plane")->currentIndex(), 0);
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt(true));
+        QCOMPARE(fine(), QString());
+        Operation again = doc.state().operations[0];
+        again.link = hollow.link;
+        QVERIFY(doc.state().operations.size() == 1 && again == hollow);
+
+        w->processPalette()->close();
+        // The dome from the front, kept inside a shape that is drawn there.
+        doc.edit("border", [](State& s) {
+            s.activePlane = 1;
+            Profile p;
+            const std::array<Point, 5> c{{{-20, -20}, {20, -20}, {20, 10}, {-20, 10}, {-20, -20}}};
+            for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+            s.pen().shape(p);
+        });
+        v->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        QCOMPARE(fine(), QString());
+        const Operation dome = doc.state().operations.back();
+        QCOMPARE(dome.model, body); // the only one there is
+        QVERIFY(dome.mill.faces.empty() && dome.mill.shapes.size() == 1);
+        QCOMPARE(dome.mill.plane, MillPlane::Front);
+        w->openOperation(2);
+        QVERIFY(!v->selection().geometry.empty() && v->selection().bodies == std::vector<Uid>{body});
+        QVERIFY(w->doIt(true));
+        QCOMPARE(fine(), QString());
+        again = doc.state().operations.back();
+        again.link = dome.link;
+        QVERIFY(again == dome);
+        w->processPalette()->close();
+        for (const MillMove& m : w->results()[1].path.stations[0].moves) QVERIFY(std::abs(m.to.x) < 15.01 && m.to.y > -15.01 && m.to.y < 5.01);
+        v->clearSelection();
+        shot("fres3d_ramme");
+        w->setPlayback(w->playbackLength());
+        shot("fres3d_ferdig");
+        w->simPalette()->close();
+
+        const auto operations = doc.state().operations;
+        const QString file = dir.filePath("surface.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+        w->waitForPaths();
+        QVERIFY(w->results()[0].error.empty() && w->results()[1].error.empty());
+        // Without the model there is nothing to follow.
+        doc.edit("remove", [&](State& s) { s.removeBody(body); });
+        w->waitForPaths();
+        QVERIFY(QString::fromStdString(w->results()[0].error).startsWith("The model of this operation is gone"));
+
+        // A bowl with a knob in the front: levels on the steep sides, and rings on the rest.
+        doc.edit("bowl", [&](State& s) {
+            s.operations.clear(); s.processes.clear(); s.sketch = {};
+            s.activePlane = 0;
+            s.setup.stockDiameter = 60; s.setup.faceAllowance = 0; s.setup.partLength = 50;
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 30, 50).Shape();
+            const TopoDS_Shape open = BRepAlgoAPI_Cut(bar, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 9), 26).Shape()).Shape();
+            s.addBody("Bowl", BRepAlgoAPI_Fuse(open, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -17), 9).Shape()).Shape());
+        });
+        v->setView(gp_Dir(0.75, 0.35, 1), gp_Dir(1, 0, 0));
+        v->fitAll();
+        w->placeProcess(Process::Mill3D, 1);
+        list("way")->setCurrentIndex(1);
+        box("ridge")->setValue(0.04);
+        w->processPalette()->close();
+        v->clearSelection();
+        QVERIFY(w->doIt()); // nothing is selected, and there is only one model
+        w->waitForPaths();
+        const OperationResult& bowl = w->results()[0];
+        QVERIFY2(bowl.error.empty(), bowl.error.c_str());
+        QVERIFY(fine().startsWith("The stock stands more than half the radius")); // out of the solid
+        // The same bowl roughed in the lathe, with 0.3 mm left on it.
+        doc.edit("stock", [&](State& s) {
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 30, 50).Shape();
+            const TopoDS_Shape open = BRepAlgoAPI_Cut(bar, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 9), 25.7).Shape()).Shape();
+            s.addBody("Roughed", BRepAlgoAPI_Fuse(open, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -17), 9.3).Shape()).Shape());
+            s.bodies.back().visible = false;
+            s.stockFrom = Source::Model; s.stockId = s.bodies.back().uid;
+            QCOMPARE(s.refreshStock(), std::string());
+        });
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        QCOMPARE(fine(), QString());
+        v->clearSelection();
+        shot("fres3d_skaal");
+        w->setPlayback(w->playbackLength());
+        shot("fres3d_skaal_ferdig");
+        w->simPalette()->close();
     }
     void tiltedMilling() {
         // A bar with a flat across the corner of the front, 40 degrees over, and a hole straight into the flat.

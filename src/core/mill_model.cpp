@@ -43,14 +43,9 @@ double Standing::highest(const Region& in) const {
     for (std::size_t i = 0; i < on.size(); ++i) if (on[i]) out = std::max(out, top_[i]);
     return out;
 }
-bool Standing::touches(Point p, double least) const {
-    if (!known_) return true;
-    const double r = nose_.radius - least;
-    const auto low = [&](double v, double o) { return std::max(0, static_cast<int>(std::ceil((v - r - o) / grid_.step))); };
-    const auto high = [&](double v, double o, int n) { return std::min(n - 1, static_cast<int>(std::floor((v + r - o) / grid_.step))); };
-    for (int j = low(p.x, grid_.y0); j <= high(p.x, grid_.y0, grid_.ny); ++j) for (int i = low(p.z, grid_.x0); i <= high(p.z, grid_.x0, grid_.nx); ++i)
-        if (top_[grid_.index(i, j)] > kNothing && distance(grid_.at(i, j), p) <= r) return true;
-    return false;
+std::optional<Region> Standing::reach(double least) const {
+    if (!known_) return std::nullopt;
+    return grown(standing(grid_, top_, kNothing / 2, 0), nose_.radius - least - grid_.step / 2); // the border lies half a step outside the nodes
 }
 void Standing::cut(const Region& centres, double z) { if (!centres.empty()) cuts_.push_back({z, centres, {}}); }
 void Standing::follow(const std::vector<Polyline>& lines, double z) { if (!lines.empty()) cuts_.push_back({z, {}, lines}); }
@@ -68,15 +63,31 @@ Reachable::Reachable(const Operation& op, const Tool& tool, const Reach& stock, 
     top_ = chosen.top();
     flats_ = chosen.flats(0.5);
     Box b = over;
-    if (!m.faces.empty()) { // as far as the tool reaches from them, and beside walls it has to have room to move
+    if (!m.faces.empty()) { // as far as the tool reaches from them, and in front of walls all the way out through the stock
         std::vector<Polyline> walls;
+        Region front;
+        const double out = std::max(over.zMax - over.zMin, over.xMax - over.xMin);
         for (std::size_t i = 0; i < stock.model->triangles.size(); ++i) if (std::ranges::find(m.faces, stock.model->faces[i]) != m.faces.end()) {
             const auto at = [&](int k) { return first.local(stock.model->nodes[static_cast<std::size_t>(stock.model->triangles[i][static_cast<std::size_t>(k)])]); };
             const Point3 a = at(0), b = at(1), c = at(2), n = cross(b - a, c - a);
-            if (std::abs(n.z) < std::sin(radians(5)) * length(n)) walls.push_back({{a.x, a.y}, {b.x, b.y}, {c.x, c.y}, {a.x, a.y}});
+            if (std::abs(n.z) >= std::sin(radians(5)) * length(n)) continue;
+            walls.push_back({{a.x, a.y}, {b.x, b.y}, {c.x, c.y}, {a.x, a.y}});
+            const Point way = Point{n.x, n.y} * (out / std::hypot(n.x, n.y)), along{-way.x, way.z};
+            std::array<Point, 3> q{{{a.x, a.y}, {b.x, b.y}, {c.x, c.y}}};
+            const auto [lo, hi] = std::ranges::minmax(q, {}, [&](Point p) { return p.z * along.z + p.x * along.x; });
+            Polyline swept{lo, lo + way, hi + way, hi};
+            if (const double s = area({swept}); std::abs(s) < 1e-6) continue; else if (s < 0) std::ranges::reverse(swept);
+            front.push_back(std::move(swept));
         }
-        Region near_ = grown(chosen.shadow(), nose.radius);
-        if (!walls.empty()) near_ = unite(near_, strip(walls, 2 * nose.radius));
+        const Region own = grown(chosen.shadow(), nose.radius);
+        asked_ = grown(chosen.shadow(), 0.1);
+        Region near_ = own;
+        if (!walls.empty()) {
+            front = simplified(unite(front, {}), 0.002);
+            asked_ = unite(*asked_, grown(front, 0.1));
+            near_ = unite(near_, unite(grown(front, nose.radius), strip(walls, 2 * nose.radius)));
+            beside_ = unite(own, strip(walls, 2 * nose.radius));
+        }
         limit_ = limit_ ? intersect(*limit_, near_) : near_;
     }
     if (limit_) if (const auto k = bounds(*limit_)) b = {std::max(b.zMin, k->zMin), std::min(b.zMax, k->zMax), std::max(b.xMin, k->xMin), std::min(b.xMax, k->xMax)};
@@ -94,23 +105,43 @@ Region Reachable::at(double z) const {
         out = out ? intersect(*out, one) : one;
     }
     if (!out) return {};
-    return limit_ ? intersect(*out, *limit_) : std::move(*out);
+    if (!limit_) return std::move(*out);
+    Region in = intersect(*out, *limit_);
+    if (beside_.empty()) return in;
+    Region reached; // not what is behind something else in front of a wall
+    for (Region& one : components(in)) if (!intersect(one, beside_).empty()) reached.insert(reached.end(), one.begin(), one.end());
+    return reached;
 }
 std::optional<double> Reachable::lowest(const Standing& stock, double least) const {
     std::optional<double> out;
     const std::vector<char> in = limit_ ? nodesIn(*limit_, grid_) : std::vector<char>(grid_.size(), 1);
+    const std::optional<Region> under = stock.reach(least);
+    const std::vector<char> on = under ? nodesIn(*under, grid_) : std::vector<char>(grid_.size(), 1);
     for (int j = 0; j < grid_.ny; ++j) for (int i = 0; i < grid_.nx; ++i) {
         const std::size_t k = grid_.index(i, j);
-        if (!in[k]) continue;
+        if (!in[k] || !on[k]) continue;
         double z = bottom_;
         for (const Place& p : places_) z = std::max(z, p.heights[k]);
         z += floor_;
-        if (out && z >= *out - 1e-6) continue;
-        if (stock.touches(grid_.at(i, j), least)) out = z;
+        if (!out || z < *out) out = z;
     }
     return out;
 }
 
+std::vector<double> deepCuts(double top, double bottom, double most, const std::vector<double>& flats) {
+    std::vector<double> out;
+    const int n = std::max(1, static_cast<int>(std::ceil((top - bottom) / most - 1e-6)));
+    double z = top;
+    for (int left = n - 1; left > 0; --left) {
+        const double lowest = z - most, highest = std::min(z - 0.2 * most, bottom + left * most); // the rest has to be enough for the others
+        double next = z - (z - bottom) / (left + 1), found = 1e18;
+        for (const double f : flats) if (f > lowest - 1e-6 && f < highest + 1e-6 && f > bottom + 1e-3) found = std::min(found, f);
+        if (found < 1e17) next = found;
+        out.push_back(z = next);
+    }
+    out.push_back(bottom);
+    return out;
+}
 std::vector<double> heightsUp(double deep, double above, const std::vector<double>& flats, double step) {
     std::vector<double> up;
     for (const double f : flats) if (f > deep + 1e-3 && f < above - 1e-3) up.push_back(f);

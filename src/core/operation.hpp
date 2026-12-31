@@ -102,7 +102,7 @@ struct Milling {
     double rowAngle{0};
     std::vector<Profile> shapes; // all of them closed; one inside another is an island
     Profile open;               // the sides of them without a wall
-    bool openEdges{true};       // sides at the edge of the stock are open too
+    bool openEdges{false};      // sides at the edge of the stock are open too, without being drawn as air
     RoughEntry entry{RoughEntry::Auto};
     double spiralDiameter{0};   // of the centre of the tool; 0 = from the tool
     double holeX{0}, holeY{0};  // where there is a hole to go down in
@@ -120,6 +120,7 @@ struct Milling {
     BorderAt border{BorderAt::Inside};
     double steep{45};           // degrees from level
     double slopeFrom{0}, slopeTo{90}; // only the surfaces that lean this much
+    bool ownAim{false};         // the plane and the angle are chosen, otherwise they come from the faces that are picked
     bool onlyLeft{false};       // only where the stock stands more than `leftOver` over the finished surface
     double leftOver{0.1};
     // Clearing down to a model goes up again in steps of this height after each deep cut, on what leans; 0 = not.
@@ -222,6 +223,7 @@ struct Operation {
     std::string textBefore, textAfter;
     friend bool operator==(const Operation&, const Operation&) = default;
 };
+inline bool onModel(const Operation& o) { return followsModel(o.process) || (clearsArea(o.process) && o.mill.area == RoughArea::Model); } // made on a model or its faces, with shapes as the border around them
 
 enum class MoveKind { Rapid, Feed, Arc, Thread };
 struct Move {

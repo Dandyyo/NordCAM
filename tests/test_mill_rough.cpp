@@ -139,8 +139,9 @@ TEST(MillRough, WideStepsLeaveNothing) {
     }
 }
 TEST(MillRough, OpenSideIsEnteredFromOutside) {
-    // Drawn to the edge of the plate: that side is open.
+    // Drawn to the edge of the plate: that side is open when it is asked for.
     Operation o = rough({rectangleOf(10, -15, 50, 15)}, 5);
+    o.mill.openEdges = true;
     const auto r = calculate(plate({mill(12)}, {o}));
     ASSERT_EQ(r[0].error, "");
     EXPECT_EQ(all(r[0].problems), "");
@@ -155,11 +156,48 @@ TEST(MillRough, OpenSideIsEnteredFromOutside) {
     const auto k = calculate(plate({mill(10)}, {own}));
     ASSERT_EQ(k[0].error, "");
     EXPECT_GT(removed(k[0]), (40 * 30 - corners(5, 2)) * 5);
-    // Without it the wall stands.
-    o.mill.openEdges = false;
-    const auto shut = calculate(plate({mill(12)}, {o}));
-    ASSERT_EQ(shut[0].error, "");
-    for (const auto& m : shut[0].path.stations[0].moves) EXPECT_LT(m.to.x, 44.01);
+}
+TEST(MillRough, ClosedShapeKeepsTheToolInside) {
+    // A shape without open sides is closed, also where it lies at the edge of the stock or a little past it.
+    for (const Process p : {Process::MillRough, Process::MillDynamic}) for (const double x : {50.0, 53.0}) {
+        Operation o = rough({rectangleOf(0, -15, x, 15)}, 5);
+        o.process = p;
+        if (p == Process::MillDynamic) o.mill.sideStep = 1.5;
+        const auto r = calculate(plate({mill(12)}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        for (const auto& m : r[0].path.stations[0].moves) { EXPECT_LT(m.to.x, x - 5.99); EXPECT_GT(m.to.x, 5.99); EXPECT_LT(std::abs(m.to.y), 9.01); }
+        if (x == 50) { EXPECT_NEAR(removed(r[0]), (50 * 30 - corners(6, 4)) * 5, 60); }
+    }
+}
+TEST(MillRough, ThreeSidesOfAir) {
+    // Only the side at the back has a wall. The three others are open whichever way they are drawn, in the middle of the
+    // stock and at its edge, and the tool goes past them and past the corners between them.
+    const Point a{-20, -15}, b{20, -15}, c{20, 15}, d{-20, 15};
+    for (const Process p : {Process::MillRough, Process::MillDynamic}) for (const bool turned : {false, true}) for (const bool edge : {false, true}) {
+        Operation o = rough({polygon({a, b, c, d})}, 5);
+        o.process = p;
+        if (p == Process::MillDynamic) o.mill.sideStep = 1.5;
+        const auto side = [&](Point from, Point to) { o.mill.open.push_back(turned ? Segment{to, from, {}, false} : Segment{from, to, {}, false}); };
+        side(a, b); side(b, c); side(c, d);
+        Job j = plate({mill(10)}, {o});
+        if (edge) j.blocks[0] = Box3{-50, 20, -40, 40, -20, 0};
+        const auto r = calculate(j);
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        const std::string at = std::string(p == Process::MillDynamic ? "dynamic" : "rough") + (turned ? " turned" : "") + (edge ? " edge" : "");
+        // All of it, and nothing behind the wall.
+        double x = -1e9, y0 = 1e9, y1 = -1e9, back = 1e9;
+        Point3 was{};
+        for (const auto& m : r[0].path.stations[0].moves) { if (m.kind != MoveKind::Rapid && m.to.z < 0) for (const Point3 q : millPoints(was, m)) { x = std::max(x, q.x); back = std::min(back, q.x); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y); } was = m.to; }
+        EXPECT_GT(x, 19.9) << at;
+        EXPECT_GT(y1, 14.9) << at;
+        EXPECT_LT(y0, -14.9) << at;
+        EXPECT_NEAR(back, -15, 0.02) << at;
+        const Solid& left = *r[0].solidAfter;
+        for (const Point q : {Point{-19, -14}, Point{-19, 14}, Point{19, -14}, Point{19, 14}, Point{0, 0}}) { EXPECT_FALSE(left.contains({q.z, q.x, -4.5})) << at << " " << q.z << " " << q.x; EXPECT_TRUE(left.contains({q.z, q.x, -5.5})) << at; }
+        EXPECT_TRUE(left.contains({-21, 0, -0.5})) << at;
+    }
 }
 TEST(MillRough, HexagonOnTheEndOfABar) {
     std::vector<Point> c;
@@ -360,6 +398,7 @@ TEST(MillRough, EntryAndExitAlongTheWall) {
     EXPECT_NE(all(r[0].path.notes).find("room for the whole entry"), std::string::npos);
     // An open side: the ends of the wall are in the air, so nothing is added there.
     Operation open = rough({rectangleOf(20, -15, 50, 15)}, 5);
+    open.mill.openEdges = true;
     const auto before = calculate(plate({mill(10)}, {open}));
     open.entry = open.exit = {true, 3, 90, 1};
     const auto after = calculate(plate({mill(10)}, {open}));

@@ -119,7 +119,10 @@ struct Planner {
     struct Room { std::vector<Polyline> walls; Region allowed; bool air; Region behind{}; };
     [[nodiscard]] Room room(double radius) const {
         Room out{{}, part, false};
+        const auto tidied = [](std::vector<Polyline> l) { std::erase_if(l, [](const Polyline& p) { return lengthOf(p) < 0.1; }); return joined(std::move(l)); };
         std::vector<Polyline> sides = loops(part), open;
+        // The open sides that are given can be drawn either way. Along the area they have what is to be cleared on the left.
+        const std::vector<Polyline> given = whole || openSides.empty() ? std::vector<Polyline>{} : tidied(clipped(sides, strip(openSides, 0.03)));
         if (whole) open = sides, sides.clear();
         else {
             const auto split = [&](const Region& by, bool openInside) {
@@ -130,8 +133,7 @@ struct Planner {
             if (op.mill.openEdges || op.mill.area == RoughArea::Outside) split(grown(stock, -0.1), false);
             if (!openSides.empty()) split(strip(openSides, 0.03), true);
         }
-        std::erase_if(open, [](const Polyline& p) { return lengthOf(p) < 0.1; });
-        open = joined(std::move(open));
+        open = tidied(std::move(open));
         out.walls = joined(std::move(sides));
         out.air = !open.empty();
         // The stock may go on a little past an open side, and the tool has to stand clear of it.
@@ -148,7 +150,7 @@ struct Planner {
         }
         if (out.air) out.allowed = intersect(unite(part, outward(open, far_)), grown(stock, radius + margin));
         // Out there it must not come at a wall from behind. Only what stands on past a side that is marked as open may be cut.
-        if (out.air && !whole) out.behind = grown(subtract(subtract(stock, part), outward(openSides, far_ + radius + 1)), -kBehind);
+        if (out.air && !whole) out.behind = grown(subtract(subtract(stock, part), outward(given, far_ + radius + 1)), -kBehind);
         return out;
     }
     [[nodiscard]] Region centresFor(const Room& k, double d) const {

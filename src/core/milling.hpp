@@ -43,6 +43,9 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
 std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+// Where the tool sees the most of some faces: from the front, or from the side at an angle.
+struct Aim { MillPlane plane{MillPlane::Front}; double angle{0}; };
+Aim aimAt(const ModelMesh& mesh, const std::vector<int>& faces, const Machine& machine);
 // How high the ridges are between two lines this far apart, on a level place or on a wall, and the other way round.
 double cuspHeight(const Tool& tool, double step, bool wall = false);
 double cuspStep(const Tool& tool, double cusp, bool wall = false);

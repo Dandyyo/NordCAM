@@ -121,6 +121,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     std::optional<Standing> standing;
     double least = 0; // what is thinner than this is not cut
     std::vector<double> flats;
+    const double edges = tool.millProfile().back().z; // how high they reach
     double top = m.top;
     if (model || m.onlyLeft) {
         const double round = std::max(r, m.minRadius), past = 2 * r + std::max(0.2, m.overlap) + 2.5 * round + 2;
@@ -146,7 +147,9 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
             Operation deep = op;
             deep.depth = top - *low + m.floorStock;
             deep.mill.above = 0;
+            deep.depthOfCut = std::min(op.depthOfCut, edges); // the shank would go into what stands there
             levels = millLevels(deep, tool);
+            if (m.lastCut <= 0) { levels.clear(); for (const double z : deepCuts(top, *low, deep.depthOfCut, flats)) levels.push_back(top - z); }
         }
     }
     // The first cut starts at the surface or over it, and never down in the stock.
@@ -167,6 +170,10 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     path.retract = begin + op.clearance;
     path.safe = std::max(highest(stock, m), begin) + op.clearance;
     path.bottom = top - levels.back();
+    double deepest = 0;
+    for (std::size_t i = 0; i < levels.size(); ++i) deepest = std::max(deepest, levels[i] - (i ? levels[i - 1] : top - begin));
+    if (deepest > edges + 0.01) path.warnings.emplace_back("The cuts are deeper than the cutting edges of the tool are long.");
+    else if (!typed && op.depthOfCut > edges + 0.01) path.notes.emplace_back("The depth of cut is limited to the length of the cutting edges.");
     const double round = tool.mill.form == Ball || tool.mill.form == Lollipop ? r : std::min(r, tool.mill.corner), flat = std::max(r - round, 0.4 * r);
     if (m.sideStep > 2 * (r - round) && round < r) path.warnings.emplace_back("The stepover is wider than the flat bottom of the tool, and leaves ridges.");
 
@@ -245,7 +252,8 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     const auto workAt = [&](double z) {
         Work w{reachable->at(z), standing->at(z), {}};
         const Region under = grown(intersect(w.can, grown(footprint, r + std::max(0.2, m.overlap))), r);
-        w.todo = thickerThan(least, intersect(w.stands, under));
+        const Region left = intersect(w.stands, under);
+        w.todo = thickerThan(least, reachable->asked() ? intersect(left, *reachable->asked()) : left);
         return w;
     };
     const auto overModel = [&](Work w) {
@@ -268,10 +276,15 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         path.engagement = std::max(path.engagement, layers.most);
         path.engagementLimit = layers.limit;
         narrow = narrow || layers.left;
-        const auto shape = [&](const Profile& p, double feed, bool heavy = false) {
+        const auto shape = [&](const Profile& p, double feed, bool heavy = false, double up = 0) {
             const std::size_t first = moves.size();
-            along(p, z, z);
+            along(p, z + up, z + up);
             for (std::size_t i = first; i < moves.size(); ++i) { moves[i].feed = feed; moves[i].heavy = heavy; }
+        };
+        const auto back = [&](const Polyline& route, double up) { // from where it is
+            Polyline way{{at.x, at.y}};
+            way.insert(way.end(), route.begin(), route.end());
+            shape(withArcs(way), m.linkFeed, false, up);
         };
         for (const Layer& s : layers.list) {
             cut = true;
@@ -289,14 +302,14 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
             }
             case Layer::Way::Route:
                 go(MoveKind::Feed, {at.x, at.y, z + m.lift}, m.linkFeed);
-                for (const Point p : s.route) go(MoveKind::Feed, {p.z, p.x, z + m.lift}, m.linkFeed);
+                back(s.route, m.lift);
                 go(MoveKind::Feed, {at.x, at.y, z}, m.linkFeed);
                 break;
             case Layer::Way::Down:
                 over(s.at);
                 go(MoveKind::Rapid, {at.x, at.y, std::min(at.z, s.slow ? startOver(s.at) : z + op.clearance)}, 0);
                 go(MoveKind::Feed, {at.x, at.y, z}, m.plungeFeed);
-                for (const Point p : s.route) go(MoveKind::Feed, {p.z, p.x, z}, m.linkFeed);
+                back(s.route, 0);
                 break;
             case Layer::Way::Spiral: spiralDown(s.at, s.ring, 0, startOver(s.at), z); break;
             }

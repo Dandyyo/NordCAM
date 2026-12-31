@@ -14,7 +14,7 @@ public:
     [[nodiscard]] Region at(double z) const;             // all of it that goes higher than this
     [[nodiscard]] double over(Point p) const;            // the highest of it under the tool, kNothing where there is none
     [[nodiscard]] double highest(const Region& in) const;
-    [[nodiscard]] bool touches(Point p, double least) const; // there is stock under the tool here, by more than this from the side
+    [[nodiscard]] std::optional<Region> reach(double least) const; // where there is stock under the tool, by more than this from the side; nothing when it is not known
     [[nodiscard]] double blur() const { return known_ ? 1.6 * grid_.step : 0; } // walls from before can be this much too thick
     void cut(const Region& centres, double z);           // the centre has been everywhere here
     void follow(const std::vector<Polyline>& lines, double z); // the centre has been along these
@@ -42,6 +42,7 @@ public:
     [[nodiscard]] std::optional<double> lowest(const Standing& stock, double least) const;
     [[nodiscard]] double top() const { return top_; }
     [[nodiscard]] const std::vector<double>& flats() const { return flats_; } // the heights of the level places, from the top
+    [[nodiscard]] const std::optional<Region>& asked() const { return asked_; } // over the faces that are chosen, and in front of walls
     [[nodiscard]] bool found() const { return found_; }
 
 private:
@@ -50,10 +51,14 @@ private:
     Grid grid_;
     double floor_{0}, bottom_{0}, top_{0};
     bool found_{false};
-    std::optional<Region> limit_;
+    std::optional<Region> limit_, asked_;
+    Region beside_; // next to the walls that are chosen
     std::vector<double> flats_;
 };
 
+// The heights of the deep cuts from `top` to `bottom`, no deeper than `most` each and no more of them than it takes. They
+// lie on level places where they can, because what is left over a level place has to be cut once more.
+std::vector<double> deepCuts(double top, double bottom, double most, const std::vector<double>& flats);
 // From one deep cut and up to the one above it: the level places and the steps on what leans. All of it is then cut with the
 // side of the tool, and never deeper than the deep one.
 std::vector<double> heightsUp(double deep, double above, const std::vector<double>& flats, double step);

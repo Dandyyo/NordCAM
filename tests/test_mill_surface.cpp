@@ -4,6 +4,7 @@
 #include "core/relief.hpp"
 #include "core/turning.hpp"
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -12,6 +13,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <map>
+#include <set>
 #include <sstream>
 
 using namespace nc;
@@ -73,7 +75,7 @@ Operation over(const Tool&, double step = 0.8) {
 Solid roughed(double left) { // with a little on it
     static std::map<double, Solid> known;
     if (const auto f = known.find(left); f != known.end()) return f->second;
-    Solid s = Solid::block({-40, 40, -30, 30, -20, 0});
+    Solid s = Solid::block({-40, 40, -30, 30, -20, left});
     const Tool t = mill(MillForm::Ball, 8);
     const Relief r(model(), {}, Nose::of(t).thicker(left));
     for (double y = -35; y <= 35; y += 1) { std::vector<Point3> w; for (double x = -46; x <= 46; x += 1) w.push_back({x, y, std::max(-21.0, r.height({x, y}) + left)}); s.cut(cutterProfile(t), {}, w, 1); }
@@ -233,6 +235,59 @@ TEST(MillSurface, OnlyTheChosenFaces) {
     // Another count of faces is another model.
     o.mill.faceCount += 1;
     EXPECT_FALSE(makeMillPath(o, ball, block(), fanucMill()));
+}
+
+TEST(MillSurface, StopsWhereTheFacesEnd) {
+    // A shallow round groove across a block. The tool does not go down over the ends of it.
+    const TopoDS_Shape block40 = *cad::combine(*cad::box(40, 40, 20, {-20, -20, -20}), BRepPrimAPI_MakeCylinder(gp_Ax2({-30, 0, 16}, {1, 0, 0}), 18, 60).Shape(), cad::Boolean::Cut);
+    const ModelMesh m = *cad::triangles(block40, {}, 0.005);
+    std::vector<int> groove;
+    for (int f = 0; f < m.faceCount; ++f) if (const Relief r(m, {}, {}, {f}); r.bounds() && r.bottom() > -2.1 && r.top() < 0.01 && r.top() - r.bottom() > 1) groove.push_back(f);
+    ASSERT_EQ(groove.size(), 1u);
+    const Tool ball = mill(MillForm::Ball, 10);
+    Operation o = over(ball);
+    o.mill.faces = groove;
+    o.mill.faceCount = m.faceCount;
+    o.mill.overlap = 0.5;
+    o.entry.on = o.exit.on = false;
+    Reach stock{0.2, 40, -20, Box3{-20, 20, -20, 20, -20, 0.2}};
+    stock.model = &m;
+    for (const SurfaceWork work : {SurfaceWork::Both, SurfaceWork::Pattern, SurfaceWork::Levels}) for (const RoughWay way : {RoughWay::Rows, RoughWay::Rings}) for (const double angle : {0.0, 90.0, 30.0}) {
+        o.mill.surface = work;
+        o.mill.way = way;
+        o.mill.rowAngle = angle;
+        const auto p = makeMillPath(o, ball, stock, fanucMill());
+        ASSERT_TRUE(p) << p.error();
+        EXPECT_GT(p->bottom, -2.05) << static_cast<int>(work) << " " << static_cast<int>(way) << " " << angle;
+        EXPECT_LT(p->bottom, -1.95);
+    }
+}
+
+TEST(MillSurface, FindsTheWayInToTheFaces) {
+    const ModelMesh& m = model();
+    const Machine lathe = integrexMachine();
+    const auto facing = [&](Point3 way) { // the flat faces that look this way
+        std::set<int> yes, no;
+        for (std::size_t i = 0; i < m.triangles.size(); ++i) {
+            const auto at = [&](std::size_t k) { return m.nodes[static_cast<std::size_t>(m.triangles[i][k])]; };
+            const Point3 n = cross(at(1) - at(0), at(2) - at(0));
+            (dot(n, way) > 0.9999 * length(n) ? yes : no).insert(m.faces[i]);
+        }
+        std::vector<int> out;
+        std::ranges::set_difference(yes, no, std::back_inserter(out));
+        return out;
+    };
+    const auto aim = [&](const std::vector<int>& f) { const Aim a = aimAt(m, f, lathe); return std::pair{a.plane, a.angle}; };
+    EXPECT_EQ(aim({}), std::pair(MillPlane::Front, 0.0));
+    EXPECT_EQ(aim(faces(m, -12, -12)), std::pair(MillPlane::Front, 0.0)); // the floor of the pocket
+    EXPECT_EQ(aim(faces(m, -12, -8)), std::pair(MillPlane::Front, 0.0));  // with the round edge
+    EXPECT_EQ(aim(facing({0, -1, 0})).first, MillPlane::Around);
+    std::vector<int> outside, inside;
+    for (const int f : facing({0, -1, 0})) (Relief(m, {}, {}, {f}).bounds()->xMax < -29 ? outside : inside).push_back(f);
+    ASSERT_TRUE(!outside.empty() && !inside.empty());
+    EXPECT_EQ(aim(outside), std::pair(MillPlane::Around, -90.0));
+    EXPECT_EQ(aim(inside), std::pair(MillPlane::Front, 0.0)); // a wall of the pocket cannot be seen from the side
+    EXPECT_EQ(aimAt(m, outside, fanucMill()).plane, MillPlane::Front);
 }
 
 TEST(MillSurface, StaysInTheShape) {

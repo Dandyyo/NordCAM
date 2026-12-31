@@ -4,6 +4,7 @@
 #include "core/relief.hpp"
 #include <atomic>
 #include <map>
+#include <set>
 
 namespace nc {
 using namespace clearing;
@@ -144,7 +145,12 @@ struct Surface {
         if (slope < 0.5) return s; // a floor that it only stands on
         if (over > 0 && !sinks(p, z, over)) return s;
         s.touch = flat(t.at);
-        s.at = by(slope, from, to, t.edge && up <= 0.1); // an edge between a wall and the top of it is not a surface
+        bool edge = t.edge || t.border;
+        if (edge && up > 0.1) { // the top of a wall is an edge too, but there it touches the wall below it as well
+            const Relief::Touch under = chosen().touch(q, z - left - 0.05, t.at.z - 0.05);
+            edge = under.face < 0 || under.edge || under.border;
+        }
+        s.at = by(slope, from, to, edge);
         return s;
     }
 
@@ -605,6 +611,55 @@ std::vector<double> spread(const Grid& g, const std::vector<double>& in, double 
 }
 } // namespace
 
+Aim aimAt(const ModelMesh& mesh, const std::vector<int>& faces, const Machine& machine) {
+    if (!machine.turns() || faces.empty()) return {};
+    struct Spot { Point3 at, out; double area; };
+    std::vector<Spot> spots;
+    const std::set<int> wanted(faces.begin(), faces.end());
+    Point3 mean{};
+    double all = 0;
+    for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+        if (!wanted.contains(mesh.faces[i])) continue;
+        const auto at = [&](std::size_t k) { return mesh.nodes[static_cast<std::size_t>(mesh.triangles[i][k])]; };
+        const Point3 a = at(0), b = at(1), c = at(2), n = cross(b - a, c - a);
+        const double twice = length(n);
+        if (twice < 1e-9) continue;
+        const Point3 out = n * (1 / twice);
+        for (const auto& [u, v] : {std::pair{0.33, 0.33}, std::pair{0.1, 0.1}, std::pair{0.8, 0.1}, std::pair{0.1, 0.8}}) spots.push_back({a + (b - a) * u + (c - a) * v + out * 0.05, out, twice / 8});
+        mean = mean + n * 0.5;
+        all += twice / 2;
+    }
+    if (all <= 0) return {};
+    struct Way { Aim aim; double best; };
+    const auto looks = [&](const Aim& a, bool hidden) { // everything that faces the tool, and a wall for half as much
+        const Frame f = millFrame(a.plane, a.angle, 0);
+        const std::optional<Relief> model = hidden ? std::optional<Relief>(std::in_place, mesh, f, Nose{}) : std::nullopt;
+        double sum = 0;
+        for (const Spot& s : spots) {
+            const double lean = dot(s.out, f.z);
+            if (lean < -0.01) continue;
+            if (model) { const Point3 p = f.local(s.at); if (model->height(flat(p)) > p.z + 0.02) continue; }
+            sum += s.area * (1 + lean) / 2;
+        }
+        return sum / all;
+    };
+    std::vector<Way> ways{{{}, 0}};
+    const double side = std::hypot(mean.x, mean.y), c = degrees(std::atan2(mean.y, mean.x));
+    const bool even = length(mean) > 0.9999 * all; // one flat, which is looked straight at
+    if (side > 1e-3 * all) ways.push_back({{MillPlane::Around, std::remainder(even ? c : std::round(c), 360.0)}, 0});
+    if (!even || side <= 1e-3 * all) for (int a = 0; a < 360; a += 15) ways.push_back({{MillPlane::Around, std::remainder(static_cast<double>(a), 360.0)}, 0});
+    for (Way& w : ways) w.best = looks(w.aim, false);
+    std::ranges::stable_sort(ways, std::greater{}, &Way::best);
+    // What stands in the way can only make it less, so the rest is not needed when it cannot be better.
+    std::vector<Way> seen;
+    double most = 0;
+    for (Way& w : ways) { if (w.best < 0.99 * most) break; w.best = looks(w.aim, true); most = std::max(most, w.best); seen.push_back(w); }
+    const auto round = [](const Aim& a) { return a.plane == MillPlane::Front ? 0 : std::abs(std::remainder(a.angle, 90)) < 1e-6 ? 1 : std::abs(std::remainder(a.angle, 15)) < 1e-6 ? 2 : 3; };
+    const Way* out = nullptr;
+    for (const Way& w : seen) if (w.best >= 0.99 * most && (!out || round(w.aim) < round(out->aim))) out = &w;
+    return most > 0 && out ? out->aim : Aim{};
+}
+
 double cuspHeight(const Tool& tool, double step, bool wall) {
     const Nose n = Nose::of(tool);
     const double half = std::max(0.0, step / 2 - (wall ? 0 : n.flat));
@@ -697,6 +752,23 @@ std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const 
         rest = m.way == RoughWay::Rings || m.way == RoughWay::Inwards ? s.rings(m.slopeFrom, to, more) : s.rows(m.slopeFrom, to, more);
     }
     if (steep.empty() && rest.empty()) return std::unexpected(m.onlyLeft ? "There is no stock left on these surfaces that this tool can reach." : "The tool cannot reach any of these surfaces. Check the faces, the slopes, the heights and the shape around them.");
+    // Cuts that only go through air are left out, such as those along the outside of a bar that is turned. When all of them do, they are wanted.
+    if (s.known && !m.onlyLeft) {
+        std::vector<char> meets(steep.size() + rest.size(), 0);
+        const auto piece = [&](std::size_t i) -> const Piece& { return i < steep.size() ? steep[i] : rest[i - steep.size()]; };
+        inParallel(static_cast<int>(meets.size()), [&](int i) {
+            const std::vector<Point3>& l = piece(static_cast<std::size_t>(i)).line;
+            for (std::size_t k = 1; k < l.size(); ++k) {
+                const int n = std::max(1, static_cast<int>(std::ceil(distance(l[k - 1], l[k]) / (r / 3))));
+                for (int j = 0; j <= n; ++j) { const Point3 p = lerp(l[k - 1], l[k], static_cast<double>(j) / n); if (s.sinks(flat(p), p.z, 0.02)) { meets[static_cast<std::size_t>(i)] = 1; return; } }
+            }
+        });
+        if (std::ranges::find(meets, 1) != meets.end()) {
+            std::size_t i = 0;
+            std::erase_if(steep, [&](const Piece&) { return !meets[i++]; });
+            std::erase_if(rest, [&](const Piece&) { return !meets[i++]; });
+        }
+    }
     Writer w{s, path};
     w.write(steep);
     w.write(rest);
