@@ -22,6 +22,7 @@ The **M1** button turns on the stops. The list beside it chooses the operations 
 | Insert into the finished part | The operation turns red. Drilling into it is not reported. |
 | Holder into the stock | Checked with the measures in the tool dialog |
 | Insert and holder into chuck and jaws | When the chuck is turned on in the document |
+| Milling where the stock stands higher than the surface | The work starts up at the stock. The operation tells you. |
 | Rapid through material that is left | The move stops before the material and goes on with feed. The operation tells you. |
 | Boring bar in a hole that is too small | From **Smallest hole** on the tool |
 | Milling tool, shank and holder | Against the stock and the chuck |

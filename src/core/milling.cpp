@@ -31,6 +31,46 @@ double highestOver(const Reach& s, const Milling& m, const Region& part, bool tu
     while (hi - lo > 1e-4) { const double z = (lo + hi) / 2; (there(z) ? lo : hi) = z; }
     return hi;
 }
+std::vector<double> placeAngles(const Milling& m) {
+    std::vector<double> out;
+    for (int i = 0; i < m.count; ++i) out.push_back(m.angle + m.shapeAngle + i * m.stepAngle());
+    return out;
+}
+double startHeight(const Operation& op, const Reach& stock, const Machine& machine, double surface, const Region& part, const std::vector<double>& angles) {
+    const auto box = bounds(part);
+    if (!stock.solid || !box) return surface;
+    const Milling& m = op.mill;
+    const bool rolled = cutsTurning(op) && m.plane == MillPlane::Around;
+    const double round = 2 * std::numbers::pi * rolledRadius(m);
+    double top = surface + 0.02; // the rays are not better than this
+    const auto inside = [&](Point p) {
+        if (p.z < box->zMin || p.z > box->zMax || p.x < box->xMin || p.x > box->xMax) return false;
+        int turns = 0;
+        for (const Polyline& l : part) for (std::size_t i = 0; i < l.size(); ++i) {
+            const Point a = l[i], b = l[(i + 1) % l.size()];
+            if ((a.x <= p.x) == (b.x <= p.x)) continue;
+            if (a.z + (b.z - a.z) * (p.x - a.x) / (b.x - a.x) > p.z) turns += b.x > a.x ? 1 : -1;
+        }
+        return turns != 0;
+    };
+    for (const double angle : angles) {
+        const Frame f = millFrame(m, machine.turns() ? angle : 0);
+        const double c = std::cos(radians(angle)), s = std::sin(radians(angle));
+        stock.solid->eachEnd([&](Point3 at) {
+            Point3 p = f.local(at);
+            if (rolled) {
+                const double r = std::hypot(p.y, p.z);
+                if (r <= top) return;
+                for (double y = std::atan2(p.y, p.z) / (2 * std::numbers::pi) * round + std::ceil((box->xMin - round / 2) / round - 1) * round; y <= box->xMax; y += round) if (inside({p.x, y})) { top = r; return; }
+                return;
+            }
+            if (p.z <= top) return;
+            if (!machine.turns()) { const double x = p.x - m.centreX, y = p.y - m.centreY; p.x = m.centreX + c * x + s * y; p.y = m.centreY - s * x + c * y; }
+            if (inside({p.x, p.y})) top = p.z;
+        });
+    }
+    return top > surface + 0.021 ? top : surface;
+}
 
 // ---- The tool ------------------------------------------------------------------------------
 Polyline cutterProfile(const Tool& t) {
@@ -128,8 +168,17 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
     if (spiral && op.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
 
     Toolpath path;
-    path.retract = m.top + op.clearance;
-    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
+    path.stations = placesOf(m, machine);
+    double begin = m.top;
+    for (const MillStation& s : path.stations) {
+        Region round;
+        const double wide = std::max({(spiral ? ring : 0) + d / 2 - 0.1, 0.4 * d, stock.solid ? stock.solid->step() : 0});
+        for (const Hole& h : s.holes) round = unite(round, grown({{{h.x - 1e-3, h.y - 1e-3}, {h.x + 1e-3, h.y - 1e-3}, {h.x + 1e-3, h.y + 1e-3}, {h.x - 1e-3, h.y + 1e-3}}}, wide));
+        begin = startHeight(op, stock, machine, begin, round, {s.angle});
+    }
+    if (begin > m.top) path.notes.emplace_back(kStartsHigher);
+    path.retract = begin + op.clearance;
+    path.safe = std::max(highest(stock, m), begin) + op.clearance;
     path.bottom = m.top - op.depth - (m.toTip || spiral ? 0 : tipLength(tool));
     // Below the surface of the stock the way to the next hole goes over it.
     const double between = path.retract < path.safe - 1e-6 ? path.safe : path.retract;
@@ -138,7 +187,6 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
     if (!spiral && tool.milling() && !tool.mill.centre && m.work != HoleWork::Ream && tool.mill.form != MillForm::Chamfer && tool.mill.form != MillForm::CornerRound) path.warnings.emplace_back("The tool does not cut over its centre, and cannot go straight down into solid material.");
     if (around) for (const Hole& h : m.holes) if (std::abs(h.y) > stock.radius) { path.warnings.emplace_back("A hole lies beside the workpiece."); break; }
 
-    path.stations = placesOf(m, machine);
     const bool ccw = m.climb == (tool.rotation == Rotation::Cw);
     for (MillStation& s : path.stations) {
         Pen pen{s.moves};
@@ -428,7 +476,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
                 flush();
                 if (!check || all < 1e-9) continue;
                 line.insert(line.begin(), start);
-                if (!rapidHit && touched(cutter, line)) { rapidHit = true; out.problems.emplace_back("Rapid move through the stock."); }
+                if (!rapidHit && touched(cutter, line)) { rapidHit = true; out.problems.emplace_back(op.process == Process::MillThread && !op.mill.threadOutside ? "Rapid move through the stock. The hole for the thread is missing, or it is too small or too short." : "Rapid move through the stock."); }
                 if (!holderHit) for (const Polyline& p : behind) if (touched(p, line)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
                 continue;
             }
@@ -447,7 +495,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
         const double dwell = op.mill.dwell / 60;
         for (const MillStation& s : path.stations) out.cuttingTime += dwell * static_cast<double>(s.holes.size());
         out.removed = std::max(0.0, stock->volume() - work.volume());
-        if (out.removed < 1e-3) out.problems.emplace_back("The tool does not touch the workpiece.");
+        if (out.removed < 1e-3) out.problems.emplace_back(clearsArea(op.process) || followsShape(op.process) ? "There is nothing left to mill here. An earlier operation has taken the material, or the tool goes beside or over the workpiece." : "The tool does not touch the workpiece.");
     }
     out.stock = std::make_shared<const Solid>(std::move(work));
     return out;

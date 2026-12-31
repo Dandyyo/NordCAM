@@ -131,7 +131,7 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
     if (const std::string p = millPlaneProblem(m, machine); !p.empty()) return std::unexpected(p);
     if (!chamfer && op.depth - m.floorStock <= 0) return std::unexpected("The depth must be positive.");
     if (!chamfer && m.depths.empty() && op.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
-    const std::vector<double> levels = millLevels(op, tool);
+    std::vector<double> levels = millLevels(op, tool);
     if (m.above < 0) return std::unexpected("The start above the surface cannot be negative.");
     for (std::size_t i = 0; i < levels.size(); ++i) if (levels[i] <= (i ? levels[i - 1] : -m.above) + 1e-9) return std::unexpected("The depths must be positive, and each one deeper than the one before.");
     if (m.sideCuts < 1 || (m.sideCuts > 1 && m.sideStep <= 0)) return std::unexpected("The cuts sideways need a distance.");
@@ -191,7 +191,20 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
     };
 
     path.tableRadius = comp ? wall : 0;
-    const double begin = m.top + (chamfer ? 0 : m.above); // where the first cut starts
+    // The first cut starts at the surface or over it, and never down in the stock. Only what stands under the middle of the
+    // tool counts, because a wall beside it can be higher.
+    Region under;
+    for (const Rail& k : rails) under = unite(under, strip({toPolyline(k.p, 0.05)}, std::max(0.25 * tool.largest(), stock.solid ? 0.8 * stock.solid->step() : 0)));
+    for (const Rail& k : rails) { // and all of the tool where it goes down
+        const Profile in = leadFor(op.entry, k.p.front().a, directionAt(k.p.front(), 0), false);
+        const Point p = in.empty() ? k.p.front().a : in.front().a;
+        under = unite(under, strip({{p, p + Point{1e-3, 0}}}, tool.largest() / 2 - kBeside));
+    }
+    const double given = m.top + (chamfer ? 0 : m.above), begin = startHeight(op, stock, machine, given, under, placeAngles(m));
+    if (begin > given) {
+        if (!chamfer) { Operation higher = op; higher.mill.above = begin - m.top; levels = millLevels(higher, tool); }
+        path.notes.emplace_back(kStartsHigher);
+    }
     path.retract = begin + op.clearance;
     path.safe = std::max(highest(stock, m), begin) + op.clearance;
     path.bottom = m.top - levels.back();

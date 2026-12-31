@@ -89,7 +89,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     if (dynamic && m.sideStep > r) return std::unexpected("A dynamic cut cannot be wider than half the tool.");
     if (dynamic && (m.minRadius < 0 || m.lift < 0 || m.linkFeed <= 0)) return std::unexpected("The smallest radius and the lift cannot be negative, and the feed on the way back must be positive.");
     if (m.before > 0 && m.before <= 2 * r) return std::unexpected("The tool before this one must be larger.");
-    const std::vector<double> levels = millLevels(op, tool);
+    std::vector<double> levels = millLevels(op, tool);
     if (m.above < 0) return std::unexpected("The start above the surface cannot be negative.");
     for (std::size_t i = 0; i < levels.size(); ++i) if (levels[i] <= (i ? levels[i - 1] : -m.above) + 1e-9) return std::unexpected("The depths must be positive, and each one deeper than the one before.");
 
@@ -105,7 +105,21 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     for (const Segment& s : m.open) open.push_back(toPolyline({s}, kFine));
 
     Toolpath path;
-    const double begin = m.top + m.above; // where the first cut starts
+    // The first cut starts at the surface or over it, and never down in the stock.
+    const Region outline0 = stockOutline(stock, m, m.top, machine.turns());
+    Region cleared = drawn.empty() ? outline0 : grown(drawn, -kBeside);
+    if (m.area != RoughArea::Face) { // without the corners that this tool does not reach, where an earlier one may have left some too
+        const Region free = m.area == RoughArea::Outside ? subtract(grown(outline0, 4 * r), drawn) : drawn;
+        const Region reached = grown(grown(free, -r - op.finishStock), r - kBeside);
+        if (!reached.empty()) cleared = m.area == RoughArea::Outside ? intersect(reached, outline0) : reached;
+    }
+    const double begin = startHeight(op, stock, machine, m.top + m.above, cleared, placeAngles(m));
+    if (begin > m.top + m.above) {
+        Operation higher = op;
+        higher.mill.above = begin - m.top;
+        levels = millLevels(higher, tool);
+        path.notes.emplace_back(kStartsHigher);
+    }
     path.retract = begin + op.clearance;
     path.safe = std::max(highest(stock, m), begin) + op.clearance;
     path.bottom = m.top - levels.back();

@@ -102,14 +102,21 @@ std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const T
     // From the middle of the thread to the middle of the tool, for the tooth at the tip.
     const auto ring = [&](double tip, double deep) { return crest(tip + tooth) + sign * (deep - r); };
     if (inside && (2 * r > 2 * crest(low + tooth) - 0.02 || ring(low, cuts.front()) < 0.01)) return std::unexpected("The thread mill does not fit in the hole.");
-    path.retract = m.top + op.clearance;
-    path.safe = std::max(highest(stock, m), m.top) + op.clearance;
+    path.stations = placesOf(m, machine);
+    double over = m.top;
+    for (const MillStation& s : path.stations) { // the rim of the hole, or the boss
+        Region round;
+        for (const Hole& h : s.holes) round = unite(round, grown({{{h.x - 1e-3, h.y - 1e-3}, {h.x + 1e-3, h.y - 1e-3}, {h.x + 1e-3, h.y + 1e-3}, {h.x - 1e-3, h.y + 1e-3}}}, op.threadDiameter / 2 + (inside ? std::max(op.threadDepth, stock.solid ? stock.solid->step() : 0) : 0)));
+        over = startHeight(op, stock, machine, over, round, {s.angle});
+    }
+    if (over > m.top) path.notes.emplace_back("The stock stands higher than the surface here, and the thread is not cut in what stands over it.");
+    path.retract = over + op.clearance;
+    path.safe = std::max(highest(stock, m), over) + op.clearance;
     path.bottom = low - std::abs(rise) * sweep;
     path.tableRadius = comp ? r : 0;
 
     const double between = path.retract < path.safe - 1e-6 ? path.safe : path.retract;
     double reach = 0;
-    path.stations = placesOf(m, machine);
     for (MillStation& s : path.stations) {
         Point3 at{};
         const auto go = [&](MoveKind kind, Point3 p, double f) { if (s.moves.empty() || distance(at, p) > 1e-9) s.moves.push_back({kind, p, {}, false, f}); at = p; };

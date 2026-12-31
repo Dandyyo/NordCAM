@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [33](#rev-33) | 2026-12-31 | Milling no longer goes with rapid into stock over the surface | Yes | PR 33 |
 | [32](#rev-32) | 2026-12-31 | Milling can start above the surface, entry and exit in roughing | Yes | PR 32 |
 | [31](#rev-31) | 2026-12-31 | Milling while the C axis turns, G12.1 and G7.1 | Yes | PR 31 |
 | [30](#rev-30) | 2026-12-31 | The program no longer hangs when it is closed | No | PR 30 |
@@ -38,6 +39,14 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 33
+2026-12-31 · [PR 33](https://github.com/Dandyyo/NordCam/pull/33)
+
+**Post milling programs again if the stock stands higher than the surface of an operation, for example in front of Z0.** Earlier versions could write a rapid move into the material there. The simulation gave an alarm.
+
+- **Fixed:** Holes, contours, roughing, dynamic milling and threads start up at the stock when it stands higher than the surface where they work. The extra height is shared into the cuts, the depth is still from the surface, and the operation tells you.
+- **Changed:** Clearer alarms when an earlier operation has already taken the material, and when the hole for a milled thread is missing.
 
 ## Rev. 32
 2026-12-31 · [PR 32](https://github.com/Dandyyo/NordCam/pull/32)

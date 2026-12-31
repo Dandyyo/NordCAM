@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "core/milling.hpp"
 #include "core/post.hpp"
 #include "core/turning.hpp"
@@ -249,4 +250,121 @@ TEST(Milling, TheCommentOfADrillHasThePointAngle) {
     EXPECT_TRUE(has(post(j), "DRILL 140 DEG.")) << post(j);
     j.tools[0].name = "DRILL 118 DEG";
     EXPECT_FALSE(has(post(j), "140 DEG"));
+}
+namespace {
+struct HighStock {
+    Tool end, drill, thread;
+    Operation base;
+    static Profile square(double x0, double y0, double x1, double y1) { const std::array<Point, 4> c{{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}}; Profile p; for (std::size_t i = 0; i < 4; ++i) p.push_back({c[i], c[(i + 1) % 4], {}, false}); return p; }
+    HighStock() {
+        end.number = 1; end.kind = ToolKind::Mill; end.diameter = 10; end.setMillForm(MillForm::End); end.fitHolder();
+        drill.number = 2; drill.kind = ToolKind::Drill; drill.diameter = 8; drill.fitHolder();
+        thread.number = 3; thread.kind = ToolKind::Mill; thread.diameter = 8; thread.setMillForm(MillForm::ThreadMulti); thread.pitchMin = thread.pitchMax = 1.5; thread.toothHeight = 0.92; thread.fitHolder();
+        base.depth = 6; base.depthOfCut = 3; base.clearance = 2; base.rpm = 3000;
+        base.mill.feed = 600; base.mill.plungeFeed = 200; base.mill.sideStep = 4;
+    }
+    // The stock stands further out than the surface that was typed, and further than the clearance.
+    void neverRapidIntoIt(bool turns, MillPlane plane) {
+        Job job;
+        job.machine = turns ? integrexMachine() : fanucMill();
+        job.partLength = 100;
+        job.work.part = job.work.stock = cylinderStock(100, 100, 0, 5, 0); // 5 mm in front of Z0
+        if (!turns) job.blocks[0] = Box3{-50, 50, -40, 40, -40, 5};
+        job.tools = {end, drill, thread};
+        base.mill.plane = plane;
+        base.mill.top = plane == MillPlane::Front ? 0 : plane == MillPlane::Around ? 45 : 5 * std::cos(radians(45.0)) + 50 * std::sin(radians(45.0)) - 14;
+        const double x = plane == MillPlane::Around ? 30 : plane == MillPlane::Tilted ? 32 : 0; // the corner of the bar is at 32
+        std::vector<Operation> all;
+        for (const Process p : {Process::MillRough, Process::MillDynamic, Process::MillContour, Process::Holes}) for (const bool c : {false, true}) {
+            if (p == Process::MillDynamic && plane != MillPlane::Front && !c) continue; // it takes a while
+            Operation o = base;
+            o.process = p;
+            o.mill.count = turns ? 1 : 2; // turned half way round on the machine without a C axis
+            if (p == Process::MillDynamic) o.mill.sideStep = 1;
+            if (p == Process::MillRough && c) o.mill.area = RoughArea::Face;
+            o.mill.shapes = {square(x - 12, -8, x + 12, 8)};
+            o.line = o.mill.shapes[0];
+            o.within = true;
+            o.mill.spiral = p == Process::MillContour && c;
+            o.mill.holes = {{x, 0, 0}, {x + 15, 5, 0}};
+            if (p == Process::Holes) { o.toolId = c ? 0 : 1; if (c) { o.mill.work = HoleWork::Spiral; o.mill.holeDiameter = 14; } }
+            if (c && plane != MillPlane::Tilted && turns && p != Process::Holes) o.mill.turning = true;
+            all.push_back(o);
+        }
+        for (const Operation& o : all) {
+            const std::string name = std::to_string(turns) + " " + std::to_string(static_cast<int>(plane)) + " " + std::to_string(static_cast<int>(o.process)) + " " + std::to_string(o.mill.turning);
+            job.operations = {o};
+            const auto r = calculate(job);
+            ASSERT_EQ(r[0].error, "") << name;
+            for (const auto& p : r[0].problems) EXPECT_EQ(p.find("Rapid"), std::string::npos) << name;
+            EXPECT_EQ(std::ranges::count(r[0].path.notes, std::string(kStartsHigher)), 1) << name;
+            EXPECT_GT(r[0].path.retract, o.mill.top + 4) << name;
+            if (o.process != Process::Holes && !o.mill.spiral) {
+                // No cut is deeper than the depth of cut, from the stock and down.
+                Point3 at = r[0].path.stations[0].moves[0].to;
+                double before = r[0].path.retract - o.clearance;
+                for (const auto& k : r[0].path.stations[0].moves) { if (k.kind != MoveKind::Rapid && std::abs(k.to.z - at.z) < 1e-6 && k.to.z < before - 1e-6) { EXPECT_LE(before - k.to.z, 3 + (o.process == Process::MillDynamic ? 0.51 : 0) + 1e-6) << name; before = k.to.z; } at = k.to; }
+            }
+        }
+    }
+};
+} // namespace
+TEST(MillStart, OverTheStockInTheFront) { HighStock().neverRapidIntoIt(true, MillPlane::Front); }
+TEST(MillStart, OverTheStockFromTheSide) { HighStock().neverRapidIntoIt(true, MillPlane::Around); }
+TEST(MillStart, OverTheStockWhenItIsTilted) { HighStock().neverRapidIntoIt(true, MillPlane::Tilted); }
+TEST(MillStart, OverTheStockWithoutACAxis) { HighStock().neverRapidIntoIt(false, MillPlane::Front); }
+TEST(MillStart, AtTheSurfaceWhenItIsGone) {
+    HighStock h;
+    const auto& [end, drill, thread, base] = h;
+    const auto square = HighStock::square;
+    // Once it is gone, the next operation in the same place starts at the surface again, also when corners are left.
+    Job job;
+    job.machine = integrexMachine();
+    job.partLength = 100;
+    job.work.part = job.work.stock = cylinderStock(100, 100, 0, 5, 0);
+    job.tools = {end, drill, thread};
+    Operation first = base;
+    first.mill.plane = MillPlane::Front; first.mill.top = 0;
+    first.process = Process::MillDynamic; first.mill.sideStep = 1; first.finishStock = 0.1; first.mill.floorStock = 0.1;
+    first.mill.shapes = {square(-12, -8, 12, 8)};
+    Operation second = first;
+    second.process = Process::MillRough; second.mill.sideStep = 4;
+    Operation third = second;
+    third.finishStock = third.mill.floorStock = 0;
+    Operation hole = first;
+    hole.process = Process::Holes; hole.toolId = 1; hole.depth = 20; hole.mill.holes = {{30, 0, 0}};
+    Operation threads = hole;
+    threads.process = Process::MillThread; threads.toolId = 2; threads.depth = 8; threads.pitch = 1.5; threads.threadDepth = 0.812; threads.threadDiameter = 12.376;
+    job.operations = {first, second, third, threads};
+    const auto r = calculate(job);
+    EXPECT_EQ(r[1].path.retract, 2);
+    EXPECT_NEAR(r[2].path.retract, 7, 0.01); // the stock on the walls stands all the way up
+    ASSERT_FALSE(r[1].problems.empty());
+    EXPECT_NE(r[1].problems[0].find("nothing left"), std::string::npos);
+    EXPECT_EQ(r[2].problems, std::vector<std::string>{});
+    ASSERT_EQ(r[3].error, "");
+    ASSERT_FALSE(r[3].problems.empty());
+    EXPECT_NE(r[3].problems[0].find("hole for the thread is missing"), std::string::npos);
+    EXPECT_NEAR(r[3].path.retract, 7, 0.01);
+}
+TEST(MillStart, AHigherWallBesideTheCutDoesNotCount) {
+    HighStock h;
+    Job job;
+    job.machine = integrexMachine();
+    job.partLength = 100;
+    job.work.part = job.work.stock = unite(rectangle({-100, -20, 0, 50}), rectangle({-20, 0, 0, 20})); // a boss of 40 that stands 20 up
+    job.tools = {h.end, h.drill, h.thread};
+    Operation o = h.base;
+    o.mill.top = -20;
+    o.line = {{{20, 0}, {-20, 0}, Point{0, 0}, true}, {{-20, 0}, {20, 0}, Point{0, 0}, true}};
+    o.mill.shapes = {o.line};
+    o.mill.area = RoughArea::Outside;
+    for (const Process p : {Process::MillContour, Process::MillRough}) {
+        o.process = p;
+        job.operations = {o};
+        const auto r = calculate(job);
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(r[0].problems, std::vector<std::string>{}) << static_cast<int>(p);
+        EXPECT_NEAR(r[0].path.retract, -18, 1e-9) << static_cast<int>(p);
+    }
 }
