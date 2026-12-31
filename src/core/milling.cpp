@@ -151,6 +151,7 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
     if (op.process == Process::MillContour) return makeMillContour(op, tool, stock, machine);
     if (clearsArea(op.process)) return makeMillRough(op, tool, stock, machine);
     if (op.process == Process::MillThread) return makeMillThread(op, tool, stock, machine);
+    if (followsModel(op.process)) return makeMillSurface(op, tool, stock, machine);
     if (!tool.onAxis()) return std::unexpected("Choose a drill or a milling tool.");
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (m.holes.empty()) return std::unexpected("Choose where the holes are.");
@@ -495,7 +496,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
         const double dwell = op.mill.dwell / 60;
         for (const MillStation& s : path.stations) out.cuttingTime += dwell * static_cast<double>(s.holes.size());
         out.removed = std::max(0.0, stock->volume() - work.volume());
-        if (out.removed < 1e-3) out.problems.emplace_back(clearsArea(op.process) || followsShape(op.process) ? "There is nothing left to mill here. An earlier operation has taken the material, or the tool goes beside or over the workpiece." : "The tool does not touch the workpiece.");
+        if (out.removed < 1e-3) out.problems.emplace_back(clearsArea(op.process) || followsShape(op.process) || followsModel(op.process) ? "There is nothing left to mill here. An earlier operation has taken the material, or the tool goes beside or over the workpiece." : "The tool does not touch the workpiece.");
     }
     out.stock = std::make_shared<const Solid>(std::move(work));
     return out;

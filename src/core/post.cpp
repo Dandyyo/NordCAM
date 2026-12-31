@@ -60,6 +60,7 @@ const char* name(Process p) {
     case Process::MillRough: return "mill_rough";
     case Process::MillThread: return "mill_thread";
     case Process::MillDynamic: return "mill_dynamic";
+    case Process::Mill3D: return "mill_3d";
     }
     return "";
 }

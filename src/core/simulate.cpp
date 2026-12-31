@@ -505,6 +505,8 @@ std::vector<OperationResult> calculate(const Job& job) {
             if (!r.solidBefore) r.solidBefore = std::make_shared<const Solid>(stockSolid(job, [&](int rays) { return Solid::revolved(here.stock, rays); }));
             Reach reach{box ? box->zMax : 0, box ? box->xMax : 0, box ? box->zMin : 0, block, r.solidBefore.get()};
             if (block && !job.machine.turns()) { reach.front = block->z1; reach.radius = std::max({std::hypot(block->x0, block->y0), std::hypot(block->x1, block->y0), std::hypot(block->x0, block->y1), std::hypot(block->x1, block->y1)}); }
+            const auto model = std::ranges::find_if(job.models, [&](const ModelAt& m) { return m.id == op.model && m.side == op.side; });
+            if (model != job.models.end()) reach.model = model->mesh.get();
             if (auto path = makeMillPath(op, *tool, reach, job.machine)) {
                 r.path = std::move(*path);
                 r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());

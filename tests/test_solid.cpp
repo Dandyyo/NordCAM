@@ -1,5 +1,7 @@
+#include "core/milling.hpp"
 #include "core/solid.hpp"
 #include <gtest/gtest.h>
+#include <random>
 
 using namespace nc;
 
@@ -97,4 +99,39 @@ TEST(Solid, TheSlicesAreTheWholeSurface) {
     EXPECT_NE(s.stamp(s.slices() - 1), before.stamp(before.slices() - 1));
     EXPECT_NE(s.flipped(50).stamp(0), before.flipped(50).stamp(0));
     EXPECT_EQ(s.flipped(50).stamp(s.slices() - 1), before.flipped(50).stamp(s.slices() - 1));
+}
+
+TEST(Solid, ASlopeTakesWhatTheToolPasses) {
+    // Against the tool at many places along the way, for ends that are flat, round and pointed, and every kind of slope.
+    std::mt19937 random(11);
+    std::uniform_real_distribution<double> u(-1, 1);
+    const std::vector<Polyline> tools{{{0, 0}, {0, 3}, {40, 3}}, {{0, 0}, {0.27, 1.5}, {1, 2.45}, {2, 2.9}, {3, 3}, {40, 3}}, {{0, 0}, {3, 3}, {40, 3}}, {{0, 0}, {0, 1}, {1, 3}, {5, 4}, {40, 4}}};
+    for (int k = 0; k < 24; ++k) {
+        const Polyline& half = tools[static_cast<std::size_t>(k) % tools.size()];
+        const double tilt = k % 3 == 0 ? 0 : k % 3 == 1 ? 90 : 35, steep = k < 8 ? 1 : k < 16 ? 8 : 0.2;
+        const Frame f = millFrame(tilt == 0 ? MillPlane::Front : tilt == 90 ? MillPlane::Around : MillPlane::Tilted, 20.0 * k, tilt);
+        const Point3 a{2 * u(random), 2 * u(random), 3 * u(random)}, b = a + Point3{5 * u(random), 5 * u(random), steep * 4 * u(random)};
+        const auto inside = [&](Point3 world) { // how deep in the tool, at the best place on the way
+            const Point3 p = f.local(world);
+            double most = -1e9;
+            for (int i = 0; i <= 1500; ++i) {
+                const Point3 q = p - lerp(a, b, i / 1500.0);
+                const double d = std::hypot(q.x, q.y);
+                double least = q.z; // to the end, and to every side
+                for (std::size_t n = 1; n < half.size(); ++n) { const Point w = half[n] - half[n - 1]; const double l = length(w); if (w.z > 1e-9) least = std::min(least, ((q.z - half[n - 1].z) * w.x - (d - half[n - 1].x) * w.z) / l); }
+                most = std::max(most, least);
+            }
+            return most;
+        };
+        Solid s = Solid::block({-9, 9, -9, 9, -9, 9}, 20'000);
+        s.cut(half, f, {a, b}, 1);
+        int cut = 0;
+        s.eachEnd([&](Point3 p) { if (std::max({std::abs(p.x), std::abs(p.y), std::abs(p.z)}) > 8.999) return; ++cut; if (cut % 7 == 0) { EXPECT_NEAR(inside(p), 0, 0.01) << k << ": " << p.x << " " << p.y << " " << p.z; } });
+        EXPECT_GT(cut, 100);
+        for (int i = 0; i < 300; ++i) {
+            const Point3 p{8 * u(random), 8 * u(random), 8 * u(random)};
+            const double deep = inside(p);
+            if (std::abs(deep) > 1.2 * s.step()) { EXPECT_EQ(s.contains(p), deep < 0) << k << ": " << p.x << " " << p.y << " " << p.z << " " << deep; }
+        }
+    }
 }
