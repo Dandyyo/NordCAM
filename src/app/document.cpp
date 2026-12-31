@@ -486,13 +486,25 @@ cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::ve
         if (!e) { why = e.error(); return; }
         for (const Profile& p : chain(e->segments, 1e-3)) { MillOutline one = *m; one.line = inMill(p, to, to); out.push_back(std::move(one)); }
     };
+    // On a cylinder around the spindle: rolled out flat, for a C axis that turns.
+    const auto roll = [&](const std::vector<TopoDS_Shape>& picked) {
+        const auto r = cad::rolledOut(picked, toSpindle);
+        if (!r) return false;
+        MillOutline m;
+        m.plane = MillPlane::Around;
+        m.angle = r->angle;
+        m.height = r->radius;
+        m.rolled = true;
+        for (const Profile& p : chain(r->segments, 2e-3)) { MillOutline one = m; one.line = against(p); out.push_back(std::move(one)); }
+        return true;
+    };
     for (const TopoDS_Shape& p : shapes) {
         if (p.ShapeType() == TopAbs_EDGE) { edges.push_back(p); continue; }
         if (p.ShapeType() != TopAbs_FACE) continue;
-        if (const auto plane = cad::planeFrom(p)) take({p}, *plane, true);
+        if (const auto plane = cad::planeFrom(p)) take({p}, *plane, true); else roll({p});
     }
     if (!edges.empty()) {
-        if (const auto plane = cad::planeOf(edges, s.spindleFrame(side == Side::Sub))) take(edges, *plane, false); else why = plane.error();
+        if (const auto plane = cad::planeOf(edges, s.spindleFrame(side == Side::Sub))) take(edges, *plane, false); else if (!roll(edges)) why = plane.error();
     }
     if (out.empty()) return std::unexpected(why);
     std::ranges::stable_sort(out, std::greater{}, [](const MillOutline& m) { const auto b = bounds({toPolyline(m.line, 0.1)}); return b ? (b->zMax - b->zMin) * (b->xMax - b->xMin) : 0; });
@@ -528,14 +540,17 @@ void setHeights(const State& s, Operation& op, double at) {
     if (m.depths.empty()) op.depth = m.top - at;
 }
 } // namespace
-bool samePlane(const MillOutline& a, const MillOutline& b) { return a.plane == b.plane && (a.plane != MillPlane::Tilted || std::abs(a.tilt - b.tilt) < 1e-4) && std::abs(std::remainder(a.angle - b.angle, 360.0)) < 1e-6 && std::abs(a.height - b.height) < 1e-6; }
+bool samePlane(const MillOutline& a, const MillOutline& b) { return a.plane == b.plane && a.rolled == b.rolled && (a.plane != MillPlane::Tilted || std::abs(a.tilt - b.tilt) < 1e-4) && std::abs(std::remainder(a.angle - b.angle, 360.0)) < 1e-6 && std::abs(a.height - b.height) < 1e-6; }
 void findOpenSides(const State& s, const TopoDS_Shape& body, Side side, MillOutline& m) {
     // A wall is where something stands on one side of the line, just above it.
     const cad::Plane p = millPlane(s, side, m);
+    const gp_Trsf world = s.spindleFrame(side == Side::Sub);
     std::vector<gp_Pnt> at;
     for (const Segment& g : m.line) for (const double off : {-0.05, 0.05}) {
         const Point d = directionAt(g, 0.5);
-        at.push_back(p.at(pointAt(g, 0.5) + Point{-d.x, d.z} * off).Translated(gp_Vec(p.normal()) * 0.05));
+        const Point q = pointAt(g, 0.5) + Point{-d.x, d.z} * off;
+        if (m.rolled) { const double a = radians(m.angle) + q.x / m.height, r = m.height + 0.05; at.push_back(gp_Pnt(r * std::cos(a), r * std::sin(a), -q.z).Transformed(world)); }
+        else at.push_back(p.at(q).Translated(gp_Vec(p.normal()) * 0.05));
     }
     const std::vector<bool> there = cad::filled(body, at);
     m.open.clear();
@@ -545,7 +560,7 @@ void setArea(Operation& op, const std::vector<MillOutline>& from) {
     Milling& m = op.mill;
     m.shapes.clear();
     m.open.clear();
-    for (const MillOutline& o : from) { m.plane = o.plane; m.tilt = o.tilt; m.shapeAngle = o.angle; m.shapeHeight = o.height; m.shapes.push_back(o.line); m.open.insert(m.open.end(), o.open.begin(), o.open.end()); }
+    for (const MillOutline& o : from) { m.plane = o.plane; m.tilt = o.tilt; m.shapeAngle = o.angle; m.shapeHeight = o.height; m.onCylinder = o.rolled; m.shapes.push_back(o.line); m.open.insert(m.open.end(), o.open.begin(), o.open.end()); }
 }
 std::string refreshArea(const State& s, Operation& op) {
     Milling& m = op.mill;
@@ -567,21 +582,25 @@ std::string refreshArea(const State& s, Operation& op) {
     } else if (m.shapes.empty() && m.area != RoughArea::Face) return {}; // it is chosen by Do It
     double at = m.shapeHeight;
     if (m.plane == MillPlane::Around && at < 1e-6) if (const auto b = bounds(s.stockSeen(op.side))) at = b->xMax;
+    m.rolled = m.plane == MillPlane::Around ? at : 0;
+    m.turning = m.turning || m.onCylinder;
     setHeights(s, op, at);
     return {};
 }
 std::string refreshMill(const State& s, Operation& op) {
     if (op.features.empty() && op.mill.outline.empty()) return {}; // it is chosen by Do It
-    MillOutline now{op.mill.outline, op.mill.plane, op.mill.shapeAngle, op.mill.shapeHeight, {}, op.mill.tilt};
+    MillOutline now{op.mill.outline, op.mill.plane, op.mill.shapeAngle, op.mill.shapeHeight, {}, op.mill.tilt, op.mill.onCylinder};
     if (!op.features.empty()) {
         auto m = millOutline(s, op.features, op.side);
         if (!m) return m.error();
         now = std::move(*m);
     }
     Milling& m = op.mill;
-    m.plane = now.plane; m.tilt = now.tilt; m.shapeAngle = now.angle; m.shapeHeight = now.height;
+    m.plane = now.plane; m.tilt = now.tilt; m.onCylinder = now.rolled; m.shapeAngle = now.angle; m.shapeHeight = now.height;
     double at = now.height;
     if (now.plane == MillPlane::Around && at < 1e-6) if (const auto b = bounds(s.stockSeen(op.side))) at = b->xMax; // drawn through the centre line
+    m.rolled = m.plane == MillPlane::Around ? at : 0;
+    m.turning = m.turning || m.onCylinder;
     setHeights(s, op, at);
     op.line = millLine(now.line, markersOf(op));
     return op.line.empty() ? "The machining markers leave nothing of the shape." : "";
@@ -835,7 +854,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("exit", o.exit.on); f("exitRadius", o.exit.radius); f("exitAngle", o.exit.angle); f("exitLine", o.exit.length);
     if (mills(o.process)) {
         Milling& m = o.mill;
-        f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
+        f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("cTurns", m.turning); f("onCylinder", m.onCylinder); f("rolled", m.rolled); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
         f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
         f("plungeFeed", m.plungeFeed);
         if (followsShape(o.process) || clearsArea(o.process)) {

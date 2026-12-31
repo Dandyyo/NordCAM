@@ -197,6 +197,19 @@ Kuttdata for dynamisk fresing er høyere enn for vanlig fresing. NordCAM foresl�
 
 En gjengefres lager sporet litt bredere enn sin egen tann, fordi den står rett mens gjengen stiger. Dialogen viser hvor mye, og programmet varsler når det blir mye. Grensen er anslått, så bruk tolk.
 
+### Fresing mens C-aksen dreier
+
+I **Kontur (fres)**, **Grovfres** og **Dynamisk (fres)** velger du under **Rotasjon** om C-aksen er **Låst under kuttet** eller **Dreier under kuttet**. Låst er stivest og gir rette vegger, så velg det når Y rekker.
+
+- **I fronten** (G12.1) går X og C sammen, og formen blir den samme som med låst C-akse. Bruk det til former som er større enn Y rekker. Nær senter må C-aksen dreie svært fort, og programmet varsler når den må over 20 omdreininger i minuttet. Grensen er anslått.
+- **Fra siden** (G7.1) tegnes formen flatt og rulles rundt delen: 10 mm på tvers blir 10 mm rundt overflaten. Bruk det til spor, gravering og lommer som følger omkretsen. En linje kan gå flere ganger rundt.
+- **Fra en modell:** marker bunnen i en lomme som følger sylinderen, eller kantene på en slik flate. NordCAM ruller dem ut selv, og C-aksen dreier alltid for slike former.
+- **Radien** formen rulles rundt, er der den ligger: koordinatsystemet, flaten på modellen, eller overflaten av emnet når den er tegnet gjennom senterlinjen.
+- Fra siden peker veggene mot senter. Et spor får bare rette vegger når fresen er like bred som sporet. Bunnen i fresen er flat, så det står igjen litt mellom kuttene i en lomme. En mindre sideflytting gir en rundere bunn.
+- **Rotasjon** gjentar arbeidet på flere vinkler, som ellers. C-aksen kan ikke dreie i kuttet med vippet hode.
+
+Ingenting av dette er prøvd på maskinen. G12.1 er et tilleggsvalg i styringen. Har maskinen det ikke, kan posten skrive korte linjer i stedet, se [C-aksen dreier i kuttet](postprosessor.md#c-aksen-dreier-i-kuttet).
+
 ### Skrått plan med B-aksen
 
 Skrå flater, lommer, konturer, hull og gjenger freses med hodet vippet mellom fronten og siden. C-aksen står låst.
@@ -380,7 +393,7 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 - Stikking er ikke prøvd på maskinen. Hvert lag i «lag for lag» og «drei sidelengs» har samme dybde, så på skrå vegger står det igjen trapper som finkjøringen tar. Undersnitt i spor støttes ikke.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
-- I fresing kan det foreløpig lages hull, konturer, gjenger og grovfresing med rette vegger. Åpne sider ved kanten av emnet regnes ut fra emnet i dokumentet, ikke fra det tidligere operasjoner har tatt bort. C-aksen står låst mens det freses.
+- I fresing kan det foreløpig lages hull, konturer, gjenger og grovfresing med rette vegger. Åpne sider ved kanten av emnet regnes ut fra emnet i dokumentet, ikke fra det tidligere operasjoner har tatt bort. 
 - NC-koden for fresing er ikke prøvd på maskinen. **Kontroller særlig hvilken vei C-aksen dreier**, radiuskorreksjonen (G41 og G42), og at boresyklusene gjør det du venter. Syklusene er skrevet etter manualen.
 - Dreide gjenger vises som riller når emnet også er frest, og hull som er gjenget med tapp, vises med full diameter uten gjenger. Fresede gjenger vises slik de blir. **Sammenlign** og emne til modell gjelder bare det som er dreid.
 - Det er heller ikke flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.

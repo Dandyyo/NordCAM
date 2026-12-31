@@ -12,6 +12,9 @@ Frame millFrame(MillPlane plane, double angle, double tilt) {
 
 std::string millPlaneProblem(const Milling& m, const Machine& machine) {
     if (m.plane == MillPlane::Around && !machine.turns()) return "This machine has no C axis, so it cannot mill around the part.";
+    if (m.turning && !machine.turns()) return "This machine has no C axis that can turn in the cut.";
+    if (m.turning && m.plane == MillPlane::Tilted) return "The C axis can turn in the cut from the front and from the side, but not with the head tilted.";
+    if (m.turning && m.plane == MillPlane::Around && rolledRadius(m) <= 0) return "The surface must be outside the centre line.";
     if (m.plane == MillPlane::Tilted && !machine.turns()) return "This machine cannot tilt the tool.";
     if (m.plane == MillPlane::Tilted && (m.tilt < 0.001 || m.tilt > 89.999)) return "The tilt of the tool must be between 0 and 90 degrees.";
     return {};
@@ -191,6 +194,131 @@ std::vector<Point3> millPoints(Point3 from, const MillMove& m, double tolerance)
     out.push_back(m.to);
     return out;
 }
+
+// ---- With a turning C axis --------------------------------------------------------------------
+std::vector<Point3> roundPoints(const Toolpath& path, Point3 from, const std::vector<Point3>& line) {
+    if (path.rolled <= 0) return line;
+    std::vector<Point3> out;
+    for (const Point3 p : line) {
+        const int n = std::max(1, static_cast<int>(std::ceil(std::abs(p.y - from.y) / path.rolled / radians(2))));
+        for (int i = 1; i <= n; ++i) out.push_back(lerp(from, p, static_cast<double>(i) / n));
+        from = p;
+    }
+    return out;
+}
+MillPlaceNow millPlace(const Toolpath& path, double angle, Point3 p) {
+    if (path.rolled > 0) return {{p.x, 0, p.z}, angle + degrees(p.y / path.rolled)};
+    const double r = std::hypot(p.x, p.y);
+    if (path.polar && r > 1e-9) return {{r, 0, p.z}, angle + degrees(std::atan2(p.y, p.x))};
+    return {p, angle};
+}
+namespace {
+constexpr double kPi = std::numbers::pi;
+double nearestToCentre(Point3 a, Point3 b) {
+    const double x = b.x - a.x, y = b.y - a.y, n = x * x + y * y, t = n < 1e-18 ? 0 : std::clamp(-(a.x * x + a.y * y) / n, 0.0, 1.0);
+    return std::hypot(a.x + x * t, a.y + y * t);
+}
+// X stays on its own side of the centre, so a quick move across it goes around instead: half a turn of the C axis takes time.
+std::vector<MillMove> aroundTheCentre(const std::vector<MillMove>& moves) {
+    std::vector<MillMove> out;
+    Point3 at{};
+    const auto rapid = [&](Point3 p) { if (distance(at, p) > 1e-9) out.push_back({MoveKind::Rapid, p, {}, false, 0}); at = p; };
+    const auto turn = [&](double from, double to, double r, double z) {
+        const int n = std::max(1, static_cast<int>(std::ceil(std::abs(to - from) / radians(120))));
+        for (int i = 1; i <= n; ++i) { const double a = from + (to - from) * i / n; at = {r * std::cos(a), r * std::sin(a), z}; out.push_back({MoveKind::Rapid, at, Point3{0, 0, z}, to > from, 0}); }
+    };
+    // G12.1 counts C from where it is turned on, so the tool starts at C0 of the place and turns from there.
+    const Point3 first = moves.front().to;
+    const double r0 = std::hypot(first.x, first.y), a0 = r0 > 1e-6 ? std::atan2(first.y, first.x) : 0;
+    at = {r0, 0, first.z};
+    out.push_back({MoveKind::Rapid, at, {}, false, 0});
+    if (std::abs(a0) > 1e-9) turn(0, a0, r0, first.z);
+    at = first;
+    for (std::size_t i = 1; i < moves.size(); ++i) {
+        const MillMove& m = moves[i];
+        const double a = std::hypot(at.x, at.y), b = std::hypot(m.to.x, m.to.y), r = std::max(a, b);
+        if (m.kind == MoveKind::Rapid && !m.centre && std::min(a, b) > 1e-3 && nearestToCentre(at, m.to) < 0.5 * std::min(a, b)) {
+            const double from = std::atan2(at.y, at.x), way = std::remainder(std::atan2(m.to.y, m.to.x) - from, 2 * kPi);
+            rapid({at.x * r / a, at.y * r / a, at.z});
+            if (std::abs(way) > 1e-9) turn(from, from + way, r, at.z);
+            rapid(m.to);
+            continue;
+        }
+        out.push_back(m);
+        at = m.to;
+    }
+    return out;
+}
+// On the way to an angle the control takes the shortest way round, so no block may turn half a turn or more.
+std::vector<MillMove> inShortTurns(const std::vector<MillMove>& moves, double most) {
+    std::vector<MillMove> out;
+    Point3 at = moves.front().to, edge = at;
+    for (const MillMove& m : moves) {
+        double low = at.y, high = at.y;
+        for (const Point3 p : millPoints(at, m, 0.05)) low = std::min(low, p.y), high = std::max(high, p.y);
+        const int n = std::max(1, static_cast<int>(std::ceil((high - low) / most - 1e-9)));
+        const auto part = [&](Point3 from, Point3 to, const std::optional<Point3>& centre, double t) {
+            if (!centre) return lerp(from, to, t);
+            const double r = std::hypot(from.x - centre->x, from.y - centre->y), a = std::atan2(from.y - centre->y, from.x - centre->x);
+            double sweep = std::atan2(to.y - centre->y, to.x - centre->x) - a;
+            if (m.ccw && sweep <= 1e-9) sweep += 2 * kPi;
+            if (!m.ccw && sweep >= -1e-9) sweep -= 2 * kPi;
+            return Point3{centre->x + r * std::cos(a + sweep * t), centre->y + r * std::sin(a + sweep * t), from.z + (to.z - from.z) * t};
+        };
+        for (int i = 1; i <= n; ++i) {
+            MillMove k = m;
+            const double t = static_cast<double>(i) / n;
+            if (i < n) k.to = part(at, m.to, m.centre, t);
+            if (i < n && m.edge) k.edge = part(edge, *m.edge, m.edgeCentre, t);
+            if (m.compensation && i != (m.compensation == 3 ? n : 1)) k.compensation = 0;
+            if (k.centre) k.centre->z = k.to.z;
+            out.push_back(k);
+        }
+        at = m.to;
+        edge = m.edge.value_or(m.to);
+    }
+    return out;
+}
+// The fastest the C axis has to turn, in the front.
+double turnSpeed(const std::vector<MillMove>& moves) {
+    double most = 0;
+    Point3 at = moves.front().to;
+    for (const MillMove& m : moves) {
+        if (m.kind != MoveKind::Rapid && m.feed > 0) {
+            Point3 a = at;
+            for (const Point3 b : millPoints(at, m, 0.02)) {
+                // The part of the feed that goes around: the distance from the centre to the line, over the distance to the place.
+                const double l = std::hypot(b.x - a.x, b.y - a.y), beside = l < 1e-9 ? 0 : std::abs(a.x * b.y - a.y * b.x) / l, r = nearestToCentre(a, b);
+                if (l > 1e-9 && (beside > 1e-6 || r < 1e-6) && !(beside < 1e-6 && std::min(std::hypot(a.x, a.y), std::hypot(b.x, b.y)) < 1e-6)) most = std::max(most, m.feed * std::max(beside, 1e-6) / std::max(1e-9, r * r) / (2 * kPi));
+                a = b;
+            }
+        }
+        at = m.to;
+    }
+    return most;
+}
+constexpr double kFastTurn = 20; // rpm
+} // namespace
+void finishMillPath(Toolpath& path, const Operation& op, std::vector<MillMove> moves, const Machine& machine) {
+    const Milling& m = op.mill;
+    if (!cutsTurning(op)) {
+        path.stations = repeated(m, moves, machine);
+        // Half of the travel to each side of the centre line.
+        if (machine.turns() && machine.travel[1] > 0) for (const MillMove& k : moves) if (std::abs(k.to.y) > machine.travel[1] / 2) { path.warnings.emplace_back("Y is outside the travel of the machine."); break; }
+        return;
+    }
+    if (m.plane == MillPlane::Front) {
+        path.polar = true;
+        path.turnSpeed = turnSpeed(moves);
+        if (path.turnSpeed > kFastTurn) path.warnings.emplace_back("The cut goes so close to the centre that the C axis has to turn very fast there. Mill it with the C axis locked, or with a lower feed.");
+        moves = aroundTheCentre(moves);
+    } else {
+        path.rolled = rolledRadius(m);
+        moves = inShortTurns(moves, path.rolled * kPi / 2);
+        for (const MillMove& k : moves) if (k.kind != MoveKind::Rapid && k.feed > 0) path.turnSpeed = std::max(path.turnSpeed, k.feed / path.rolled / (2 * kPi));
+    }
+    path.stations = repeated(m, moves, machine);
+}
 double millMoves(const Toolpath& path) { double n = 0; for (const MillStation& s : path.stations) n += static_cast<double>(s.moves.size()); return n; }
 namespace {
 double lengthOf(Point3 from, const std::vector<Point3>& line) { double l = 0; for (const Point3 p : line) { l += distance(from, p); from = p; } return l; }
@@ -213,7 +341,7 @@ double millMinutes(const Toolpath& path, std::size_t move, double rapid) {
         const Point3 from = move ? s.moves[move - 1].to : s.moves[0].to;
         const MillMove& m = s.moves[move];
         const double l = lengthOf(from, millPoints(from, m));
-        return m.kind == MoveKind::Rapid ? l / (1000 * std::max(0.1, rapid)) : m.feed > 0 ? l / m.feed : 0;
+        return m.kind == MoveKind::Rapid ? l / (1000 * std::max(0.1, path.turning() ? std::min(rapid, kTurningRapid) : rapid)) : m.feed > 0 ? l / m.feed : 0;
     }
     return 0;
 }
@@ -221,22 +349,39 @@ MillPlaceNow millPosition(const Toolpath& path, double moves) {
     MillPlaceNow out;
     double n = std::clamp(moves, 0.0, millMoves(path));
     for (const MillStation& s : path.stations) {
-        out.angle = s.angle;
         Point3 at = s.moves.front().to;
         for (const MillMove& m : s.moves) {
-            if (n <= 1e-9) { out.at = at; return out; }
+            if (n <= 1e-9) return millPlace(path, s.angle, at);
             const std::vector<Point3> line = millPoints(at, m);
-            if (n < 1) { out.at = firstPart(at, line, n).back(); return out; }
+            if (n < 1) return millPlace(path, s.angle, firstPart(at, line, n).back());
             n -= 1;
             at = m.to;
         }
-        out.at = at;
+        out = millPlace(path, s.angle, at);
         if (n <= 1e-9) return out;
     }
     return out;
 }
 
 // ---- On the workpiece ------------------------------------------------------------------------
+namespace {
+// The way of the tool as straight pieces, each in a frame that stands still. With the C axis turning they are short, so that
+// the tool leans less than the tolerance at the surface.
+template <class F> void eachPiece(const Toolpath& path, const Milling& m, double angle, const std::vector<Point3>& line, F&& f) {
+    if (path.rolled <= 0) { f(millFrame(m, angle), line); return; }
+    const double step = std::clamp(0.03 / std::max(0.5, m.top - path.bottom), radians(0.1), radians(2));
+    for (std::size_t i = 1; i < line.size(); ++i) {
+        const Point3 a = line[i - 1], b = line[i];
+        const int n = std::max(1, static_cast<int>(std::ceil(std::abs(b.y - a.y) / path.rolled / step)));
+        for (int k = 0; k < n; ++k) {
+            const Point3 p = lerp(a, b, static_cast<double>(k) / n), q = lerp(a, b, static_cast<double>(k + 1) / n);
+            const double middle = (p.y + q.y) / 2 / path.rolled;
+            const auto place = [&](Point3 v) { const double t = v.y / path.rolled - middle; return Point3{v.x, v.z * std::sin(t), v.z * std::cos(t)}; };
+            f(millFrame(m, angle + degrees(middle)), std::vector<Point3>{place(p), place(q)});
+        }
+    }
+}
+} // namespace
 MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const std::shared_ptr<const Solid>& stock, double from, double to, double rapid, bool check) {
     MillRun out;
     out.stock = stock;
@@ -246,13 +391,19 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
     const std::vector<Polyline> behind = check ? holderProfiles(tool) : std::vector<Polyline>{};
     bool rapidHit = false, holderHit = false, coreHit = false;
     double n = 0;
+    if (path.turning()) rapid = std::min(rapid, kTurningRapid);
     for (const MillStation& s : path.stations) {
-        const Frame frame = millFrame(op.mill, s.angle);
+        const auto touched = [&](Polyline half, const std::vector<Point3>& line) {
+            double most = 0;
+            if (path.rolled > 0) for (Point& p : half) p = {p.z + 0.03, std::max(0.0, p.x - 0.04)}; // the walls are made of short pieces
+            eachPiece(path, op.mill, s.angle, line, [&](const Frame& f, const std::vector<Point3>& way) { if (most <= 0.05) most = std::max(most, work.touched(half, f, way)); });
+            return most > 0.05;
+        };
         Point3 at = s.moves.front().to;
         std::vector<Point3> cutting; // moves with feed that follow each other are cut in one go
         const auto flush = [&] {
-            if (cutting.size() > 1) work.cut(cutter, frame, cutting, 1);
-            if (cutting.size() > 1 && !holderHit) for (const Polyline& p : behind) if (work.touched(p, frame, cutting) > 0.05) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
+            if (cutting.size() > 1) eachPiece(path, op.mill, s.angle, cutting, [&](const Frame& f, const std::vector<Point3>& way) { work.cut(cutter, f, way, 1); });
+            if (cutting.size() > 1 && !holderHit) for (const Polyline& p : behind) if (touched(p, cutting)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
             cutting.clear();
         };
         for (const MillMove& m : s.moves) {
@@ -277,15 +428,15 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
                 flush();
                 if (!check || all < 1e-9) continue;
                 line.insert(line.begin(), start);
-                if (!rapidHit && work.touched(cutter, frame, line) > 0.05) { rapidHit = true; out.problems.emplace_back("Rapid move through the stock."); }
-                if (!holderHit) for (const Polyline& p : behind) if (work.touched(p, frame, line) > 0.05) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
+                if (!rapidHit && touched(cutter, line)) { rapidHit = true; out.problems.emplace_back("Rapid move through the stock."); }
+                if (!holderHit) for (const Polyline& p : behind) if (touched(p, line)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
                 continue;
             }
             // Only the edges cut, so what is under the middle of the tool has to be gone already.
             if (check && !coreHit && op.process != Process::Holes && tool.milling() && !tool.mill.centre && !m.centre && std::hypot(m.to.x - begin.x, m.to.y - begin.y) < 1e-9 && m.to.z < begin.z - 1e-9) {
                 flush();
                 const double r = 0.4 * tool.diameter / 2;
-                if (work.touched({{0, 0}, {0, r}, {0.1, r}}, frame, {start, line.back()}) > 0.05) { coreHit = true; out.problems.emplace_back("The tool does not cut over its centre, and cannot go straight down into solid material."); }
+                if (touched({{0, 0}, {0, r}, {0.1, r}}, {start, line.back()})) { coreHit = true; out.problems.emplace_back("The tool does not cut over its centre, and cannot go straight down into solid material."); }
             }
             if (cutting.empty()) cutting.push_back(start);
             cutting.insert(cutting.end(), line.begin(), line.end());
@@ -347,7 +498,8 @@ ChuckHit millChuckHit(const Operation& op, const Tool& tool, const Toolpath& pat
         for (const MillMove& m : s.moves) for (const Point3 p : millPoints(at, m, 0.05)) {
             const int n = std::max(1, static_cast<int>(std::ceil(distance(at, p) / 2)));
             for (int i = 1; i <= n && !(out.insert && out.holder); ++i) {
-                const Point3 q = lerp(at, p, static_cast<double>(i) / n);
+                Point3 q = lerp(at, p, static_cast<double>(i) / n);
+                if (path.rolled > 0) q.y = 0;
                 out.insert = out.insert || hits(cutter, q);
                 for (const Polyline& h : behind) out.holder = out.holder || hits(h, q);
             }

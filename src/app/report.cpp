@@ -106,6 +106,7 @@ QString detailsOf(const Operation& o) {
         break;
     default: break;
     }
+    if (o.mill.turning && (followsShape(o.process) || clearsArea(o.process))) out << Text::tr("C axis turning");
     if (mills(o.process) && o.mill.plane == MillPlane::Tilted) out << QStringLiteral("B%1°").arg(num(o.side == Side::Sub ? 180 - o.mill.tilt : o.mill.tilt));
     if (o.finishStock > 0 && (o.process == Process::Rough || clearsArea(o.process))) out << Text::tr("leaves %1").arg(lenUnit(o.finishStock));
     if (o.stop == 1) out << Text::tr("optional stop after it");

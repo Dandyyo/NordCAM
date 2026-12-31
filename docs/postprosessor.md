@@ -61,6 +61,7 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 | `cycles` | Koden for hver borsyklus, se [Fresing](#fresing) |
 | `tap_feed` | Hva F betyr ved gjengetapping: `"pitch"` for stigningen, `"minute"` for mm/min |
 | `tilts` | `true` når `mill_start` kan vippe hodet mellom fronten og siden. Uten den stopper NordCAM ved skrå plan. |
+| `polar` | `true` når styringen har G12.1 (tilleggsvalg). `false` skriver korte G1-linjer med X, C og tiden for hver (G93) i stedet, uten G41 og G42. |
 | `sub_lines` | Så mange like linjer må det være ved hver vinkel før de blir et underprogram |
 | `sub_first` | Nummeret til det første underprogrammet |
 | `optional_stop` | Kode for valgfri stopp etter en operasjon. Uten den brukes `M1`. |
@@ -83,6 +84,7 @@ Hver spindel i `spindles` har:
 | `spindle.axis` | Navnet på rotasjonsaksen | C | U |
 | `spindle.mill` | Fresemodus, rotasjonsaksen kobles inn | M200 | M300 |
 | `spindle.clamp` | Låser rotasjonsaksen | M210 | M310 |
+| `spindle.brake` | Halv brems på rotasjonsaksen mens den dreier i kuttet | M211 | M311 |
 | `spindle.unclamp` | Løsner rotasjonsaksen | M212 | M312 |
 | `spindle.sync` | Begge spindlene roterer sammen, og denne styrer | M511 | M512 |
 | `spindle.sync_off` | Spindlene roterer hver for seg igjen | M513 | M513 |
@@ -101,6 +103,9 @@ Hver spindel i `spindles` har:
 | `mill_start` | Som `tool_change`, for en freseoperasjon. Også når samme verktøy går fra front til omkrets eller får en annen vipping. |
 | `mill_same_tool` | Når en freseoperasjon fortsetter med samme verktøy og i samme plan |
 | `mill_position` | Før hver av de neste vinklene i en operasjon |
+| `rolled_on`, `rolled_off` | Rundt bevegelsene fra siden når C-aksen dreier i kuttet. Uten `rolled_on` stopper NordCAM når C-aksen skal dreie. |
+| `polar_on`, `polar_off` | Det samme i fronten, når `polar` er `true` |
+| `points_on`, `points_off` | Det samme i fronten, når `polar` er `false` |
 | `hole_cycle` | Det første hullet ved en vinkel. Uten blokken skrives boringen med G0 og G1. |
 | `hole_next` | Hvert hull etter det |
 | `hole_end` | Når hullene ved en vinkel er ferdige |
@@ -263,6 +268,11 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `mill.front` | I fronten |
 | `mill.tilted` | Med hodet vippet mellom fronten og siden. Posten må ha `tilts = true`, ellers stopper NordCAM. |
 | `mill.tilt` | Vippingen fra fronten, fra 0 til 90. `b` er vinkelen til maskinen. |
+| `mill.turning` | C-aksen dreier i kuttet. Da er `y` i bevegelsene ordet til C-aksen (C eller U), og ilgang skrives med `mill.rapid_feed`. |
+| `mill.polar` | C-aksen dreier, i fronten. `y` er en lengde på tvers av X. |
+| `mill.rolled` | C-aksen dreier, fra siden. `y` er grader. |
+| `mill.radius` | Radien som formen fra siden er rullet rundt |
+| `mill.rapid_feed` | Matingen som skrives i stedet for ilgang mens C-aksen dreier: 5000 mm/min |
 | `mill.work` | `drill`, `chip`, `peck`, `tap`, `ream` eller `spiral` |
 | `mill.safe` | Høyden over alt, der aksen kan dreies |
 | `mill.retract` | Høyden der matingen starter |
@@ -450,7 +460,7 @@ Avstikket er et vanlig verktøyskift med dette i tillegg:
 
 ## Fresing
 
-En freseoperasjon har et plan (front eller omkrets), en startvinkel og et antall steder. Rotasjonsaksen er låst mens verktøyet arbeider. For Mazak blir det slik:
+En freseoperasjon har et plan (front eller omkrets), en startvinkel og et antall steder. Rotasjonsaksen er låst mens verktøyet arbeider, bortsett fra når [C-aksen dreier i kuttet](#c-aksen-dreier-i-kuttet). For Mazak blir det slik:
 
 | Linje | Hva som skjer |
 |---|---|
@@ -471,6 +481,24 @@ En freseoperasjon har et plan (front eller omkrets), en startvinkel og et antall
 - Verktøybytte er ikke lov mens G68 er på. Derfor står `G69` før verktøyet går hjem.
 - **Vinkelen.** C på hovedspindelen er vinkelen sett forfra, mot klokken. U på andre spindel er vinkelen med motsatt fortegn, fordi delen der er snudd. Fra siden på andre spindel byttes også fortegnet på X og Y.
 - Er linjene like ved hver vinkel, og minst `sub_lines` av dem, skrives de én gang etter `M30` og kalles med `M98H…`.
+
+### C-aksen dreier i kuttet
+
+Med **C-akse: Dreier under kuttet** i Rotasjon beveger X og C seg sammen, og Y står i senterlinjen. Oppsettet er som over, men `M211` (andre spindel `M311`) står i stedet for `M210`. Rundt bevegelsene ved hver vinkel står:
+
+| Linje | Hva som skjer |
+|---|---|
+| `G17G91X0.C0.` og `G90` | Forteller styringen hvilke to akser planet har. Null i G91 flytter ingenting. |
+| `G07.1C50.` … `G07.1C0.` | Fra siden: sylinderinterpolasjon på, med radien formen er rullet rundt, og av igjen. C er i grader. Buer, mating og radiuskorreksjon regnes på den radien. |
+| `G12.1` … `G13.1` | I fronten: polarinterpolasjon på og av. C er en lengde i mm på tvers av X. |
+| `G93` … `G94` | I fronten uten G12.1: hver linje har X, C i grader, og F som er én delt på minuttene linjen tar |
+
+- **G12.1 teller C fra der aksen står når koden leses** (manualen side 6-24). NordCAM dreier derfor til vinkelen først, med verktøyet rett over X, og går så rundt til starten av banen. Linjene blir like ved hver vinkel.
+- **Fra siden** dreier ingen linje mer enn 90°, for styringen tar korteste vei til en vinkel (side 6-49). C går over 360 når banen går mer enn én gang rundt, og aldri under 0.
+- **Andre spindel i fronten** er speilvendt: U har motsatt fortegn, G2 og G3 er byttet, og det samme er G41 og G42. Fra siden er bildet dreid en halv omgang, så der er buene som på hovedspindelen.
+- Ilgang mens C-aksen dreier skrives som G1 med 5000 mm/min.
+
+> **Ikke prøvd på maskinen.** Linjene for G07.1 er bygd opp som i et program som går i maskinen, på andre spindel. G12.1 er bare hentet fra manualen (side 6-23 til 6-26), og er et tilleggsvalg i styringen. Gir den alarm, sett `polar = false` i posten. Tørrkjør med verktøyet godt unna delen. Se særlig etter at C dreier riktig vei, at den andre vinkelen kommer på riktig sted, og at fronten på andre spindel ikke blir speilvendt.
 
 ### Radiuskorreksjon
 
@@ -521,6 +549,9 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 | G92 | Turtallsgrense |
 | G17 | XY-planet, for fresing |
 | G41, G42 | Radiuskorreksjon til venstre og høyre for retningen, i fresing. Radien hentes fra verktøytabellen. |
+| G07.1 | Sylinderinterpolasjon: formen rulles rundt en sylinder med denne radien. 0 slår av. |
+| G12.1, G13.1 | Polarinterpolasjon på og av: X og C virker som X og Y i fronten |
+| G93 | Mating som tid: F er én delt på minuttene linjen tar |
 | G68 | Dreier koordinatene så planet ligger på tvers av verktøyet |
 | G98, G99 | Etter hvert hull: helt opp, eller til R |
 | G73, G81, G82, G83, G85 | Borsykluser, se [Fresing](#fresing) |
@@ -536,6 +567,7 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 | M3, M4, M5 | Fresespindelen med og mot klokken, og stopp |
 | M98, M99 | Kaller et underprogram i samme fil (H er N-nummeret), og går tilbake |
 | M210, M212, M310, M312 | Låser og løsner C på hovedspindelen, og U på andre spindel |
+| M211, M311 | Halv brems på C og U mens aksen dreier i kuttet |
 | M107, M108 | Låser og løsner B-aksen |
 | M200, M300 | C-aksen på hovedspindelen og U-aksen på andre spindel |
 | U | C-aksen til andre spindel |
@@ -590,6 +622,8 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konture
 | Det står alt en del i spindelen som tar imot | Slå av det egne emnet til spindelen i dokumentet, eller overfør delen som står der, først |
 | Kjølingen finnes ikke i maskindefinisjonen (MDD) | Velg en annen kjøling i prosessen, eller legg den inn i MDD |
 | `the post processor cannot tilt the milling head` | Operasjonen er i et skrått plan. Ta med linjen med `mill.tilted` i `mill_start` fra Mazak-posten, bytt `{!mill.around}` med `{?mill.front}` på bevegelsene der, og sett `tilts = true`. |
+| `the post processor cannot turn the C axis in the cut` | Kopier `polar`, `rolled_…`, `polar_…` og `points_…`, `brake` i `spindles`, og linjene med `mill.turning` i `mill_start`, `mill_same_tool` og `mill_position` fra Mazak-posten |
+| `G41 and G42 in the front need polar interpolation when the C axis turns` | Slå av radiuskorreksjonen, eller sett `polar = true` når maskinen har G12.1 |
 | `the post processor has no blocks for milling` | Posten er laget for bare dreiing. Kopier `milling`, `cycles`, `mill_…`, `hole_…`, `sub_…` og `subprogram`, og de nye kodene i `spindles`, fra Mazak-posten. |
 | `the post processor has no cycle for …` | Legg koden inn i `cycles` |
 | `the post processor ran for too long` | En funksjon i posten går i ring |

@@ -121,11 +121,20 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     const Milling& m = op.mill;
     const bool sub = op.side == Side::Sub, around = m.plane == MillPlane::Around;
     const double side = sub && around ? -1.0 : 1.0; // the second spindle holds the part the other way round
+    // With a turning C axis the second word of the plane is the C axis itself: millimetres in the front, and degrees on the side.
+    // C of the second spindle counts the other way, so a shape in the front is mirrored there, with its arcs.
+    const bool polar = path.polar, rolled = path.rolled > 0, mirrored = sub && polar;
+    const double sideY = mirrored ? -1.0 : side;
     lua_newtable(L);
     set(L, "around", around);
     set(L, "tilted", m.plane == MillPlane::Tilted);
     set(L, "front", m.plane == MillPlane::Front);
     set(L, "tilt", toolTilt(m));
+    set(L, "polar", polar);
+    set(L, "rolled", rolled);
+    set(L, "turning", polar || rolled);
+    set(L, "radius", path.rolled * u);
+    set(L, "rapid_feed", 1000 * kTurningRapid * u);
     set(L, "work", std::string(name(m.work)));
     set(L, "safe", path.safe * u);
     set(L, "retract", path.retract * u);
@@ -142,8 +151,13 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     int n = 0;
     for (const MillStation& s : path.stations) {
         lua_newtable(L);
-        const double c = std::remainder(sub ? -s.angle : s.angle, 360.0);
-        set(L, "c", std::abs(c) < 1e-6 ? 0.0 : c < 0 ? c + 360.0 : c);
+        const double turned = rolled ? degrees(s.moves.front().to.y / path.rolled) : 0.0; // C where the path starts
+        const double c = std::remainder((sub ? -1 : 1) * (s.angle + turned), 360.0);
+        double start = std::abs(c) < 1e-6 ? 0.0 : c < 0 ? c + 360.0 : c, low = 0;
+        if (rolled) for (const MillMove& k : s.moves) low = std::min(low, start + sideY * degrees(k.to.y / path.rolled) - (sub ? -1 : 1) * turned);
+        start += 360.0 * std::ceil(-low / 360.0 - 1e-9); // never below zero on the way
+        const auto across = [&](double y) { return rolled ? start + sideY * degrees(y / path.rolled) - (sub ? -1 : 1) * turned : sideY * y * u; };
+        set(L, "c", start);
         lua_createtable(L, static_cast<int>(s.holes.size()), 0);
         int k = 0;
         for (const Hole& h : s.holes) {
@@ -157,22 +171,22 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
         k = 0;
         Point3 at{};
         for (const MillMove& move : s.moves) {
-            lua_createtable(L, 0, 10);
+            lua_createtable(L, 0, 12);
             // With G41 and G42 the program follows the edge of the cutter, unless the document says the centre.
             const bool edge = move.edge && !centre;
             const Point3 to = edge ? *move.edge : move.to;
             const std::optional<Point3>& middle = edge ? move.edgeCentre : move.centre;
             set(L, "kind", std::string(name(middle ? move.kind : move.kind == MoveKind::Arc ? MoveKind::Feed : move.kind)));
             set(L, "x", side * to.x * u);
-            set(L, "y", side * to.y * u);
-            if (move.compensation) set(L, "comp", std::string(move.compensation == 1 ? "left" : move.compensation == 2 ? "right" : "off"));
+            set(L, "y", across(to.y));
+            if (move.compensation) set(L, "comp", std::string(move.compensation == 3 ? "off" : (move.compensation == 1) != mirrored ? "left" : "right"));
             set(L, "z", move.to.z * u);
             if (move.feed > 0) set(L, "f", move.feed * u);
             if (middle) {
                 set(L, "r", std::hypot(to.x - middle->x, to.y - middle->y) * u);
-                set(L, "ccw", move.ccw);
+                set(L, "ccw", move.ccw != mirrored);
                 set(L, "i", side * (middle->x - at.x) * u);
-                set(L, "j", side * (middle->y - at.y) * u);
+                set(L, "j", sideY * (middle->y - at.y) * u);
             }
             lua_rawseti(L, -2, ++k);
             at = to;

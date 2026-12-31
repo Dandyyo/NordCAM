@@ -102,16 +102,55 @@ end
 M.move = default_move
 
 -- Milling moves: X, Y and Z in the plane of the operation.
+-- While the C axis turns with the tool it takes the place of Y, and the quick moves are written with a feed.
 local function default_mill_move(m)
-  local code = m.kind == "rapid" and "G0" or m.kind == "arc" and (m.ccw and "G3" or "G2") or "G1"
-  local words = M.modal("X", m.x) .. M.modal("Y", m.y) .. M.modal("Z", m.z)
+  local turning = state.op.mill.turning
+  local quick = turning and m.kind == "rapid"
+  local code = m.r and (m.kind == "arc" or quick) and (m.ccw and "G3" or "G2") or m.kind == "rapid" and not quick and "G0" or "G1"
+  local words = M.modal("X", m.x) .. M.modal(turning and state.op.spindle.axis or "Y", m.y) .. M.modal("Z", m.z)
   local comp = m.comp and M.render((state.post.compensation or { left = "G41", right = "G42", off = "G40" })[m.comp], state.op) or ""
   if words == "" then return comp ~= "" and comp or nil end
-  if m.kind == "arc" then words = words .. "R" .. M.number(m.r) end
-  local f = (m.kind ~= "rapid" and m.f) and M.modal("F", m.f) or ""
+  if code == "G2" or code == "G3" then words = words .. "R" .. M.number(m.r) end
+  local f = quick and M.modal("F", state.op.mill.rapid_feed) or (m.kind ~= "rapid" and m.f) and M.modal("F", m.f) or ""
   return comp .. M.motion(code) .. words .. f
 end
 M.mill_move = default_mill_move
+
+-- The front without polar interpolation: short lines in X and C, with the time of each one (G93) so that the feed at the tool is right.
+local function polar_points(s)
+  local out, m, axis = state.out, state.op.mill, state.op.spindle.axis
+  local x, y, z, c = s.moves[1].x, s.moves[1].y, s.moves[1].z, s.c
+  local fine, sign = 0.005 * state.job.scale, 180 / math.pi
+  for i = 2, #s.moves do
+    local k = s.moves[i]
+    if k.comp then error("G41 and G42 in the front need polar interpolation when the C axis turns", 0) end
+    local cx, cy, a, sweep, r
+    if k.r then
+      cx, cy, r = x + k.i, y + k.j, k.r
+      a = math.atan(y - cy, x - cx)
+      sweep = math.atan(k.y - cy, k.x - cx) - a
+      if k.ccw and sweep <= 1e-9 then sweep = sweep + 2 * math.pi elseif not k.ccw and sweep >= -1e-9 then sweep = sweep - 2 * math.pi end
+    end
+    local flat = k.r and math.abs(sweep) * r or math.sqrt((k.x - x) ^ 2 + (k.y - y) ^ 2)
+    local whole = math.sqrt(flat ^ 2 + (k.z - z) ^ 2)
+    local feed = k.f or m.rapid_feed
+    local round = k.r and cx * cx + cy * cy < 1e-12 -- around the centre only C moves
+    local x0, y0, z0, t = x, y, z, 0
+    while t < 1 - 1e-9 do
+      -- A line in X and C bends away from the straight one by about the square of its length over 8 times the distance to the centre.
+      local step = round and flat or math.max(0.02 * state.job.scale, math.min(math.sqrt(8 * fine * math.max(0.05 * state.job.scale, math.min(math.sqrt(x * x + y * y), r or 1e9))), 0.5 * math.sqrt(x * x + y * y)))
+      local to = flat < 1e-9 and 1 or math.min(1, t + step / flat)
+      if k.r then x, y = cx + r * math.cos(a + sweep * to), cy + r * math.sin(a + sweep * to) else x, y = x0 + (k.x - x0) * to, y0 + (k.y - y0) * to end
+      z = z0 + (k.z - z0) * to
+      local radius = math.sqrt(x * x + y * y)
+      if radius > 1e-6 then local new = s.c + math.atan(y, x) * sign c = c + (new - c + 180) % 360 - 180 end
+      local words = M.modal("X", radius) .. M.modal(axis, c) .. M.modal("Z", z)
+      if words ~= "" then out[#out + 1] = M.motion("G1") .. words .. "F" .. M.number(feed / math.max(1e-6, whole * (to - t))) end
+      t = to
+    end
+    x, y, z = k.x, k.y, k.z
+  end
+end
 
 -- What is written for one angle of the C axis. The tool is over the first place, at the safe height.
 local function station_body(op, s)
@@ -135,11 +174,20 @@ local function station_body(op, s)
     emit("hole_end", op)
   else
     local first = s.moves[1]
-    M.modal("X", first.x) M.modal("Y", first.y) M.modal("Z", first.z)
-    for i = 2, #s.moves do
-      local text = (post.mill_move or default_mill_move)(s.moves[i], M)
-      if text and text ~= "" then state.out[#state.out + 1] = text end
+    local points = m.polar and not post.polar
+    if m.turning then
+      emit(m.rolled and "rolled_on" or post.polar and "polar_on" or "points_on", op)
+      state.last = {}
     end
+    M.modal("X", first.x) M.modal(m.turning and op.spindle.axis or "Y", points and s.c or first.y) M.modal("Z", first.z)
+    if points then polar_points(s)
+    else
+      for i = 2, #s.moves do
+        local text = (post.mill_move or default_mill_move)(s.moves[i], M)
+        if text and text ~= "" then state.out[#state.out + 1] = text end
+      end
+    end
+    if m.turning then emit(m.rolled and "rolled_off" or post.polar and "polar_off" or "points_off", op) end
   end
   local text = table.concat(state.out, "\n")
   state.out, state.last = kept, {}
@@ -166,8 +214,9 @@ local function milling(op, before)
   local c, height = before and op.same_tool and state.c, before and op.same_tool and before.mill.safe
   op.raise = height and m.safe > height + 1e-9
   for i, s in ipairs(m.stations) do
-    op.x, op.y, op.z, op.c, op.turned = s.moves[1].x, s.moves[1].y, m.safe, s.c, c ~= s.c
-    c = s.c
+    -- When the C axis turns in the cut the tool stays over the centre line, and C is somewhere else afterwards.
+    op.x, op.y, op.z, op.c, op.turned = s.moves[1].x, m.turning and 0.0 or s.moves[1].y, m.safe, s.c, c ~= s.c or m.turning
+    c = not m.turning and s.c or nil
     state.last = {}
     emit(i == 1 and name or "mill_position", op)
     if call then emit("sub_call", op) else state.out[#state.out + 1] = bodies[i] end
@@ -208,6 +257,7 @@ return function(post, job)
     op.turn = op.ccw and op.spindle.ccw or op.spindle.cw
     op.milling = post.milling or {}
     if op.mill and op.mill.tilted and not post.tilts then error("the post processor cannot tilt the milling head", 0) end
+    if op.mill and op.mill.turning and post.rolled_on == nil then error("the post processor cannot turn the C axis in the cut", 0) end
     op.second_front = op.mill and op.sub and not op.mill.around
     if op.mill then op.turn = op.ccw and op.milling.ccw or op.milling.cw end
     op.title = (post.titles or {})[op.process] or op.process:upper()

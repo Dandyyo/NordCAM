@@ -32,6 +32,10 @@ struct Plane {
 };
 Result<Plane> planeFrom(const TopoDS_Shape& planarFace);
 Result<Plane> planeOf(const std::vector<TopoDS_Shape>& edges, const gp_Trsf& spindle); // the plane they all lie in; a single line is in the front or on the side
+// Edges on a cylinder around the spindle, rolled out flat: the length from the zero point is Z, and the length around it is X.
+// The middle of them lies at `angle`, seen from the spindle. A shape that goes all the way round is open.
+struct Rolled { double radius{0}, angle{0}; std::vector<Segment> segments; };
+Result<Rolled> rolledOut(const std::vector<TopoDS_Shape>& picked, const gp_Trsf& toSpindle);
 std::vector<bool> filled(const TopoDS_Shape& s, const std::vector<gp_Pnt>& at); // whether there is material at these places
 Result<Plane> planeFrom(const gp_Pnt& origin, const gp_Pnt& onH, const gp_Pnt& onV);
 

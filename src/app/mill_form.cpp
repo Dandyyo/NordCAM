@@ -111,6 +111,11 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     tl->addLayout(tf);
     auto* picture = new AnglePicture;
     tl->addWidget(picture, 1);
+    const bool canTurn = machine.turns() && (followsShape(op.process) || clearsArea(op.process));
+    auto* turns = named(new QComboBox, "cAxis");
+    turns->addItems({Text::tr("Locked during the cut"), Text::tr("Turns during the cut")});
+    turns->setCurrentIndex(m.turning ? 1 : 0);
+    if (m.onCylinder) turns->setEnabled(false); // it can only be milled that way
     auto* start = named(takes(number(m.angle, -360, 360, kDeg, 4), Takes::Angle), "startAngle");
     auto* count = named(new QSpinBox, "count");
     count->setRange(1, 360);
@@ -122,6 +127,8 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     auto* angles = new QLabel;
     angles->setWordWrap(true);
     angles->setMinimumWidth(230);
+    tf->addRow(Text::tr("C axis"), turns);
+    tf->setRowVisible(turns, canTurn);
     tf->addRow(Text::tr("First place"), start);
     tf->addRow(Text::tr("Number of places in all"), count);
     tf->addRow(even);
@@ -130,13 +137,15 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     tf->addRow(Text::tr("Turned around Y"), cy);
     for (auto* b : {cx, cy}) tf->setRowVisible(b, !machine.turns());
     tf->addRow(angles);
-    auto* note = new QLabel(machine.turns() ? Text::tr("Everything in this operation is done at every place, with the C axis locked. The angles are seen from the front, against the clock. Check the direction on the machine the first time.")
-                                            : Text::tr("The machine has no C axis, so the places are written as turned coordinates."));
+    auto* note = new QLabel;
     note->setWordWrap(true);
     tf->addRow(note);
     const auto turned = [=] {
         Milling n;
         n.angle = start->value(); n.count = count->value(); n.even = even->isChecked(); n.step = step->value();
+        note->setText(!machine.turns() ? Text::tr("The machine has no C axis, so the places are written as turned coordinates.")
+                      : canTurn && turns->currentIndex() == 1 ? Text::tr("X and C move together, and Y stays on the centre line. In the front (G12.1) it reaches further than Y can go. From the side (G7.1) the shape is drawn flat and rolled around the part, so 10 mm across it is 10 mm around the surface. The walls point at the centre line there, and only a tool as wide as a groove gives it straight walls. Dry-run it the first time, and check which way C turns.")
+                      : Text::tr("Everything in this operation is done at every place, with the C axis locked. The angles are seen from the front, against the clock. Check the direction on the machine the first time."));
         step->setEnabled(!n.even);
         if (n.even) { const QSignalBlocker quiet(step); step->setValue(n.stepAngle()); }
         picture->angles = millAngles(n);
@@ -147,10 +156,12 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     };
     for (auto* b : {start, step}) QObject::connect(b, &QDoubleSpinBox::valueChanged, turning, turned);
     QObject::connect(count, &QSpinBox::valueChanged, turning, turned);
+    QObject::connect(turns, &QComboBox::currentIndexChanged, turning, turned);
     QObject::connect(even, &QCheckBox::toggled, turning, turned);
     turned();
     return {turning, [=](Operation& n) {
         Milling& o = n.mill;
+        o.turning = canTurn && turns->currentIndex() == 1;
         o.angle = start->value(); o.count = count->value(); o.even = even->isChecked(); if (!o.even) o.step = step->value();
         o.centreX = cx->value(); o.centreY = cy->value();
     }};

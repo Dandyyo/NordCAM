@@ -1,4 +1,4 @@
-NordCAM mills with the milling spindle of the Integrex, and on 3-axis milling machines. The C axis stands locked while the tool cuts.
+NordCAM mills with the milling spindle of the Integrex, and on 3-axis milling machines. The C axis stands locked while the tool cuts, or [turns in the cut](#the-c-axis-turning-in-the-cut).
 
 > [!WARNING]
 > **No milling code has been tried on the machine.** In the dry run, check above all which way the C axis turns, the radius compensation (G41 and G42), and that the drilling cycles do what you expect.
@@ -79,6 +79,20 @@ NordCAM does not raise the cutting speed for dynamic milling. Start with a small
 A thread mill with several rows of teeth cuts the whole length in one turn, or in several heights when the thread is longer than the rows. With one tooth it goes in a spiral.
 
 A thread mill cuts the groove slightly wider than its own tooth, because it stands straight while the thread climbs. The dialog shows how much, and NordCAM warns when it is a lot. That limit is an estimate, so **check the thread with a gauge**.
+
+## The C axis turning in the cut
+
+![A pocket that follows the cylinder](images/c-axis-milling.png)
+
+In **Contour (mill)**, **Rough (mill)** and **Dynamic (mill)**, choose **C axis: Turns during the cut** under **Rotation**. X and C then move together, and Y stays on the centre line. Locked is stiffer and gives straight walls, so use that when Y reaches.
+
+- **In the front (G12.1)** the shape is the same as with a locked C axis. Use it for shapes that are larger than Y can reach. Close to the centre the C axis has to turn very fast, and NordCAM warns above 20 rpm. That limit is an estimate.
+- **From the side (G7.1)** the shape is drawn flat and rolled around the part: 10 mm across is 10 mm around the surface. Use it for grooves, engraving and pockets that follow the cylinder. A line can go round several times.
+- **On a model**, select the bottom of a pocket that follows the cylinder, or its edges. NordCAM rolls them out, and the C axis always turns for them.
+- From the side the walls point at the centre line. A groove gets straight walls only from a tool as wide as the groove. A flat tool leaves low ridges on the bottom of a pocket, and a smaller stepover makes them lower.
+
+> [!WARNING]
+> G12.1 is an option of the control, and its code is written from the manual. If the machine gives an alarm, set `polar = false` in the post to get short lines instead. In the dry run, check which way C turns, that the second place is where it should be, and that work in the front of the second spindle is not mirrored.
 
 ## Tilted planes
 

@@ -77,5 +77,6 @@ The [complete reference](https://github.com/Dandyyo/NordCam/blob/main/docs/postp
 | `unknown name {…}` | The template uses a name that does not exist. Compare it with the reference. |
 | `the post processor has no transfer block` | The post is older than part transfer. Copy `transfer`, and `open` and `close` for the spindles, from the Mazak post. |
 | `the post processor has no blocks for milling` | The post is only for turning. Copy the milling blocks from the Mazak post. |
+| `the post processor cannot turn the C axis in the cut` | The post has no blocks for G7.1 and G12.1. See the reference. |
 | `the post processor cannot tilt the milling head` | The post has no support for tilted planes. See the reference. |
 | `the post processor ran for too long` | A function in the post never ends |

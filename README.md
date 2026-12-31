@@ -19,7 +19,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 ## What it does
 
 - **Turning**: roughing, contouring, facing, grooving, threading, drilling and cut-off, outside and inside.
-- **Milling**: holes, contours, chamfers, pockets, dynamic milling and threads, in the front, from the side, or in a plane tilted with the B axis.
+- **Milling**: holes, contours, chamfers, pockets, dynamic milling and threads, in the front, from the side, or in a plane tilted with the B axis. The C axis is locked, or turns in the cut (G12.1 and G7.1).
 - **Directly on models**: import STEP, STL, IGES or BREP and machine the whole model or only the faces you pick. Drawing geometry is optional.
 - **Tools from the insert code**: type `CNMG 120408` or `16ER 1.5 ISO`, or choose the insert shape and holder with buttons. Milling tools, taps and centre drills have shapes of their own.
 - **Simulation**: material removal in 3D, with threads as real helices. Run everything or one operation, stop where you want, and compare the result with the finished part.
@@ -93,7 +93,7 @@ On Windows, use vcpkg and `--preset windows`. GitHub builds NordCAM on Windows a
 ## Limitations
 
 - Nothing has been tried on the machine. In milling, check above all which way the C axis turns, the radius compensation and the drilling cycles.
-- Milling makes straight walls, with the C axis locked. Milling while the C axis turns is not made yet. Neither are several parts in one setup.
+- Milling makes straight walls, or walls that point at the centre line when the C axis turns in the cut. Several parts in one setup are not made yet.
 - Part transfer happens with both spindles stopped.
 - Turned left-hand threads, left-hand turning holders, taps along the centre line, API threads and undercuts in grooves are not supported.
 - Sizes that are filled in for holders, chucks, jaws and thread inserts are typical values. Check them against your own.

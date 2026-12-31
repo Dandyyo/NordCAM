@@ -19,7 +19,7 @@ NordCAM is CAM for turning and milling on the Mazak Integrex i-450H S. You draw 
 | [Tools](Tools) | Insert codes, holders, grooving tools, drills and milling tools |
 | [Turning](Turning) | Processes, markers, entry and exit, threads, holes, cut-off |
 | [Grooving](Grooving) | Roughing and finishing strategies, face grooves, dynamic grooving |
-| [Milling](Milling) | Holes, contours, pockets, dynamic milling, threads, tilted planes |
+| [Milling](Milling) | Holes, contours, pockets, dynamic milling, threads, the C axis in the cut, tilted planes |
 | [Two spindles and chucks](Two-spindles-and-chucks) | Second spindle, part transfer, chucks and drawn jaws |
 
 ## Check it and send it

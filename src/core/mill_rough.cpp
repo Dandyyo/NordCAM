@@ -37,6 +37,14 @@ Polyline above(const Polyline& across, const Reach& s, double tilt, double heigh
 }
 } // namespace
 Region stockOutline(const Reach& s, const Milling& m, double height, bool turns) {
+    if (m.turning && m.plane == MillPlane::Around) { // rolled out: all the way round, with the shapes in the middle
+        std::optional<Box> b;
+        Region all;
+        for (const Profile& p : m.shapes) all.push_back(toPolyline(p, 0.05));
+        b = bounds(all);
+        const double middle = b ? (b->xMin + b->xMax) / 2 : 0, half = std::numbers::pi * rolledRadius(m);
+        return rectangle({-s.front, -s.back, middle - half, middle + half});
+    }
     Polyline seen;
     if (s.block) seen = {{s.block->x0, s.block->y0}, {s.block->x1, s.block->y0}, {s.block->x1, s.block->y1}, {s.block->x0, s.block->y1}};
     else seen = grown({{{-1e-3, -1e-3}, {1e-3, -1e-3}, {1e-3, 1e-3}, {-1e-3, 1e-3}}}, s.radius)[0];
@@ -240,8 +248,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     if (!cut) return std::unexpected(m.before > 0 ? "The tool before this one left nothing that this one can reach." : "There is no room for the tool in this area.");
     go(MoveKind::Rapid, {at.x, at.y, path.safe}, 0);
     if (narrow) path.notes.emplace_back("The tool is too large for a part of the area. A smaller one can take the rest.");
-    path.stations = repeated(m, moves, machine);
-    if (machine.turns() && machine.travel[1] > 0) for (const MillMove& k : moves) if (std::abs(k.to.y) > machine.travel[1] / 2) { path.warnings.emplace_back("Y is outside the travel of the machine."); break; }
+    finishMillPath(path, op, std::move(moves), machine);
     return path;
 }
 
