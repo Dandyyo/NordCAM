@@ -225,7 +225,8 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     QObject::connect(tpi, &QDoubleSpinBox::valueChanged, w, [=](double n) { pitch->setValue(25.4 / n); });
     QObject::connect(major, &QDoubleSpinBox::valueChanged, w, fill);
     QObject::connect(plane, &QComboBox::activated, w, [=](int i) { Operation n = op; head.read(n); if (i == 1 && outside->value() <= 0) outside->setValue(2 * at.stockRadius(n.side)); });
-    QObject::connect(head.tool, &QComboBox::activated, w, [=] {
+    QObject::connect(head.tool, &QComboBox::activated, w, [=, last = head.tool->currentIndex()](int i) mutable {
+        if (std::exchange(last, i) == i) return;
         Operation n = read();
         fitMillThread(n, head.toolNow());
         kind->setCurrentIndex(n.mill.threadOutside);

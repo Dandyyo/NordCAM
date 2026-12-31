@@ -176,23 +176,23 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 
 ### Grovfresing
 
-**Grov (fres)** freser ut et område: en lomme med øyer, materialet rundt en form, eller en plan flate. Området kan ligge i fronten eller på siden.
+**Grov (fres)** freser ut et område: en lomme med øyer, materialet rundt en form, en plan flate, eller [en hel modell](#frese-direkte-på-modellen). Området kan ligge i fronten eller på siden.
 
 1. Legg en fres og **Grov (fres)** på prosesslisten.
-2. Marker lukkede former: sammenkoblet geometri, eller flater og kanter på en modell. En form inni en annen er en øy. Ved planing kan du la være å markere noe, og da tas hele emnet.
+2. Marker lukkede former: sammenkoblet geometri, eller flater og kanter på en modell. En form inni en annen er en øy, men hull i en flate som freses, er ikke øyer. Ved planing kan du la være å markere noe, og da tas hele emnet.
 3. Velg område, dybde, sideforflytning og vei ned, og trykk **Do It**.
 
 **Område og dybde**
-- **Innenfor formen**, **Rundt formen, ut til emnet** eller **Planing over formen eller hele emnet**.
+- **Innenfor formen**, **Rundt formen, ut til emnet**, **Planing over formen eller hele emnet** eller **Direkte på modellen**.
 - Med **Formen ligger: Automatisk** er en flate eller kant på en modell bunnen, og dybden regnes ut fra emnet. Geometri ligger på overflaten, og da skriver du dybden.
 - Bildet viser banen med tallene du har valgt.
 
 **Kutt og inngang**
 - **Bane:** ringer fra midten og ut, ringer fra veggen og inn, rader frem og tilbake, eller rader én vei. Radene kan ha en vinkel. **Rader, én vei** holder samme freseretning hele veien.
-- **Åpne sider** er sider uten vegg. Fresen går forbi dem og går helst ned der. Sider ved kanten av emnet er åpne når det er haket av for det. Geometri merket som **Luft** er også åpen, og det samme er sidene av en flate på en modell når ingenting står ved siden av dem.
+- **Åpne sider** er sider uten vegg. Fresen går forbi dem og går helst ned der. I tegnet geometri er elementene som er merket som **Luft**, åpne, og fresen holder seg innenfor alle de andre. På en modell er sidene av en flate åpne der ingenting står ved siden av. Hak av for **Sider ved kanten av emnet er åpne** for å åpne dem også.
 - **Vei ned:** automatisk, spiral, rampe langs kuttet, rett ned, eller i et hull som er der. Automatisk starter fra en åpen side når det finnes en, ellers i spiral der det er plass, og ellers med rampe.
 - **Inngang og utgang langs veggen:** hak av når operasjonen også finfreser veggen. Det siste kuttet langs veggen starter og slutter da på en bue som tangerer den, på hver dybde. Du skriver radius, vinkel og linje. Fresen går inn der det er plass til begge, nærmest mulig der den er. Er det trangt, blir de mindre, og programmet sier fra. Uten hake går fresen rett til veggen. Velg **Ringer, fra midten og ut** når veggen skal bli fin, for da tas den til slutt. Skal du bruke G41 eller G42, bruker du **Kontur (fres)**.
-- **Restfresing:** haker du av for **Bare det et større verktøy lot stå**, og skriver diameteren på det verktøyet, freses bare hjørnene og de trange stedene det ikke nådde.
+- **Restfresing:** haker du av for **Bare det et større verktøy lot stå**, og skriver diameteren på det verktøyet, freses bare hjørnene og de trange stedene det ikke nådde. **Bare der det står igjen emne** bruker simuleringen i stedet, og tar det som faktisk står igjen etter operasjonene foran.
 
 Programmet varsler når verktøyet er for stort for en del av området, og når sideforflytningen er så bred at det blir stående rygger.
 
@@ -217,6 +217,23 @@ Områdene velges som i grovfresing: lommer med øyer, materialet rundt en form, 
 Simuleringen skriver hvor mange grader av fresen som er i materialet langs en rett vegg, og det meste i hjørner og trange svinger. Der er matingen satt ned, og banen er oransje. I et skarpt hjørne som er like trangt som fresen, blir det omtrent 90° uansett. Steder som er smalere enn 1,1 ganger fresen, blir stående, og programmet sier fra. Det gjelder også en trang passasje mellom to rom. Da tømmes hvert rom for seg.
 
 Kuttdata for dynamisk fresing er høyere enn for vanlig fresing. NordCAM foreslår farten til fresen uten å øke den, så bruk tallene fra leverandøren.
+
+### Frese direkte på modellen
+
+Velg **Område: Direkte på modellen** i **Grov (fres)** eller **Dynamisk (fres)**, og marker modellen. Da trenger du ikke tegne noe. NordCAM finner hvor fresen kan være i hver høyde, og hva som fortsatt står der av emnet.
+
+1. **Dypt først.** Fresen går så dypt som **Dybde per kutt, største** tillater, men aldri dypere enn skjærene er lange.
+2. **Så opp igjen**, til hvert vannrett sted mellom de dype kuttene, og i **trinn der flatene heller**. Et lite trinn lar mindre stå igjen til finfresingen. Med 0 blir det ingen trinn.
+3. **Ett sted om gangen.** En lomme blir ferdig i alle høydene før fresen flytter seg til den neste.
+
+- **Bare en del av modellen:** marker noen av flatene. Fresen går klar av resten av modellen også.
+- **Boks inn:** marker lukket geometri, eller kanter på modellen, sammen med modellen. Fresen holder seg innenfor, går med senter på formen, eller går forbi den med radien sin.
+- **Høyder:** alle, eller mellom to som du skriver.
+- **Restfresing** trenger ingen innstilling. Bare det som fortsatt står igjen, blir frest, så legg en mindre fres etter en større og bruk de samme valgene. **Mer enn** bestemmer hvor mye som må stå igjen før det er verdt å frese.
+- **Hvor fresen kommer fra:** automatisk, fronten, siden, eller en vipping du velger. En flate på siden av en flens kan freses fra fronten på denne måten, med siden av fresen.
+- Emnet er det som står igjen etter operasjonene foran. Trykk **Redo** når du har endret dem.
+
+C-aksen må være låst. Holderen sjekkes mot emnet i simuleringen, men ikke mot den ferdige delen.
 
 ### 3D-fresing på modell
 

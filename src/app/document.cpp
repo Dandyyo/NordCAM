@@ -3,6 +3,7 @@
 #include "cad/triangles.hpp"
 #include "core/milling.hpp"
 #include "core/offset.hpp"
+#include "core/relief.hpp"
 #include "units.hpp"
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
@@ -566,20 +567,61 @@ void setHeights(const State& s, Operation& op, double at) {
 }
 } // namespace
 bool samePlane(const MillOutline& a, const MillOutline& b) { return a.plane == b.plane && a.rolled == b.rolled && (a.plane != MillPlane::Tilted || std::abs(a.tilt - b.tilt) < 1e-4) && std::abs(std::remainder(a.angle - b.angle, 360.0)) < 1e-6 && std::abs(a.height - b.height) < 1e-6; }
-void findOpenSides(const State& s, const TopoDS_Shape& body, Side side, MillOutline& m) {
-    // A wall is where something stands on one side of the line, just above it.
+void findOpenSides(const State& s, const TopoDS_Shape& body, Side side, bool hole, MillOutline& m) {
+    // A wall is where something stands on one side of the line, just above it. When the line is the upper edge of the
+    // wall, it goes down from there on the outside. A hole in a face does too, but the face is outside it.
     const cad::Plane p = millPlane(s, side, m);
     const gp_Trsf world = s.spindleFrame(side == Side::Sub);
     std::vector<gp_Pnt> at;
-    for (const Segment& g : m.line) for (const double off : {-0.05, 0.05}) {
+    for (const Segment& g : m.line) for (const double up : {0.05, -0.05}) for (const double off : {0.05, -0.05}) { // the inside first
         const Point d = directionAt(g, 0.5);
         const Point q = pointAt(g, 0.5) + Point{-d.x, d.z} * off;
-        if (m.rolled) { const double a = radians(m.angle) + q.x / m.height, r = m.height + 0.05; at.push_back(gp_Pnt(r * std::cos(a), r * std::sin(a), -q.z).Transformed(world)); }
-        else at.push_back(p.at(q).Translated(gp_Vec(p.normal()) * 0.05));
+        if (m.rolled) { const double a = radians(m.angle) + q.x / m.height, r = m.height + up; at.push_back(gp_Pnt(r * std::cos(a), r * std::sin(a), -q.z).Transformed(world)); }
+        else at.push_back(p.at(q).Translated(gp_Vec(p.normal()) * up));
     }
     const std::vector<bool> there = cad::filled(body, at);
     m.open.clear();
-    for (std::size_t i = 0; i < m.line.size(); ++i) if (!there[2 * i] && !there[2 * i + 1]) m.open.push_back(m.line[i]);
+    for (std::size_t i = 0; i < m.line.size(); ++i) {
+        const bool over = there[4 * i] || there[4 * i + 1], edge = !hole && !there[4 * i + 2] && there[4 * i + 3];
+        if (!over && !edge) m.open.push_back(m.line[i]);
+    }
+}
+void withoutHoles(const State& s, const Body& b, Side side, std::vector<MillOutline>& shapes) {
+    if (shapes.size() < 2 || shapes[0].rolled) return;
+    const auto mesh = milledModel(s, b, side);
+    if (!mesh) return;
+    Milling at;
+    at.plane = shapes[0].plane; at.tilt = shapes[0].tilt; at.shapeAngle = shapes[0].angle;
+    const Frame f = placeFrame(at, placeAngles(at).front(), s.machine ? *s.machine : integrexMachine());
+    const double floor = shapes[0].height + 0.05;
+    std::vector<Region> loops;
+    for (const MillOutline& m : shapes) { Polyline l = toPolyline(m.line, 0.02); if (area({l}) < 0) std::ranges::reverse(l); loops.push_back({std::move(l)}); }
+    std::vector<char> hole(shapes.size(), 0);
+    for (std::size_t i = 0; i < shapes.size(); ++i) hole[i] = std::ranges::any_of(loops, [&](const Region& k) { return &k != &loops[i] && area(k) > area(loops[i]) && strictlyInside(k, loops[i][0][0]); }) ? 1 : 0;
+    std::vector<std::optional<Box>> boxes;
+    for (const Region& k : loops) boxes.push_back(bounds(k));
+    for (const auto& t : mesh->triangles) {
+        // What is left of the triangle over the floor, seen along the tool.
+        Polyline seen;
+        std::array<Point3, 3> p;
+        for (std::size_t k = 0; k < 3; ++k) p[k] = f.local(mesh->nodes[static_cast<std::size_t>(t[k])]);
+        if (std::max({p[0].z, p[1].z, p[2].z}) <= floor) continue;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const Point3 a = p[k], c = p[(k + 1) % 3];
+            if (a.z > floor) seen.push_back({a.x, a.y});
+            if ((a.z > floor) != (c.z > floor)) { const Point3 q = lerp(a, c, (floor - a.z) / (c.z - a.z)); seen.push_back({q.x, q.y}); }
+        }
+        const auto box = seen.size() > 2 ? bounds({seen}) : std::nullopt;
+        if (!box) continue;
+        if (area({seen}) < 0) std::ranges::reverse(seen);
+        for (std::size_t i = 0; i < loops.size(); ++i) {
+            const auto& o = boxes[i];
+            if (!hole[i] || !o || box->zMin > o->zMax || box->zMax < o->zMin || box->xMin > o->xMax || box->xMax < o->xMin) continue;
+            if (area(intersect({seen}, grown(loops[i], -0.02))) > 1e-4) hole[i] = 0; // something stands in it
+        }
+    }
+    std::size_t i = 0;
+    std::erase_if(shapes, [&](const MillOutline&) { return hole[i++] != 0; });
 }
 void setArea(Operation& op, const std::vector<MillOutline>& from) {
     Milling& m = op.mill;
@@ -913,9 +955,10 @@ template <class V> void fields(V&& f, Operation& o) {
             f("sideCuts", m.sideCuts); f("nullCuts", m.nullCuts); f("compensation", m.compensation); f("innerFeed", m.innerFeed);
         }
         if (clearsArea(o.process)) {
-            f.range("area", m.area, 3); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("openEdges", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
+            f.range("area", m.area, 4); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("edgesOpen", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
             f("holeX", m.holeX); f("holeY", m.holeY); f("before", m.before); f("beforeStock", m.beforeStock);
             f("minRadius", m.minRadius); f("lift", m.lift); f("linkFeed", m.linkFeed);
+            f("stepUp", m.stepUp); f("onlyLeft", m.onlyLeft); f("leftOver", m.leftOver); f.range("border", m.border, 3); f("ownAim", m.ownAim);
         }
     }
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);

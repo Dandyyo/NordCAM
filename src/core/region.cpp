@@ -30,6 +30,21 @@ Region fromClipper(const Clipper2Lib::Paths64& r) {
     return out;
 }
 constexpr auto kFill = Clipper2Lib::FillRule::NonZero;
+// Clipper takes which way the rings go from the one that reaches the furthest in Y. A hole that touches the outline there
+// turns the whole offset round, and the area is gone. A square of our own beyond it all keeps that from happening.
+Region offset(const Region& r, double d, Clipper2Lib::JoinType join, double miter, double tolerance) {
+    auto paths = toClipper(r);
+    const Clipper2Lib::Path64* last = nullptr;
+    Clipper2Lib::Point64 most;
+    for (const auto& p : paths) for (const auto& q : p) if (!last || q.y > most.y || (q.y == most.y && q.x < most.x)) { most = q; last = &p; }
+    const auto by = static_cast<std::int64_t>(std::ceil((2 * std::abs(d) + 1) * kScale));
+    const std::int64_t limit = most.y + 2 * by;
+    const bool turned = last && Clipper2Lib::Area(*last) <= 0 && Clipper2Lib::Area(paths) > 0;
+    if (turned) paths.push_back({{most.x, limit + by}, {most.x + 2 * by, limit + by}, {most.x + 2 * by, limit + 3 * by}, {most.x, limit + 3 * by}});
+    auto out = Clipper2Lib::InflatePaths(paths, d * kScale, join, Clipper2Lib::EndType::Polygon, miter, tolerance * kScale);
+    if (turned) std::erase_if(out, [&](const auto& p) { return !p.empty() && p.front().y > limit; });
+    return fromClipper(out);
+}
 double cross(Point o, Point a, Point b) { return (a.z - o.z) * (b.x - o.x) - (a.x - o.x) * (b.z - o.z); }
 } // namespace
 
@@ -42,11 +57,11 @@ Region unite(const Region& a, const Region& b) { return fromClipper(Clipper2Lib:
 Region subtract(const Region& a, const Region& b) { return fromClipper(Clipper2Lib::Difference(toClipper(a), toClipper(b), kFill)); }
 Region intersect(const Region& a, const Region& b) { return fromClipper(Clipper2Lib::Intersect(toClipper(a), toClipper(b), kFill)); }
 Region inflate(const Region& r, double d) {
-    return fromClipper(Clipper2Lib::InflatePaths(toClipper(r), d * kScale, Clipper2Lib::JoinType::Miter, Clipper2Lib::EndType::Polygon));
+    return offset(r, d, Clipper2Lib::JoinType::Miter, 2, 0);
 }
 Region grown(const Region& r, double d) {
     if (std::abs(d) < 1e-9) return r;
-    return fromClipper(Clipper2Lib::InflatePaths(toClipper(r), d * kScale, Clipper2Lib::JoinType::Round, Clipper2Lib::EndType::Polygon, 2.0, 0.002 * kScale));
+    return offset(r, d, Clipper2Lib::JoinType::Round, 2, 0.002);
 }
 Region simplified(const Region& r, double tolerance) { return fromClipper(Clipper2Lib::SimplifyPaths(toClipper(r), tolerance * kScale)); }
 Region strip(const std::vector<Polyline>& lines, double radius) {

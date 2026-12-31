@@ -96,7 +96,6 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     auto* tabs = named(new QTabWidget, "millTabs");
     outer->addWidget(tabs);
     const Milling& m = op.mill;
-    const auto tick = [](const QString& text, bool on, const char* name) { auto* b = named(new QCheckBox(text), name); b->setChecked(on); return b; };
     const auto choice = [](const QStringList& items, int now, const char* name) { auto* b = named(new QComboBox, name); b->addItems(items); b->setCurrentIndex(now); return b; };
 
     // The tool, and how it goes over the surfaces
@@ -143,11 +142,9 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     auto* height = choice({Text::tr("All of them"), Text::tr("Between these")}, m.height == MillTop::Own, "height");
     auto *top = named(takes(number(m.top, -5000, 5000), Takes::Z), "top"), *depth = named(takes(number(op.depth, 0.01, 5000), Takes::Length), "millDepth");
     auto *from = named(takes(number(m.slopeFrom, 0, 90, kDeg, 1), Takes::Angle), "slopeFrom"), *to = named(takes(number(m.slopeTo, 0, 90, kDeg, 1), Takes::Angle), "slopeTo");
-    auto* border = choice({Text::tr("Inside the shape"), Text::tr("With the centre on the shape"), Text::tr("Past the shape by its radius")}, static_cast<int>(m.border), "border");
-    border->setToolTip(Text::tr("Select closed geometry, or edges on the model, together with the model or its faces. The tool then stays there, and a shape inside another is left out."));
-    auto* rest = tick(Text::tr("Only where stock is left"), m.onlyLeft, "onlyLeft");
+    auto* border = borderChoice(m);
+    auto* rest = leftChoice(m);
     auto* more = named(number(m.leftOver, 0.01, 100), "leftOver");
-    rest->setToolTip(Text::tr("The stock is as it stands after the operations before this one, so corners and steps that a larger tool left are found."));
     lf->addRow(Text::tr("Heights"), height);
     lf->addRow(Text::tr("The highest one"), top);
     lf->addRow(Text::tr("Depth"), depth);
@@ -157,17 +154,9 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     lf->addRow(rest);
     lf->addRow(Text::tr("More than"), more);
     left->addStretch(1);
-    auto* aim = new QGroupBox(Text::tr("Where the tool comes from"));
-    auto* af = new QFormLayout(aim);
-    right->addWidget(aim);
-    auto* plane = choice({Text::tr("Automatic, from the selection"), Text::tr("The front (B0)"), Text::tr("The side (B90)"), Text::tr("Tilted")}, m.ownAim ? 1 + static_cast<int>(m.plane) : 0, "plane");
-    auto *tilt = named(takes(number(m.tilt, 0.001, 89.999, kDeg), Takes::Angle), "tilt"), *c = named(takes(number(m.shapeAngle, -360, 360, kDeg, 4), Takes::Angle), "aimAngle");
-    plane->setToolTip(Text::tr("Automatic looks at the selected faces from where most of them can be seen. The whole model is milled from the front. A shape around the work always decides it."));
-    tilt->setToolTip(Text::tr("How far the head leans from the front towards the side. On the second spindle the program has 180° minus this."));
-    af->addRow(Text::tr("Direction"), plane);
-    af->addRow(Text::tr("Tilt from the front (B)"), tilt);
-    af->addRow(Text::tr("Angle (C)"), c);
-    aim->setVisible(machine.turns());
+    const AimBox aim = aimBox(op, machine);
+    right->addWidget(aim.box);
+    aim.box->setVisible(machine.turns());
     auto* leads = new QGroupBox(Text::tr("Entry and exit"));
     auto* ll = new QVBoxLayout(leads);
     const std::array<LeadRow, 2> lead = leadRows(ll, op, Text::tr("Entry"), Text::tr("Exit"), "leadIn", "leadOut");
@@ -202,8 +191,7 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
         o.climb = climb->currentIndex() == 0;
         o.rowAngle = angle->value(); o.sideStep = beside->value(); o.steep = steep->value(); o.overlap = over->value();
         o.top = top->value(); o.slopeFrom = from->value(); o.slopeTo = to->value(); o.onlyLeft = rest->isChecked(); o.leftOver = more->value(); o.linkFeed = between->value();
-        o.ownAim = machine.turns() && plane->currentIndex() > 0;
-        if (o.ownAim) { o.plane = static_cast<MillPlane>(plane->currentIndex() - 1); o.tilt = tilt->value(); o.shapeAngle = o.plane == MillPlane::Front ? 0 : c->value(); }
+        aim.read(n);
         return n;
     };
     const auto ridges = [=](const Tool& t) { const QSignalBlocker quiet(ridge); ridge->setValue(cuspHeight(t, method->currentIndex() == 2 ? down->value() : beside->value(), true)); };
@@ -223,9 +211,7 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
         lf->setRowVisible(top, own);
         lf->setRowVisible(depth, own);
         more->setEnabled(n.mill.onlyLeft);
-        const int aimed = plane->currentIndex();
-        af->setRowVisible(tilt, aimed == 3);
-        af->setRowVisible(c, aimed >= 2);
+        aim.show();
         picture->set(n, t);
         QStringList l;
         if (!round) l << Text::tr("A sharp corner leaves steps where the surface leans. A ball nose or a corner radius makes it smoother.");
@@ -233,17 +219,18 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
         l << Text::tr("Select a model, or only the faces on it that are to be milled. The tool stays clear of the rest of the model too. Closed geometry or edges on the model make a border around the work.");
         says->setText(l.join(" "));
     };
-    for (auto* b : {angle, beside, down, steep, over, stock, top, depth, from, to, more, tilt, c, clear, between}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
+    for (auto* b : {angle, beside, down, steep, over, stock, top, depth, from, to, more, aim.tilt, aim.angle, clear, between}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
     for (auto* b : {beside, down}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, [=] { ridges(head.toolNow()); });
     QObject::connect(ridge, &QDoubleSpinBox::valueChanged, w, [=](double v) {
         const double step = std::max(0.01, std::floor(cuspStep(head.toolNow(), v, true) * 1000) / 1000);
         { const QSignalBlocker a(beside), b(down); beside->setValue(step); down->setValue(step); }
         look();
     });
-    for (auto* b : {method, way, climb, height, border, plane}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
+    for (auto* b : {method, way, climb, height, border, aim.plane}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
     QObject::connect(method, &QComboBox::currentIndexChanged, w, [=] { ridges(head.toolNow()); });
     QObject::connect(rest, &QCheckBox::toggled, w, look);
-    QObject::connect(head.tool, &QComboBox::activated, w, [=] {
+    QObject::connect(head.tool, &QComboBox::activated, w, [=, last = head.tool->currentIndex()](int i) mutable {
+        if (std::exchange(last, i) == i) return;
         Operation n = read();
         fitMillTool(n, head.toolNow(), machine, material);
         beside->setValue(n.mill.sideStep);
