@@ -37,6 +37,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QSlider>
+#include <QStyleOptionSlider>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -76,7 +77,13 @@ void fitTool(Operation& o, const Tool& t) {
         o.threadDepth = std::round(threadDepthFor(o.threadForm, o.pitch, t.inside(), t) * 1000) / 1000;
         o.firstCut = std::round(firstCutFor(o.pitch, o.threadDepth, o.threadAllowance) * 100) / 100;
     }
-    if (o.process == Process::Drill && t.kind == ToolKind::Drill) o.rpm = clearRpm(o.cuttingSpeed, t.diameter);
+    if (o.process != Process::Drill || t.kind != ToolKind::Drill) return;
+    o.rpm = clearRpm(o.cuttingSpeed, t.centre.empty() ? t.diameter : centreMouthOf(t));
+    if (!t.centre.empty()) {
+        o.depth = std::round(t.centreDepth(centreMouthOf(t)) * 100) / 100;
+        o.feed = std::clamp(std::round(t.diameter * 2) / 100, 0.02, 0.12); // the pilot is thin; an estimate
+        o.peck = 0;
+    }
 }
 // A thread belongs to one cylinder (or a slight cone) of the shape: the one with its diameter, else the first from the front.
 std::optional<Box> threadSpan(const Profile& shape, const Operation& o) {
@@ -215,6 +222,16 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
             const Operation& op = job_.operations[i];
             const auto k = static_cast<std::size_t>(n);
             const bool transfer = op.process == Process::Transfer;
+            if (n > 1e-6) passed_ = -1;
+            else if (passed_ != static_cast<int>(i) && stopsBefore(i)) {
+                passed_ = static_cast<int>(i);
+                played_ = startOf(i);
+                { const QSignalBlocker block(slider_); slider_->setValue(static_cast<int>(played_)); }
+                playButton_->setChecked(false);
+                showPlayback();
+                simText_->setText("<b>" + tr("Stopped before %1").arg(operationTitle(i)) + "</b>   " + tr("Press play to go on."));
+                return;
+            }
             if (k >= steps(i)) { played_ = std::floor(played_) + 1; continue; }
             const double done = n - static_cast<double>(k);
             // The rapid speed of W is a guess.
@@ -419,19 +436,46 @@ void MainWindow::buildCam() {
     connect(cam_, &Palette::visibilityChanged, this, [this] { updateButtons(); });
 }
 
+// Shows where the operations start.
+class MarkedSlider : public QSlider {
+public:
+    std::function<std::vector<std::pair<int, bool>>()> marks;
+    MarkedSlider() : QSlider(Qt::Horizontal) {}
+protected:
+    void paintEvent(QPaintEvent* e) override {
+        QSlider::paintEvent(e);
+        QStyleOptionSlider o;
+        initStyleOption(&o);
+        const int handle = style()->pixelMetric(QStyle::PM_SliderLength, &o, this), room = width() - handle;
+        QPainter p(this);
+        for (const auto& [at, stop] : marks()) {
+            if (at < minimum() || at > maximum()) continue;
+            const int x = handle / 2 + QStyle::sliderPositionFromValue(minimum(), maximum(), at, room);
+            p.setPen(QPen(stop ? theme().error : theme().dim, stop ? 2 : 1));
+            p.drawLine(x, 0, x, stop ? height() : 4);
+        }
+    }
+};
+
 void MainWindow::buildSim() {
     sim_ = new Palette(tr("Simulation"), this, true);
     sim_->place({420, 640});
     auto* row = new QHBoxLayout;
     row->setSpacing(1);
     const auto button = [&](const char* icon, const QString& name, const QString& balloon, auto f) { auto* b = iconButton(uiIcon(icon), name, balloon); connect(b, &QToolButton::clicked, this, f); row->addWidget(b); return b; };
-    button("rewind", tr("To the start"), tr("Shows the stock before the first operation."), [this] { setPlayback(0); });
+    button("rewind", tr("To the start"), tr("Shows the workpiece before the first operation that is simulated."), [this] { setPlayback(slider_->minimum()); });
+    button("prev_op", tr("Previous operation"), tr("Goes back to where this operation starts, and then to the one before."), [this] {
+        int n = 0;
+        for (std::size_t i = 0; i < results_.size(); ++i) if (steps(i) > 0 && startOf(i) < slider_->value()) n = startOf(i);
+        setPlayback(n);
+    });
     playButton_ = button("play", tr("Play"), tr("Runs the operations. Press again to stop."), [] {});
     playButton_->setCheckable(true);
     playButton_->setObjectName("play");
     connect(playButton_, &QToolButton::toggled, this, [this](bool on) {
         playButton_->setIcon(uiIcon(on ? "pause" : "play"));
-        if (on && played_ >= slider_->maximum()) slider_->setValue(0);
+        if (on && played_ >= slider_->maximum()) slider_->setValue(slider_->minimum());
+        if (on && !results_.empty()) { const auto [i, n] = locate(played_ + 1e-9); passed_ = n <= 1e-6 ? static_cast<int>(i) : -1; } // it does not stop where it already stands
         if (on) { showPlayback(); timer_.start(); } else timer_.stop();
     });
     button("step", tr("One move"), tr("Runs one single move."), [this] { setPlayback(slider_->value() + 1); });
@@ -472,9 +516,35 @@ void MainWindow::buildSim() {
     speed_->setValue(std::max(1, QSettings().value("simSpeed", 48).toInt()));
     row->addStretch(1);
     sim_->body()->addLayout(row);
-    slider_ = new QSlider(Qt::Horizontal);
+    auto* which = new QHBoxLayout;
+    which->addWidget(new QLabel(tr("Simulate")));
+    only_ = new QComboBox;
+    only_->setObjectName("simOnly");
+    only_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    setBalloon(only_, tr("<b>Simulate</b><br>All the operations, or only one of them. The workpiece is then drawn as it is when that operation starts, and the slider and the buttons stay inside it."));
+    connect(only_, &QComboBox::activated, this, [this] { simulateOnly(only_->currentData().toInt()); });
+    which->addWidget(only_, 1);
+    stops_ = iconButton(uiIcon("op_stop"), tr("Optional stop"), tr("While it is pressed in, the simulation waits before the operations that are ticked in the list beside it. Press play to go on. The NC program is not changed."));
+    stops_->setObjectName("simStops");
+    stops_->setCheckable(true);
+    stops_->setChecked(QSettings().value("simStops", true).toBool());
+    stops_->setPopupMode(QToolButton::MenuButtonPopup);
+    stopMenu_ = new QMenu(stops_);
+    stops_->setMenu(stopMenu_);
+    connect(stops_, &QToolButton::toggled, this, [this](bool on) { QSettings().setValue("simStops", on); slider_->update(); });
+    connect(stopMenu_, &QMenu::aboutToShow, this, &MainWindow::fillStops);
+    which->addWidget(stops_);
+    sim_->body()->addLayout(which);
+    auto* marked = new MarkedSlider;
+    marked->marks = [this] {
+        std::vector<std::pair<int, bool>> at;
+        for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) if (steps(i) > 0) at.emplace_back(startOf(i), stopsBefore(i));
+        return at;
+    };
+    slider_ = marked;
+    slider_->setObjectName("simWhere");
     slider_->setMinimumWidth(420);
-    setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time."));
+    setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time. The lines are where the operations start, and the red ones are optional stops."));
     connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; showPlayback(); });
     sim_->body()->addWidget(slider_);
     simText_ = new QLabel;
@@ -968,6 +1038,7 @@ void MainWindow::refresh() {
         opened_ = doc_.opened;
         for (auto& m : marked_) m.reset();
         operations_->setInsertAt(0);
+        onlyTile_ = 0;
         postFile_->clear();
         postText_->clear();
         viewer_->clearSelection();
@@ -1403,6 +1474,9 @@ void MainWindow::operationMenu(int tile, QPoint at) {
         m.addAction(tr("Operation data…"), this, [=, this] { operationData(tile); });
         m.addAction(tr("Open the processes"), this, [=, this] { openOperation(tile); });
         m.addAction(tr("Open the tool…"), this, [=, this] { openTool(doc_.state().tools[static_cast<std::size_t>(o.toolId)].tile); })->setEnabled(usesTool(o.process));
+        m.addAction(tr("Simulate only this operation"), this, [=, this] { simulateOnly(tile); });
+        m.addAction(tr("Simulate to this operation"), this, [=, this] { simulateTo(tile); });
+        m.addAction(o.simulationStop ? tr("Take away the optional stop") : tr("Optional stop in the simulation before this one"), this, [=, this] { stopBefore(sel.contains(tile) ? sel : std::set{tile}, !o.simulationStop); });
         m.addAction(tr("Toolpath to geometry"), this, [=, this] { operationToGeometry(tile); });
         m.addAction(tr("Redo the selected operations"), this, [this] { doIt(true); })->setEnabled(redoIt_->isEnabled());
         m.addAction(o.lockData ? tr("Unlock the data") : tr("Lock the data"), this, [=, this] { doc_.edit(tr("Lock"), [&](State& s) { for (Operation& p : s.operations) if (sel.contains(p.tile)) p.lockData = !o.lockData; }); });
@@ -1831,12 +1905,13 @@ void MainWindow::chooseOffset(Offset o) {
     const ProcessTile* p = markerProcess();
     if (!p) return;
     const int tile = p->tile;
-    if (o == Offset::On ? p->op.onLine : now == was && !p->op.onLine) return;
+    const auto within = [&](const Operation& op) { return was == Approach::Face && op.within; };
+    if (o == Offset::On ? p->op.onLine : now == was && !p->op.onLine && within(p->op) == (was == Approach::Face && o == Offset::Inner)) return;
     bool missing = false;
     doc_.edit(tr("Side of the shape"), [&](State& n) {
         for (ProcessTile& t : n.processes) {
             if (!t.hasProcess || !cutsShape(t.op.process) || t.op.approach != was) continue;
-            if (t.tile == tile) t.op.onLine = o == Offset::On;
+            if (t.tile == tile) { t.op.onLine = o == Offset::On; t.op.within = was == Approach::Face && o == Offset::Inner; }
             if (now == was) continue;
             t.op.approach = now; // the processes for this shape change side together
             const bool in = now == Approach::Inside;
@@ -1880,11 +1955,11 @@ void MainWindow::updateMarkers() {
     const Marked& m = *marked_[shownSlot_];
     OffsetChoice offset;
     if (cutsShape(p->op.process)) { // a drawn line can be cut from both sides; a model is solid behind its surface
-        const bool in = *shown_ == Approach::Inside, both = !m.cut.model && *shown_ != Approach::Face && p->op.process != Process::Thread;
+        const bool in = *shown_ == Approach::Inside, both = !m.cut.model;
         if (!in || both) offset.can.push_back(Offset::Outer);
-        if (p->op.process == Process::Contour) offset.can.push_back(Offset::On);
+        offset.can.push_back(Offset::On);
         if (in || both) offset.can.push_back(Offset::Inner);
-        offset.now = p->op.onLine ? Offset::On : in ? Offset::Inner : Offset::Outer;
+        offset.now = p->op.onLine ? Offset::On : in || (*shown_ == Approach::Face && p->op.within) ? Offset::Inner : Offset::Outer;
     }
     offset.turns = cutsShape(p->op.process);
     offset.reverse = offset.turns && backwards(s.tools, p->op);
@@ -1986,6 +2061,7 @@ bool MainWindow::doIt(bool redo) {
             o.tile = was ? was->tile : last + 1;
             last = o.tile;
             if (was) {
+                o.simulationStop = was->simulationStop;
                 o.stop = was->stop; o.textBefore = was->textBefore; o.textAfter = was->textAfter;
                 if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.coolants = was->coolants; o.comment = was->comment; }
             } else { // more processes than before: make room
@@ -2305,6 +2381,7 @@ std::optional<Box> MainWindow::limitsFromSelection(Side side) const {
 void MainWindow::recalculate(bool force) {
     Job next = doc_.state().job();
     next.machine = machine_;
+    for (Operation& o : next.operations) o.simulationStop = false; // changes no toolpath
     if (!force && calculated_ && next == job_) { again_ = false; return; }
     if (waiting_) { again_ = true; return; } // one at a time; the newest state wins
     job_ = std::move(next);
@@ -2323,9 +2400,8 @@ void MainWindow::showResults() {
     if (waiting_) return;
     refreshTiles();
     for (Manager* m : {operationManager_, toolManager_}) m->refresh();
-    { const QSignalBlocker block(slider_); slider_->setRange(0, playbackLength()); }
-    played_ = std::min(played_, static_cast<double>(slider_->maximum()));
     simAt_ = {};
+    showRange();
     std::set<int> chosen;
     for (const int t : operations_->selection()) if (const int i = operationAt(t); i >= 0) chosen.insert(i);
     // Only the paths of the selected operations, so that nothing is in the way when none is.
@@ -2345,6 +2421,10 @@ std::size_t MainWindow::steps(std::size_t i) const {
 }
 double MainWindow::playSpeed() const { return 0.2 * std::pow(2500.0, speed_->value() / 100.0); } // 0.2 to 500 times
 std::pair<std::size_t, double> MainWindow::locate(double position) const {
+    if (const int k = onlyTile_ ? operationAt(onlyTile_) : -1; k >= 0 && static_cast<std::size_t>(k) < results_.size()) {
+        const auto i = static_cast<std::size_t>(k); // where it starts is part of this one, and not the end of the one before
+        return {i, std::clamp(position - startOf(i), 0.0, static_cast<double>(steps(i)))};
+    }
     double left = std::max(0.0, position);
     std::size_t last = 0;
     for (std::size_t i = 0; i < results_.size(); ++i) {
@@ -2355,6 +2435,67 @@ std::pair<std::size_t, double> MainWindow::locate(double position) const {
         last = i;
     }
     return {last, results_.empty() ? 0.0 : static_cast<double>(steps(last))};
+}
+int MainWindow::startOf(std::size_t operation) const {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < operation && i < results_.size(); ++i) n += steps(i);
+    return static_cast<int>(n);
+}
+QString MainWindow::operationTitle(std::size_t i) const {
+    const Operation& o = job_.operations[i];
+    QString t = QStringLiteral("%1. %2").arg(o.tile).arg(processName(o.process));
+    if (const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr) t += QStringLiteral("  T%1 %2").arg(tool->number).arg(QString::fromStdString(tool->name));
+    return t;
+}
+bool MainWindow::stopsBefore(std::size_t i) const {
+    if (!stops_->isChecked() || steps(i) == 0 || i >= job_.operations.size()) return false;
+    const auto& all = doc_.state().operations;
+    if (i < all.size() && all[i].simulationStop) return true;
+    if (QSettings().value("simStopProblem", false).toBool() && !results_[i].problems.empty()) return true;
+    if (!QSettings().value("simStopTool", false).toBool() || !usesTool(job_.operations[i].process)) return false;
+    for (std::size_t k = i; k-- > 0;) if (usesTool(job_.operations[k].process)) return job_.operations[k].toolId != job_.operations[i].toolId;
+    return false;
+}
+void MainWindow::showRange() {
+    int k = onlyTile_ ? operationAt(onlyTile_) : -1;
+    if (k < 0 || static_cast<std::size_t>(k) >= results_.size() || steps(static_cast<std::size_t>(k)) == 0) { k = -1; onlyTile_ = 0; }
+    only_->clear();
+    only_->addItem(tr("All operations"), 0);
+    for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) if (steps(i) > 0) only_->addItem(operationTitle(i), job_.operations[i].tile);
+    only_->setCurrentIndex(std::max(0, only_->findData(onlyTile_)));
+    const int from = k < 0 ? 0 : startOf(static_cast<std::size_t>(k)), to = k < 0 ? playbackLength() : from + static_cast<int>(steps(static_cast<std::size_t>(k)));
+    const QSignalBlocker block(slider_);
+    slider_->setRange(from, to);
+    played_ = std::clamp(played_, static_cast<double>(from), static_cast<double>(to));
+    slider_->setValue(static_cast<int>(played_));
+    slider_->update();
+}
+void MainWindow::simulateOnly(int tile) {
+    playButton_->setChecked(false);
+    onlyTile_ = tile;
+    showRange();
+    if (onlyTile_) setPlayback(slider_->minimum()); else showPlayback();
+}
+void MainWindow::simulateTo(int tile) {
+    const int k = operationAt(tile);
+    if (k < 0 || static_cast<std::size_t>(k) >= results_.size()) return;
+    simulateOnly(0);
+    setPlayback(startOf(static_cast<std::size_t>(k)));
+}
+void MainWindow::stopBefore(const std::set<int>& tiles, bool on) {
+    doc_.edit(tr("Optional stop"), [&](State& s) { for (Operation& o : s.operations) if (tiles.contains(o.tile)) o.simulationStop = on; });
+    slider_->update();
+}
+void MainWindow::fillStops() {
+    stopMenu_->clear();
+    stopMenu_->addSection(tr("Stop before"));
+    const auto choice = [this](const QString& text, bool on, const auto& f) { QAction* a = stopMenu_->addAction(text); a->setCheckable(true); a->setChecked(on); connect(a, &QAction::toggled, this, f); };
+    const auto& all = doc_.state().operations;
+    for (std::size_t i = 0; i < all.size() && i < job_.operations.size() && i < results_.size(); ++i) if (steps(i) > 0)
+        choice(operationTitle(i).replace('&', "&&"), all[i].simulationStop, [this, tile = all[i].tile](bool on) { stopBefore({tile}, on); });
+    stopMenu_->addSeparator();
+    for (const auto& [name, text] : {std::pair{"simStopTool", tr("Every tool change")}, {"simStopProblem", tr("Every operation with a warning in red")}})
+        choice(text, QSettings().value(name, false).toBool(), [this, name](bool on) { QSettings().setValue(name, on); slider_->update(); });
 }
 void MainWindow::setPlayback(int position) {
     if (!sim_->isVisible()) sim_->open();

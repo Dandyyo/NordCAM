@@ -401,7 +401,7 @@ std::string refreshShape(const State& s, Operation& op) {
         if (op.beyondA > 0 || op.beyondB > 0) outline = markedMaterial(*cut, markersOf(op));
     }
     auto c = cutShape(std::move(outline), op.approach == Approach::Inside, stock);
-    if (!c && !op.onLine) return c.error();
+    if (!c && !(op.onLine && op.process == Process::Contour)) return c.error();
     if (!c) c = CutShape{}; // a straight line across has no area, but the tool can still follow it
     op.shape = std::move(c->region);
     op.shapeArcs = std::move(c->arcs);
@@ -582,7 +582,7 @@ struct Reader {
 template <class V> void fields(V&& f, Tool& t) {
     f("number", t.number); f("suffix", t.suffix); f("name", t.name); f.range("kind", t.kind, 8); f("nose", t.noseRadius);
     f("tip", t.tipAngle); f("lead", t.leadAngle); f("edge", t.edgeLength); f("width", t.width); f("diameter", t.diameter);
-    f("point", t.pointAngle); f("b", t.bAxis); f.range("rotation", t.rotation, 2);
+    f("point", t.pointAngle); f("centre", t.centre); f("pilot", t.pilotLength); f("body", t.bodyDiameter); f("chamfer", t.chamferDiameter); f("flare", t.flareRadius); f("b", t.bAxis); f.range("rotation", t.rotation, 2);
     f("tile", t.tile); f("comment", t.comment); f("holder", t.holder); f("material", t.material);
     f("insert", t.insert); f("type", t.insertType); f("style", t.style); f("ic", t.inscribed); f("thickness", t.thickness); f("clearance", t.clearanceAngle);
     f.range("form", t.threadForm, kThreadForms); f("full", t.fullProfile); f("pitchMin", t.pitchMin); f("pitchMax", t.pitchMax);
@@ -599,12 +599,12 @@ template <class V> void fields(V&& f, Operation& o) {
     f("pitch", o.pitch); f("threadDepth", o.threadDepth); f("firstCut", o.firstCut); f("allowance", o.threadAllowance);
     f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f.range("threadForm", o.threadForm, kThreadForms);
     f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX);
-    f.range("grooveRough", o.grooveRough, 6); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
+    f.range("grooveRough", o.grooveRough, kGrooveRoughs); f("roll", o.rollRadius); f("thinChips", o.thinChips); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
     f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
     f("code", o.code);
-    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("before", o.textBefore); f("after", o.textAfter);
+    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("simulationStop", o.simulationStop); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
-    f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("reverse", o.reverse);
+    f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("within", o.within); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
     f("exit", o.exit.on); f("exitRadius", o.exit.radius); f("exitAngle", o.exit.angle); f("exitLine", o.exit.length);
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);
@@ -613,7 +613,12 @@ template <class V> void fields(V&& f, Home& h) { f("xOn", h.xOn); f("x", h.x); f
 template <class V> void fields(V&& f, Chucking& c) {
     f("on", c.on); f("chuck", c.chuck); f.range("jaws", c.jaws, kJawKinds); f("jawLength", c.jawLength); f("jawWidth", c.jawWidth); f("jawHeight", c.jawHeight);
     f("count", c.count); f("angle", c.angle); f("segmentDiameter", c.segmentDiameter); f("segmentGap", c.segmentGap); f("endRadius", c.endRadius);
-    f("grip", c.grip); f("front", c.front); f("diameter", c.diameter); f("inner", c.inner); f("each", c.each);
+    f("grip", c.grip); f("front", c.front); f("diameter", c.diameter); f("inner", c.inner); f("each", c.each); f("holdStep", c.holdStep);
+}
+template <class V> void fields(V&& f, JawStep& s) { f("depth", s.depth); f("diameter", s.diameter); f("angle", s.angle); f("radius", s.radius); }
+template <class V> void fields(V&& f, JawShape& j) {
+    f("name", j.name); f("comment", j.comment); f("length", j.length); f("width", j.width); f("height", j.height); f("inner", j.inner);
+    f("endRadius", j.endRadius); f("noseWidth", j.noseWidth); f("noseAngle", j.noseAngle); f("chamfer", j.chamfer);
 }
 template <class V> void fields(V&& f, JobInfo& i) {
     f("customer", i.customer); f("order", i.order); f("drawing", i.drawing); f("revision", i.revision); f("quantity", i.quantity);
@@ -654,6 +659,50 @@ Operation operation(const QJsonObject& o) {
     return p;
 }
 } // namespace
+
+// ---- Drawn jaws. The files are in millimetres.
+namespace {
+QJsonObject json(JawShape j) {
+    Writer w;
+    fields(w, j);
+    QJsonArray steps;
+    for (JawStep& s : j.steps) { Writer one; fields(one, s); steps.append(one.o); }
+    w.o["steps"] = steps;
+    return w.o;
+}
+JawShape jawShape(const QJsonObject& o) {
+    JawShape j;
+    fields(Reader{o}, j);
+    j.steps.clear();
+    for (const auto v : o["steps"].toArray()) { const QJsonObject s = v.toObject(); if (j.steps.size() < kMaxJawSteps) fields(Reader{s}, j.steps.emplace_back()); }
+    return j;
+}
+} // namespace
+QString& jawDir() { static QString dir = QCoreApplication::applicationDirPath() + "/jaws"; return dir; }
+QStringList jawFiles() { return QDir(jawDir()).entryList({"*.ncamjaw"}, QDir::Files, QDir::Name | QDir::IgnoreCase); }
+std::optional<JawShape> loadJaw(const QString& name) {
+    QFile f(jawDir() + "/" + QFileInfo(name).fileName());
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    if (o["format"].toString() != "nordcam-jaw") return {};
+    JawShape j = jawShape(o);
+    if (!j.problem().empty()) return {};
+    j.name = QFileInfo(name).completeBaseName().toStdString(); // a file that was given another name
+    return j;
+}
+QString saveJaw(const QString& name, const JawShape& given) {
+    if (const std::string p = given.problem(); !p.empty()) return coreText(p);
+    JawShape j = given;
+    j.name = QFileInfo(name).completeBaseName().toStdString();
+    const QString file = jawDir() + "/" + QFileInfo(name).fileName();
+    QDir().mkpath(jawDir());
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly)) return QDir::toNativeSeparators(file) + "\n" + f.errorString();
+    QJsonObject o = json(j);
+    o["format"] = "nordcam-jaw";
+    f.write(QJsonDocument(o).toJson());
+    return f.commit() ? QString() : QDir::toNativeSeparators(file) + "\n" + f.errorString();
+}
 
 QString& machineDir() { static QString dir = QCoreApplication::applicationDirPath() + "/mdd"; return dir; }
 QStringList machineFiles() { return QDir(machineDir()).entryList({"*.mdd"}, QDir::Files); }
@@ -727,6 +776,7 @@ QString Document::save(const QString& file) {
         QJsonArray places;
         for (JawPlace& p : c.places) { Writer one; fields(one, p); places.append(one.o); }
         w.o["places"] = places;
+        if (c.drawn) w.o["drawn"] = json(*c.drawn);
         chucking.append(w.o);
     }
     Writer home;
@@ -833,6 +883,7 @@ QString Document::load(const QString& file) {
         fields(Reader{o}, c);
         c.count = std::clamp(c.count, 1, kMaxJaws);
         for (const auto v : o["places"].toArray()) { const QJsonObject p = v.toObject(); if (c.places.size() < kMaxJaws) fields(Reader{p}, c.places.emplace_back()); }
+        if (o.contains("drawn")) c.drawn = jawShape(o["drawn"].toObject());
     }
     for (const auto v : root["bodies"].toArray()) {
         const QJsonObject o = v.toObject();

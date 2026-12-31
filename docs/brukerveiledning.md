@@ -22,6 +22,7 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
    Bare banene til de valgte operasjonene vises. **Total tid** står nederst i listen, med kutting, ilgang og verktøyskift når musen hviler på den.
    En tom rute du klikker på, får farge, og **+** lager den nye der.
 7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
+   Under **Simuler** velger du alle operasjonene eller bare én, se [Simulere én operasjon, og stoppe underveis](#simulere-én-operasjon-og-stoppe-underveis).
    Holderen vises sammen med skjæret og blir rød der den treffer emnet. Operasjonen blir også merket rød, og posten spør før den skriver programmet.
 8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.
 9. **Rapport** lager [jobbrapporten](#jobbrapport) til den som står ved maskinen.
@@ -56,6 +57,7 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 ### Målepunkt og siste kutt
 
 - **Banene** tegnes der skjæret berører delen, så et slettekutt ligger på geometrien. NC-koden og koordinatene i simuleringen gjelder fortsatt målepunktet på verktøyet, og på buer og skråflater er det et annet sted. Grovstikking tegnes for målepunktet.
+- **Side av formen**: de store sirklene ved formen velger om verktøyet går utenfor, med nesesentrum på formen eller innenfor. Sirkelen lengst fra materialet er den vanlige. På plan skjærer verktøyet neseradien forbi formen når den midterste er valgt, og dobbelt så mye når den innerste er valgt. Du får en melding om det. På en lukket form, som en ring, er utenfor alltid bort fra ringen. Er formen kort på skjermen, står sirklene lenger ut, så markørene ikke dekker dem. En modell har materiale bak flaten, så der kan du velge siden den vender mot og på formen.
 - **Boring** inn i den ferdige delen gir ingen alarm. Kontroller selv diameter og dybde på hullet.
 - **75° holdere for C-skjær**: velg C-skjær og så holder **K** for planing (DCKNR) eller **R** for utvendig langsdreiing (DCRNR). R virker også innvendig. Skjæret snus da til 100°-hjørnet, slik det sitter i holderen. Verktøy som er lagret med 80°-hjørnet fra før, endres først når du velger holderen på nytt.
 - **Målt til** i verktøydialogen sier hva verktøyet er målt til på maskinen. **Neseradien** er det vanlige. **Krysningspunktet** er de ytterste punktene i X og Z, og brukes når verktøyet står i en vinkel der du ikke får målt på nesen. Punktet er merket i bildet. **Velg det samme som på maskinen**, ellers blir målene feil.
@@ -73,6 +75,28 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - **Finkjøring**: fra begge vegger mot midten, alt i ett kutt, eller ett hjørne først og så resten. Med **Ingen, bare finkjøring** kan et annet stål ta finkjøringen i en egen prosess.
 - På plan starter kjøringen på største diameter. **Start ved** snur retningen.
 - Marker sporet på modellen eller i geometrien. Er bare sporet tegnet, blir materialet ved siden av stående.
+
+**Dynamisk, tynne lag med buer** er laget for dype og brede spor. Skjæret går sidelengs fram og tilbake i tynne lag, og ruller inn og ut av hvert lag på en bue i stedet for å stikke rett ned. Bruk helst et fullradiusskjær som tåler å gå sidelengs.
+
+- **Dybde på hvert lag** er tykkelsen på laget. Den settes til 15 % av bredden når du velger strategien. Er laget tykkere enn neseradien, får du en melding.
+- **Radius inn og ut av kuttet** er 1,25 ganger skjærbredden når du ikke skriver noe selv.
+- **Raskere mating for tynne spon** øker matingen så sponen blir så tykk som tallet i **Mating**, opptil tre ganger. På buen inn går det saktere, og på buen ut ved veggen går det også saktere, for der står det igjen litt mer.
+- Uten **Kjør begge veier** kuttes alle lagene i samme retning. Belastningen er jevnere, men det blir en ilgang tilbake for hvert lag.
+- Tallene bygger på det skjærprodusenter oppgir generelt. De er ikke prøvd på maskinen, så start forsiktig og tørrkjør først.
+
+### Senterbor
+
+**Senterbor** er et eget valg i verktøydialogen, med form **A** (60°), **B** (60° med beskyttelsesfas på 120°) og **R** (radius). Velg **Standardstørrelse**, så fylles målene inn etter ISO 866, ISO 2540 og ISO 2541. Lengden på tappen og radien på form R har et slingringsmonn i standarden, og her brukes midten av det. Mål boret hvis dybden er viktig.
+
+I prosessen **Hull** skriver du enten **Dybde til spissen** eller **Diameter ved endeflaten**. Det andre tallet regnes ut. Går boret dypere enn konusen, får du en melding. Turtallet og matingen som foreslås, er anslått.
+
+### Simulere én operasjon, og stoppe underveis
+
+- **Simuler** i simuleringen har alle operasjonene i en liste. Velg én, og emnet tegnes slik det er når den starter. Glidebryteren og knappene holder seg da innenfor den operasjonen. Velg **Alle operasjoner** for å gå tilbake.
+- Knappen **M1** er valgfri stopp. Pilen ved siden av har en liste der du krysser av operasjonene simuleringen skal stoppe før. Du kan også stoppe ved hvert verktøyskift, og før hver operasjon med rød advarsel. Trykk på spill av for å fortsette. Er knappen ikke trykket inn, stopper den ikke.
+- Strekene over glidebryteren viser hvor operasjonene starter. De røde er stopp.
+- Høyreklikk på en operasjon for **Simuler bare denne operasjonen**, **Simuler fram til denne operasjonen** og **Valgfri stopp i simuleringen før denne**.
+- Stoppene lagres i delen og endrer ikke NC-programmet. Valgfri stopp i programmet (M1) står i **Operasjonsdata**.
 
 ### Hente tall fra modellen
 
@@ -122,11 +146,24 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 - **Dellengde** følger den ferdige delen til du skriver en egen lengde. Kryss av for **Følger den ferdige delen** for å gå tilbake.
 - Høyreklikk på en modell og velg **Kopier til den andre spindelen** for å ha den begge steder.
 - **Chuck og bakker** i dokumentet har én side for hver spindel: hvilken chuck som står på, typen bakker (myke, harde, høye, segment eller egne mål), radien på den ytre enden av bakkene, hvor langt emnet går inn, og om hver bakke skal plasseres for seg. Bakkene er runde der de ligger mot emnet. Bildet følger tallene.
+- **Tegn bakker…** åpner et vindu der du tegner egne bakker, se [Egne bakker](#egne-bakker).
 - Med **Vis og kontroller chucken** på vises chucken hele tiden, gjennomsiktig utenfor simuleringen, og en operasjon blir rød når skjæret eller holderen treffer chuck eller bakker.
 - **Utility** overfører delen fra hovedspindel til motspindel, eller tilbake. Den trenger ikke noe verktøy. Hele delen følger med og er emnet på den andre spindelen. Operasjonene etterpå velger spindelen delen står i; feil spindel gir en feilmelding. **Foreslå fra chuckene** regner ut W-posisjonen fra målene i dokumentet og MDD.
 - **Avstikk med delen i begge chuckene**: kryss av for **Hold begge chuckene lukket for et avstikk** i Utility, og sett et avstikk som neste operasjon på spindelen som gir fra seg delen. Spindlene roterer sammen mens det kutter, og motspindelen kjører hjem med delen etterpå. Avstikket må gå helt gjennom. Kodene er ikke prøvd på maskinen; se [postprosessor.md](postprosessor.md).
 - **Visning → Bare én spindel** skjuler den andre spindelen, og **Kort avstand mellom spindlene** tegner dem nærmere hverandre. Begge endrer bare bildet.
 - **Hjemposisjon** skrur egen X og egen Z på hver for seg. Av gir den vanlige hjemposisjonen til maskinen.
+
+### Egne bakker
+
+**Dokument → Chuck og bakker → Tegn bakker…** åpner tegnevinduet. Bildet viser bakken fra siden og hele settet forfra, og følger tallene.
+
+- Skriv lengde, bredde, høyde, diameteren på den indre enden, radius på den ytre enden og fas. **Bredde på den indre enden** og **Vinkel på de spisse sidene** gir en spiss bakke.
+- Tabellen har opptil åtte trinn, fra fronten og innover, med dybde, diameter, vinkel på veggen og hjørneradius. Trinnet som er valgt, holder emnet. Du kan bytte trinn i dokumentet etterpå.
+- Diameteren er den bakkene ble dreid ut til. Er emnet større eller mindre, flyttes bakkene ut eller inn, og de beholder den utdreide radien.
+- **Lagre** og **Lagre som…** legger bakken i mappen `jaws` ved siden av programmet, som én fil av typen `.ncamjaw`. Kopier filen til samme mappe på en annen PC for å bruke den der.
+- Fire eksempler følger med: ett trinn, tre trinn, en bred bakke for tynne ringer og en spiss bakke med skrå vegg. Målene er bare eksempler.
+- **Bruk i chucken** legger bakken inn i delen. Delen har sin egen kopi, så den kan åpnes på en PC uten filen, og den endres ikke når filen endres.
+- Bakker som holder innvendig i emnet, kan ikke tegnes ennå.
 
 ### Geometri
 
@@ -176,7 +213,7 @@ MDD er en vanlig fil i mappen `mdd` ved siden av programmet, for eksempel `mdd/m
 - Kopier filen til mappen `mdd` på den andre PC-en for å få samme maskin der. Er programmet åpent, start det på nytt.
 - Har du flere maskiner, ta en kopi av filen med et nytt navn og velg den under **Dokument → Maskin (MDD)**. Delen husker hvilken MDD den bruker.
 - Mangler filen når en del åpnes, sier programmet fra og bruker standarden for Integrex i-450H S.
-- Ta med filene dine fra `mdd` og `posts` når du pakker ut en ny versjon.
+- Ta med filene dine fra `mdd`, `jaws` og `posts` når du pakker ut en ny versjon.
 
 ## Postprosessor
 

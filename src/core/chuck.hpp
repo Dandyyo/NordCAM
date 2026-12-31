@@ -7,9 +7,33 @@
 
 namespace nc {
 
-enum class JawKind { Soft, Hard, SoftHigh, Own, Segment };
-inline constexpr int kJawKinds = 5, kMaxJaws = 12;
+enum class JawKind { Soft, Hard, SoftHigh, Own, Segment, Drawn };
+inline constexpr int kJawKinds = 6, kMaxJaws = 12, kMaxJawSteps = 8;
 
+// A jaw the user has drawn, one file each. It is measured as it is bored: the diameters are where the jaws stood then.
+struct JawStep {                // from the front and in, so the steps get smaller
+    double depth{20};           // of the bottom of the step, from the front of the jaw
+    double diameter{80};        // at the bottom
+    double angle{0};            // of the wall, degrees; wider at the front when it is positive
+    double radius{0};           // in the corner at the bottom
+    friend bool operator==(const JawStep&, const JawStep&) = default;
+};
+struct JawShape {
+    std::string name, comment;
+    double length{130}, width{50}, height{50}; // along the radius, across it, and from the chuck to the front
+    double inner{50};           // diameter of the inner end, behind the steps
+    double endRadius{0};        // of the outer end; 0 = flat
+    double noseWidth{0};        // of the inner end; 0 = as wide as the jaw
+    double noseAngle{45};       // how fast it gets wider from there, degrees on each side
+    double chamfer{0};          // of the outer edge at the front, 45 degrees
+    std::vector<JawStep> steps{{}};
+    friend bool operator==(const JawShape&, const JawShape&) = default;
+
+    [[nodiscard]] std::string problem() const; // empty when it can be used
+    // The jaw from the side as slices from the front and back: depths, the radius of the wall at both, and what is taken off outside.
+    struct Slice { double from, to, wallFrom, wallTo, offFrom, offTo; };
+    [[nodiscard]] std::vector<Slice> slices() const;
+};
 struct JawPlace {               // a jaw that is placed by itself; without a value it follows the others
     std::optional<double> radius, angle;
     friend bool operator==(const JawPlace&, const JawPlace&) = default;
@@ -29,9 +53,13 @@ struct Chucking {               // what is chosen for one spindle
     std::optional<double> inner;    // radius to the inner end of the jaws, behind the step
     bool each{false};
     std::vector<JawPlace> places;
+    std::optional<JawShape> drawn; // the drawn jaw goes with the part, also when the file is not here
+    int holdStep{0};            // the step of it that the work is in
     friend bool operator==(const Chucking&, const Chucking&) = default;
 
     void fitJaws(double chuckDiameter); // typical measures for this kind
+    void useJaw(const JawShape& j, int step);
+    [[nodiscard]] const JawShape* shape() const { return jaws == JawKind::Drawn && drawn && drawn->problem().empty() ? &*drawn : nullptr; }
 };
 
 struct HeldJaw {
@@ -39,6 +67,7 @@ struct HeldJaw {
     double grip{0}, inner{0}, outer{0}; // radii: at the work, behind the step, and at the outer end
     double left{0}, right{0};   // half the sector of a segment, degrees
     double end{0};              // radius of the outer end, 0 = flat
+    double shift{0};            // drawn jaws: how far out they stand from where they were bored
     friend bool operator==(const HeldJaw&, const HeldJaw&) = default;
 };
 struct Held {                   // the chuck in its place
@@ -48,6 +77,7 @@ struct Held {                   // the chuck in its place
     double jawWidth{0}, jawHeight{0}, gap{0};
     double diameter{0}, height{0}, bore{0}; // the body
     std::vector<HeldJaw> jaws;
+    std::optional<JawShape> drawn;
     friend bool operator==(const Held&, const Held&) = default;
 
     [[nodiscard]] double back() const { return front - jawHeight - height; } // the spindle nose

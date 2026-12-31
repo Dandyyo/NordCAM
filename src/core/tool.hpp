@@ -27,6 +27,12 @@ struct Tool {
     double faceMin{0}, faceMax{0}; // outer diameter of the first cut a face grooving blade has room for; 0 = not known
     double diameter{20.0};      // drills
     double pointAngle{140.0};   // drills
+    // Centre drills, ISO 866 (A), 2540 (B) and 2541 (R). `diameter` is the pilot, and the tip is a 120 degree point.
+    std::string centre;         // the form, or empty for another drill
+    double pilotLength{0};      // from the tip to the 60 degree cone; R: to the end of the radius
+    double bodyDiameter{0};
+    double chamferDiameter{0};  // B: where the 60 degree cone ends and the protecting 120 degree chamfer starts
+    double flareRadius{0};      // R
     double bAxis{0.0};          // milling head angle for the main spindle side
     Rotation rotation{Rotation::Cw};
     int tile{0};                // place in the tool list
@@ -63,6 +69,11 @@ struct Tool {
     [[nodiscard]] double cornerLength() const; // cutting edge length of the standard insert
     // The insert behind the tooth of a threading tool, around the nose centre; empty when unknown.
     [[nodiscard]] Polyline body() const;
+    // The parts of the cutting shape, each of them convex; all of them together are the tool.
+    [[nodiscard]] Region pieces() const;
+    [[nodiscard]] Polyline centreProfile() const; // half of a centre drill, from the tip and back
+    [[nodiscard]] double centreDepth(double mouth) const; // to the tip, for a hole with this diameter at the front
+    [[nodiscard]] double centreMouth(double depth) const; // and the other way
     [[nodiscard]] Region outline() const;      // everything there is to draw of the insert
     // Convex pieces of the holder around the nose centre; empty when the measures are unknown.
     [[nodiscard]] Region holderShape() const;

@@ -111,6 +111,8 @@ file(WRITE ${to}/qt.conf "[Paths]\nPrefix=.\nPlugins=plugins\nTranslations=trans
 # ---- The files of the user, and what to read. Only files named here, so nothing private follows.
 file(GLOB posts ${root}/posts/*.lua)
 file(GLOB machines ${root}/mdd/*.mdd)
+file(GLOB jaws ${root}/jaws/*.ncamjaw)
+file(COPY ${jaws} DESTINATION ${to}/jaws)
 file(COPY ${posts} DESTINATION ${to}/posts)
 file(COPY ${machines} DESTINATION ${to}/mdd)
 file(COPY ${root}/docs/brukerveiledning.md ${root}/docs/postprosessor.md ${root}/docs/revision-history.md DESTINATION ${to}/docs)

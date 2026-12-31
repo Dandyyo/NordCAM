@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [21](#rev-21) | 2026-12-31 | Drawn jaws, dynamic grooving, centre drills, side of the shape, simulating one operation | Yes | PR 18 |
 | [20](#rev-20) | 2026-12-31 | Toolpaths drawn on the geometry, fewer false alarms | No | PR 15 |
 | [19](#rev-19) | 2026-12-31 | 75° holders for C inserts, facing, outside and inside | Yes | PR 14 |
 | [18](#rev-18) | 2026-12-30 | Rapid and shoulder fixes, inches, library, job report, clearer markers | Yes | PR 12 |
@@ -26,6 +27,16 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 21
+2026-12-31 · [PR 18](https://github.com/Dandyyo/NordCam/pull/18)
+
+- **Added:** Draw your own jaws in **Document → Chuck and jaws → Draw jaws…**, with up to eight steps, wall angles, corner radii, a pointed inner end and a chamfer. Every jaw is a file in the folder `jaws`, and four examples come with the program. The part keeps its own copy.
+- **Added:** Dynamic grooving for deep, wide grooves: thin layers from wall to wall with arcs in and out, and a faster feed for thin chips. The layer depth, the radius and the feeds are general values that have not been tried on the machine.
+- **Added:** Centre drills with form A, B and R and the standard sizes of ISO 866, ISO 2540 and ISO 2541. The depth can be given as the diameter at the front.
+- **Added:** All processes that cut a shape can run with the nose centre on it, and facing can also run inside it. The tool then cuts past the shape by its nose radius, or twice as much.
+- **Fixed:** On a closed shape, such as the section of a ring, the circles that choose the side could be on the wrong side, depending on the way the shape was drawn. On short lines they were hidden under the markers.
+- **Added:** The simulation can run one operation by itself, on the workpiece as it is when that operation starts. It can also stop before chosen operations, at every tool change and before operations with a warning.
 
 ## Rev. 20
 2026-12-31 · [PR 15](https://github.com/Dandyyo/NordCam/pull/15)

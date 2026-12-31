@@ -15,6 +15,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QMenu;
 class QDoubleSpinBox;
 class QLineEdit;
 class QPlainTextEdit;
@@ -48,7 +49,11 @@ public:
     bool stockToModel();
     void waitForPaths();
     void setPlayback(int position);
+    void simulateOnly(int tile);          // one operation, on the part as it is when it starts; 0 = all of them
+    void simulateTo(int tile);            // to where the operation starts
+    void stopBefore(const std::set<int>& tiles, bool on); // optional stops of the simulation
     [[nodiscard]] int playbackLength() const;
+    [[nodiscard]] const nc::Region& shownStock() const { return shownStock_; }
     bool post(const QString& file, bool selectedOnly = false);
     [[nodiscard]] const std::vector<nc::OperationResult>& results() const { return results_; }
     [[nodiscard]] Viewer* viewer() const { return viewer_; }
@@ -133,6 +138,11 @@ private:
     struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
     [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
     void showPlayback();
+    void showRange();                     // the operations that can be chosen, and how far the slider goes
+    void fillStops();
+    [[nodiscard]] int startOf(std::size_t operation) const; // moves
+    [[nodiscard]] QString operationTitle(std::size_t operation) const;
+    [[nodiscard]] bool stopsBefore(std::size_t operation) const;
     void showSetting();
     [[nodiscard]] nc::Region arrived() const;
     [[nodiscard]] std::size_t steps(std::size_t operation) const;
@@ -229,6 +239,10 @@ private:
     QToolButton *cut_, *glass_, *compare_, *playButton_;
     QToolButton *oneSpindle_, *close_;   // how the spindles are drawn
     QSlider* slider_;
+    QComboBox* only_;                    // what is simulated
+    QToolButton* stops_;
+    QMenu* stopMenu_;
+    int onlyTile_{0}, passed_{-1};       // passed_: the operation whose stop has been used
     QTimer timer_;
     bool balloons_{false}, committing_{false}, calculated_{false}, loading_{false};
 

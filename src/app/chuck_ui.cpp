@@ -56,7 +56,7 @@ public:
         fill(h.body(), metal);
         // The first jaw is shown up, and the jaw that is nearest straight across is shown down.
         if (!h.jaws.empty()) {
-            const auto draw = [&](const HeldJaw& j, double side) { p.setPen(QPen(QColor("#33424f"), 1)); p.setBrush(jaw); for (const Polyline& l : h.jaw(j, false)) { QPolygonF q; for (const Point c : l) q << at(c, side); p.drawPolygon(q); } };
+            const auto draw = [&](const HeldJaw& j, double side) { p.setPen(QPen(QColor("#33424f"), 1)); p.setBrush(jaw); for (const Polyline& l : unite(h.jaw(j, false), {})) { QPolygonF q; for (const Point c : l) q << at(c, side); p.drawPolygon(q); } };
             draw(h.jaws.front(), 1);
             if (h.jaws.size() > 1) draw(*std::ranges::min_element(h.jaws, {}, [&](const HeldJaw& j) { return std::abs(std::abs(std::remainder(j.angle - h.jaws.front().angle, 360.0)) - 180); }), -1);
         }
@@ -83,9 +83,7 @@ public:
                 path.arcTo(square(j.grip), 90 - a, -sweep);
                 path.closeSubpath();
                 p.drawPath(path);
-            } else { // what is behind the step is seen under the step
-                for (const double inner : {j.inner, j.grip}) { QPolygonF q; for (const Point c : h.across(j, inner)) q << QPointF(c.z * k, -c.x * k); p.setBrush(inner == j.inner ? jaw.darker(118) : jaw); p.drawPolygon(q); }
-            }
+            } else drawJawEnd(p, h, j, k, jaw);
             p.setPen(Qt::black);
             p.drawText(QRectF(-12, -j.outer * k + 1, 24, 14), Qt::AlignCenter, QString::number(++n));
             p.restore();
@@ -102,6 +100,7 @@ QString jawName(JawKind k) {
     case JawKind::SoftHigh: return Text::tr("Soft, high");
     case JawKind::Own: return Text::tr("Own measures");
     case JawKind::Segment: return Text::tr("Segment jaws");
+    case JawKind::Drawn: return Text::tr("Drawn jaws");
     }
     return {};
 }
@@ -159,6 +158,28 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         auto* jaws = new QComboBox;
         jaws->setObjectName("jaws");
         for (int k = 0; k < kJawKinds; ++k) jaws->addItem(jawName(static_cast<JawKind>(k)));
+        auto* step = new QComboBox;
+        step->setObjectName("holdStep");
+        step->setToolTip(Text::tr("The step of the drawn jaw that the work stands in. The jaws move so that this step reaches the work."));
+        // A new drawing starts with the measures that are in the form.
+        const auto drawing = [=] {
+            const Chucking& c = (*state)[s];
+            JawShape j;
+            if (c.drawn) j = *c.drawn;
+            else {
+                const Held h = held().held;
+                const double d = h.jaws.empty() ? 80 : std::max(20.0, 2 * h.jaws.front().grip);
+                j.length = c.jawLength; j.width = c.jawWidth; j.height = std::max(c.jawHeight, 10.0); j.endRadius = c.endRadius;
+                j.steps = {{std::min(c.grip, j.height), std::round(d * 100) / 100, 0, 0}};
+                j.inner = std::max(0.0, j.steps[0].diameter - std::min(30.0, 0.5 * j.length));
+            }
+            if (const auto made = editJaw(page->window(), j, c.holdStep, c.count)) change([&](Chucking& to) { to.useJaw(made->first, made->second); });
+        };
+        auto* draw = new QPushButton(Text::tr("Draw jaws…"));
+        draw->setObjectName("drawJaws");
+        draw->setToolTip(Text::tr("Opens a window where you draw your own jaws with steps, angles and radii, and save them as files."));
+        QObject::connect(draw, &QPushButton::clicked, page, drawing);
+        QObject::connect(step, &QComboBox::activated, page, [=](int k) { change([&](Chucking& c) { if (c.drawn) c.useJaw(JawShape(*c.drawn), k); }); });
         QObject::connect(on, &QCheckBox::toggled, page, [=](bool v) {
             change([&](Chucking& c) {
                 c.on = v;
@@ -166,10 +187,15 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             });
         });
         QObject::connect(chuck, &QComboBox::activated, page, [=] { change([&](Chucking& c) { c.chuck = chuck->currentData().toString().toStdString(); if (const ChuckType* t = machine.chuck(c.chuck)) c.fitJaws(t->diameter); }); });
-        QObject::connect(jaws, &QComboBox::activated, page, [=](int k) { change([&](Chucking& c) { c.jaws = static_cast<JawKind>(k); if (const ChuckType* t = machine.chuck(c.chuck)) c.fitJaws(t->diameter); }); });
+        QObject::connect(jaws, &QComboBox::activated, page, [=](int k) {
+            const Chucking& now = (*state)[s];
+            if (static_cast<JawKind>(k) == JawKind::Drawn) { if (now.drawn) change([](Chucking& c) { c.useJaw(JawShape(*c.drawn), c.holdStep); }); else { (*refresh)(); drawing(); } return; }
+            change([&](Chucking& c) { c.jaws = static_cast<JawKind>(k); if (const ChuckType* t = machine.chuck(c.chuck)) c.fitJaws(t->diameter); }); });
         one->addRow(on);
         one->addRow(Text::tr("Chuck"), chuck);
         one->addRow(Text::tr("Jaws"), jaws);
+        one->addRow(draw);
+        one->addRow(Text::tr("The work stands in step"), step);
 
         const auto plain = [&](QFormLayout* to, const QString& label, QDoubleSpinBox* b, double Chucking::* field, bool own = false) {
             to->addRow(label, b);
@@ -198,9 +224,9 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         auto* closer = new QPushButton(Text::tr("Closer to the centre")), *further = new QPushButton(Text::tr("Further out"));
         closer->setObjectName("closer");
         further->setObjectName("further");
-        for (const auto& [b, step] : {std::pair{closer, -1.0}, {further, 1.0}}) {
+        for (const auto& [b, by] : {std::pair{closer, -1.0}, {further, 1.0}}) {
             b->setToolTip(Text::tr("Moves all the jaws 1 mm"));
-            QObject::connect(b, &QPushButton::clicked, page, [=] { const Held h = held().held; if (!h.on || h.jaws.empty()) return; change([&](Chucking& c) { c.inner = std::max(0.0, c.inner.value_or(h.jaws.front().inner) + step); }); });
+            QObject::connect(b, &QPushButton::clicked, page, [=] { const Held h = held().held; if (!h.on || h.jaws.empty()) return; change([&](Chucking& c) { c.inner = std::max(0.0, c.inner.value_or(h.jaws.front().inner) + by); }); });
         }
         one->addRow(rowWidget({closer, further}));
 
@@ -259,7 +285,12 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             *busy = true;
             on->setChecked(c.on);
             chuck->setCurrentIndex(chuck->findData(QString::fromStdString(c.chuck)));
+            jaws->setItemText(static_cast<int>(JawKind::Drawn), c.drawn && !c.drawn->name.empty() ? Text::tr("Drawn: %1").arg(QString::fromStdString(c.drawn->name)) : jawName(JawKind::Drawn));
             jaws->setCurrentIndex(static_cast<int>(c.jaws));
+            step->clear();
+            if (const JawShape* own = c.shape()) for (std::size_t k = 0; k < own->steps.size(); ++k) step->addItem(QStringLiteral("%1: ⌀%2").arg(k + 1).arg(len(own->steps[k].diameter)));
+            step->setCurrentIndex(std::min(c.holdStep, step->count() - 1));
+            one->setRowVisible(step, step->count() > 0);
             grip->setValue(c.grip);
             front(c, h); diameter(c, h); inner(c, h);
             count->setValue(c.count); angle->setValue(c.angle); length->setValue(c.jawLength); width->setValue(c.jawWidth); height->setValue(c.jawHeight);
@@ -275,7 +306,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
                 if (!table->item(r, column)) table->setItem(r, column, new QTableWidgetItem);
                 table->item(r, column)->setText(v ? column ? num(*v) : len(*v) : QString());
             }
-            for (QWidget* x : std::initializer_list<QWidget*>{chuck, jaws, grip, closer, further, count, angle, length, width, height, outside, gap, top, each, table}) x->setEnabled(c.on);
+            for (QWidget* x : std::initializer_list<QWidget*>{chuck, jaws, draw, step, grip, closer, further, count, angle, length, width, height, outside, gap, top, each, table}) x->setEnabled(c.on);
             for (const char* name : {"frontOn", "diameterOn", "innerOn"}) page->findChild<QCheckBox*>(name)->setEnabled(c.on);
             for (const char* name : {"front", "diameter", "inner"}) if (!c.on) page->findChild<QDoubleSpinBox*>(name)->setEnabled(false);
             QString t;
@@ -285,7 +316,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
                 else if (h.workRadius - least.grip > 0.5) t = Text::tr("The jaws go %1 into the workpiece.").arg(lenUnit(h.workRadius - least.grip));
                 else if (most.grip - h.workRadius > 0.5) t = Text::tr("There are %1 of air between a jaw and the workpiece.").arg(lenUnit(most.grip - h.workRadius));
                 if (!t.isEmpty()) t = "<span style='color:#d9822b'>" + t + "</span>";
-                else t = Text::tr("The measures are typical ones. Correct them after your own chuck and jaws.");
+                else t = c.shape() ? Text::tr("The jaws are drawn. The step that is chosen decides how far out they stand.") : Text::tr("The measures are typical ones. Correct them after your own chuck and jaws.");
             } else if (machine.standardChuck(side) == nullptr) t = Text::tr("No chuck is chosen for this spindle in the machine definition (MDD).");
             note->setText(t);
             picture->update();

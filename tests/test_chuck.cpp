@@ -123,6 +123,59 @@ TEST(Chuck, OwnPlacesAndSegments) {
     for (const Point p : h.across(h.jaws[0], h.jaws[0].grip)) EXPECT_GE(length(p), h.jaws[0].grip - 1e-6);
     EXPECT_NEAR(length(h.across(h.jaws[0], h.jaws[0].grip)[6]), h.jaws[0].grip, 1e-6);
 }
+TEST(Chuck, DrawnJaws) {
+    JawShape a;
+    a.length = 100; a.width = 40; a.height = 60; a.inner = 30; a.chamfer = 4;
+    a.steps = {{10, 100, 0, 0}, {25, 60, 2, 1}, {40, 40, 0, 0}};
+    ASSERT_EQ(a.problem(), "");
+    const auto s = a.slices();
+    EXPECT_DOUBLE_EQ(s.front().from, 0);
+    EXPECT_DOUBLE_EQ(s.back().to, 60);
+    for (std::size_t i = 1; i < s.size(); ++i) { EXPECT_DOUBLE_EQ(s[i].from, s[i - 1].to); EXPECT_GE(s[i - 1].wallTo, s[i].wallFrom - 1e-9); EXPECT_GE(s[i].wallFrom, s[i].wallTo - 1e-9); }
+    EXPECT_NEAR(s.front().wallFrom, 50, 1e-9);
+    EXPECT_NEAR(s.front().offFrom, 4, 1e-9);
+    for (const auto& x : s) if (std::abs(x.from - 10) < 1e-9) { EXPECT_NEAR(x.wallFrom, 30 + 15 * std::tan(radians(2.0)), 1e-9); }
+    for (const auto& x : s) if (std::abs(x.to - 25) < 1e-9) { EXPECT_NEAR(x.wallTo, 29, 1e-9); } // the corner radius
+    // The step that is chosen stands on the work, whatever size it was bored for.
+    Job j = job();
+    Chucking& c = j.chucking[0];
+    c.useJaw(a, 1);
+    EXPECT_EQ(c.grip, 25);
+    Held h = hold(c, j.machine.chuck(c.chuck), j.work.stock);
+    ASSERT_TRUE(h.drawn);
+    EXPECT_NEAR(h.jaws[0].grip, 30, 1e-6); // the work is 60 in diameter
+    EXPECT_NEAR(h.jaws[0].shift, 0, 1e-6);
+    c.useJaw(a, 2);
+    h = hold(c, j.machine.chuck(c.chuck), j.work.stock);
+    EXPECT_NEAR(h.jaws[0].grip, 30, 1e-6);
+    EXPECT_NEAR(h.jaws[0].shift, 10, 1e-6);
+    EXPECT_NEAR(h.jaws[0].inner, 25, 1e-6);
+    EXPECT_NEAR(h.jaws[0].outer, 125, 1e-6);
+    // Only the section of the jaw itself, and the outermost place it reaches when it turns.
+    const auto section = bounds(h.jaw(h.jaws[0], false));
+    EXPECT_NEAR(section->xMin, 25, 1e-6);
+    EXPECT_NEAR(section->xMax, 125, 1e-6);
+    EXPECT_NEAR(section->zMax, h.front, 1e-6);
+    EXPECT_NEAR(section->zMin, h.front - 60, 1e-6);
+    // A pointed end.
+    a.noseWidth = 10; a.noseAngle = 45;
+    c.useJaw(a, 1);
+    h = hold(c, j.machine.chuck(c.chuck), j.work.stock);
+    const Polyline round = h.across(h.jaws[0], h.jaws[0].inner);
+    EXPECT_NEAR(round[12].x, 15, 1e-6);
+    EXPECT_NEAR(round[0].x, 15 + 15, 1e-6);
+    // Measures that cannot be made.
+    const auto bad = [&](auto f) { JawShape b = a; f(b); return !b.problem().empty(); };
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps.clear(); }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps[1].depth = 10; }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps[2].depth = 61; }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps[2].diameter = 20; }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps[1].diameter = 110; }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps[0].diameter = 230; }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps[1].radius = 20; }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.steps[0].angle = 80; }));
+    EXPECT_TRUE(bad([](JawShape& b) { b.width = 0; }));
+}
 TEST(Chuck, ToolInTheJawsIsReported) {
     const std::string insert = "The tool hits the chuck or the jaws.", holder = "The tool holder hits the chuck or the jaws.";
     auto r = calculate(job(-60));

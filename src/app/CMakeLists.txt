@@ -4,7 +4,7 @@ set(CMAKE_AUTOMOC ON)
 add_library(nordcam_app STATIC document.cpp document.hpp viewer.cpp viewer.hpp mainwindow.cpp mainwindow.hpp
   palette.cpp palette.hpp geometry_ui.cpp geometry_ui.hpp panels.cpp panels.hpp
   models_ui.cpp library.cpp library.hpp report.cpp report.hpp units.cpp units.hpp
-  dialogs.cpp chuck_ui.cpp tool_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp)
+  dialogs.cpp chuck_ui.cpp jaw_ui.cpp tool_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp)
 # Icons, fonts and the style sheet are built into the program.
 file(GLOB NORDCAM_RESOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/theme.qss ${CMAKE_SOURCE_DIR}/resources/icons/*.svg ${CMAKE_SOURCE_DIR}/resources/fonts/*.ttf
   ${CMAKE_SOURCE_DIR}/resources/logo/nordcam.svg ${CMAKE_SOURCE_DIR}/resources/logo/nordcam-small.svg)
@@ -31,14 +31,15 @@ qt_add_translations(TARGETS nordcam SOURCE_TARGETS nordcam_app
 # Post processors sit next to the program, as plain files that can be edited.
 add_custom_command(TARGET nordcam POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/posts $<TARGET_FILE_DIR:nordcam>/posts)
-# So are the machine definitions. The program writes changes to them, so one that is there is never replaced.
+# So are the machine definitions and the jaws. The program writes changes to them, so one that is there is never replaced.
 add_custom_command(TARGET nordcam POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_SOURCE_DIR}/mdd -DTO=$<TARGET_FILE_DIR:nordcam>/mdd -P ${CMAKE_SOURCE_DIR}/tools/kopier-mdd.cmake)
+  COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_SOURCE_DIR}/mdd -DTO=$<TARGET_FILE_DIR:nordcam>/mdd -P ${CMAKE_SOURCE_DIR}/tools/kopier-mdd.cmake
+  COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_SOURCE_DIR}/jaws -DTO=$<TARGET_FILE_DIR:nordcam>/jaws -DTYPE=ncamjaw -P ${CMAKE_SOURCE_DIR}/tools/kopier-mdd.cmake)
 
 if(NOT NORDCAM_NO_TESTS)
   add_executable(nordcam_app_tests ${CMAKE_SOURCE_DIR}/tests/test_app.cpp)
   target_link_libraries(nordcam_app_tests PRIVATE nordcam_app Qt6::Test)
-  target_compile_definitions(nordcam_app_tests PRIVATE NORDCAM_QM="$<TARGET_FILE_DIR:nordcam>/nordcam_nb.qm" NORDCAM_MDD="${CMAKE_SOURCE_DIR}/mdd" NORDCAM_PRIVATE="${CMAKE_SOURCE_DIR}/testdata/privat")
+  target_compile_definitions(nordcam_app_tests PRIVATE NORDCAM_QM="$<TARGET_FILE_DIR:nordcam>/nordcam_nb.qm" NORDCAM_MDD="${CMAKE_SOURCE_DIR}/mdd" NORDCAM_JAWS="${CMAKE_SOURCE_DIR}/jaws" NORDCAM_PRIVATE="${CMAKE_SOURCE_DIR}/testdata/privat")
   add_dependencies(nordcam_app_tests nordcam)
   find_program(XVFB_RUN xvfb-run)
   if(XVFB_RUN) # keeps the test off the desktop

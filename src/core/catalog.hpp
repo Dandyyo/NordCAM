@@ -57,6 +57,12 @@ std::span<const ThreadInsertSize> threadInsertSizes();
 struct PartialProfile { const char* letters; double pitchMin, pitchMax, edge; double r60out, r60in, r55; };
 std::span<const PartialProfile> partialProfiles();
 
+// Centre drills: form A (ISO 866), B with a protecting chamfer (ISO 2540) and R with a radius (ISO 2541).
+struct CentreDrillSize { char form; double pilot, body, length, chamfer, radius, mouth; }; // mouth: diameter of the hole at the front
+std::vector<CentreDrillSize> centreDrillSizes(char form);
+bool setCentreDrill(Tool& t, char form, double pilot); // false when there is no such size
+double centreMouthOf(const Tool& t);                   // the standard one, or one worked out from the measures
+
 // Fills in everything that follows from a code such as "CNMG 120408" or "16ER 1.5 ISO".
 // False when the code is not recognised; the tool is then unchanged.
 bool applyInsertCode(Tool& t, std::string_view code);

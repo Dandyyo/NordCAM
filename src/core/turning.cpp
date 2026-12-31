@@ -79,7 +79,8 @@ Polyline clip(const Polyline& line, const Window& w) {
 class Planner {
 public:
     Planner(const Operation& op, const Tool& tool, const Workpiece& work) : op_(op), tool_(tool), frame_{op.approach} {
-        Region part = op.onLine ? Region{} : work.part;
+        const bool follows = op.onLine && op.process == Process::Contour; // the shape itself, with nothing to keep clear of
+        Region part = follows ? Region{} : work.part;
         Region stock = work.stock;
         if (op.approach == Approach::Face) { // a face continues across the centre line
             const auto mirrored = [](Region r) {
@@ -90,6 +91,9 @@ public:
             stock = unite(stock, mirrored(stock));
         }
         part_ = frame_.map(part);
+        // On the shape or behind it the tool keeps clear of a part that is that much smaller.
+        if (!follows) past_ = op.past(tool.noseRadius);
+        if (past_ > 0 && !part_.empty()) part_ = inflate(part_, -past_);
         stock_ = frame_.map(stock);
         for (Segment s : work.arcs) {
             s.a = frame_.map(s.a); s.b = frame_.map(s.b); s.center = frame_.map(*s.center);
@@ -154,6 +158,7 @@ private:
     Point tip_{}, safe_{}, at_{};
     Window window_{};
     double r_{}, floor_{-kFar};
+    double past_{0};    // how far past the shape the nose goes
     double standOff_{0}; // how far a leaning edge stays from a shoulder
     bool cutting_{false};
     Region left_;           // the stock after the moves that are counted
@@ -175,7 +180,7 @@ private:
         }
         if (!end && part_.empty()) return;
         // Facing without an end Z stops at the front face of the part.
-        const double lowest = end.value_or(part_.empty() ? 0.0 : bounds(part_)->xMax) + r_;
+        const double lowest = (end ? *end - (op_.endByMarker ? past_ : 0.0) : part_.empty() ? 0.0 : bounds(part_)->xMax) + r_;
         // A face at the limit keeps its finish stock, and the cut does not step down beside it.
         const double stock = extra() + axisStock().second;
         std::optional<double> flat;
@@ -193,18 +198,18 @@ private:
         const auto& start = op_.approach == Approach::Face ? op_.limits.xMax : op_.limits.zStart;
         const Point a = frame_.map(op_.markerA), b = frame_.map(op_.markerB), at = a.z > b.z ? a : b;
         if (!start || std::abs(at.z - *start) > 1e-3 || at.x <= bounds(part_)->xMin) return;
-        part_ = unite(part_, rectangle({*start, *start + 2 * tool_.width + 10, bounds(part_)->xMin, at.x}));
+        part_ = unite(part_, rectangle({*start + past_, *start + past_ + 2 * tool_.width + 10, bounds(part_)->xMin, at.x - past_}));
     }
     // The same for a grooving insert, where typed limits are for its edges.
     void limitGroove() {
         const Limits& l = op_.limits;
         if (op_.approach == Approach::Face) {
             if (!op_.endByMarker || !l.xMin) window_.uEnd += r_;
-            if (l.zEnd) window_.vMin = *l.zEnd + r_ - (part_.empty() ? 0.0 : 1e-3); // the shape itself is the bottom
+            if (l.zEnd) window_.vMin = *l.zEnd + r_ - (op_.endByMarker ? past_ : 0.0) - (part_.empty() ? 0.0 : 1e-3); // the shape itself is the bottom
             return;
         }
         if (l.zEnd && !op_.endByMarker) window_.uEnd = *l.zEnd + r_;
-        if (op_.approach == Approach::Inside ? l.xMax.has_value() : l.xMin.has_value()) window_.vMin += r_;
+        if (op_.approach == Approach::Inside ? l.xMax.has_value() : l.xMin.has_value()) window_.vMin += r_ - (op_.endByMarker ? past_ : 0.0);
     }
 
     [[nodiscard]] double extra() const { return op_.finishStock; }
@@ -381,7 +386,8 @@ private:
             from = s.b;
             ways.push_back(s);
         }
-        const Point idle = op_.onLine ? Point{} : blade ? tip_ : Point{0, -r_};
+        const bool centred = op_.onLine && op_.process == Process::Contour;
+        const Point idle = centred ? Point{} : blade ? tip_ : Point{0, -r_};
         std::vector<Polyline> lines(moves.size());
         const auto cut = [&](Run run) {
             Profile way(ways.begin() + static_cast<std::ptrdiff_t>(run.first), ways.begin() + static_cast<std::ptrdiff_t>(run.last));
@@ -390,7 +396,7 @@ private:
             if (run.reverse) { std::ranges::reverse(out); for (Polyline& p : out) std::ranges::reverse(p); }
             std::ranges::move(out, lines.begin() + static_cast<std::ptrdiff_t>(run.first));
         };
-        if (!op_.onLine && turning) {
+        if (!centred && turning) {
             for (std::size_t i = 0; i < moves.size();) {
                 std::size_t end = i;
                 while (end < moves.size() && moves[end].kind != MoveKind::Rapid) ++end;
@@ -795,6 +801,10 @@ private:
         const auto& start = op_.approach == Approach::Face ? op_.limits.xMax : op_.limits.zStart;
         // A marker is the last point of the shape that is cut; the nose has to reach over it when it finishes.
         if (start) w.uStart = *start - span() - (finish && op_.endByMarker ? 0.0 : r_);
+        if (past_ > 0 && op_.endByMarker) { // the walls at the markers are further away
+            if (start) w.uStart += past_ - (finish ? r_ : 0.0);
+            w.uEnd -= past_ - r_;
+        }
         const Box sb = *bounds(stock_); // no cuts beside the stock
         w.uEnd = std::max(w.uEnd, sb.zMin - r_);
         w.uStart = std::min(w.uStart, std::max(w.uEnd, sb.zMax + r_ - span()));
@@ -804,7 +814,7 @@ private:
     std::expected<void, Error> groove() {
         const bool roughing = op_.grooveRough != GrooveRough::None, finishing = !roughing || op_.finishPass;
         if (!roughing && forbidden_.empty()) return std::unexpected("Contour needs a part profile.");
-        if ((op_.grooveRough == GrooveRough::Layers || op_.grooveRough == GrooveRough::Turn) && op_.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
+        if ((op_.grooveRough == GrooveRough::Layers || op_.grooveRough == GrooveRough::Turn || op_.grooveRough == GrooveRough::Dynamic) && op_.depthOfCut <= 0) return std::unexpected("The depth of cut must be positive.");
         const Window rough = grooveWindow(false), fine = grooveWindow(true);
         if (rough.uStart < rough.uEnd - kSlim) return std::unexpected("The insert is wider than the groove between the limits. Untick the limits in the process to follow the markers.");
         // Everywhere the end of the insert touches the stock.
@@ -882,6 +892,7 @@ private:
             if (s.right < s.left + 1e-3) s.left = s.right = (raw.left + raw.right) / 2;
             if (op_.grooveRough == GrooveRough::Layers) plungeLayers(s, column, top);
             else if (op_.grooveRough == GrooveRough::Turn) turnLayers(intersect(cut, rectangle({raw.left, raw.right, -kFar, kFar})), lift, top);
+            else if (op_.grooveRough == GrooveRough::Dynamic) dynamic(intersect(cut, rectangle({raw.left, raw.right, -kFar, kFar})), lift, top);
             else plunges(s, column, top);
         }
     }
@@ -1017,6 +1028,93 @@ private:
         }
         rapid({at_.z, top});
     }
+
+    // The feed that gives a chip of the thickness that was asked for, when a layer is thinner than the nose radius.
+    [[nodiscard]] double chipFeed(double layer) const {
+        if (!op_.thinChips || layer <= 0 || layer >= r_) return op_.feed;
+        return op_.feed * std::min(3.0, r_ / std::sqrt(2 * r_ * layer - layer * layer));
+    }
+    // Thin layers from wall to wall and back, and never straight down into the material. A layer starts with an arc from the
+    // height of the one before the last: what the arc out of the last one left at the wall is cut there, and the chip
+    // grows from nothing to the full layer. Cut both ways, a wall is met every other time, so there are two layers to cut
+    // where the arc comes out at it, and it is fed slower. Cut one way there is never more than one.
+    void dynamic(const Region& cut, double lift, double top) {
+        const auto b = bounds(cut);
+        if (!b) return;
+        const double low = b->xMin + lift, high = b->xMax;
+        const int layers = std::max(1, parts(high - low, op_.depthOfCut));
+        const double layer = (high - low) / layers, feedAlong = chipFeed(layer), feedIn = feedAlong * op_.firstFeed / 100.0, feedOut = op_.zigzag ? std::min(feedAlong, chipFeed(2 * layer)) : feedAlong;
+        if (layer > r_ + 1e-6) note("The layers are deeper than the nose radius. Dynamic grooving works best with a full radius insert and layers of 10 to 20 % of its width.");
+        const auto level = [&](int k) { return high - layer * std::max(0, k); };
+        // An arc between a place at a wall and the bottom of a layer; `way` points away from the wall.
+        const auto run = [&](double drop, double radius) { return std::sqrt(std::max(0.0, radius * radius - (radius - drop) * (radius - drop))); };
+        const auto roundness = [&](double drop, double room) {
+            const double wanted = std::max(op_.rollRadius > 0 ? op_.rollRadius : 1.25 * tool_.width, drop);
+            return run(drop, wanted) <= room ? wanted : std::max(drop, (room * room + drop * drop) / (2 * drop)); // as large as there is room for
+        };
+        bool right = op_.grooveReverse, begun = false; // the way of the cut
+        double from = 0, to = 0, startRun = 0;
+        const double pull = std::max(op_.pullOff, 0.1);
+        for (int k = 1; k <= layers; ++k, right = right != op_.zigzag) {
+            const double v = level(k);
+            const auto spans = scan(cut, v - lift + 1e-4);
+            if (spans.empty()) break;
+            if (spans.size() > 1) { // the groove divides; each part is a groove of its own from here
+                rapid({at_.z, top});
+                const double above = k > 1 ? level(k - 1) : high;
+                for (std::size_t i = 0; i < spans.size(); ++i) {
+                    const auto& [a, c] = spans[op_.grooveReverse ? i : spans.size() - 1 - i];
+                    dynamic(intersect(cut, rectangle({a, c, -kFar, above})), lift, top);
+                }
+                return;
+            }
+            from = spans[0].first + kSlim; to = spans[0].second - kSlim;
+            if (to < from + 1e-3) from = to = (from + to) / 2;
+            if (!right) std::swap(from, to);
+            const double way = right ? 1.0 : -1.0, width = std::abs(to - from), start = level(k - 2), drop = start - v;
+            if (width < 2 * layer) { // no room to roll in
+                plungeRest(cut, lift, k > 1 ? level(k - 1) : high, top);
+                return;
+            }
+            if (!begun) {
+                checkRange(from, {low, high});
+                rapid({at_.z, std::max(at_.x, top)});
+                rapid({from, at_.x});
+                rapid({from, start + std::min(op_.clearance, 1.0)});
+                begun = true;
+            } else if (op_.zigzag) add(MoveKind::Feed, {from, std::max(at_.x, start)}, feedAlong); // on slanted walls the next layer starts further in
+            else { // back over what is cut; at the wall there is one layer more
+                const double over = level(k - 3) + pull;
+                add(MoveKind::Feed, {at_.z - way * std::min(pull, width / 2), over}, feedAlong);
+                rapid({from, over});
+            }
+            add(MoveKind::Feed, {from, start}, feedIn);
+            const bool last = k == layers;
+            const double radiusIn = roundness(drop, width / 2), in = run(drop, radiusIn);
+            add(MoveKind::Arc, {from + way * in, v}, feedIn, Point{from + way * in, v + radiusIn}, right);
+            const double radiusOut = roundness(layer, width / 2), out = last ? 0.0 : run(layer, radiusOut);
+            add(MoveKind::Feed, {to - way * out, v}, feedAlong);
+            if (!last) add(MoveKind::Arc, {to, v + layer}, feedOut, Point{to - way * out, v + radiusOut}, right);
+            startRun = in;
+        }
+        if (!begun) return;
+        // The corner where the last layer began, cut towards the wall.
+        const double way = to > from ? 1.0 : -1.0, corner = from + way * startRun;
+        if (std::abs(at_.x - level(layers)) < 1e-6 && startRun > 1e-3) {
+            add(MoveKind::Feed, {to - way * std::min(pull, std::abs(to - from) / 2), at_.x + pull}, feedAlong);
+            rapid({corner + way * std::min(pull, std::abs(to - corner)), at_.x});
+            add(MoveKind::Feed, {corner, level(layers)}, feedAlong);
+            add(MoveKind::Feed, {from, level(layers)}, feedOut);
+        }
+        rapid({at_.z, top});
+    }
+    // The bottom of a groove that has become too narrow for a layer.
+    void plungeRest(const Region& cut, double lift, double above, double top) {
+        const Region rest = intersect(cut, rectangle({-kFar, kFar, -kFar, above}));
+        rapid({at_.z, std::max(at_.x, top)});
+        turnLayers(rest, lift, top);
+    }
+    void note(const std::string& text) { if (std::ranges::find(path_.notes, text) == path_.notes.end()) path_.notes.push_back(text); }
 
     // ---- Finishing
     [[nodiscard]] Polyline finishLine(const Region& hard, Window w) const {
@@ -1160,8 +1258,10 @@ std::expected<Toolpath, Error> drill(const Operation& op, const Tool& tool, cons
     if (!sb) return std::unexpected("There is no stock left to machine.");
     const double r = tool.diameter / 2.0;
     const double top = op.limits.zStart.value_or(sb->zMax);
-    const double bottom = top - op.depth - r / std::tan(radians(tool.pointAngle / 2.0)); // full diameter at depth
+    // A centre drill is measured to its tip, another drill to its full diameter.
+    const double bottom = top - op.depth - (tool.centre.empty() ? r / std::tan(radians(tool.pointAngle / 2.0)) : 0.0);
     Toolpath t;
+    if (!tool.centre.empty() && op.depth > tool.centreProfile().back().z + 1e-6) t.warnings.emplace_back("The centre drill goes deeper than its cone, so the body goes into the work.");
     const auto go = [&t](MoveKind k, double z, double f = 0) { t.moves.push_back({k, {z, 0}, {}, false, f}); };
     go(MoveKind::Rapid, sb->zMax + op.clearance);
     double z = top;

@@ -48,7 +48,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 
 ## Download
 
-[Releases](https://github.com/Dandyyo/NordCam/releases) have a zip for Linux and one for Windows. Unpack the whole folder and start `nordcam` or `nordcam.exe`; nothing is installed. The folder `posts` has the post processors and `mdd` the machine definitions, as plain files that can be edited and copied to another computer.
+[Releases](https://github.com/Dandyyo/NordCam/releases) have a zip for Linux and one for Windows. Unpack the whole folder and start `nordcam` or `nordcam.exe`; nothing is installed. The folder `posts` has the post processors `mdd` the machine definitions and `jaws` the drawn chuck jaws, as plain files that can be edited and copied to another computer.
 
 ## Documentation
 

@@ -1021,3 +1021,64 @@ TEST(Holder, MountHitsAHighCollar) {
     EXPECT_TRUE(holderHits(j.tools[0], {-39, 21}, j.work.stock));
     EXPECT_FALSE(holderHits(j.tools[0], {20, 21}, j.work.stock));
 }
+
+TEST(CentreDrill, StandardSizesMakeTheirHole) {
+    for (const char form : {'A', 'B', 'R'}) {
+        const auto sizes = centreDrillSizes(form);
+        ASSERT_EQ(sizes.size(), form == 'A' ? 14u : 11u);
+        for (const CentreDrillSize& c : sizes) {
+            SCOPED_TRACE(testing::Message() << form << c.pilot);
+            Tool t;
+            ASSERT_TRUE(setCentreDrill(t, form, c.pilot));
+            EXPECT_EQ(t.problem(), "");
+            EXPECT_DOUBLE_EQ(centreMouthOf(t), c.mouth);
+            const double depth = t.centreDepth(c.mouth);
+            EXPECT_NEAR(t.centreMouth(depth), c.mouth, 1e-6);
+            Job j;
+            j.work.stock = cylinderStock(60, 40, 0, 0, 0);
+            j.tools = {t};
+            Operation o;
+            o.process = Process::Drill; o.depth = depth; o.css = false;
+            j.operations = {o};
+            const auto r = calculate(j);
+            ASSERT_TRUE(r[0].error.empty()) << r[0].error;
+            EXPECT_TRUE(r[0].problems.empty()) << r[0].problems[0];
+            const auto hole = [&](double z) { return bounds(intersect(r[0].stockAfter, rectangle({z - 1e-3, z, 0, 40})))->xMin * 2; };
+            EXPECT_NEAR(hole(0), c.mouth, 0.01);
+            EXPECT_NEAR(hole(-(depth - c.pilot * 0.35)), c.pilot, 0.02); // the pilot behind the cone is still narrow
+            EXPECT_NEAR(bounds(subtract(j.work.stock, r[0].stockAfter))->zMin, -depth, 1e-3);
+        }
+    }
+    Tool t;
+    EXPECT_FALSE(setCentreDrill(t, 'A', 2.2));
+    setCentreDrill(t, 'A', 2.5);
+    t.bodyDiameter = 2;
+    EXPECT_NE(t.problem(), "");
+}
+
+// Beside the shape, with the nose centre on it, and on the other side of it: the face ends one nose radius further in each time.
+TEST(Turning, SideOfTheShape) {
+    for (const Process process : {Process::Rough, Process::Contour}) {
+        double before = 0;
+        for (const int side : {0, 1, 2}) {
+            SCOPED_TRACE(testing::Message() << int(process) << " side " << side);
+            Job j;
+            j.work.part = rectangle({-50, 0, 0, 20});
+            j.work.stock = rectangle({-50, 2, 0, 25});
+            Tool t;
+            applyInsertCode(t, "CNMG 120408");
+            j.tools = {t};
+            Operation o;
+            o.process = process; o.approach = Approach::Face; o.onLine = side == 1; o.within = side == 2; o.depthOfCut = 1; o.finishPass = false;
+            o.limits.zEnd = 0; o.endByMarker = true; o.markerB = {0, 20};
+            o.line = {{{0, 0}, {0, 20}, {}, false}};
+            j.operations = {o};
+            const auto r = calculate(j);
+            ASSERT_TRUE(r[0].error.empty()) << r[0].error;
+            EXPECT_TRUE(r[0].problems.empty()) << r[0].problems[0];
+            const double front = bounds(intersect(r[0].stockAfter, rectangle({-50, 5, 8, 12})))->zMax;
+            EXPECT_NEAR(front, side ? before - 0.8 : 0.0, 0.01);
+            before = front;
+        }
+    }
+}

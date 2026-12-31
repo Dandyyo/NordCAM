@@ -232,4 +232,9 @@ std::optional<nc::Machine> loadMachine(const QString& name); // nothing when it 
 QString saveMachine(const QString& name, const nc::Machine& m); // an error text or nothing
 // Up to version 0.1 changes to the MDD were kept with the settings of the user. Moves them, once, to the folder mdd.
 void adoptOldMachines(const QString& from);
+// Drawn jaws are plain files too, in the folder jaws next to the program. The name of the file is the name of the jaw.
+QString& jawDir();
+QStringList jawFiles();
+std::optional<nc::JawShape> loadJaw(const QString& name); // nothing when it is missing or cannot be used
+QString saveJaw(const QString& name, const nc::JawShape& j); // an error text or nothing
 QString coreText(const std::string& s); // translated message from the core

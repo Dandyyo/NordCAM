@@ -197,6 +197,8 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
     out.threads = threadsIn;
     if (path.moves.empty()) return out;
     const Polyline shape = tool.shape(), body = tool.body();
+    const Region pieces = tool.pieces();
+    const auto swept = [&](const Polyline& way) { Region all; for (const Polyline& p : pieces) for (Polyline& hull : sweepAlong(way, p)) all.push_back(std::move(hull)); return pieces.size() > 1 ? unite(all, {}) : all; };
     const Region holder = to > 1e11 ? tool.holderShape() : Region{}; // playback has no use for the check
     const Point toCentre = tool.tipOffset() * -1.0;
     // A hole may be drilled before the inside is drawn, or without drawing it at all.
@@ -209,10 +211,10 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
     const auto solid = [&]() -> const Region& { return out.threads.cuts.empty() ? out.stock : out.threads.solid; };
     const auto flush = [&] {
         if (pending.empty()) return;
-        const Region swept = unite(pending, {});
-        if (!out.threads.cuts.empty() && !tool.threading()) out.threads.solid = subtract(out.threads.solid, swept);
-        out.stock = subtract(out.stock, swept);
-        if (!safePart.empty()) gouge = unite(gouge, intersect(safePart, swept));
+        const Region taken = unite(pending, {});
+        if (!out.threads.cuts.empty() && !tool.threading()) out.threads.solid = subtract(out.threads.solid, taken);
+        out.stock = subtract(out.stock, taken);
+        if (!safePart.empty()) gouge = unite(gouge, intersect(safePart, taken));
         pending.clear();
     };
     double phase = 0;
@@ -234,7 +236,7 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
             // Straight out of a thread the tooth goes through the groove it has just cut.
             const bool leaving = before && before->kind == MoveKind::Thread;
             if (n > 0 && moved && !leaving && !rapidHit) {
-                Region hit = intersect(solid(), sweepAlong(line, shape));
+                Region hit = intersect(solid(), swept(line));
                 // Skin left by the discretisation is not a collision.
                 if (area(inflate(hit, -0.01)) > 0.005) {
                     rapidHit = true;
@@ -268,7 +270,7 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
                 cutThread = true;
             }
         } else {
-            for (auto& hull : sweepAlong(line, shape)) pending.push_back(std::move(hull));
+            for (auto& hull : swept(line)) pending.push_back(std::move(hull));
         }
         if (!body.empty() && moved && n > 0 && !bodyHit && area(inflate(intersect(solid(), sweepAlong(line, body)), -0.01)) > 0.005) {
             bodyHit = true;
@@ -388,7 +390,7 @@ std::optional<double> holeFor(const Tool& tool, const Toolpath& path, const Regi
 }
 // The same place in the magazine, but not the same cutting edge. One tool held at two angles is no mistake.
 bool mixedUp(const Tool& a, const Tool& b) {
-    const auto edge = [](const Tool& t) { return std::tuple(t.kind, t.noseRadius, t.kind == ToolKind::Drill ? 0 : t.tipAngle, t.groove() ? t.width : 0, t.kind == ToolKind::Drill ? t.diameter : 0); };
+    const auto edge = [](const Tool& t) { return std::tuple(t.kind, t.noseRadius, t.kind == ToolKind::Drill ? 0 : t.tipAngle, t.groove() ? t.width : 0, t.kind == ToolKind::Drill ? t.diameter : 0, t.centre); };
     return a.number == b.number && a.suffix == b.suffix && edge(a) != edge(b);
 }
 } // namespace
@@ -474,8 +476,9 @@ std::vector<OperationResult> calculate(const Job& job) {
             r.path = std::move(*path);
             r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
             // Without an offset the nose is meant to cut into the shape.
-            const bool on = op.onLine && op.process == Process::Contour;
-            Simulation s = simulate(op, *tool, r.path, on ? Region{} : w.part, w.stock, r.threadsBefore);
+            const double beside = op.past(tool->noseRadius);
+            const bool on = op.onLine || beside > 0;
+            Simulation s = simulate(op, *tool, r.path, !on ? w.part : op.onLine && op.process == Process::Contour ? Region{} : inflate(w.part, -beside), w.stock, r.threadsBefore);
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
             if (job.chucking[side].on && !job.machine.chuck(job.chucking[side].chuck)) r.problems.emplace_back("The chuck is not in the machine definition (MDD).");

@@ -1,0 +1,33 @@
+{
+    "format": "nordcam-jaw",
+    "name": "Example - three steps D160 D120 D80",
+    "comment": "Example. High soft jaw with three steps, for work of different sizes.",
+    "length": 130,
+    "width": 50,
+    "height": 80,
+    "inner": 50,
+    "endRadius": 0,
+    "noseWidth": 0,
+    "noseAngle": 45,
+    "chamfer": 5,
+    "steps": [
+        {
+            "depth": 12,
+            "diameter": 160,
+            "angle": 0,
+            "radius": 0.5
+        },
+        {
+            "depth": 26,
+            "diameter": 120,
+            "angle": 0,
+            "radius": 0.5
+        },
+        {
+            "depth": 42,
+            "diameter": 80,
+            "angle": 0,
+            "radius": 0.5
+        }
+    ]
+}

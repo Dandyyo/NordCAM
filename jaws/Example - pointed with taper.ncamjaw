@@ -1,0 +1,21 @@
+{
+    "format": "nordcam-jaw",
+    "name": "Example - pointed with taper",
+    "comment": "Example. Narrow inner end that leaves room for the tool, and a wall that is 1 degree wider at the front.",
+    "length": 130,
+    "width": 50,
+    "height": 60,
+    "inner": 40,
+    "endRadius": 0,
+    "noseWidth": 20,
+    "noseAngle": 30,
+    "chamfer": 3,
+    "steps": [
+        {
+            "depth": 25,
+            "diameter": 60,
+            "angle": 1,
+            "radius": 1
+        }
+    ]
+}

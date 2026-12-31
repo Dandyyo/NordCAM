@@ -1,0 +1,21 @@
+{
+    "format": "nordcam-jaw",
+    "name": "Example - thin ring D200",
+    "comment": "Example. Wide jaw with a shallow step, so that a thin ring is held round most of it.",
+    "length": 70,
+    "width": 150,
+    "height": 50,
+    "inner": 170,
+    "endRadius": 152,
+    "noseWidth": 0,
+    "noseAngle": 45,
+    "chamfer": 0,
+    "steps": [
+        {
+            "depth": 8,
+            "diameter": 200,
+            "angle": 0,
+            "radius": 0.4
+        }
+    ]
+}
