@@ -413,6 +413,14 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
     const PointLocale decimalPoint;
     for (std::size_t i = 0; i < results.size(); ++i)
         if (!results[i].error.empty()) return std::unexpected("Operation " + std::to_string(i + 1) + ": " + results[i].error);
+    if (std::ranges::any_of(job.operations, &Operation::off)) { // the program is made as if they were not there
+        Job rest = job;
+        std::vector<OperationResult> kept;
+        rest.operations.clear();
+        for (std::size_t i = 0; i < job.operations.size() && i < results.size(); ++i)
+            if (!job.operations[i].off) { rest.operations.push_back(job.operations[i]); kept.push_back(results[i]); }
+        return runPost(source, chunk, rest, kept);
+    }
     if (job.machine.spindles < 2 && std::ranges::any_of(job.operations, [](const Operation& o) { return o.side == Side::Sub || o.process == Process::Transfer; }))
         return std::unexpected("The machine has only one spindle (MDD).");
     for (const Operation& op : job.operations)

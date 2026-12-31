@@ -227,6 +227,16 @@ I Mazak-programmet står B-vinkelen og G68 med den samme vinkelen. På andre spi
 
 Etter fresing vises emnet i simuleringen slik det virkelig er, også hvis det dreies videre. Firkantemner vises firkantet.
 
+### Deaktivere en operasjon
+
+Høyreklikk på en operasjon og velg **Deaktiver**, for å prøve programmet uten den eller ta vare på en variant du ikke bruker nå. Er flere valgt, gjelder det alle. **Ctrl+Shift+D** gjør det samme, og slår dem på igjen neste gang.
+
+- Operasjonen blir liggende på plassen sin med alt den har, men er grå og overstrøket. Den regnes ikke ut, vises ikke i simuleringen, er ikke med i NC-programmet eller i jobbrapporten, og teller ikke i **Total tid**.
+- De neste operasjonene regnes ut som om den ikke fantes. Er en grovoperasjon deaktivert, møter sletteverktøyet hele emnet, så se etter røde advarsler.
+- **Post** viser hvilke operasjoner som er deaktivert og ikke kommer med i programmet.
+- **Aktiver** slår den på igjen, og **Aktiver alle** tar alle på én gang. **Redo** på en deaktivert operasjon endrer den, men slår den ikke på.
+- Valget lagres i delen og kan angres. Versjoner av NordCAM fra før dette valget fantes, leser den som aktiv.
+
 ### Simulere én operasjon, og stoppe underveis
 
 - **Simuler** i simuleringen har alle operasjonene i en liste. Velg én, og emnet tegnes slik det er når den starter. Glidebryteren og knappene holder seg da innenfor den operasjonen. Velg **Alle operasjoner** for å gå tilbake.

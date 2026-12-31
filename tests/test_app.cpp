@@ -1111,6 +1111,141 @@ private slots:
         speed->setValue(48);
         w->simPalette()->close();
     }
+    void deactivateOperations() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 1;
+            s.part = {{{0, 0}, {0, 20}, {-30, 20}, {-30, 30}, {-60, 30}, {-60, 0}}};
+            Operation a; a.tile = 1; a.limits.zEnd = -50; a.comment = "GROV";
+            Operation b = a; b.tile = 2; b.process = Process::Contour; b.toolId = 1; b.comment = "FERDIG";
+            Operation c = b; c.tile = 3; c.comment = "EN GANG TIL";
+            s.operations = {a, b, c};
+        });
+        w->waitForPaths();
+        const auto steps = [&](std::size_t i) { return static_cast<int>(w->results()[i].path.moves.size()); };
+        const int one = steps(0), two = steps(1), three = steps(2);
+        const QString file = dir.filePath("av.nc"), all = dir.filePath("alle.nc");
+        const auto read = [](const QString& f) { QFile in(f); return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray(); };
+        QVERIFY(w->post(all));
+        QVERIFY(read(all).contains("FERDIG"));
+        auto* list = w->operationList();
+        auto* off = w->postPalette()->findChild<QLabel*>("postOff");
+        auto* only = w->simPalette()->findChild<QComboBox*>("simOnly");
+        QVERIFY(off->isHidden());
+        const auto entry = [&](const QString& text, int tile) { // presses it in the right-click menu; the others that cannot be used come back
+            QStringList dead;
+            bool pressed = false;
+            QTimer::singleShot(200, this, [&] {
+                auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!m) return;
+                for (QAction* a : m->actions()) if (!a->isEnabled()) dead << a->text();
+                if (text == "Aktiver") shot("deaktivert_meny");
+                for (QAction* a : m->actions()) if (a->text().section('\t', 0, 0) == text) { pressed = true; a->trigger(); break; }
+                m->close();
+            });
+            QTest::mouseClick(list->canvas(), Qt::RightButton, {}, list->centre(tile));
+            w->waitForPaths();
+            return std::pair{pressed, dead};
+        };
+
+        // One operation, from the right-click menu.
+        QVERIFY(entry("Deaktiver", 2).first);
+        QVERIFY(doc.state().operations[1].off && !doc.state().operations[0].off && !doc.state().operations[2].off);
+        QCOMPARE(w->results().size(), 3u);
+        QCOMPARE(steps(1), 0);
+        QCOMPARE(w->playbackLength(), one + steps(2));
+        QCOMPARE(only->count(), 3); // all of them, and the two that are left
+        QVERIFY(!off->isHidden() && off->text().endsWith(": 2"));
+        QCOMPARE(w->viewer()->shownPaths(), 0u); // it is the selected one
+        QVERIFY(w->post(file));
+        QVERIFY(!read(file).contains("FERDIG") && read(file).contains("GROV") && read(file).contains("EN GANG TIL"));
+        ReportData d;
+        d.job = doc.state().job();
+        d.results = w->results();
+        const QString page = reportHtml(doc.state(), d); // the operator gets what is in the program
+        QVERIFY(!page.contains("FERDIG") && page.contains("GROV") && page.contains("EN GANG TIL"));
+        w->postPalette()->open();
+        shot("deaktivert");
+        w->postPalette()->close();
+        list->select({1});
+        shot("deaktivert_ikke_valgt");
+        list->setLarge(false);
+        shot("deaktivert_smaa");
+        list->setLarge(true);
+
+        // It is saved, also in the file.
+        const QString part = dir.filePath("av.ncam");
+        QVERIFY(doc.save(part).isEmpty());
+        Document again;
+        QVERIFY(again.load(part).isEmpty());
+        QVERIFY(again.state().operations[1].off && !again.state().operations[0].off);
+
+        // Opened, it can be changed and made again, and is still off. A new one from the same process is on.
+        w->openOperation(2);
+        QVERIFY(!doc.state().processes[0].op.off);
+        w->processPalette()->close();
+        list->select({2});
+        QVERIFY(w->doIt(true));
+        QVERIFY(doc.state().operations[1].off);
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.size(), 4u);
+        QVERIFY(!doc.state().operations[3].off);
+        doc.undo();
+        doc.undo();
+
+        // Back on, from the menu. What needs a toolpath cannot be chosen until then.
+        const auto [pressed, dead] = entry("Aktiver", 2);
+        QVERIFY(pressed);
+        QVERIFY(dead.contains("Simuler bare denne operasjonen") && dead.contains("Simuler fram til denne operasjonen"));
+        QVERIFY(!doc.state().operations[1].off);
+        QCOMPARE(w->playbackLength(), one + two + three);
+        QVERIFY(off->isHidden());
+        QVERIFY(w->post(file));
+        QCOMPARE(read(file), read(all));
+
+        // The tool of an operation that is off is not changed to, so the simulation does not stop there.
+        doc.edit("same tool", [](State& n) { n.operations[2].toolId = 0; });
+        w->waitForPaths();
+        auto *speed = w->simPalette()->findChild<QSlider*>("speed");
+        auto *play = w->findChild<QToolButton*>("play"), *stops = w->findChild<QToolButton*>("simStops");
+        QSettings().setValue("simStopTool", true);
+        stops->setChecked(true);
+        speed->setValue(100);
+        const auto run = [&] { w->setPlayback(0); play->setChecked(true); return QTest::qWaitFor([&] { return !play->isChecked(); }, 20000); };
+        QVERIFY(run());
+        QCOMPARE(w->played(), static_cast<double>(one)); // the contour in the middle has another tool
+        w->activate({2}, false);
+        w->waitForPaths();
+        QVERIFY(run());
+        QCOMPARE(w->played(), static_cast<double>(w->playbackLength()));
+        QSettings().setValue("simStopTool", false);
+        speed->setValue(48);
+        w->simPalette()->close();
+        doc.undo();
+        doc.undo();
+        w->waitForPaths();
+
+        // Several at once with the keyboard: one that is on turns all of them off, and then all of them on.
+        w->activate({1}, false);
+        list->select({1, 2, 3});
+        w->activateSelected();
+        QVERIFY(std::ranges::all_of(doc.state().operations, &Operation::off));
+        w->waitForPaths();
+        QCOMPARE(w->playbackLength(), 0);
+        w->setPlayback(0); // only the stock is left to see
+        QCOMPARE(w->shownStock(), doc.state().job().work.stock);
+        shot("deaktivert_alle");
+        w->simPalette()->close();
+        QVERIFY(!w->post(file)); // nothing to write
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        list->select({3});
+        QVERIFY(entry("Aktiver alle", 3).first);
+        QVERIFY(std::ranges::none_of(doc.state().operations, &Operation::off));
+        doc.undo();
+        QVERIFY(std::ranges::all_of(doc.state().operations, &Operation::off));
+        w->waitForPaths();
+    }
     void drawnJaws() {
         // The files that come with the program can all be used.
         const QString mine = jawDir();

@@ -587,6 +587,12 @@ void MainWindow::buildPost() {
     form->addRow(tr("Output"), postWhich_);
     form->addRow(postSend_);
     post_->body()->addLayout(form);
+    postOff_ = new QLabel;
+    postOff_->setObjectName("postOff");
+    postOff_->setWordWrap(true);
+    postOff_->hide();
+    setLook(postOff_, "warning");
+    post_->body()->addWidget(postOff_);
     postText_ = new QPlainTextEdit;
     postText_->setReadOnly(true);
     postText_->setFont(codeFont());
@@ -677,7 +683,7 @@ void MainWindow::buildPalettes() {
             const bool known = times().has_value();
             const ToolUse use = known ? toolUse(job_, results_, t) : ToolUse{};
             QStringList used;
-            for (const Operation& o : s.operations) if (usesTool(o.process) && o.toolId == i) used << QString::number(o.tile);
+            for (const Operation& o : s.operations) if (usesTool(o.process) && o.toolId == i) used << (o.off ? QStringLiteral("(%1)") : QStringLiteral("%1")).arg(o.tile);
             r.push_back({QString::number(t.tile), QString::number(t.number), QString::fromStdString(t.name), toolKindName(t.kind), len(t.noseRadius, t.inch) + (t.inch ? " in" : " mm"), QString::fromStdString(t.holder), QString::fromStdString(t.material), used.join(", "), known && !used.isEmpty() ? clockText(use.cutting) : QString(),
                          partsText(use, t.life).isEmpty() ? t.life > 0 ? num(t.life) + tr(" min") : QString() : num(t.life) + tr(" min") + ", " + partsText(use, t.life), QString::fromStdString(t.comment)});
         }
@@ -698,7 +704,7 @@ void MainWindow::buildPalettes() {
     operationManager_->rows = [this, opRow] {
         Rows r;
         const auto& ops = doc_.state().operations;
-        for (std::size_t i = 0; i < ops.size(); ++i) r.push_back(opRow(ops[i].tile, ops[i], true, true) << (i < results_.size() ? num(results_[i].cuttingTime, 2) : QString()));
+        for (std::size_t i = 0; i < ops.size(); ++i) r.push_back(opRow(ops[i].tile, ops[i], true, true) << (ops[i].off ? tr("Deactivated") : i < results_.size() ? num(results_[i].cuttingTime, 2) : QString()));
         return r;
     };
     operationManager_->summary = [this] { return total_->text(); };
@@ -834,6 +840,7 @@ void MainWindow::buildMenus() {
     cam->addSeparator();
     cam->addAction(tr("Do It"), QKeySequence("Ctrl+D"), this, [this] { doIt(); });
     cam->addAction(tr("Redo the selected operations"), QKeySequence("Ctrl+R"), this, [this] { doIt(true); });
+    cam->addAction(tr("Deactivate or activate the selected operations"), QKeySequence("Ctrl+Shift+D"), this, &MainWindow::activateSelected);
     cam->addAction(tr("Clear the process list"), this, &MainWindow::clearProcesses);
     cam->addAction(tr("Make a model of the simulated stock"), this, &MainWindow::stockToModel);
 
@@ -870,6 +877,7 @@ void MainWindow::buildMenus() {
         {tr("Use as finished part"), tr("The selected model, or the current workgroup, becomes the finished part.")}, {tr("Use as stock"), tr("The selected model, or the current workgroup, becomes the stock.")},
         {tr("Use the cylinder in document control as stock"), tr("The stock is the diameter and length in the document again.")}, {tr("Machine definition (MDD)…"), tr("Travel, speeds, coolants, codes and chucks of the machine.")},
         {tr("Do It"), tr("Makes operations from all processes, on the selected shape.")}, {tr("Redo the selected operations"), tr("Replaces the selected operations with new ones from the processes.")},
+        {tr("Deactivate or activate the selected operations"), tr("A deactivated operation stays in the list, but it is not calculated, simulated or in the program.")},
         {tr("Clear the process list"), tr("Empties the process list. The operations stay.")}, {tr("Make a model of the simulated stock"), tr("Turns the simulated workpiece into a model, which can be stock for the next setup.")},
         {tr("Workgroup manager"), tr("A table of all workgroups.")}, {tr("Tool manager"), tr("A table of all tools, with the operations that use them.")}, {tr("Process manager"), tr("A table of all processes.")},
         {tr("Operation manager"), tr("A table of all operations with speed, feed and time.")}, {tr("Close all palettes"), tr("Leaves only the workspace and the lists.")}, {tr("About"), tr("The version of the program.")}};
@@ -1108,14 +1116,19 @@ void MainWindow::refreshTiles() {
     }
     processes_->setTiles(std::move(t));
     t.clear();
+    QStringList off;
     for (const Operation& o : s.operations) {
         Tile i{o.tile, processIcon(o.process), processName(o.process), (!usesTool(o.process) ? QString() : toolName(o) + "  ") + QString::fromStdString(o.comment), {}};
         if (o.side == Side::Sub) i.title += " · 2";
         i.locked = o.lockData;
         i.extra = !o.textBefore.empty() || !o.textAfter.empty() || o.stop > 0;
         i.markers = !o.features.empty() || o.model;
+        i.off = o.off;
         const std::size_t k = t.size();
-        if (k < results_.size() && !waiting_) {
+        if (o.off) {
+            i.tip = tr("Deactivated: it is not calculated, simulated or in the program.");
+            off << QString::number(o.tile);
+        } else if (k < results_.size() && !waiting_) {
             const auto& r = results_[k];
             QStringList tips;
             if (!r.error.empty()) tips << coreText(r.error);
@@ -1127,6 +1140,8 @@ void MainWindow::refreshTiles() {
         t.push_back(std::move(i));
     }
     operations_->setTiles(std::move(t));
+    postOff_->setText(tr("Deactivated, and not in the program: %1").arg(off.join(", ")));
+    postOff_->setVisible(!off.isEmpty());
     if (const auto sum = times()) {
         total_->setText(tr("Total time") + " <b>" + clockText(sum->all()) + "</b>");
         total_->setToolTip(tr("Cutting %1, rapid moves %2, %3 tool changes %4").arg(clockText(sum->cutting), clockText(sum->rapid)).arg(sum->changes).arg(clockText(sum->changing)));
@@ -1140,6 +1155,7 @@ std::optional<MainWindow::Times> MainWindow::times() const {
     const Tool* last = nullptr;
     for (std::size_t i = 0; i < results_.size(); ++i) {
         const Operation& o = job_.operations[i];
+        if (o.off) continue;
         t.cutting += results_[i].cuttingTime - results_[i].rapidTime;
         t.rapid += results_[i].rapidTime;
         const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr;
@@ -1213,6 +1229,7 @@ Region MainWindow::stockFor(int spindle) const {
 Region MainWindow::arrived() const {
     if (job_.partLength != doc_.state().setup.partLength) return {};
     for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) {
+        if (job_.operations[i].off) continue;
         if (job_.operations[i].process == Process::Transfer && job_.operations[i].side == Side::Main) return results_[i].stocks[1];
         if (job_.operations[i].side == Side::Sub && job_.operations[i].process != Process::Code) return results_[i].before.stock;
     }
@@ -1515,10 +1532,13 @@ void MainWindow::operationMenu(int tile, QPoint at) {
         m.addAction(tr("Operation data…"), this, [=, this] { operationData(tile); });
         m.addAction(tr("Open the processes"), this, [=, this] { openOperation(tile); });
         m.addAction(tr("Open the tool…"), this, [=, this] { openTool(doc_.state().tools[static_cast<std::size_t>(o.toolId)].tile); })->setEnabled(usesTool(o.process));
-        m.addAction(tr("Simulate only this operation"), this, [=, this] { simulateOnly(tile); });
-        m.addAction(tr("Simulate to this operation"), this, [=, this] { simulateTo(tile); });
+        m.addAction((o.off ? tr("Activate") : tr("Deactivate")) + "\t" + QKeySequence("Ctrl+Shift+D").toString(QKeySequence::NativeText), this, [=, this] { activate(sel, o.off); });
+        if (o.off && std::ranges::any_of(doc_.state().operations, [&](const Operation& p) { return p.off && !sel.contains(p.tile); }))
+            m.addAction(tr("Activate all"), this, [this] { std::set<int> all; for (const Operation& p : doc_.state().operations) all.insert(p.tile); activate(all, true); });
+        m.addAction(tr("Simulate only this operation"), this, [=, this] { simulateOnly(tile); })->setEnabled(!o.off);
+        m.addAction(tr("Simulate to this operation"), this, [=, this] { simulateTo(tile); })->setEnabled(!o.off);
         m.addAction(o.simulationStop ? tr("Take away the optional stop") : tr("Optional stop in the simulation before this one"), this, [=, this] { stopBefore(sel.contains(tile) ? sel : std::set{tile}, !o.simulationStop); });
-        m.addAction(tr("Toolpath to geometry"), this, [=, this] { operationToGeometry(tile); });
+        m.addAction(tr("Toolpath to geometry"), this, [=, this] { operationToGeometry(tile); })->setEnabled(!o.off);
         m.addAction(tr("Redo the selected operations"), this, [this] { doIt(true); })->setEnabled(redoIt_->isEnabled());
         m.addAction(o.lockData ? tr("Unlock the data") : tr("Lock the data"), this, [=, this] { doc_.edit(tr("Lock"), [&](State& s) { for (Operation& p : s.operations) if (sel.contains(p.tile)) p.lockData = !o.lockData; }); });
         m.addAction(tr("Duplicate"), this, [=, this] {
@@ -2234,6 +2254,7 @@ bool MainWindow::doIt(bool redo) {
             last = o.tile;
             if (was) {
                 o.simulationStop = was->simulationStop;
+                o.off = was->off;
                 o.stop = was->stop; o.textBefore = was->textBefore; o.textAfter = was->textAfter;
                 if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.mill.feed = was->mill.feed; o.coolants = was->coolants; o.comment = was->comment; }
             } else { // more processes than before: make room
@@ -2319,6 +2340,7 @@ void MainWindow::openOperation(int tile) {
         p.op.model = p.op.step = 0;
         p.op.line.clear();
         p.op.beyondA = p.op.beyondB = 0; // the markers have them
+        p.op.off = false; // Redo asks the operation itself
         list.push_back(std::move(p));
     }
     const Uid model = shapes.size() == 1 ? shapes[0].model : 0;
@@ -2657,7 +2679,7 @@ bool MainWindow::stopsBefore(std::size_t i) const {
     if (i < all.size() && all[i].simulationStop) return true;
     if (QSettings().value("simStopProblem", false).toBool() && !results_[i].problems.empty()) return true;
     if (!QSettings().value("simStopTool", false).toBool() || !usesTool(job_.operations[i].process)) return false;
-    for (std::size_t k = i; k-- > 0;) if (usesTool(job_.operations[k].process)) return job_.operations[k].toolId != job_.operations[i].toolId;
+    for (std::size_t k = i; k-- > 0;) if (usesTool(job_.operations[k].process) && !job_.operations[k].off) return job_.operations[k].toolId != job_.operations[i].toolId;
     return false;
 }
 void MainWindow::showRange() {
@@ -2689,6 +2711,17 @@ void MainWindow::simulateTo(int tile) {
 void MainWindow::stopBefore(const std::set<int>& tiles, bool on) {
     doc_.edit(tr("Optional stop"), [&](State& s) { for (Operation& o : s.operations) if (tiles.contains(o.tile)) o.simulationStop = on; });
     slider_->update();
+}
+void MainWindow::activate(const std::set<int>& tiles, bool on) {
+    commitForms();
+    const auto changes = [&](const Operation& o) { return tiles.contains(o.tile) && o.off == on; };
+    if (std::ranges::none_of(doc_.state().operations, changes)) return;
+    doc_.edit(on ? tr("Activate") : tr("Deactivate"), [&](State& s) { for (Operation& o : s.operations) if (changes(o)) o.off = !on; });
+}
+void MainWindow::activateSelected() {
+    const std::set<int> sel = operations_->selection();
+    if (sel.empty()) return error(tr("Select the operations in the operation list first."));
+    activate(sel, std::ranges::none_of(doc_.state().operations, [&](const Operation& o) { return sel.contains(o.tile) && !o.off; }));
 }
 void MainWindow::fillStops() {
     stopMenu_->clear();
@@ -2916,6 +2949,7 @@ std::optional<PostResult> MainWindow::program(bool selectedOnly) {
         for (std::size_t i = 0; i < job_.operations.size(); ++i) if (operations_->selection().contains(job_.operations[i].tile)) { job.operations.push_back(job_.operations[i]); results.push_back(results_[i]); }
     }
     if (results.empty()) { error(tr("There are no operations to post.")); return {}; }
+    if (std::ranges::all_of(job.operations, &Operation::off)) { error(tr("The operations are deactivated, so there is nothing to post.")); return {}; }
     QStringList bad;
     for (std::size_t i = 0; i < results.size(); ++i) {
         if (!results[i].error.empty()) { error(tr("Operation %1 has no toolpath: %2").arg(job.operations[i].tile).arg(coreText(results[i].error))); return {}; }

@@ -291,6 +291,45 @@ TEST(Transfer, CutOffWithBothChucks) {
         EXPECT_NE(old.error().find("together"), std::string::npos);
     }
 }
+// Without the transfer the part is moved by hand, and a cut-off that is off is missing after a transfer that needs it.
+TEST(Transfer, DeactivatedIsTheSameAsNotThere) {
+    Job j = job();
+    Operation back = j.operations[0];
+    back.side = Side::Sub;
+    back.limits.zEnd = -20;
+    j.operations = {j.operations[0], transfer(Side::Main, -1100), back};
+    Job gone = j;
+    j.operations[1].off = true;
+    gone.operations.erase(gone.operations.begin() + 1);
+    const auto a = calculate(j), b = calculate(gone);
+    ASSERT_EQ(a.size(), 3u);
+    EXPECT_FALSE(a[1].stocks[0].empty()); // still in the main spindle
+    EXPECT_EQ(a[2].stockAfter, b[1].stockAfter);
+    EXPECT_EQ(a[2].problems, b[1].problems);
+    EXPECT_FALSE(has(a[2], "The part is not in this spindle here."));
+    EXPECT_EQ(program(j), program(gone));
+
+    // The first one is off: what is checked on the first one is checked on the next.
+    j.operations[0].off = true;
+    gone.operations.erase(gone.operations.begin());
+    EXPECT_EQ(calculate(j)[2].problems, calculate(gone)[0].problems);
+    EXPECT_EQ(program(j), program(gone));
+
+    Tool blade;
+    blade.kind = ToolKind::Groove;
+    blade.width = 4;
+    blade.number = 7;
+    j.tools.push_back(blade);
+    Operation give = transfer(Side::Main, -1100), cut;
+    give.keepHold = true;
+    cut.process = Process::CutOff;
+    cut.toolId = 1;
+    cut.limits.zEnd = -100;
+    cut.cutOffX = -0.3;
+    cut.off = true;
+    j.operations = {give, cut};
+    EXPECT_EQ(calculate(j)[0].error, "Both chucks hold the part after this transfer, so a cut-off has to come next.");
+}
 // The whole part goes over, with what is left of the stock, and is the stock there.
 TEST(Transfer, TheWholePartIsTheStockOnTheOtherSpindle) {
     Job j = job();

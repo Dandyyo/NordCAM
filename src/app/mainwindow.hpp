@@ -52,6 +52,8 @@ public:
     void simulateOnly(int tile);          // one operation, on the part as it is when it starts; 0 = all of them
     void simulateTo(int tile);            // to where the operation starts
     void stopBefore(const std::set<int>& tiles, bool on); // optional stops of the simulation
+    void activate(const std::set<int>& tiles, bool on); // an operation that is off stays in the list, and is not calculated, simulated or posted
+    void activateSelected();              // the other way than now; one that is on turns all of them off
     [[nodiscard]] int playbackLength() const;
     [[nodiscard]] const nc::Region& shownStock() const { return shownStock_; }
     bool post(const QString& file, bool selectedOnly = false);
@@ -238,7 +240,7 @@ private:
     std::vector<QAction*> levelTwo_;
     QAction *undo_, *redo_, *paths_;
     QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
-    QLabel *cursor_, *info_, *hint_, *simText_, *total_;
+    QLabel *cursor_, *info_, *hint_, *simText_, *total_, *postOff_;
     QComboBox *postChoice_, *postWhich_;
     QSlider* speed_;
     QLabel* speedText_;
