@@ -1,0 +1,83 @@
+## Install
+
+1. Download the zip for Linux or Windows from [Releases](https://github.com/Dandyyo/NordCam/releases).
+2. Unpack the **whole folder** to a place where you can write, for example under Documents. Do not use Program Files.
+3. Start `nordcam` or `nordcam.exe`. Nothing is installed.
+
+| System | Needs |
+|---|---|
+| Linux | Ubuntu 24.04, Arch, or newer. X11 or XWayland, and a graphics driver with OpenGL. |
+| Windows | Windows 10 or 11, 64-bit. The program is not signed, so Windows may ask for permission the first time. |
+
+> [!NOTE]
+> The window has not been tried on an ordinary Windows computer yet.
+
+**Release 0.2.0 ends at revision 20.** Milling, drawn jaws, dynamic grooving, centre drills and simulating one operation came later. To use them before the next release, [build from source](Building-from-source).
+
+### Change the language
+
+NordCAM starts in Norwegian. Choose **Fil → Innstillinger… → Språk → English**. In English the same place is **File → Preferences… → Language**.
+
+### Update to a new version
+
+Unpack the new version in a folder of its own, and copy the files you have changed in `posts`, `mdd` and `jaws`. Your settings are in your user folder and come along by themselves.
+
+## The window
+
+- **Tools** and **Processes** are on the left, and **Operations** on the right.
+- The buttons at the top open and close palettes. The palettes remember where you put them.
+- **Balloons** (Ctrl+B) explain whatever the mouse points at. Turn them on while you learn the program.
+- **View → Colours** changes between dark and light.
+
+A *process* is a type of machining with its tool and settings. An *operation* is what you get when a process is used on a shape, with toolpaths.
+
+## The first part
+
+1. **Document**: choose the machine, material, unit, stock and clearances. Save the part here too.
+2. **Geometry** or **Solids**: draw the shape, or import a model and align it with the spindle. The finished front face is **Z0**, and the part lies in negative Z.
+3. **Tools**: double-click an empty place in the tool list. Type an insert code such as `CNMG 120408`, or choose the insert shape and holder with the buttons. A new part has no tools.
+4. **Processes**: double-click an empty place in the process list. Choose the type of machining, then the tool.
+
+   ![Choosing the type of machining](images/new-process.png)
+5. **Select what to machine**: a shape, a model, or faces on it. The blue line is what will be cut. Drag the [markers](Turning#markers) to machine only a part of it.
+6. **Do It** makes the operations.
+7. **Simulation** plays the cut. Operations with a problem turn red.
+8. **Post** writes the NC program and opens it in the editor chosen under **File → Preferences…**.
+9. **Report** makes a setup sheet for the one at the machine.
+
+### Change an operation
+
+Double-click the operation to get its processes back, change them, and press **Redo** to replace it.
+
+New operations go last. Click the line between two operations to put new ones there instead, and click it again to turn that off. Only the toolpaths of the selected operations are shown.
+
+## Mouse
+
+| Action | Mouse |
+|---|---|
+| Select | Left |
+| Add to the selection | Ctrl or Shift + left |
+| Rotate the view | Drag with the middle button |
+| Move the view | Drag with the right button, Ctrl + left, or Shift + middle |
+| Zoom | Wheel |
+| Open the menu, or end drawing | Right-click |
+| Take a number from the model | Alt + click, with the cursor in a number field |
+
+## Keys
+
+| Key | Action |
+|---|---|
+| Ctrl+D | Do It |
+| Ctrl+R | Redo the selected operations |
+| Ctrl+I, Ctrl+E | Import and export a model |
+| Ctrl+M | Move and turn the selection |
+| Ctrl+T | Reverse an arc |
+| F | Show everything |
+| Ctrl+H | Straight at the coordinate system |
+| Ctrl+Shift+I | Isometric view |
+| Ctrl+B | Balloons |
+| 1 to 9 | The buttons in the geometry palette |
+
+### Numbers from the model
+
+Stand in a number field, hold **Alt** and click a point, an edge or a face. A diameter field gets the diameter, a Z field gets Z as seen from the spindle of the operation, and so on. Some Linux desktops use Alt + click to move windows. In that case, right-click the field and choose **Take from the model…**.

@@ -1,0 +1,44 @@
+> [!WARNING]
+> **No NC code from NordCAM has been tested on the machine yet.** Dry-run the first program of every kind, with the tool well away from the part.
+
+## Check these first
+
+- **The direction of the C axis** in milling. Try a hole pattern where the angle is not 0.
+- **Drilling cycles and tapping.** They are written from the manual. G84.2 is an option of the control.
+- **Radius compensation** (G41 and G42), and that the tool table holds what the comment in the program says.
+- **Part transfer**, and cut-off with the part in both chucks. Compare the M-codes with the list of your machine.
+- **Grooving**, and the measured corner of the grooving tool.
+- **Programs in inches**, tools measured to where the lines cross, and reversed cuts.
+
+## Not checked for collisions
+
+- The milling head
+- The moves to and from tool changes and home
+- Tools without holder measures
+- Drilling into the finished part
+
+## Numbers to replace with your own
+
+- Measures filled in for holders, chucks, jaws and thread inserts are typical values. Segment jaws are estimated.
+- Suggested speeds and feeds are estimates.
+- The total time uses estimates for tool change and rapid speed.
+
+## Not made yet
+
+- Milling while the C axis turns. It is locked during the cut.
+- Milled walls that are not straight
+- Several parts in one setup
+- Turned left-hand threads, left-hand turning holders, taps along the centre line and API threads
+- Undercuts in grooves
+- Jaws that grip inside the work
+- Tool changes through intermediate positions
+
+## Good to know
+
+- Open sides in milling at the edge of the stock are worked out from the stock in the document, not from what earlier operations removed.
+- Threads made with a tap are shown as a hole with the full diameter.
+- Parts that are not round are turned to the shape they cover when they rotate.
+- Clearance marked as Air or Rapid on geometry does not change turning toolpaths.
+- The window has not been tried on an ordinary Windows computer yet.
+
+Found something wrong? [Open an issue](https://github.com/Dandyyo/NordCam/issues), and tell which revision you use and what you expected. Do not attach drawings, models or programs that belong to a customer, because everything here is public.

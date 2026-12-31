@@ -1,0 +1,49 @@
+The **Groove** process works outside, inside and on the front face. Choose the side under **Approach type**, and NordCAM takes a grooving tool that fits. How to set up the tool is in [Tools](Tools#grooving-tools).
+
+> [!WARNING]
+> Grooving has not been tried on the machine. Dry-run it first, and check that **Measured corner** is the corner you measured.
+
+Select the groove on the model or in the drawing. When only the groove is drawn, the material beside it is left alone.
+
+## Roughing
+
+| Way | Use |
+|---|---|
+| **Plunge from one side** | Simple grooves |
+| **Plunge from the middle** | Works outwards to both walls |
+| **Every other plunge, then the ribs** | Full width first, then the ribs that are left |
+| **Plunge layer by layer** | Shares the depth into layers |
+| **Plunge and turn sideways** | Plunges, then turns along each layer |
+| **Dynamic, thin layers with arcs** | Deep and wide grooves, see below |
+| **None, only finish** | Another tool has done the roughing |
+
+The first three can break chips with a short retract or by going all the way out. **Feed into solid material** is a feed of its own for the plunges that cut with the full width.
+
+On the face, the cut starts at the largest diameter. **Start at** turns the direction.
+
+## Finishing
+
+- **From both walls to the middle**
+- **All in one cut**
+- **One corner first, then the rest**
+
+**Left for the finish pass** also applies when the finishing is a separate operation. Set it to 0 to leave nothing. **Contour** with a grooving tool finishes a groove with two walls in the same way, when entry and exit are off.
+
+## Dynamic grooving
+
+The insert goes sideways, back and forth in thin layers, and rolls in and out of each layer on an arc instead of plunging. Use a full radius insert that is made for side loads.
+
+![Dynamic grooving](images/dynamic-grooving.png)
+
+| Setting | Start value |
+|---|---|
+| **Depth of each layer** | 15 % of the width of the insert. You get a message when it is more than the nose radius. |
+| **Radius into and out of the cut** | 1.25 times the width of the insert |
+| **Faster feed for thin chips** | Raises the feed until the chip is as thick as the number in **Feed**, up to three times |
+| **Cut both ways** | Off gives a more even load, with a rapid move back for each layer |
+
+The start values are general figures from insert manufacturers. They have not been tried on the machine, so start carefully.
+
+## Limits
+
+Undercuts in grooves are not supported. Sloped walls get small steps from layer by layer and sideways turning, and the finish pass removes them.
