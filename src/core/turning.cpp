@@ -1,4 +1,5 @@
 #include "core/turning.hpp"
+#include "core/groove_dynamic.hpp"
 #include <algorithm>
 #include <limits>
 
@@ -840,7 +841,8 @@ private:
             const auto cutWith = [&](double stock) {
                 const Region hard = slimmer(stock);
                 const Region cut = intersect(subtract(touch, hard), rectangle({rough.uEnd - kSlim, rough.uStart + kSlim, rough.vMin, rough.vMax}));
-                roughGroove(cut, nose && !hard.empty() ? kSlim : 0.0, top);
+                const double lift = nose && !hard.empty() ? kSlim : 0.0;
+                if (op_.grooveRough == GrooveRough::Dynamic) dynamicGroove(cut, hard, rough, lift, top); else roughGroove(cut, lift, top);
             };
             cutWith(extra() + op_.grooveStock);
             // A groove with no room for the insert and what is left for the finish pass is cut without leaving anything.
@@ -892,7 +894,6 @@ private:
             if (s.right < s.left + 1e-3) s.left = s.right = (raw.left + raw.right) / 2;
             if (op_.grooveRough == GrooveRough::Layers) plungeLayers(s, column, top);
             else if (op_.grooveRough == GrooveRough::Turn) turnLayers(intersect(cut, rectangle({raw.left, raw.right, -kFar, kFar})), lift, top);
-            else if (op_.grooveRough == GrooveRough::Dynamic) dynamic(intersect(cut, rectangle({raw.left, raw.right, -kFar, kFar})), lift, top);
             else plunges(s, column, top);
         }
     }
@@ -1029,90 +1030,81 @@ private:
         rapid({at_.z, top});
     }
 
-    // The feed that gives a chip of the thickness that was asked for, when a layer is thinner than the nose radius.
-    [[nodiscard]] double chipFeed(double layer) const {
-        if (!op_.thinChips || layer <= 0 || layer >= r_) return op_.feed;
-        return op_.feed * std::min(3.0, r_ / std::sqrt(2 * r_ * layer - layer * layer));
-    }
-    // Thin layers from wall to wall and back, and never straight down into the material. A layer starts with an arc from the
-    // height of the one before the last: what the arc out of the last one left at the wall is cut there, and the chip
-    // grows from nothing to the full layer. Cut both ways, a wall is met every other time, so there are two layers to cut
-    // where the arc comes out at it, and it is fed slower. Cut one way there is never more than one.
-    void dynamic(const Region& cut, double lift, double top) {
+    // Thin layers first, and then the walls and the corners.
+    void dynamicGroove(const Region& cut, const Region& hard, const Window& w, double lift, double top) {
         const auto b = bounds(cut);
-        if (!b) return;
-        const double low = b->xMin + lift, high = b->xMax;
-        const int layers = std::max(1, parts(high - low, op_.depthOfCut));
-        const double layer = (high - low) / layers, feedAlong = chipFeed(layer), feedIn = feedAlong * op_.firstFeed / 100.0, feedOut = op_.zigzag ? std::min(feedAlong, chipFeed(2 * layer)) : feedAlong;
-        if (layer > r_ + 1e-6) note("The layers are deeper than the nose radius. Dynamic grooving works best with a full radius insert and layers of 10 to 20 % of its width.");
-        const auto level = [&](int k) { return high - layer * std::max(0, k); };
-        // An arc between a place at a wall and the bottom of a layer; `way` points away from the wall.
-        const auto run = [&](double drop, double radius) { return std::sqrt(std::max(0.0, radius * radius - (radius - drop) * (radius - drop))); };
-        const auto roundness = [&](double drop, double room) {
-            const double wanted = std::max(op_.rollRadius > 0 ? op_.rollRadius : 1.25 * tool_.width, drop);
-            return run(drop, wanted) <= room ? wanted : std::max(drop, (room * room + drop * drop) / (2 * drop)); // as large as there is room for
-        };
-        bool right = op_.grooveReverse, begun = false; // the way of the cut
-        double from = 0, to = 0, startRun = 0;
-        const double pull = std::max(op_.pullOff, 0.1);
-        for (int k = 1; k <= layers; ++k, right = right != op_.zigzag) {
-            const double v = level(k);
-            const auto spans = scan(cut, v - lift + 1e-4);
-            if (spans.empty()) break;
-            if (spans.size() > 1) { // the groove divides; each part is a groove of its own from here
-                rapid({at_.z, top});
-                const double above = k > 1 ? level(k - 1) : high;
-                for (std::size_t i = 0; i < spans.size(); ++i) {
-                    const auto& [a, c] = spans[op_.grooveReverse ? i : spans.size() - 1 - i];
-                    dynamic(intersect(cut, rectangle({a, c, -kFar, above})), lift, top);
-                }
-                return;
+        if (!b || b->xMax - b->xMin - lift < 0.02) return;
+        const Box sb = *bounds(stock_);
+        const Limits& l = op_.limits;
+        const bool face = op_.approach == Approach::Face;
+        Region room = subtract(rectangle({w.uEnd - kSlim, w.uStart + kSlim, std::max(w.vMin, b->xMin), b->xMax + 1}), hard);
+        // Open where the stock ends, without a limit or the part there.
+        const auto air = [&](double from, double to) { return hard.empty() || intersect(hard, rectangle({from, to, b->xMin + 0.05, kFar})).empty(); };
+        RollSettings s;
+        s.layer = op_.depthOfCut; s.radius = std::max(op_.rollRadius > 0 ? op_.rollRadius : 1.25 * tool_.width, 0.1);
+        s.pull = std::max(op_.pullOff, 0.1); s.top = top; s.lift = lift; s.slim = kSlim; s.right = op_.grooveReverse; s.bothWays = op_.zigzag;
+        s.openLeft = !(face ? l.xMin : l.zEnd) && w.uEnd < sb.zMin - r_ + 0.01 && air(w.uEnd - 1, w.uEnd);
+        s.openRight = !(face ? l.xMax : l.zStart) && w.uStart > sb.zMax + r_ - span() - 0.01 && air(w.uStart, w.uStart + 1);
+        // The tool goes straight out there, and not down over the edge.
+        const auto level = [&](double at, double from, double to) { if (const auto e = bounds(intersect(room, rectangle({at - 0.01, at + 0.01, -kFar, kFar})))) room = subtract(room, rectangle({from, to, -kFar, e->xMin})); };
+        if (s.openLeft) level(sb.zMin, -kFar, sb.zMin);
+        if (s.openRight) level(sb.zMax - span(), sb.zMax - span(), kFar);
+        if (s.layer > r_ + 1e-6) note("The layers are deeper than the nose radius. Dynamic grooving works best with a full radius insert and layers of 10 to 20 % of its width.");
+        bool begun = false;
+        for (const RollStep& step : rollGroove(intersect(cut, room), room, s)) {
+            switch (step.kind) {
+            case RollStep::Kind::Rapid:
+                if (!begun) { checkRange(s.right ? b->zMin : b->zMax, {b->xMin, b->xMax}); rapid({at_.z, std::max(at_.x, s.top)}); }
+                for (const Point p : step.points) rapid(p);
+                break;
+            case RollStep::Kind::Ease: // through the air first, when there are two
+                if (step.points.size() > 1) add(MoveKind::Feed, step.points.front(), op_.feed * 3);
+                roll({{at_, step.points.back(), {}, false}}, false);
+                break;
+            case RollStep::Kind::Layer: case RollStep::Kind::Corner: roll(step.way, step.kind == RollStep::Kind::Layer); break;
+            case RollStep::Kind::Plunge: // too narrow for a layer
+                rapid({at_.z, std::max(at_.x, s.top)});
+                turnLayers(step.rest, s.lift, s.top);
+                break;
             }
-            from = spans[0].first + kSlim; to = spans[0].second - kSlim;
-            if (to < from + 1e-3) from = to = (from + to) / 2;
-            if (!right) std::swap(from, to);
-            const double way = right ? 1.0 : -1.0, width = std::abs(to - from), start = level(k - 2), drop = start - v;
-            if (width < 2 * layer) { // no room to roll in
-                plungeRest(cut, lift, k > 1 ? level(k - 1) : high, top);
-                return;
-            }
-            if (!begun) {
-                checkRange(from, {low, high});
-                rapid({at_.z, std::max(at_.x, top)});
-                rapid({from, at_.x});
-                rapid({from, start + std::min(op_.clearance, 1.0)});
-                begun = true;
-            } else if (op_.zigzag) add(MoveKind::Feed, {from, std::max(at_.x, start)}, feedAlong); // on slanted walls the next layer starts further in
-            else { // back over what is cut; at the wall there is one layer more
-                const double over = level(k - 3) + pull;
-                add(MoveKind::Feed, {at_.z - way * std::min(pull, width / 2), over}, feedAlong);
-                rapid({from, over});
-            }
-            add(MoveKind::Feed, {from, start}, feedIn);
-            const bool last = k == layers;
-            const double radiusIn = roundness(drop, width / 2), in = run(drop, radiusIn);
-            add(MoveKind::Arc, {from + way * in, v}, feedIn, Point{from + way * in, v + radiusIn}, right);
-            const double radiusOut = roundness(layer, width / 2), out = last ? 0.0 : run(layer, radiusOut);
-            add(MoveKind::Feed, {to - way * out, v}, feedAlong);
-            if (!last) add(MoveKind::Arc, {to, v + layer}, feedOut, Point{to - way * out, v + radiusOut}, right);
-            startRun = in;
+            begun = true;
         }
-        if (!begun) return;
-        // The corner where the last layer began, cut towards the wall.
-        const double way = to > from ? 1.0 : -1.0, corner = from + way * startRun;
-        if (std::abs(at_.x - level(layers)) < 1e-6 && startRun > 1e-3) {
-            add(MoveKind::Feed, {to - way * std::min(pull, std::abs(to - from) / 2), at_.x + pull}, feedAlong);
-            rapid({corner + way * std::min(pull, std::abs(to - corner)), at_.x});
-            add(MoveKind::Feed, {corner, level(layers)}, feedAlong);
-            add(MoveKind::Feed, {from, level(layers)}, feedOut);
-        }
-        rapid({at_.z, top});
+        if (begun) rapid({at_.z, std::max(at_.x, s.top)});
     }
-    // The bottom of a groove that has become too narrow for a layer.
-    void plungeRest(const Region& cut, double lift, double above, double top) {
-        const Region rest = intersect(cut, rectangle({-kFar, kFar, -kFar, above}));
-        rapid({at_.z, std::max(at_.x, top)});
-        turnLayers(rest, lift, top);
+    // One cut, with a feed for every line and arc that keeps the chip as thick as it was asked for.
+    void roll(const Profile& way, bool layer) {
+        settle();
+        const Box b = *bounds({toPolyline(way, 0.05)});
+        const double reach = r_ + span() + 1;
+        const Region around = intersect(left_, rectangle({b.zMin - reach, b.zMax + reach, b.xMin - reach, b.xMax + reach}));
+        for (std::size_t i = 0; i < way.size(); ++i) {
+            const Segment& s = way[i];
+            double most = 0;
+            if (op_.thinChips) for (const double t : {0.03, 0.25, 0.5, 0.75, 0.97}) most = std::max(most, bite(around, pointAt(s, t), directionAt(s, t)));
+            const double faster = !op_.thinChips ? 1 : std::max(1.0, std::floor(std::min(3.0, 1 / std::max(most, 0.1)) * 20 + 1e-6) / 20);
+            const bool in = layer && i == 0 && way.size() > 1 && s.center; // the arc into the cut
+            add(s.center ? MoveKind::Arc : MoveKind::Feed, s.b, op_.feed * faster * (in ? op_.firstFeed / 100.0 : 1.0), s.center, s.ccw);
+        }
+    }
+    // How thick the chip is where it is thickest, as a part of the feed: 1 when the edge meets the work square on.
+    [[nodiscard]] double bite(const Region& work, Point centre, Point way) const {
+        const auto inside = [&](Point q) {
+            bool in = false;
+            for (const Polyline& p : work) for (std::size_t i = 0, k = p.size() - 1; i < p.size(); k = i++)
+                if ((p[i].x <= q.x) != (p[k].x <= q.x) && q.z < p[i].z + (q.x - p[i].x) / (p[k].x - p[i].x) * (p[k].z - p[i].z)) in = !in;
+            return in;
+        };
+        double most = 0;
+        for (int deg = 180; deg <= 360; deg += 3) {
+            const Point out{std::cos(radians(deg)), std::sin(radians(deg))};
+            const double k = out.z * way.z + out.x * way.x;
+            if (k <= most) continue;
+            // A little in front of the edge, which has cut up to where it is.
+            for (const double nose : {deg <= 270 ? 0.0 : span(), deg == 270 ? span() / 2 : deg < 270 ? 0.0 : span()}) if (inside(centre + Point{nose, 0} + out * (r_ + 0.03))) { most = k; break; }
+        }
+        // The straight sides above the noses.
+        if (std::abs(way.z) > most) for (const double up : {0.25, 0.5, 1.0}) if (inside(centre + Point{way.z > 0 ? span() + r_ + 0.03 : -r_ - 0.03, up * op_.depthOfCut})) most = std::abs(way.z);
+        return most;
     }
     void note(const std::string& text) { if (std::ranges::find(path_.notes, text) == path_.notes.end()) path_.notes.push_back(text); }
 

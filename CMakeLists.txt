@@ -43,7 +43,7 @@ find_package(Lua REQUIRED)
 
 add_library(nordcam_core STATIC
   src/core/geometry.cpp src/core/sketch.cpp src/core/expert.cpp src/core/region.cpp src/core/tool.cpp src/core/mill.cpp src/core/solid.cpp src/core/milling.cpp src/core/mill_contour.cpp src/core/mill_rough.cpp
-  src/core/mill_thread.cpp src/core/mill_dynamic.cpp src/core/mill_surface.cpp src/core/relief.cpp src/core/offset.cpp src/core/catalog.cpp src/core/turning.cpp src/core/simulate.cpp src/core/post.cpp src/core/machine.cpp src/core/chuck.cpp)
+  src/core/mill_thread.cpp src/core/mill_dynamic.cpp src/core/mill_surface.cpp src/core/relief.cpp src/core/offset.cpp src/core/catalog.cpp src/core/turning.cpp src/core/groove_dynamic.cpp src/core/simulate.cpp src/core/post.cpp src/core/machine.cpp src/core/chuck.cpp)
 target_include_directories(nordcam_core PUBLIC src PRIVATE SYSTEM ${LUA_INCLUDE_DIR})
 target_link_libraries(nordcam_core PUBLIC nordcam_flags PRIVATE ${NORDCAM_CLIPPER} ${LUA_LIBRARIES})
 

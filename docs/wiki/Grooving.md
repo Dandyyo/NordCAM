@@ -14,7 +14,7 @@ Select the groove on the model or in the drawing. When only the groove is drawn,
 | **Every other plunge, then the ribs** | Full width first, then the ribs that are left |
 | **Plunge layer by layer** | Shares the depth into layers |
 | **Plunge and turn sideways** | Plunges, then turns along each layer |
-| **Dynamic, thin layers with arcs** | Deep and wide grooves, see below |
+| **Dynamic: open the middle, corners last** | Deep and wide grooves, see below |
 | **None, only finish** | Another tool has done the roughing |
 
 The first three can break chips with a short retract or by going all the way out. **Feed into solid material** is a feed of its own for the plunges that cut with the full width.
@@ -31,16 +31,27 @@ On the face, the cut starts at the largest diameter. **Start at** turns the dire
 
 ## Dynamic grooving
 
-The insert goes sideways, back and forth in thin layers, and rolls in and out of each layer on an arc instead of plunging. Use a full radius insert that is made for side loads.
+The groove is cut in two parts, and no cut is thicker than a layer, also not in the corners:
+
+1. **The middle is opened.** The insert goes back and forth in thin layers. It rolls down from one wall and up at the other one on an arc, and stops before it touches them. A layer starts and ends with a thin chip.
+2. **The walls and the corners come last, one side at a time.** Each wall is cut from the top and down in one cut. The corner below it is then cut with smaller and smaller arcs until it is sharp. These cuts only go down the wall and out along the bottom, so the force goes into the tool.
+
+Use a full radius insert that is made for side loads.
 
 ![Dynamic grooving](images/dynamic-grooving.png)
 
 | Setting | Start value |
 |---|---|
-| **Depth of each layer** | 15 % of the width of the insert. You get a message when it is more than the nose radius. |
-| **Radius into and out of the cut** | 1.25 times the width of the insert |
-| **Faster feed for thin chips** | Raises the feed until the chip is as thick as the number in **Feed**, up to three times |
-| **Cut both ways** | Off gives a more even load, with a rapid move back for each layer |
+| **Depth of each layer** | 15 % of the width of the insert. This is the thickest cut everywhere. You get a message when it is more than the nose radius. |
+| **Radius into and out of the cut** | 1.25 times the width of the insert. It is made smaller where the groove is narrow. The corners start from the same radius. |
+| **Faster feed for thin chips** | Raises the feed until the chip is as thick as the number in **Feed**, up to three times. It follows how much of the edge cuts, so arcs and corners get a feed of their own. |
+| **Feed on the arc into the cut** | 100 %. Lower it when the insert should start each layer more gently. |
+| **Cut both ways** | Off cuts every layer in the same direction, with a rapid move back for each of them |
+
+- Shoulders and slanted walls are part of the same groove. When a groove divides, each part is opened by itself, and the corners still come last.
+- A side without a wall is cut straight in and out.
+- When another tool has opened the middle, one side is finished before the other.
+- A part of the groove that is hardly wider than the insert is plunged.
 
 The start values are general figures from insert manufacturers. They have not been tried on the machine, so start carefully.
 

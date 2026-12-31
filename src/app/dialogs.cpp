@@ -743,10 +743,10 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     if (op.process == Process::Groove) {
         roll->setObjectName("rollRadius"); thin->setObjectName("thinChips"); firstFeed->setObjectName("firstFeed");
         roll->setSpecialValueText(Text::tr("From the insert"));
-        roll->setToolTip(Text::tr("The tool rolls into every layer on an arc with this radius, and out of it again. From the insert: 1.25 times its width. It is made smaller where the groove is narrow."));
-        thin->setToolTip(Text::tr("The feed is then the thickness of the chip. A round edge makes a thinner chip in a thin layer, so the tool is fed faster, up to three times."));
+        roll->setToolTip(Text::tr("The layers roll down from one wall and up at the other on an arc with this radius, without touching the walls. The corners are cut afterwards, with smaller and smaller arcs. From the insert: 1.25 times its width. It is made smaller where the groove is narrow."));
+        thin->setToolTip(Text::tr("The feed is then the thickness of the chip. A round edge makes a thinner chip in a thin cut, so the tool is fed faster, up to three times. It follows how much of the edge cuts, also on the arcs and in the corners."));
         grooveRough->setObjectName("grooveRough"); grooveFinish->setObjectName("grooveFinish"); begin->setObjectName("grooveStart"); step->setObjectName("stepover"); peck->setObjectName("peck"); peckWay->setObjectName("peckWay"); depth->setObjectName("layer"); left_->setObjectName("grooveStock");
-        grooveRough->addItems({Text::tr("Plunge from one side"), Text::tr("Plunge from the middle"), Text::tr("Every other plunge, then the ribs"), Text::tr("Plunge layer by layer"), Text::tr("Plunge and turn sideways"), Text::tr("None, only finish"), Text::tr("Dynamic, thin layers with arcs")});
+        grooveRough->addItems({Text::tr("Plunge from one side"), Text::tr("Plunge from the middle"), Text::tr("Every other plunge, then the ribs"), Text::tr("Plunge layer by layer"), Text::tr("Plunge and turn sideways"), Text::tr("None, only finish"), Text::tr("Dynamic: open the middle, corners last")});
         grooveRough->setCurrentIndex(static_cast<int>(op.grooveRough));
         grooveFinish->addItems({Text::tr("From both walls to the middle"), Text::tr("All in one cut"), Text::tr("One corner first, then the rest"), Text::tr("None")});
         grooveFinish->setCurrentIndex(op.finishPass || op.grooveRough == GrooveRough::None ? static_cast<int>(op.grooveFinish) : 3);

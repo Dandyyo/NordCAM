@@ -23,7 +23,8 @@ enum class Approach { Outside, Inside, Face };
 enum class Side { Main, Sub };
 // How a groove is opened: plunges from one side, from the middle and outwards, every other one with the ribs afterwards,
 // the full width one layer at a time, or a plunge and a cut sideways in every layer. None leaves only the finishing.
-// Dynamic cuts thin layers sideways without a plunge: it rolls into each layer on an arc, and out of it at the other wall.
+// Dynamic opens the middle in thin layers that roll down from one wall and up at the other one without touching them, and
+// then cuts the walls and the corners downwards, one at a time.
 enum class GrooveRough { Side, Centre, Alternate, Layers, Turn, None, Dynamic };
 inline constexpr int kGrooveRoughs = 7;
 // From both walls to the middle, all in one cut, or the far corner first and then the rest.
@@ -180,8 +181,8 @@ struct Operation {
     bool peckFirst{false};      // only the plunges into solid material
     double peckRetract{0.2};
     double firstFeed{100};      // percent, for plunges into solid material; dynamic: for the arcs into the cut
-    double rollRadius{0};       // dynamic: radius of those arcs; 0 = from the insert
-    bool thinChips{true};       // dynamic: the feed is the thickness of the chip, and a thin layer is fed faster
+    double rollRadius{0};       // dynamic: radius of those arcs, which the corners start from; 0 = from the insert
+    bool thinChips{true};       // dynamic: the feed is the thickness of the chip, and a thin cut is fed faster
     // Code
     std::string code;
     Lead entry, exit;           // contour: the way onto the shape, and off it

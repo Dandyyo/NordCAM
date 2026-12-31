@@ -4703,18 +4703,18 @@
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="746"/>
-        <source>The tool rolls into every layer on an arc with this radius, and out of it again. From the insert: 1.25 times its width. It is made smaller where the groove is narrow.</source>
-        <translation>Verktøyet ruller inn i hvert lag på en bue med denne radien, og ut igjen. Fra skjæret: 1,25 ganger bredden. Den blir mindre der sporet er smalt.</translation>
+        <source>The layers roll down from one wall and up at the other on an arc with this radius, without touching the walls. The corners are cut afterwards, with smaller and smaller arcs. From the insert: 1.25 times its width. It is made smaller where the groove is narrow.</source>
+        <translation>Lagene ruller ned fra den ene veggen og opp ved den andre på en bue med denne radien, uten å røre veggene. Hjørnene tas etterpå, med mindre og mindre buer. Fra skjæret: 1,25 ganger bredden. Den blir mindre der sporet er smalt.</translation>
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="747"/>
-        <source>The feed is then the thickness of the chip. A round edge makes a thinner chip in a thin layer, so the tool is fed faster, up to three times.</source>
-        <translation>Matingen er da tykkelsen på sponen. En rund egg gir tynnere spon i et tynt lag, så verktøyet mates raskere, opptil tre ganger.</translation>
+        <source>The feed is then the thickness of the chip. A round edge makes a thinner chip in a thin cut, so the tool is fed faster, up to three times. It follows how much of the edge cuts, also on the arcs and in the corners.</source>
+        <translation>Matingen er da tykkelsen på sponen. En rund egg gir tynnere spon i et tynt kutt, så verktøyet mates raskere, opptil tre ganger. Den følger hvor mye av eggen som skjærer, også på buene og i hjørnene.</translation>
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="749"/>
-        <source>Dynamic, thin layers with arcs</source>
-        <translation>Dynamisk, tynne lag med buer</translation>
+        <source>Dynamic: open the middle, corners last</source>
+        <translation>Dynamisk: åpne midten, hjørnene til slutt</translation>
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="768"/>

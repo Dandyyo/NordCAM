@@ -317,56 +317,117 @@ TEST(Groove, ContourWithAGroovingInsert) {
     }
 }
 
-// Deep and wide: thin layers from wall to wall, without a plunge into solid material.
-TEST(Groove, DynamicRollsIntoThinLayers) {
+namespace {
+// The work before every cut, and how thick the cut is: the largest disc that has room in what it takes away.
+struct Followed { double thickest{0}, fastest{0}; Region left; std::vector<double> thick; };
+Followed follow(const Toolpath& path, const Tool& t, Region stock) {
+    Followed out;
+    const Polyline insert = t.shape();
+    const Point off = t.tipOffset();
+    for (std::size_t i = 1; i < path.moves.size(); ++i) {
+        const Move& m = path.moves[i];
+        const Point from = path.moves[i - 1].to;
+        out.thick.push_back(0);
+        Polyline line{from - off};
+        appendPoints(Segment{from - off, m.to - off, m.center ? std::optional(*m.center - off) : std::nullopt, m.ccw}, 0.005, line);
+        const Region cut = intersect(stock, sweepAlong(line, insert));
+        const double taken = area(cut);
+        if (m.kind == MoveKind::Rapid) { EXPECT_LT(taken, 0.01) << "rapid move " << i; continue; }
+        out.fastest = std::max(out.fastest, m.feed);
+        if (taken < 1e-4) continue;
+        double low = 0, high = 2 * t.width;
+        for (int k = 0; k < 12; ++k) { const double d = (low + high) / 2; (area(inflate(cut, -d / 2)) > 1e-4 ? low : high) = d; }
+        out.thick.back() = high;
+        out.thickest = std::max(out.thickest, high);
+        stock = subtract(stock, cut);
+    }
+    out.left = stock;
+    return out;
+}
+Workpiece turned(const std::vector<Point>& p) {
     std::vector<Profile> loop(1);
-    const std::vector<Point> p{{0, 0}, {0, 60}, {-20, 60}, {-20, 35}, {-60, 35}, {-60, 60}, {-80, 60}, {-80, 0}};
     for (std::size_t i = 0; i < p.size(); ++i) loop[0].push_back({p[i], p[(i + 1) % p.size()], {}, false});
-    const Workpiece w = makeWorkpiece(loop, rectangle({-80, 0, 0, 60}));
+    return makeWorkpiece(loop, rectangle({-80, 0, 0, 60}));
+}
+Operation dynamicGroove(double layer) {
+    Operation o;
+    o.process = Process::Groove; o.grooveRough = GrooveRough::Dynamic; o.depthOfCut = layer; o.feed = 0.1; o.finishPass = false; o.limits.zStart = -20; o.limits.zEnd = -60;
+    return o;
+}
+} // namespace
+
+// Deep and wide: the middle is opened in thin layers that never touch a wall, and then every wall and corner is cut downwards.
+TEST(Groove, DynamicOpensTheMiddleAndTakesTheCornersLast) {
+    const Workpiece w = turned({{0, 0}, {0, 60}, {-20, 60}, {-20, 35}, {-60, 35}, {-60, 60}, {-80, 60}, {-80, 0}});
     const Tool t = blade(ToolKind::Groove, 4, 2);
     for (const auto& [reverse, zigzag] : {std::pair{false, true}, {true, true}, {false, false}, {true, false}}) {
         SCOPED_TRACE(testing::Message() << "reverse " << reverse << " both ways " << zigzag);
-        Operation o;
-        o.zigzag = zigzag; o.process = Process::Groove; o.grooveRough = GrooveRough::Dynamic; o.depthOfCut = 0.6; o.limits.zStart = -20; o.limits.zEnd = -60; o.feed = 0.1; o.finishPass = false; o.grooveReverse = reverse;
+        Operation o = dynamicGroove(0.6);
+        o.grooveReverse = reverse; o.zigzag = zigzag;
         const auto path = makeToolpath(o, t, w);
         ASSERT_TRUE(path) << path.error();
         EXPECT_TRUE(path->notes.empty());
-        // The stock before every move, and how much of it the move takes for its length.
-        Region stock = w.stock;
-        const Polyline insert = t.shape();
-        const Point off = t.tipOffset();
-        double thickest = 0, straightDown = 0;
-        int arcs = 0, rapids = 0;
+        const auto cut = follow(*path, t, w.stock);
+        EXPECT_LT(cut.thickest, 0.6 * 1.03); // also in the corners
+        // The programmed point is the left side of the insert, on the bottom of it.
+        const auto atWall = [](Point p) { return p.z < -59.95 || p.z > -24.05; };
+        std::size_t wall = 0, bottom = 0, arcs = 0, rapids = 0, last = 0;
         for (std::size_t i = 1; i < path->moves.size(); ++i) {
             const Move& m = path->moves[i];
             const Point from = path->moves[i - 1].to;
-            if (m.kind == MoveKind::Rapid) { ++rapids; continue; }
-            arcs += m.kind == MoveKind::Arc;
-            Polyline line{from - off};
-            appendPoints(Segment{from - off, m.to - off, m.center ? std::optional(*m.center - off) : std::nullopt, m.ccw}, 0.01, line);
-            const Region cut = unite(sweepAlong(line, insert), {});
-            double run = 0;
-            for (std::size_t k = 1; k < line.size(); ++k) run += distance(line[k - 1], line[k]);
-            const double taken = area(intersect(stock, cut));
-            if (run > 1) thickest = std::max(thickest, taken / run);
-            if (std::abs(m.to.z - from.z) < 1e-6) straightDown += taken;
-            stock = subtract(stock, cut);
+            arcs += m.kind == MoveKind::Arc; rapids += m.kind == MoveKind::Rapid;
+            if (m.kind == MoveKind::Rapid || cut.thick[i - 1] < 0.03) continue;
+            if (std::abs(m.to.x - 35) < 0.01 && std::abs(m.to.z - from.z) > 20) bottom = i;
+            if (!wall && atWall(m.to)) wall = i;
+            if (atWall(from) || atWall(m.to)) { EXPECT_LT(m.to.x, from.x + 0.01) << "up along the wall in move " << i; last = i; }
         }
-        EXPECT_LT(thickest, zigzag ? 1.35 : 1.0); // over the whole of a move, and at a wall two layers when it cuts both ways
-        if (zigzag) { EXPECT_LT(straightDown, 0.1); }
-        EXPECT_GT(arcs, 60);
-        if (zigzag) { EXPECT_LT(rapids, 12); }
-        // Down to the bottom, and into both corners.
-        const Region left = intersect(stock, rectangle({-59.9, -20.1, 35.05, 60}));
-        EXPECT_LT(area(left), 2 * (2 * 2 - 3.1416) + 0.3) << area(left);
-        EXPECT_NEAR(bounds(intersect(stock, rectangle({-45, -35, 0, 60})))->xMax, 35, 0.01);
+        ASSERT_GT(bottom, 0u); ASSERT_GT(wall, 0u);
+        EXPECT_GT(wall, bottom); // the bottom of the middle is there before the first wall
+        EXPECT_GT(last, wall);
+        EXPECT_GT(arcs, 80u);
+        EXPECT_LT(rapids, zigzag ? 30u : 160u);
+        // Down to the bottom, and into both corners as far as the round insert goes.
+        EXPECT_LT(area(intersect(cut.left, rectangle({-59.95, -20.05, 35.02, 60}))), 2 * (2 * 2 - 3.1416) + 0.05);
         // The feed is raised for the thin chip, but not above three times.
-        double fastest = 0;
-        for (const Move& m : path->moves) if (m.kind != MoveKind::Rapid) fastest = std::max(fastest, m.feed);
-        EXPECT_GT(fastest, 0.12);
-        EXPECT_LT(fastest, 0.31);
+        EXPECT_GT(cut.fastest, 0.12);
+        EXPECT_LT(cut.fastest, 0.301);
+        Operation steady = o;
+        steady.thinChips = false;
+        for (const Move& m : makeToolpath(steady, t, w)->moves) if (m.kind == MoveKind::Arc) { EXPECT_NEAR(m.feed, 0.1, 1e-9); }
         Job j; j.work = w; j.tools = {t}; j.operations = {o};
         const auto r = calculate(j);
         EXPECT_TRUE(r[0].problems.empty()) << r[0].problems[0];
+    }
+}
+// Shoulders, slanted walls, an island, one open side, a narrow groove, and what another tool has opened.
+TEST(Groove, DynamicNeverCutsThickerThanALayer) {
+    struct Shape { const char* name; std::vector<Point> part; double start, end; int corners; };
+    const std::vector<Shape> shapes{
+        {"shoulder", {{0, 0}, {0, 60}, {-20, 60}, {-20, 50}, {-32, 50}, {-32, 35}, {-55, 35}, {-57, 60}, {-80, 60}, {-80, 0}}, -20, -57, 3},
+        {"slanted", {{0, 0}, {0, 60}, {-20, 60}, {-35, 35}, {-45, 35}, {-60, 60}, {-80, 60}, {-80, 0}}, -20, -60, 1},
+        {"island", {{0, 0}, {0, 60}, {-20, 60}, {-20, 35}, {-34, 35}, {-34, 45}, {-44, 45}, {-44, 35}, {-60, 35}, {-60, 60}, {-80, 60}, {-80, 0}}, -20, -60, 4},
+        {"open", {{0, 0}, {0, 40}, {-40, 40}, {-40, 60}, {-80, 60}, {-80, 0}}, 0, -40, 1},
+        {"narrow", {{0, 0}, {0, 60}, {-20, 60}, {-20, 35}, {-27, 35}, {-27, 60}, {-80, 60}, {-80, 0}}, -20, -27, 2}};
+    for (const Shape& s : shapes) for (const auto& [width, radius, layer] : {std::tuple{4.0, 2.0, 0.6}, {3.0, 0.4, 0.35}}) for (int before = 0; before < 2; ++before) {
+        SCOPED_TRACE(testing::Message() << s.name << " width " << width << " opened before " << before);
+        const Workpiece w = turned(s.part);
+        const Tool t = blade(ToolKind::Groove, width, radius);
+        Operation o = dynamicGroove(layer);
+        o.limits.zEnd = s.end;
+        if (s.start < 0) o.limits.zStart = s.start; else o.limits.zStart.reset();
+        o.grooveReverse = before == 1;
+        Workpiece now = w;
+        if (before) { // plunges in a part of it
+            const double middle = (s.start + s.end) / 2;
+            now.stock = unite(subtract(w.stock, rectangle({middle - 4, middle + 3, 47, 100})), w.part);
+        }
+        const auto path = makeToolpath(o, t, now);
+        ASSERT_TRUE(path) << path.error();
+        const auto cut = follow(*path, t, now.stock);
+        EXPECT_LT(cut.thickest, layer * 1.06);
+        const Region left = subtract(intersect(cut.left, rectangle({s.end + 0.05, s.start - 0.05, 0, 60})), inflate(w.part, 0.02));
+        EXPECT_LT(area(left), s.corners * radius * radius * (1 - 0.7854) + 0.15);
+        EXPECT_LT(area(subtract(w.part, cut.left)), 0.02);
+        for (const auto& note : path->notes) EXPECT_EQ(note.find("through stock"), std::string::npos);
     }
 }
