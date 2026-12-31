@@ -216,6 +216,9 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
     pl->addWidget(hint);
     // The last row is empty, to write a new place in.
     auto holes = std::make_shared<std::vector<Hole>>(m.holes);
+    // As they were chosen, so that those in another plane come back when it is no longer locked to this one.
+    struct Kept { Milling as; bool locked; QString note; };
+    auto kept = std::make_shared<Kept>(Kept{m, m.ownAim, {}});
     const auto fill = [=] {
         const QSignalBlocker quiet(list);
         list->setRowCount(static_cast<int>(holes->size()) + 1);
@@ -226,17 +229,33 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
     };
     fill();
     // The form may be gone when a table is changed from the outside, so everything hangs on the widgets.
+    const auto keep = [=](bool typed) {
+        const Milling now = use.now().mill;
+        Milling& k = kept->as;
+        k.ownAim = now.ownAim; k.aimPlane = now.aimPlane; k.aimAngle = now.aimAngle; k.aimTilt = now.aimTilt;
+        k.plane = use.plane(); k.tilt = use.tilt(); k.holes = *holes; k.typedPlaces = typed;
+    };
     QObject::connect(list, &QTableWidget::cellChanged, w, [=](int r, int c) {
         const QString text = list->item(r, c)->text().trimmed().replace(',', '.');
         bool ok = false;
         const double v = text.toDouble(&ok);
         const auto k = static_cast<std::size_t>(r);
+        const auto lock = use.lock();
+        const bool typed = lock && (holes->empty() || kept->as.typedPlaces);
+        kept->note.clear();
+        if (ok && c == 2 && lock && !liesIn(*lock, use.plane(), v, use.tilt())) {
+            kept->note = Text::tr("The process is locked to a coordinate plane at C%1°, so the places cannot have another angle. Several angles are under Rotation.").arg(num(use.angle(), 4));
+            hint->setText(kept->note);
+            QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
+            return;
+        }
         if (text.isEmpty() && k < holes->size() && c == 0) holes->erase(holes->begin() + r); // no X: no hole
         else if (ok) {
             if (k >= holes->size()) holes->push_back({0, 0, use.angle()});
             Hole& h = (*holes)[std::min(k, holes->size() - 1)];
             (c == 0 ? h.x : c == 1 ? h.y : h.angle) = c == 2 ? v : typedLength(v);
         }
+        keep(typed);
         QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
     });
 
@@ -247,13 +266,16 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
                              : Text::tr("X and Y are measured from the centre line. X points up in the lathe plane. An empty X takes the row away."));
         if (tilted) hint->setText(Text::tr("X and Y are measured from the zero point in the tilted plane: X points outwards and back, and Y to the side. The easiest way is to take the holes from the selection. An empty X takes the row away."));
         if (!machine.turns()) hint->setText(Text::tr("X and Y are measured from the zero point. An empty X takes the row away."));
+        if (!kept->note.isEmpty()) hint->setText(kept->note);
     };
     auto groups = std::make_shared<std::vector<HoleGroup>>();
     const auto take = [=](const HoleGroup& g, bool add) {
         if (!add || g.plane != use.plane() || (g.plane == MillPlane::Tilted && std::abs(g.tilt - use.tilt()) > 1e-3)) holes->clear();
         for (const Hole& h : g.holes) if (std::ranges::find(*holes, h) == holes->end()) holes->push_back(h);
         fill();
+        kept->note.clear();
         use.chosen(g);
+        keep(false);
     };
     const auto pick = [=](bool add) {
         auto r = at.pick(use.side());
@@ -273,7 +295,21 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
     QObject::connect(fetch, &QPushButton::clicked, w, [=] { pick(false); });
     QObject::connect(more, &QPushButton::clicked, w, [=] { pick(true); });
     QObject::connect(found, &QComboBox::currentIndexChanged, w, [=](int i) { if (i >= 0 && static_cast<std::size_t>(i) < groups->size()) take((*groups)[static_cast<std::size_t>(i)], false); });
-    return {w, hint, [=] { return *holes; }, look};
+    const auto relock = [=] {
+        Milling& k = kept->as;
+        if (!kept->locked) { k.plane = use.plane(); k.tilt = use.tilt(); } // it could be chosen by hand
+        Operation n = use.now();
+        kept->locked = n.mill.ownAim;
+        n.mill.holes = k.holes; n.mill.plane = k.plane; n.mill.tilt = k.tilt; n.mill.typedPlaces = k.typedPlaces;
+        const std::size_t gone = moveLock(n, k);
+        kept->note = gone ? Text::tr("%1 of the places do not go along the coordinate plane that the process is locked to, so they are left out. Get the right ones from the selection.").arg(gone) : QString();
+        if (!n.mill.ownAim) k.ownAim = false;
+        else if (k.typedPlaces && !gone) k = n.mill;
+        *holes = n.mill.holes;
+        fill();
+        return std::pair(n.mill.plane, n.mill.tilt);
+    };
+    return {w, hint, [=](Milling& o) { o.holes = *holes; o.typedPlaces = o.ownAim && kept->as.typedPlaces; }, look, relock};
 }
 
 // ---- The dialog ----------------------------------------------------------------------------------
@@ -388,12 +424,10 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     QObject::connect(plane, &QComboBox::activated, w, [=](int i) { if (i == 1 && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); });
     QObject::connect(plane, &QComboBox::currentIndexChanged, w, *look);
     const auto locked = [=, look = look.get()] {
-        const Milling a = aimNow().mill;
-        if (a.ownAim) {
-            tilt->setValue(a.aimTilt);
-            plane->setCurrentIndex(static_cast<int>(a.aimPlane));
-            if (a.aimPlane == MillPlane::Around && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex())));
-        }
+        const auto [now, lean] = places.relock();
+        tilt->setValue(lean);
+        plane->setCurrentIndex(static_cast<int>(now));
+        if (now == MillPlane::Around && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex())));
         (*look)();
     };
     QObject::connect(aim.plane, &QComboBox::currentIndexChanged, w, locked);
@@ -439,7 +473,8 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         o.tilt = o.ownAim ? o.aimTilt : tilt->value();
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.work = static_cast<HoleWork>(work->currentIndex());
-        o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0; o.holes = places.read();
+        o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0;
+        places.read(o);
         const Tool t = toolNow();
         o.toTip = !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer) || to->currentIndex() == 1;
         return n;

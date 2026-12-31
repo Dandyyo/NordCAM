@@ -37,7 +37,7 @@ public:
             return p;
         };
         o.mill.plane = MillPlane::Front;
-        o.mill.turning = false;
+        o.mill.turning = o.mill.ownAim = false;
         o.mill.angle = o.mill.shapeAngle = 0;
         o.mill.count = 1;
         o.mill.top = 0;

@@ -146,8 +146,26 @@ std::vector<MillStation> placesOf(const Milling& m, const Machine& machine) {
     return out;
 }
 
+std::optional<MillLock> lockOf(const Operation& op) {
+    if (!mills(op.process) || !op.mill.ownAim) return {};
+    return MillLock{millFrame(op.mill.aimPlane, op.mill.aimAngle, op.mill.aimTilt).z, onModel(op)};
+}
+bool liesIn(const MillLock& lock, MillPlane plane, double angle, double tilt) {
+    const Point3 z = millFrame(plane, angle, tilt).z;
+    const double along = z.x * lock.way.x + z.y * lock.way.y + z.z * lock.way.z;
+    return along > 1 - 1.5e-8 || (!lock.exact && std::abs(lock.way.z) < 1e-4 && along < 1.5e-8 - 1);
+}
+std::string lockProblem(const Operation& op) {
+    const auto lock = lockOf(op);
+    if (!lock) return {};
+    const Milling& m = op.mill;
+    if (atPlaces(op.process)) return std::ranges::all_of(m.holes, [&](const Hole& h) { return liesIn(*lock, m.plane, h.angle, m.tilt); }) ? "" : "Some of the places lie in another plane than the one the operation is locked to.";
+    if (m.onCylinder && m.aimPlane == MillPlane::Around) return {}; // C turns all the way round there
+    return liesIn(*lock, m.plane, m.shapeAngle, m.tilt) ? "" : "The shape lies in another plane than the one the operation is locked to.";
+}
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine) {
     const Milling& m = op.mill;
+    if (const std::string e = lockProblem(op); !e.empty()) return std::unexpected(e);
     if (op.process == Process::MillContour) return makeMillContour(op, tool, stock, machine);
     if (clearsArea(op.process)) return makeMillRough(op, tool, stock, machine);
     if (op.process == Process::MillThread) return makeMillThread(op, tool, stock, machine);

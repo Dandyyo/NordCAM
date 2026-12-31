@@ -41,8 +41,16 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 - The lock follows the coordinate system. When you turn it or give it another name, the operations that are locked to it follow.
 - **Several processes at once**: select them in the process list, right-click, and choose **Lock to coordinate plane**.
 - Geometry that does not lie in the plane is refused, and the message says why. Nothing is turned or projected without you knowing.
-- **From the selection** in **Holes (mill)** and **Thread (mill)** takes only the holes that go along the plane.
 - The C axis can still turn in the cut when the plane is the front or the side. A pocket that follows the cylinder can be locked to the side.
+- An operation turns red, and says why, when its holes or its shape no longer lie in the plane. That happens when you turn the coordinate system away from holes that are picked on a model.
+
+**Holes and threads** are locked in the same way, whatever the work is: drilling and centre drilling, chip breaking, pecking, tapping, reaming, milling in a spiral and thread milling.
+
+- **From the selection** takes only the holes that go along the plane.
+- Places that you type get the C angle of the plane. From the side you can also type the opposite angle, since that is the same plane from the other side. Other angles are refused. Use the **Rotation** tab to repeat the holes at several angles.
+- Places that you type go along when the coordinate system is turned. Places that are picked on a model stay where the model has them.
+- Lock a process that has places in another plane, and those places are left out. The dialog says how many, and they come back if you change the lock back before you close it.
+- **Holes** in turning has no lock. It always drills on the centre line of the spindle.
 
 ## Holes
 

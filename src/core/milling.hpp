@@ -36,6 +36,11 @@ double highest(const Reach& stock, const Milling& m);
 double highestOver(const Reach& stock, const Milling& m, const Region& part, bool turns);
 // The stock in the plane of the operation, at one height. In a tilted plane it is everything from there and up, seen along the tool.
 Region stockOutline(const Reach& stock, const Milling& m, double height, bool turns);
+// The plane that an operation is locked to, as the way out of the work from it. `exact`: the tool cannot come from the other side either.
+struct MillLock { Point3 way; bool exact{false}; };
+std::optional<MillLock> lockOf(const Operation& op);
+bool liesIn(const MillLock& lock, MillPlane plane, double angle, double tilt);
+std::string lockProblem(const Operation& op); // when the shape, or some of the places, are in another plane than that
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 
 // The same for a path along a shape.

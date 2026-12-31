@@ -1561,13 +1561,17 @@ void MainWindow::processMenu(int tile, QPoint at) {
             const auto choose = [=, this](const QString& text, std::optional<NamedAim> to) {
                 const bool now = to ? p.op.mill.ownAim && p.op.mill.aimName == to->name : !p.op.mill.ownAim;
                 auto* a = aim->addAction(text, this, [=, this] {
+                    std::size_t gone = 0;
                     doc_.edit(tr("Lock to coordinate plane"), [&](State& s) {
                         for (ProcessTile& q : s.processes) if (q.hasProcess && mills(q.op.process) && (q.tile == tile || sel.contains(q.tile))) {
                             Milling& k = q.op.mill;
+                            const Milling was = k;
                             k.ownAim = to.has_value();
-                            if (to) { k.aimPlane = to->plane; k.aimAngle = to->angle; k.aimTilt = to->tilt; k.aimName = to->name; if (atPlaces(q.op.process)) { k.plane = to->plane; k.tilt = to->tilt; } }
+                            if (to) { k.aimPlane = to->plane; k.aimAngle = to->angle; k.aimTilt = to->tilt; k.aimName = to->name; }
+                            gone += moveLock(q.op, was);
                         }
                     });
+                    if (gone) statusBar()->showMessage(tr("%1 of the places do not go along the coordinate plane, so they were taken out of the processes.").arg(gone), 12000);
                 });
                 a->setCheckable(true);
                 a->setChecked(now);
@@ -2397,7 +2401,8 @@ bool MainWindow::doIt(bool redo) {
             }
             // Without places in the process, they are what is selected in the workspace.
             const bool threads = o.process == Process::MillThread;
-            if (threads && o.mill.threadOutside && o.mill.holes.empty() && sel.empty()) o.mill.holes = {{}}; // around the centre line
+            if (atPlaces(o.process)) followAim(n, o);
+            if (threads && o.mill.threadOutside && o.mill.holes.empty() && sel.empty() && (!o.mill.ownAim || o.mill.aimPlane == MillPlane::Front)) { o.mill.holes = {{}}; if (o.mill.ownAim) o.mill.plane = MillPlane::Front; } // around the centre line
             if (atPlaces(o.process) && o.mill.holes.empty()) {
                 auto groups = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
                 if (!groups) { error(groups.error()); return false; }
@@ -2406,9 +2411,10 @@ bool MainWindow::doIt(bool redo) {
                 const auto best = std::ranges::find_if(*groups, [&](const HoleGroup& g) { return std::abs(g.diameter - d) < (threads ? 0.3 * o.pitch : 0.01); });
                 const HoleGroup& g = best == groups->end() ? groups->front() : *best;
                 const auto radius = bounds(n.stockSeen(o.side));
-                o.mill.plane = g.plane; o.mill.tilt = g.tilt; o.mill.holes = g.holes;
+                o.mill.plane = g.plane; o.mill.tilt = g.tilt; o.mill.holes = g.holes; o.mill.typedPlaces = false;
                 o.mill.top = g.plane == MillPlane::Around && g.top <= 0 && radius ? radius->xMax : g.top;
             }
+            if (atPlaces(o.process)) if (const std::string e = lockProblem(o); !e.empty()) { error(e); return false; }
             made.push_back(std::move(o));
         }
     }
