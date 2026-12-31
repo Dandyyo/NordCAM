@@ -94,8 +94,8 @@ Hver spindel i `spindles` har:
 | Blokk | Når |
 |---|---|
 | `program_start` | Én gang først i programmet |
-| `tool_change` | Når operasjonen har et annet verktøy, en annen spindel eller en annen dreieretning enn den forrige |
-| `same_tool` | Når operasjonen fortsetter med samme verktøy rett etter den forrige |
+| `tool_change` | Når operasjonen har et annet verktøy, en annen B-vinkel, en annen spindel eller en annen dreieretning enn den forrige. Også når samme verktøy må hjem først: når noe står i veien, og etter et stopp. |
+| `same_tool` | Når operasjonen fortsetter med samme verktøy rett etter den forrige, og veien dit er fri |
 | `move` | For hver bevegelse. Uten denne blokken skriver NordCAM G0, G1, G2, G3 og G32 selv. Må være en funksjon, se under. |
 | `thread_cycle` | Én gang for hver inngang når gjengesyklusen er valgt. Uten blokken skrives gjengen med G32. |
 | `tool_end` | Etter siste operasjon med verktøyet |
@@ -116,7 +116,11 @@ Hver spindel i `spindles` har:
 | `code` | For «Legg til G-kode» |
 | `program_end` | Én gang sist i programmet |
 
-Rekkefølgen for en operasjon er: tekst før operasjonen, `tool_change` eller `same_tool`, bevegelsene, `tool_end`, tekst etter operasjonen, og til slutt stoppkoden når den er valgt under operasjonsdata. Tilkjøringen til første punkt ligger i `tool_change` og `same_tool`: først Z, så X.
+Rekkefølgen for en operasjon er: tekst før operasjonen, `tool_change` eller `same_tool`, bevegelsene, `tool_end`, tekst etter operasjonen, og til slutt stoppkoden når den er valgt under operasjonsdata. Tilkjøringen til første punkt ligger i `tool_change` og `same_tool`: først Z, så X. På vei hjem i `tool_end` går X først. Et verktøy som arbeider i et hull, begynner og slutter derfor alltid foran emnet, også når kuttet starter lenger inne. Med gjengesyklusen skriver NordCAM selv `G0Z…` inn til gjengen før `thread_cycle` og ut igjen etterpå.
+
+Fortsetter det samme verktøyet, kontrollerer NordCAM veien fra siste punkt i den ene operasjonen til første punkt i den neste, først i Z og så i X. Står emnet, chucken eller bakkene i veien, kjører verktøyet hjem i mellom, og `tool_end` og `tool_change` brukes i stedet for `same_tool`.
+
+Etter et stopp (`stop`) begynner neste operasjon alltid med `tool_change`, så verktøyet er hjemme mens maskinen står, og spindelen startes på nytt. Ved programstopp stoppes spindelen også. Slutter `tool_end` med det valgfrie stoppet, skrives ikke to stopp etter hverandre.
 
 Etter `code`, `transfer` og egen tekst skrives alle modale verdier på nytt, for posten vet ikke hva som er endret.
 
@@ -197,9 +201,10 @@ Finnes i alle blokkene.
 | `peck` | Lengden på hvert steg, 0 for ingen |
 | `x` `z` | Første punkt. X er **diameter**. |
 | `moves` | Alle bevegelsene, for funksjoner |
-| `same_tool` | Verktøyet er det samme som i operasjonen rett før |
+| `same_tool` | Verktøyet går rett videre fra operasjonen rett før |
+| `from_home` | Verktøyet er det samme som i operasjonen rett før, men noe står i veien, så det kjører hjem først |
 | `last_of_tool` | Dette er siste operasjon før verktøyskift |
-| `stop_spindle` | Spindelen skal stoppes, fordi neste operasjon ikke bruker den samme veien |
+| `stop_spindle` | Spindelen skal stoppes, fordi neste operasjon ikke bruker den samme veien, eller fordi det kommer et programstopp |
 
 ### Kjøling
 

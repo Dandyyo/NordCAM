@@ -53,4 +53,4 @@ Milling tools are used in the [milling processes](Milling), and cannot be used i
 
 ## Two tools with the same number
 
-An operation tells you when two operations use different tools with the same number and suffix. The same tool at two B angles is fine.
+An operation tells you when two operations use different tools with the same number and suffix. The same tool at two B angles is fine: it goes home between them, and the head turns there.
