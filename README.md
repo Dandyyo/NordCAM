@@ -5,23 +5,27 @@
   </picture>
 </h1>
 
-CAM for turning on the Mazak Integrex i-450H S. Draw a shape or import a model, drop tools and processes together, watch the cut and post the NC program.
+CAM for turning and milling on the Mazak Integrex i-450H S. Draw a shape or import a model, put tools and processes together, watch the cut and post the NC program.
 
 Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface is in Norwegian and English, in dark or light colours.
 
+**[Wiki](https://github.com/Dandyyo/NordCam/wiki)** · **[Download](https://github.com/Dandyyo/NordCam/releases)** · **[Revision history](docs/revision-history.md)**
+
 > [!WARNING]
-> NordCAM is under development. **Always dry run a new program on the machine first**, and read the [limitations](#limitations).
+> NordCAM is under development, and **no NC code from it has been tested on the machine yet**. Always dry-run a new program first, and read the [limitations](#limitations).
 
 ![Simulation of a turned part, with the stock cut open](docs/images/simulation.png)
 
 ## What it does
 
 - **Turning**: roughing, contouring, facing, grooving, threading, drilling and cut-off, outside and inside.
-- **Directly on models**: import STEP, STL, IGES or BREP and turn the whole model or only the faces you pick. Drawing geometry is optional.
-- **Tools from the insert code**: type `CNMG 120408` or `16ER 1.5 ISO`, or choose the insert shape and holder with buttons.
-- **Simulation**: material removal in 3D, with threads as real helices. The simulated stock can be turned into a model.
-- **Collision checks**: insert and holder against the stock, chuck and jaws. An operation that hits something turns red.
-- **Two spindles**: a stock, chuck and jaws for each, and part transfer between them.
+- **Milling**: holes, contours, chamfers, pockets, dynamic milling and threads, in the front, from the side, or in a plane tilted with the B axis.
+- **Directly on models**: import STEP, STL, IGES or BREP and machine the whole model or only the faces you pick. Drawing geometry is optional.
+- **Tools from the insert code**: type `CNMG 120408` or `16ER 1.5 ISO`, or choose the insert shape and holder with buttons. Milling tools, taps and centre drills have shapes of their own.
+- **Simulation**: material removal in 3D, with threads as real helices. Run everything or one operation, stop where you want, and compare the result with the finished part.
+- **Collision checks**: tool and holder against the stock, chuck and jaws. An operation that hits something turns red.
+- **Two spindles**: a stock, chuck and jaws for each, and part transfer between them. You can draw your own jaws.
+- **More machines**: the machine definition is a file. Templates for a lathe with one spindle and a 3-axis Fanuc mill are included.
 - **Millimetres or inches**: for the document, and for each tool.
 - **Library**: tools, and operations with their tools, in files that can be shared between computers.
 - **Job report**: setup, tools, operations and times, to print or save as PDF.
@@ -30,6 +34,10 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 | Toolpaths on a model | Tool dialog |
 |---|---|
 | ![Toolpaths on an imported model](docs/images/toolpaths-on-model.png) | ![Tool dialog with insert shapes and holders](docs/images/tool-dialog.png) |
+
+| Thread milling | Milling with the B axis tilted |
+|---|---|
+| ![Milling an outside thread](docs/images/thread-milling.png) | ![Milling a tilted flat](docs/images/tilted-milling.png) |
 
 ![Machining at the second spindle](docs/images/second-spindle.png)
 
@@ -44,20 +52,25 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 7. **Simulation** plays the cut and shows collisions.
 8. **Post** writes the NC program and opens it in your editor.
 
-**Balloons** (Ctrl+B) explain whatever the mouse points at.
+**Balloons** (Ctrl+B) explain whatever the mouse points at. The wiki has the same steps with more detail, in [Getting started](https://github.com/Dandyyo/NordCam/wiki/Getting-started).
 
 ## Download
 
-[Releases](https://github.com/Dandyyo/NordCam/releases) have a zip for Linux and one for Windows. Unpack the whole folder and start `nordcam` or `nordcam.exe`; nothing is installed. The folder `posts` has the post processors `mdd` the machine definitions and `jaws` the drawn chuck jaws, as plain files that can be edited and copied to another computer.
+[Releases](https://github.com/Dandyyo/NordCam/releases) have a zip for Linux and one for Windows. Unpack the whole folder and start `nordcam` or `nordcam.exe`; nothing is installed. The folder `posts` has the post processors, `mdd` the machine definitions and `jaws` the drawn chuck jaws, as plain files that can be edited and copied to another computer.
+
+NordCAM starts in Norwegian. For English, choose **Fil → Innstillinger… → Språk → English**.
+
+> [!NOTE]
+> Release 0.2.0 ends at [revision 20](docs/revision-history.md#rev-20). Milling, drawn jaws, dynamic grooving, centre drills and simulating one operation are newer, and need a [build from source](#building) until the next release.
 
 ## Documentation
 
-The documents are in Norwegian, apart from the revision history.
+The [wiki](https://github.com/Dandyyo/NordCam/wiki) explains the program in English. The documents here go into more detail, and are in Norwegian apart from the revision history.
 
 | Document | Contents |
 |---|---|
 | [Revision history](docs/revision-history.md) | What changed in each revision |
-| [User guide](docs/brukerveiledning.md) | Markers, grooving, process groups, two spindles, geometry and the machine definition |
+| [User guide](docs/brukerveiledning.md) | Turning, grooving, milling, two spindles, jaws, simulation, geometry and the machine definition |
 | [Post processors](docs/postprosessor.md) | Every function, value and code |
 | [Interface](docs/grensesnitt.md) | Colours, icons and the logo |
 
@@ -79,13 +92,14 @@ On Windows, use vcpkg and `--preset windows`. GitHub builds NordCAM on Windows a
 
 ## Limitations
 
-- Milling makes holes, contours, threads, and roughing and dynamic milling with straight walls. Milling while the C axis turns is not made yet. Neither are several parts in one setup.
-- Grooving and part transfer have not been tried on the machine. Transfer happens with both spindles stopped.
-- Turned left-hand threads, left-hand holders, taps, API threads and undercuts in grooves are not supported.
+- Nothing has been tried on the machine. In milling, check above all which way the C axis turns, the radius compensation and the drilling cycles.
+- Milling makes straight walls, with the C axis locked. Milling while the C axis turns is not made yet. Neither are several parts in one setup.
+- Part transfer happens with both spindles stopped.
+- Turned left-hand threads, left-hand turning holders, taps along the centre line, API threads and undercuts in grooves are not supported.
 - Sizes that are filled in for holders, chucks, jaws and thread inserts are typical values. Check them against your own.
 - The milling head and the moves to and from tool changes are not checked for collisions.
 
-The [user guide](docs/brukerveiledning.md#begrensninger) has the full list.
+The [wiki](https://github.com/Dandyyo/NordCam/wiki/Limitations) has the full list.
 
 ## Licences
 
