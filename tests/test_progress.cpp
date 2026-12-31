@@ -6,6 +6,8 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <gtest/gtest.h>
 #include <mutex>
@@ -84,7 +86,7 @@ TEST(Progress, APartOfAPartIsAPartOfTheWhole) {
             const Telling half(0.2, 0.7);
             tell(0.5);
             EXPECT_DOUBLE_EQ(p.done(), 0.45);
-            { const Telling quiet(Teller{}); tell(1); }
+            { const Telling quiet(Teller{}); tell(1.0); }
             EXPECT_DOUBLE_EQ(p.done(), 0.45);
             tell(0.1); // it never goes back
             EXPECT_DOUBLE_EQ(p.done(), 0.45);
@@ -93,7 +95,7 @@ TEST(Progress, APartOfAPartIsAPartOfTheWhole) {
         std::set<double> seen;
         std::mutex m;
         const Telling rest(0.7, 0.9);
-        inParallel(10, [&](int) { tell(1); const std::scoped_lock lock(m); seen.insert(p.done()); });
+        inParallel(10, [&](int) { tell(1.0); const std::scoped_lock lock(m); seen.insert(p.done()); });
         EXPECT_LE(*seen.rbegin(), 0.9 + 1e-12);
         EXPECT_DOUBLE_EQ(p.done(), 0.9);
     }
@@ -105,7 +107,7 @@ TEST(Progress, WhatIsNotWantedAnyMoreStops) {
     std::atomic<int> count{0};
     EXPECT_THROW(inParallel(1000, [&](int i) { ++count; if (i == 3) p.stop(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }), Progress::Stopped);
     EXPECT_LT(count, 900);
-    EXPECT_THROW(tell(1), Progress::Stopped);
+    EXPECT_THROW(tell(1.0), Progress::Stopped);
 }
 // The bar goes evenly from one end to the other, and the answer is the same as when no one looks.
 TEST(Progress, FollowsACalculation) {
@@ -145,6 +147,26 @@ TEST(Progress, FollowsACalculation) {
     calculate(less, &q);
     EXPECT_EQ(q.done(), 1);
     EXPECT_EQ(q.took[1].trying, 0);
+}
+// Also where the heights are typed, the heights are followed one by one, and not only the first look at the model.
+TEST(Progress, FollowsRoughingWithTypedHeights) {
+    Job j = job();
+    j.operations = {j.operations[0], j.operations[2]};
+    auto& m = j.operations[1].mill;
+    m.height = MillTop::Own;
+    j.operations[1].depthOfCut = 1.5;
+    Progress p;
+    p.expected = {{}, {1, 1}}; // the toolpath is the first half of the roughing
+    std::atomic<bool> over{false};
+    std::set<double> dots;
+    std::thread look([&] { while (!over) { dots.insert(p.done()); std::this_thread::sleep_for(std::chrono::milliseconds(1)); } });
+    const auto r = calculate(j, &p);
+    over = true;
+    look.join();
+    ASSERT_EQ(r.size(), 2u);
+    EXPECT_EQ(r[1].error, "");
+    EXPECT_GT(millMoves(r[1].path), 10);
+    EXPECT_GT(std::ranges::count_if(dots, [](double d) { return d > 0.1 && d < 0.45; }), 3);
 }
 TEST(Progress, ACalculationCanBeStoppedAnywhere) {
     const Job j = job();

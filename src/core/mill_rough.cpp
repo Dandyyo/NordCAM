@@ -163,7 +163,11 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         const Region reached = grown(grown(free, -r - op.finishStock), r - kBeside);
         if (!reached.empty()) cleared = m.area == RoughArea::Outside ? intersect(reached, outline0) : reached;
     }
-    const double begin = !model ? startHeight(op, stock, machine, m.top + m.above, cleared, placeAngles(m)) : !typed ? top : std::max(top + m.above, standing->highest(grown(reachable->at(top + m.above), r)));
+    const double begin = [&] {
+        const Telling first(0, ready); // what the tool reaches tells how far it has come, and that is not the whole toolpath
+        if (!model) return startHeight(op, stock, machine, m.top + m.above, cleared, placeAngles(m));
+        return !typed ? top : std::max(top + m.above, standing->highest(grown(reachable->at(top + m.above), r)));
+    }();
     if (typed && begin > m.top + m.above + (model ? 0.02 : 0)) {
         Operation higher = op;
         higher.mill.above = begin - m.top;
