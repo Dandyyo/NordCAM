@@ -617,15 +617,15 @@ Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
         what(*cur);
         const bool typed = std::tie(cur->holderWidth, cur->holderOffset, cur->holderLength, cur->mountDiameter) != std::tie(old.holderWidth, old.holderOffset, old.holderLength, old.mountDiameter);
         if (cur->milling()) { // so do the lengths and the shank, until they are given
-            Tool common = old, now = *cur;
-            common.fitMill();
+            Tool standard = old, now = *cur;
+            standard.fitMill();
             now.fitMill();
-            const auto follow = [&](auto Mill::* x) { if (old.mill.*x == common.mill.*x && cur->mill.*x == old.mill.*x) cur->mill.*x = now.mill.*x; };
+            const auto follow = [&](auto Mill::* x) { if (old.mill.*x == standard.mill.*x && cur->mill.*x == old.mill.*x) cur->mill.*x = now.mill.*x; };
             if (cur->mill.form == old.mill.form) {
                 for (double Mill::* x : {&Mill::cut, &Mill::neck, &Mill::neckLength, &Mill::shank, &Mill::ramp}) follow(x);
                 follow(&Mill::teeth);
                 follow(&Mill::centre);
-                if (old.edgeLength == common.edgeLength && cur->edgeLength == old.edgeLength) cur->edgeLength = now.edgeLength;
+                if (old.edgeLength == standard.edgeLength && cur->edgeLength == old.edgeLength) cur->edgeLength = now.edgeLength;
             }
         }
         if (!typed && typicalHolder(old)) cur->fitHolder(); // it follows the tool until it is given by hand

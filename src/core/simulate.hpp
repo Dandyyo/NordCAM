@@ -3,8 +3,10 @@
 #include "core/operation.hpp"
 #include <cmath>
 #include <expected>
+#include <memory>
 
 namespace nc {
+class Solid;
 
 // One cut along a helix. The tooth is at z = phase + lead * (angle / turn + n), between the two ends.
 struct ThreadCut {
@@ -79,6 +81,9 @@ struct OperationResult {
     std::array<Region, 2> stocks;
     std::array<Threads, 2> threads;
     std::array<double, 2> lengths{};
+    // The workpiece in three dimensions, from the first milling on or when it is rectangular; nothing where it is round.
+    std::shared_ptr<const Solid> solidBefore, solidAfter; // on the spindle of the operation
+    std::array<std::shared_ptr<const Solid>, 2> solids;   // on each spindle after it
 };
 // Calculates every operation in order; each one sees the stock left by the previous.
 std::vector<OperationResult> calculate(const Job& job);

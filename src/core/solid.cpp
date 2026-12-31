@@ -1,0 +1,504 @@
+#include "core/solid.hpp"
+#include <algorithm>
+#include <atomic>
+#include <limits>
+#include <thread>
+
+namespace nc {
+
+namespace {
+constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kThin = 2e-4; // thinner material than this is a rounding error
+constexpr std::size_t idx(int i) { return static_cast<std::size_t>(i); }
+double coord(Point3 p, int axis) { return axis == 0 ? p.x : axis == 1 ? p.y : p.z; }
+Point3 along(int axis, double t, double b, double c) { return axis == 0 ? Point3{t, b, c} : axis == 1 ? Point3{c, t, b} : Point3{b, c, t}; }
+Point3 unit(Point3 p) { const double l = length(p); return l > 1e-12 ? p * (1 / l) : Point3{0, 0, 1}; }
+std::array<std::int8_t, 3> packed(Point3 n) {
+    const auto one = [](double v) { return static_cast<std::int8_t>(std::lround(std::clamp(v, -1.0, 1.0) * 127)); };
+    return {one(n.x), one(n.y), one(n.z)};
+}
+} // namespace
+
+// Where a straight line through the lathe plane goes in and out of a region.
+struct Slice { double from, to; Point nFrom, nTo; };
+
+// ---- Convex pieces of a sweep ---------------------------------------------------------
+// A cone between two radii, or the wedge-shaped body between two such cones that lie beside each other.
+struct Solid::Piece {
+    bool wedge{false};
+    Point3 base, axis;                // the middle of the lower end, and the way up
+    double height{0}, r0{0}, r1{0};
+    Point3 way, across;               // wedge: the direction it is long in, and to the side
+    double length{0};
+    Box3 box;
+
+    void measure() {
+        const auto reach = [](double w, double r) { return r * std::sqrt(std::max(0.0, 1 - w * w)); };
+        const auto range = [&](int k) {
+            const double w = coord(axis, k), a = coord(base, k), b = a + w * height, e0 = reach(w, r0), e1 = reach(w, r1);
+            double lo = std::min(a - e0, b - e1), hi = std::max(a + e0, b + e1);
+            if (wedge) { const double d = coord(way, k) * length; lo += std::min(0.0, d); hi += std::max(0.0, d); }
+            return std::pair{lo, hi};
+        };
+        std::tie(box.x0, box.x1) = range(0);
+        std::tie(box.y0, box.y1) = range(1);
+        std::tie(box.z0, box.z1) = range(2);
+    }
+    [[nodiscard]] bool hit(Point3 from, int ray, Hit& h) const {
+        const Point3 d = along(ray, 1, 0, 0), p = from - base;
+        h = {-kInf, kInf, {}, {}};
+        const auto plane = [&](Point3 n, double limit) { // n . q <= limit
+            const double a = dot(n, d), b = limit - dot(n, p);
+            if (std::abs(a) < 1e-12) return b >= -1e-9;
+            const double t = b / a;
+            if (a > 0) { if (t < h.t1) { h.t1 = t; h.n1 = n; } }
+            else if (t > h.t0) { h.t0 = t; h.n0 = n; }
+            return h.t0 < h.t1;
+        };
+        if (!plane(axis * -1, 0) || !plane(axis, height)) return false;
+        const double k = (r1 - r0) / height;
+        if (wedge) {
+            if (!plane(way * -1, 0) || !plane(way, length)) return false;
+            const double s = 1 / std::sqrt(1 + k * k);
+            return plane((across - axis * k) * s, r0 * s) && plane((across * -1 - axis * k) * s, r0 * s);
+        }
+        // |q across the axis| <= r0 + k * height at that place
+        const double dz = dot(d, axis), pz = dot(p, axis), pr = r0 + k * pz, dr = k * dz;
+        const Point3 dq = d - axis * dz, pq = p - axis * pz;
+        const double a = dot(dq, dq) - dr * dr, b = dot(dq, pq) - dr * pr, c = dot(pq, pq) - pr * pr;
+        const auto side = [&](double t) { const Point3 q = pq + dq * t; return unit(unit(q) - axis * k); };
+        const auto radius = [&](double t) { return pr + dr * t; };
+        if (std::abs(a) < 1e-12) {
+            if (std::abs(b) < 1e-14) { if (c > 0) return false; return h.t0 < h.t1; }
+            const double t = -c / (2 * b);
+            if (b > 0) { if (t < h.t1) { h.t1 = t; h.n1 = side(t); } } else if (t > h.t0) { h.t0 = t; h.n0 = side(t); }
+            return h.t0 < h.t1;
+        }
+        const double root = b * b - a * c;
+        if (a > 0) {
+            if (root <= 0) return false;
+            const double s = std::sqrt(root), t0 = (-b - s) / a, t1 = (-b + s) / a;
+            if (t0 > h.t0) { h.t0 = t0; h.n0 = side(t0); }
+            if (t1 < h.t1) { h.t1 = t1; h.n1 = side(t1); }
+            return h.t0 < h.t1;
+        }
+        // Steeper than the side of the cone: inside beyond one of the roots, the one where the radius is not negative.
+        if (root <= 0) return radius((h.t0 + h.t1) / 2) >= 0;
+        const double s = std::sqrt(root), low = (-b + s) / a, high = (-b - s) / a;
+        if (dr > 0) { if (high > h.t0) { h.t0 = high; h.n0 = side(high); } } else if (low < h.t1) { h.t1 = low; h.n1 = side(low); }
+        return h.t0 < h.t1;
+    }
+};
+
+std::vector<Solid::Piece> Solid::sweep(const Polyline& half, const Frame& f, const std::vector<Point3>& path) {
+    std::vector<Piece> out;
+    const auto cone = [&](Point3 at, double from, double to, double r0, double r1) {
+        if (to - from < 1e-9 || (r0 <= 1e-9 && r1 <= 1e-9)) return;
+        Piece p{false, f.at({at.x, at.y, at.z + from}), f.z, to - from, std::max(0.0, r0), std::max(0.0, r1), {}, {}, 0, {}};
+        p.measure();
+        out.push_back(p);
+    };
+    const auto stand = [&](Point3 at) { for (std::size_t i = 1; i < half.size(); ++i) cone(at, half[i - 1].z, half[i].z, half[i - 1].x, half[i].x); };
+    const auto level = [&](Point3 a, Point3 b) { // both at the height of a
+        const Point3 d{b.x - a.x, b.y - a.y, 0};
+        const double l = length(d);
+        const Point3 way = f.x * (d.x / l) + f.y * (d.y / l);
+        for (std::size_t i = 1; i < half.size(); ++i) {
+            const Point p = half[i - 1], q = half[i];
+            if (q.z - p.z < 1e-9 || (p.x <= 1e-9 && q.x <= 1e-9)) continue;
+            Piece w{true, f.at({a.x, a.y, a.z + p.z}), f.z, q.z - p.z, p.x, q.x, way, cross(f.z, way), l, {}};
+            w.measure();
+            out.push_back(w);
+        }
+    };
+    if (path.empty() || half.size() < 2) return out;
+    double wide = 0;
+    for (const Point p : half) wide = std::max(wide, p.x);
+    if (path.size() == 1) stand(path[0]);
+    bool first = true;
+    for (std::size_t n = 1; n < path.size(); ++n) {
+        const Point3 a = path[n - 1], b = path[n];
+        const double across = std::hypot(b.x - a.x, b.y - a.y), down = b.z - a.z;
+        if (across < 1e-9) {
+            if (std::abs(down) < 1e-9) { if (first) stand(a); first = false; continue; }
+            const double low = std::min(a.z, b.z), high = std::max(a.z, b.z);
+            for (std::size_t i = 1; i < half.size(); ++i) {
+                const Point p = half[i - 1], q = half[i];
+                if (q.z - p.z < 1e-9) continue;
+                if (q.x >= p.x) { cone({a.x, a.y, low}, p.z, q.z, p.x, q.x); cone({a.x, a.y, 0}, low + q.z, high + q.z, q.x, q.x); }
+                else { cone({a.x, a.y, 0}, low + p.z, high + p.z, p.x, p.x); cone({a.x, a.y, high}, p.z, q.z, p.x, q.x); }
+            }
+            first = false;
+            continue;
+        }
+        if (first) stand(a);
+        first = false;
+        // A slope becomes small steps, and a long way short ones, so that few rays are looked at in vain.
+        const int steps = std::max({1, static_cast<int>(std::ceil(std::abs(down) / 0.02)), static_cast<int>(std::ceil(across / std::max(4 * wide, 5.0)))});
+        const bool flat = std::abs(down) < 1e-9;
+        for (int i = 0; i < steps; ++i) {
+            Point3 p = lerp(a, b, static_cast<double>(i) / steps), q = lerp(a, b, static_cast<double>(i + 1) / steps);
+            if (!flat) p.z = q.z = (p.z + q.z) / 2;
+            level(p, q);
+            if (!flat && i + 1 < steps && (i % 4 == 3 || across / steps > 0.05 * wide)) stand(q);
+        }
+        stand(b);
+    }
+    return out;
+}
+
+// ---- The rays ---------------------------------------------------------------------------
+void Solid::Ray::set(const End* from, std::size_t n) {
+    if (n <= 2) { for (std::size_t i = 0; i < n; ++i) few[i] = from[i]; many.clear(); }
+    else many.assign(from, from + n);
+    count = static_cast<std::uint32_t>(n);
+}
+void Solid::own() { for (auto& r : rows_) if (r.use_count() > 1) r = std::make_shared<Rows>(*r); }
+Solid::Ray& Solid::edit(int axis, int b, int c) {
+    std::shared_ptr<Row>& row = (*rows_[idx(axis)])[idx(c)];
+    if (row.use_count() > 1) row = std::make_shared<Row>(*row);
+    return (*row)[idx(b)];
+}
+void Solid::touch(Changed& to, int axis, int b, int c, const Hit& h) const {
+    // A cell reaches over the border, so the neighbours are made again too.
+    const auto node = [&](double z) { return std::clamp((z - o_[2]) / h_, 0.0, static_cast<double>(n_[2] - 1)); };
+    const double lo = axis == 0 ? c : axis == 1 ? b : node(h.t0), hi = axis == 0 ? c : axis == 1 ? b : node(h.t1);
+    for (int s = std::max(0, static_cast<int>(lo - 2) / kSlice); s <= std::min(slices() - 1, static_cast<int>(hi + 2) / kSlice); ++s) to[idx(s)] = 1;
+}
+void Solid::stampAll(const Changed& c) {
+    static std::atomic<std::uint64_t> last{0};
+    const std::uint64_t now = ++last;
+    for (std::size_t i = 0; i < c.size(); ++i) if (c[i]) stamps_[i] = now;
+}
+bool Solid::remove(Ray& ray, const Hit& h, std::uint8_t tag) {
+    const End *b = ray.begin(), *e = ray.end();
+    if (b == e || b->at >= h.t1 || (e - 1)->at <= h.t0) return false;
+    std::array<End, 64> next;
+    std::size_t n = 0;
+    bool changed = false;
+    const End from{static_cast<float>(h.t0), packed(h.n0 * -1), tag}, to{static_cast<float>(h.t1), packed(h.n1 * -1), tag};
+    for (const End* p = b; p + 1 < e && n + 4 < next.size(); p += 2) {
+        const End &in = p[0], &out = p[1];
+        if (out.at <= from.at || in.at >= to.at) { next[n++] = in; next[n++] = out; continue; }
+        changed = true;
+        if (from.at - in.at > kThin) { next[n++] = in; next[n++] = from; }
+        if (out.at - to.at > kThin) { next[n++] = to; next[n++] = out; }
+    }
+    if (changed) ray.set(next.data(), n);
+    return changed;
+}
+template <class F> void Solid::eachRay(int axis, const Box3& box, F&& f) const {
+    const std::array<double, 3> lo{box.x0, box.y0, box.z0}, hi{box.x1, box.y1, box.z1};
+    const int ab = (axis + 1) % 3, ac = (axis + 2) % 3;
+    const auto first = [&](int k) { return std::max(0, static_cast<int>(std::ceil((lo[idx(k)] - o_[idx(k)]) / h_ - 1e-9))); };
+    const auto last = [&](int k) { return std::min(n_[idx(k)] - 1, static_cast<int>(std::floor((hi[idx(k)] - o_[idx(k)]) / h_ + 1e-9))); };
+    const int b0 = first(ab), b1 = last(ab), c0 = first(ac), c1 = last(ac);
+    for (int c = c0; c <= c1; ++c) for (int b = b0; b <= b1; ++b) f(b, c);
+}
+void Solid::grid(const Box3& b, int rays) {
+    const double x = b.x1 - b.x0, y = b.y1 - b.y0, z = b.z1 - b.z0;
+    h_ = std::max(0.02, std::sqrt((x * y + y * z + z * x) / rays));
+    const std::array<double, 3> lo{b.x0, b.y0, b.z0}, size{x, y, z};
+    for (std::size_t k = 0; k < 3; ++k) {
+        n_[k] = static_cast<int>(std::ceil(size[k] / h_)) + 2;
+        o_[k] = lo[k] - (n_[k] - 1) * h_ / 2 + size[k] / 2 + 0.0137 * h_; // no ray exactly in a flat face or in the centre
+    }
+    for (int a = 0; a < 3; ++a) {
+        rows_[idx(a)] = std::make_shared<Rows>(idx(n_[idx((a + 2) % 3)]));
+        for (auto& r : *rows_[idx(a)]) r = std::make_shared<Row>(idx(n_[idx((a + 1) % 3)]));
+    }
+    stamps_.resize(idx((n_[2] + kSlice - 1) / kSlice));
+    stampAll(Changed(stamps_.size(), 1));
+}
+
+// ---- Turned shapes ----------------------------------------------------------------------
+namespace {
+// The region along one straight line: at a constant z when `acrossX`, otherwise at a constant radius.
+std::vector<Slice> slice(const Region& r, double at, bool acrossX) {
+    struct Cross { double at; Point n; };
+    std::vector<Cross> all;
+    for (const Polyline& p : r) for (std::size_t i = 0; i < p.size(); ++i) {
+        const Point a = p[i], b = p[(i + 1) % p.size()];
+        const double ka = acrossX ? a.z : a.x, kb = acrossX ? b.z : b.x;
+        if ((ka <= at) == (kb <= at)) continue;
+        const Point q = lerp(a, b, (at - ka) / (kb - ka)), d = b - a;
+        const double l = length(d);
+        all.push_back({acrossX ? q.x : q.z, {d.x / l, -d.z / l}});
+    }
+    std::ranges::sort(all, {}, &Cross::at);
+    std::vector<Slice> out;
+    for (std::size_t i = 0; i + 1 < all.size(); i += 2) {
+        Slice s{all[i].at, all[i + 1].at, all[i].n, all[i + 1].n};
+        if ((acrossX ? s.nFrom.x : s.nFrom.z) > 0) s.nFrom = s.nFrom * -1;
+        if ((acrossX ? s.nTo.x : s.nTo.z) < 0) s.nTo = s.nTo * -1;
+        out.push_back(s);
+    }
+    return out;
+}
+} // namespace
+
+std::vector<std::vector<Slice>> Solid::slicesOf(const Region& r) const {
+    std::vector<std::vector<Slice>> out(idx(n_[2]));
+    for (int k = 0; k < n_[2]; ++k) out[idx(k)] = slice(r, place(2, k), true);
+    return out;
+}
+void Solid::intervals(const Region& r, int axis, int b, int c, const std::vector<std::vector<Slice>>& slices, std::vector<Hit>& out) const {
+    out.clear();
+    if (axis == 2) {
+        const double x = place(0, b), y = place(1, c), rho = std::hypot(x, y);
+        const Point3 way{x / std::max(rho, 1e-9), y / std::max(rho, 1e-9), 0};
+        for (const Slice& s : slice(r, rho, false)) out.push_back({s.from, s.to, way * s.nFrom.x + Point3{0, 0, s.nFrom.z}, way * s.nTo.x + Point3{0, 0, s.nTo.z}});
+        return;
+    }
+    // Across the axis: the circles at this z. axis X has b = y and c = z, axis Y has b = z and c = x.
+    const double off = axis == 0 ? place(1, b) : place(0, c);
+    const auto normal = [&](double t, Point n) {
+        const Point3 q = axis == 0 ? Point3{t, off, 0} : Point3{off, t, 0};
+        return unit(q) * n.x + Point3{0, 0, n.z};
+    };
+    for (const Slice& s : slices[idx(axis == 0 ? c : b)]) {
+        if (s.to <= std::abs(off)) continue;
+        const double outer = std::sqrt(s.to * s.to - off * off);
+        if (s.from <= std::abs(off)) { out.push_back({-outer, outer, normal(-outer, s.nTo), normal(outer, s.nTo)}); continue; }
+        const double inner = std::sqrt(s.from * s.from - off * off);
+        out.push_back({-outer, -inner, normal(-outer, s.nTo), normal(-inner, s.nFrom)});
+        out.push_back({inner, outer, normal(inner, s.nFrom), normal(outer, s.nTo)});
+    }
+    std::ranges::sort(out, {}, &Hit::t0);
+}
+Solid Solid::revolved(const Region& r, int rays) {
+    Solid s;
+    const auto b = bounds(r);
+    if (!b) return s;
+    s.grid({-b->xMax, b->xMax, -b->xMax, b->xMax, b->zMin, b->zMax}, rays);
+    const auto slices = s.slicesOf(r);
+    std::vector<Hit> hits;
+    std::vector<End> ends;
+    for (int a = 0; a < 3; ++a)
+        for (int c = 0; c < s.n_[idx((a + 2) % 3)]; ++c)
+            for (int q = 0; q < s.n_[idx((a + 1) % 3)]; ++q) {
+                s.intervals(r, a, q, c, slices, hits);
+                ends.clear();
+                for (const Hit& h : hits) { ends.push_back({static_cast<float>(h.t0), packed(h.n0), 0}); ends.push_back({static_cast<float>(h.t1), packed(h.n1), 0}); }
+                s.edit(a, q, c).set(ends.data(), ends.size());
+            }
+    return s;
+}
+Solid Solid::block(const Box3& b, int rays) {
+    Solid s;
+    if (b.x1 <= b.x0 || b.y1 <= b.y0 || b.z1 <= b.z0) return s;
+    s.grid(b, rays);
+    const std::array<double, 3> lo{b.x0, b.y0, b.z0}, hi{b.x1, b.y1, b.z1};
+    for (int a = 0; a < 3; ++a) {
+        const std::array<End, 2> e{End{static_cast<float>(lo[idx(a)]), packed(along(a, -1, 0, 0)), 0}, End{static_cast<float>(hi[idx(a)]), packed(along(a, 1, 0, 0)), 0}};
+        s.eachRay(a, b, [&](int q, int c) { s.edit(a, q, c).set(e.data(), 2); });
+    }
+    return s;
+}
+void Solid::removeRevolved(const Region& r, std::uint8_t tag) {
+    const auto b = bounds(r);
+    if (!b || empty()) return;
+    own();
+    const auto slices = slicesOf(r);
+    std::vector<Hit> hits;
+    Changed changed(stamps_.size());
+    for (int a = 0; a < 3; ++a) eachRay(a, {-b->xMax, b->xMax, -b->xMax, b->xMax, b->zMin, b->zMax}, [&](int q, int c) {
+        if (!(*(*rows_[idx(a)])[idx(c)])[idx(q)].count) return;
+        intervals(r, a, q, c, slices, hits);
+        for (const Hit& h : hits) if (remove(edit(a, q, c), h, tag)) touch(changed, a, q, c, h);
+    });
+    stampAll(changed);
+}
+void Solid::removeQuarter(bool behind) {
+    if (empty()) return;
+    own();
+    const double side = behind ? 1 : -1;
+    const auto one = [&](int a, double t0, double t1, const Box3& box) { eachRay(a, box, [&](int q, int c) { remove(edit(a, q, c), {t0, t1, along(a, -1, 0, 0), along(a, 1, 0, 0)}, 255); }); };
+    const double big = 1e6, y0 = behind ? 0 : -big, y1 = behind ? big : 0;
+    one(0, 0, big, {-big, big, y0, y1, -big, big});
+    one(1, std::min(0.0, side * big), std::max(0.0, side * big), {0, big, -big, big, -big, big});
+    one(2, -big, big, {0, big, y0, y1, -big, big});
+}
+
+// ---- Cutting ------------------------------------------------------------------------------
+void Solid::cut(const Polyline& half, const Frame& f, const std::vector<Point3>& path, std::uint8_t tag) {
+    if (empty()) return;
+    own();
+    const std::vector<Piece> pieces = sweep(half, f, path);
+    std::array<Changed, 3> changed;
+    changed.fill(Changed(stamps_.size()));
+    const auto work = [&](int axis) {
+        for (const Piece& p : pieces) eachRay(axis, p.box, [&](int b, int c) {
+            const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
+            if (!ray.count) return;
+            Hit h;
+            if (p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h) && (ray.end() - 1)->at > h.t0 && ray.begin()->at < h.t1 && remove(edit(axis, b, c), h, tag)) touch(changed[idx(axis)], axis, b, c, h);
+        });
+    };
+    if (pieces.size() < 200) for (int a = 0; a < 3; ++a) work(a);
+    else { // the three directions have nothing in common
+        std::thread x(work, 0), y(work, 1);
+        work(2);
+        x.join();
+        y.join();
+    }
+    for (std::size_t a = 1; a < 3; ++a) for (std::size_t i = 0; i < stamps_.size(); ++i) changed[0][i] = static_cast<char>(changed[0][i] | changed[a][i]);
+    stampAll(changed[0]);
+}
+double Solid::touched(const Polyline& half, const Frame& f, const std::vector<Point3>& path) const {
+    double most = 0;
+    if (empty()) return most;
+    for (const Piece& p : sweep(half, f, path)) for (int axis = 0; axis < 3; ++axis) eachRay(axis, p.box, [&](int b, int c) {
+        const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
+        Hit h;
+        if (!ray.count || !p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h)) return;
+        for (const End* e = ray.begin(); e + 1 < ray.end(); e += 2) most = std::max(most, std::min<double>(h.t1, e[1].at) - std::max<double>(h.t0, e[0].at));
+    });
+    return most;
+}
+Solid Solid::flipped(double length) const {
+    if (empty()) return {};
+    Solid s = *this;
+    s.o_[1] = -(o_[1] + (n_[1] - 1) * h_);
+    s.o_[2] = -(o_[2] + (n_[2] - 1) * h_) - length;
+    for (int a = 0; a < 3; ++a) {
+        const int nc = n_[idx((a + 2) % 3)];
+        const bool turnB = (a + 1) % 3 != 0, turnC = (a + 2) % 3 != 0;
+        auto rows = std::make_shared<Rows>(idx(nc));
+        for (int c = 0; c < nc; ++c) {
+            auto row = std::make_shared<Row>(*(*rows_[idx(a)])[idx(turnC ? nc - 1 - c : c)]);
+            if (turnB) std::ranges::reverse(*row);
+            for (Ray& r : *row) {
+                std::vector<End> e(r.begin(), r.end());
+                if (a != 0) { std::ranges::reverse(e); for (End& x : e) x.at = static_cast<float>(a == 1 ? -x.at : -x.at - length); }
+                for (End& x : e) { x.normal[1] = static_cast<std::int8_t>(-x.normal[1]); x.normal[2] = static_cast<std::int8_t>(-x.normal[2]); }
+                r.set(e.data(), e.size());
+            }
+            (*rows)[idx(c)] = std::move(row);
+        }
+        s.rows_[idx(a)] = std::move(rows);
+    }
+    // The slices have other borders seen from the other end, and each covers up to two of the old ones.
+    for (int i = 0; i < slices(); ++i) {
+        const int hi = n_[2] - 1 - i * kSlice, lo = std::max(0, hi - kSlice + 1);
+        s.stamps_[idx(i)] = std::max(stamps_[idx(hi / kSlice)], stamps_[idx(lo / kSlice)]);
+    }
+    return s;
+}
+double Solid::volume() const {
+    double sum = 0;
+    if (empty()) return 0;
+    for (const auto& row : *rows_[2]) for (const Ray& r : *row) for (const End* e = r.begin(); e + 1 < r.end(); e += 2) sum += static_cast<double>(e[1].at) - e[0].at;
+    return sum * h_ * h_;
+}
+bool Solid::contains(Point3 p) const {
+    if (empty()) return false;
+    const int b = static_cast<int>(std::lround((p.x - o_[0]) / h_)), c = static_cast<int>(std::lround((p.y - o_[1]) / h_));
+    if (b < 0 || c < 0 || b >= n_[0] || c >= n_[1]) return false;
+    const Ray& r = (*(*rows_[2])[idx(c)])[idx(b)];
+    for (const End* e = r.begin(); e + 1 < r.end(); e += 2) if (p.z > e[0].at && p.z < e[1].at) return true;
+    return false;
+}
+
+// ---- The surface --------------------------------------------------------------------------
+// One corner for every cell the surface goes through, put where the planes at its edges meet, so that sharp edges stay
+// sharp; and one face for every place where a ray goes in or out.
+Solid::Mesh Solid::mesh(int slice) const {
+    Mesh out;
+    if (empty()) return out;
+    struct Cross { std::array<int, 3> node; int axis; bool out; const End* end; };
+    std::vector<Cross> all;
+    // The corners at the border need the crossings on the other side of it too.
+    const int first = slice < 0 ? -1 : slice * kSlice, last = slice < 0 ? n_[2] + 1 : slice == slices() - 1 ? n_[2] + 1 : first + kSlice; // the nodes that have their faces here
+    const auto beside = [&](int z) { return z >= first - 1 && z < last + 1; };
+    for (int a = 0; a < 3; ++a) for (int c = 0; c < n_[idx((a + 2) % 3)]; ++c) for (int b = 0; b < n_[idx((a + 1) % 3)]; ++b) {
+        if ((a == 0 && !beside(c)) || (a == 1 && !beside(b))) continue;
+        const Ray& r = (*(*rows_[idx(a)])[idx(c)])[idx(b)];
+        const auto cell = [&](const End& e) { return static_cast<int>(std::floor((e.at - o_[idx(a)]) / h_)); };
+        const std::size_t n = r.count;
+        for (std::size_t i = 0; i < n;) {
+            const int at = cell(r.begin()[i]);
+            std::size_t j = i + 1;
+            while (j < n && cell(r.begin()[j]) == at) ++j;
+            if ((j - i) % 2 == 1) { // an even number is thinner than the grid
+                std::array<int, 3> node{};
+                node[idx(a)] = at; node[idx((a + 1) % 3)] = b; node[idx((a + 2) % 3)] = c;
+                if (beside(node[2])) all.push_back({node, a, (j - 1) % 2 == 1, &r.begin()[j - 1]});
+            }
+            i = j;
+        }
+    }
+    struct Cell { std::uint64_t key{~0ull}; std::array<float, 3> sum{}; std::array<float, 6> m{}; std::array<float, 3> v{}; int count{0}; std::array<float, 3> corner{}; };
+    std::size_t size = 1024;
+    while (size < all.size() * 3) size *= 2;
+    std::vector<Cell> cells(size);
+    const auto find = [&](int x, int y, int z) -> Cell& {
+        const std::uint64_t key = (static_cast<std::uint64_t>(x + 1) << 42) | (static_cast<std::uint64_t>(y + 1) << 21) | static_cast<std::uint64_t>(z + 1);
+        std::size_t at = static_cast<std::size_t>((key * 0x9E3779B97F4A7C15ull) >> 20) & (size - 1);
+        while (cells[at].key != key && cells[at].key != ~0ull) at = (at + 1) & (size - 1);
+        cells[at].key = key;
+        return cells[at];
+    };
+    static constexpr std::array<std::array<int, 2>, 4> kAround{{{-1, -1}, {0, -1}, {0, 0}, {-1, 0}}};
+    const auto around = [&](const Cross& x, std::size_t i) -> Cell& {
+        std::array<int, 3> c = x.node;
+        c[idx((x.axis + 1) % 3)] += kAround[i][0];
+        c[idx((x.axis + 2) % 3)] += kAround[i][1];
+        return find(c[0], c[1], c[2]);
+    };
+    const auto normalOf = [](const End& e) { return std::array<float, 3>{e.normal[0] / 127.f, e.normal[1] / 127.f, e.normal[2] / 127.f}; };
+    const float h = static_cast<float>(h_);
+    for (const Cross& x : all) {
+        const auto n = normalOf(*x.end);
+        // In steps of the grid from the first node, so that small numbers are squared.
+        std::array<float, 3> p{static_cast<float>(x.node[0]), static_cast<float>(x.node[1]), static_cast<float>(x.node[2])};
+        p[idx(x.axis)] = static_cast<float>((x.end->at - o_[idx(x.axis)]) / h_);
+        for (std::size_t i = 0; i < 4; ++i) {
+            Cell& c = around(x, i);
+            std::array<int, 3> node = x.node;
+            node[idx((x.axis + 1) % 3)] += kAround[i][0];
+            node[idx((x.axis + 2) % 3)] += kAround[i][1];
+            std::array<float, 3> q{};
+            for (std::size_t k = 0; k < 3; ++k) { q[k] = p[k] - static_cast<float>(node[k]); c.sum[k] += q[k]; }
+            const float d = n[0] * q[0] + n[1] * q[1] + n[2] * q[2];
+            c.m[0] += n[0] * n[0]; c.m[1] += n[0] * n[1]; c.m[2] += n[0] * n[2]; c.m[3] += n[1] * n[1]; c.m[4] += n[1] * n[2]; c.m[5] += n[2] * n[2];
+            for (std::size_t k = 0; k < 3; ++k) c.v[k] += n[k] * d;
+            ++c.count;
+        }
+    }
+    for (Cell& c : cells) {
+        if (!c.count) continue;
+        const float k = 1.0f / static_cast<float>(c.count), w = 0.02f * static_cast<float>(c.count);
+        const std::array<float, 3> mean{c.sum[0] * k, c.sum[1] * k, c.sum[2] * k};
+        const float a = c.m[0] + w, b = c.m[1], d = c.m[2], e = c.m[3] + w, f = c.m[4], g = c.m[5] + w;
+        const float x = c.v[0] + w * mean[0], y = c.v[1] + w * mean[1], z = c.v[2] + w * mean[2];
+        const float A = e * g - f * f, B = d * f - b * g, C = b * f - d * e, det = a * A + b * B + d * C;
+        c.corner = mean;
+        if (std::abs(det) > 1e-9f) {
+            const std::array<float, 3> s{(A * x + B * y + C * z) / det, (B * x + (a * g - d * d) * y + (b * d - a * f) * z) / det, (C * x + (b * d - a * f) * y + (a * e - b * b) * z) / det};
+            if (std::ranges::all_of(s, [](float v) { return v > -0.1f && v < 1.1f; })) c.corner = s;
+        }
+    }
+    out.nodes.reserve(all.size() * 4);
+    out.normals.reserve(all.size() * 4);
+    out.tags.reserve(all.size());
+    for (const Cross& x : all) {
+        if (x.node[2] < first || x.node[2] >= last) continue;
+        const auto n = normalOf(*x.end);
+        for (std::size_t i = 0; i < 4; ++i) {
+            const std::size_t j = x.out ? i : 3 - i;
+            const Cell& c = around(x, j);
+            std::array<int, 3> node = x.node;
+            node[idx((x.axis + 1) % 3)] += kAround[j][0];
+            node[idx((x.axis + 2) % 3)] += kAround[j][1];
+            std::array<float, 3> p{};
+            for (std::size_t k = 0; k < 3; ++k) p[k] = static_cast<float>(o_[k]) + h * (static_cast<float>(node[k]) + c.corner[k]);
+            out.nodes.push_back(p);
+            out.normals.push_back(n);
+        }
+        out.tags.push_back(x.end->tag);
+    }
+    return out;
+}
+
+} // namespace nc

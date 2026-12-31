@@ -1,9 +1,11 @@
 #ifdef __SANITIZE_ADDRESS__
 #include <sanitizer/lsan_interface.h>
 #endif
+#include "cad/holes.hpp"
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
 #include "core/simulate.hpp"
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <TopExp_Explorer.hxx>
@@ -98,6 +100,31 @@ double totalLength(const std::vector<Segment>& v) {
     return sum;
 }
 } // namespace
+TEST(Cad, FindsTheRoundHoles) {
+    // A shaft with a blind and a through hole in the front, one from the side and a bore in the middle.
+    const auto drill = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };
+    TopoDS_Shape s = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 30, 50).Shape();
+    for (const TopoDS_Shape& c : {drill({20, 0, 1}, {0, 0, -1}, 8, 16), drill({0, 20, 1}, {0, 0, -1}, 6, 60), drill({40, 0, -25}, {-1, 0, 0}, 5, 20), drill({0, 0, 1}, {0, 0, -1}, 16, 11)})
+        s = BRepAlgoAPI_Cut(s, c).Shape();
+    const auto holes = cad::roundHoles(s, {});
+    ASSERT_EQ(holes.size(), 4u);
+    const auto find = [&](double d) { const auto i = std::ranges::find_if(holes, [&](const cad::RoundHole& h) { return std::abs(h.diameter - d) < 1e-6; }); EXPECT_NE(i, holes.end()); return *i; };
+    const auto blind = find(8);
+    EXPECT_NEAR(blind.depth, 15, 1e-6);
+    EXPECT_FALSE(blind.through);
+    EXPECT_NEAR(blind.mouth.Distance({20, 0, 0}), 0, 1e-6);
+    EXPECT_NEAR(blind.out.Z(), 1, 1e-9);
+    const auto open = find(6);
+    EXPECT_TRUE(open.through);
+    EXPECT_NEAR(open.depth, 50, 1e-6);
+    const auto side = find(5);
+    EXPECT_NEAR(side.out.X(), 1, 1e-9);
+    EXPECT_NEAR(side.mouth.X(), 30, 0.2);
+    EXPECT_NEAR(side.mouth.Z(), -25, 1e-6);
+    // The outside of a shaft is round, and it is no hole.
+    EXPECT_TRUE(cad::roundHoles(BRepPrimAPI_MakeCylinder(10, 20).Shape(), {}).empty());
+}
+
 TEST(Extract, SectionInAnyPlane) {
     const auto tube = cad::combine(*cad::cylinder(60, 50, -50), *cad::cylinder(20, 60, -55), cad::Boolean::Cut);
     ASSERT_TRUE(tube);

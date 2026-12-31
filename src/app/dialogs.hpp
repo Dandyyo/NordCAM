@@ -47,8 +47,21 @@ nc::Tool newTool(nc::ToolKind kind, bool inch = false); // a complete standard t
 using PickLimits = std::function<std::optional<nc::Box>(nc::Side)>;
 // Works out where the second spindle starts to press, for a transfer from the given spindle.
 using TransferAt = std::function<nc::cad::Result<double>(nc::Side)>;
+// Holes that can be made in one operation, found in the workspace.
+struct HoleGroup { nc::MillPlane plane{nc::MillPlane::Front}; std::vector<nc::Hole> holes; double diameter{0}, top{0}, depth{0}; };
+std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, nc::Side side);
+// What the dialog for milling has to know about the workspace.
+struct MillAt {
+    std::function<std::expected<std::vector<HoleGroup>, QString>(nc::Side)> pick;
+    std::function<double(nc::Side)> stockRadius;
+};
 Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick,
-                                    const TransferAt& transferAt = {});
+                                    const TransferAt& transferAt = {}, const MillAt& mill = {});
+Sheet<nc::Operation> millEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
+                                const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
+QString holeWorkName(nc::HoleWork w);
+std::vector<double> millAngles(const nc::Milling& m); // the C axis at every place, from 0 to 360
+void fitMillTool(nc::Operation& o, const nc::Tool& t, const nc::Machine& machine, int material); // the work and the cutting data for this tool
 Sheet<nc::Machine> machineEditor(const nc::Machine& m);
 QString coolantText(const nc::Machine& m, const nc::Operation& op);
 

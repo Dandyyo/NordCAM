@@ -14,6 +14,7 @@ Postprosessoren gjør operasjonene om til et NC-program. Dette dokumentet forkla
 - [Hjemposisjon](#hjemposisjon)
 - [To spindler](#to-spindler)
 - [Overføring mellom spindlene (Utility)](#overføring-mellom-spindlene-utility)
+- [Fresing](#fresing)
 - [Hva som kommer fra MDD, dokumentet og operasjonen](#hva-som-kommer-fra-mdd-dokumentet-og-operasjonen)
 - [Kodene i Mazak-posten](#kodene-i-mazak-posten)
 - [Feilmeldinger](#feilmeldinger)
@@ -32,8 +33,8 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 |---|---|---|
 | `{navn}` | Verdien. Desimaltall skrives uten unødige nuller, og hele tall får punktum. | `{feed}` gir `.25` |
 | `{navn:3}` | Heltall fylt opp med nuller | `{tool:3}` gir `007` |
-| `{X}` `{Z}` `{F}` | Bokstav og verdi, skrives alltid | `X52.4` |
-| `{x}` `{z}` `{f}` | Bokstav og verdi, bare når verdien er endret | `X52.4` eller ingenting |
+| `{X}` `{Y}` `{Z}` `{F}` | Bokstav og verdi, skrives alltid | `X52.4` |
+| `{x}` `{y}` `{z}` `{f}` | Bokstav og verdi, bare når verdien er endret | `X52.4` eller ingenting |
 | `{G0}` til `{G3}` | Koden, bare når den ikke alt er aktiv | `G0` |
 | `{navn?tekst}` | Teksten skrives bare når verdien er satt | |
 | `{?navn}` først på linjen | Linjen skrives bare når verdien er satt. 0 og tom tekst teller som ikke satt. | `{?css}G96S{speed}` |
@@ -55,6 +56,11 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 | `home` | Vanlig hjemposisjon, `x` og `z` i maskinkoordinater, alltid i millimeter. Brukes når dokumentet ikke har en egen. |
 | `spindles` | Kodene for hver spindel. Den første er hovedspindelen, den andre er andre spindel. |
 | `titles` | Navnet hver prosess får i programmet |
+| `milling` | Kodene for fresespindelen: `milling.cw`, `milling.ccw` og `milling.stop` |
+| `cycles` | Koden for hver borsyklus, se [Fresing](#fresing) |
+| `tap_feed` | Hva F betyr ved gjengetapping: `"pitch"` for stigningen, `"minute"` for mm/min |
+| `sub_lines` | Så mange like linjer må det være ved hver vinkel før de blir et underprogram |
+| `sub_first` | Nummeret til det første underprogrammet |
 | `optional_stop` | Kode for valgfri stopp etter en operasjon. Uten den brukes `M1`. |
 | `program_stop` | Kode for programstopp etter en operasjon. Uten den brukes `M0`. |
 
@@ -72,6 +78,10 @@ Hver spindel i `spindles` har:
 | `spindle.r` | R-ordet etter turtall og skjærefart | R1 | R2 |
 | `spindle.open` | Åpner chucken | M206 | M306 |
 | `spindle.close` | Lukker chucken | M207 | M307 |
+| `spindle.axis` | Navnet på rotasjonsaksen | C | U |
+| `spindle.mill` | Fresemodus, rotasjonsaksen kobles inn | M200 | M300 |
+| `spindle.clamp` | Låser rotasjonsaksen | M210 | M310 |
+| `spindle.unclamp` | Løsner rotasjonsaksen | M212 | M312 |
 | `spindle.sync` | Begge spindlene roterer sammen, og denne styrer | M511 | M512 |
 | `spindle.sync_off` | Spindlene roterer hver for seg igjen | M513 | M513 |
 
@@ -86,6 +96,16 @@ Hver spindel i `spindles` har:
 | `thread_cycle` | Én gang for hver inngang når gjengesyklusen er valgt. Uten blokken skrives gjengen med G32. |
 | `tool_end` | Etter siste operasjon med verktøyet |
 | `transfer` | For en overføring mellom spindlene (Utility) |
+| `mill_start` | Som `tool_change`, for en freseoperasjon. Også når samme verktøy går fra front til omkrets. |
+| `mill_same_tool` | Når en freseoperasjon fortsetter med samme verktøy og i samme plan |
+| `mill_position` | Før hver av de neste vinklene i en operasjon |
+| `hole_cycle` | Det første hullet ved en vinkel. Uten blokken skrives boringen med G0 og G1. |
+| `hole_next` | Hvert hull etter det |
+| `hole_end` | Når hullene ved en vinkel er ferdige |
+| `mill_move` | For hver fresebevegelse. Uten blokken skriver NordCAM G0, G1, G2 og G3 selv. Må være en funksjon. |
+| `mill_end` | Etter siste freseoperasjon med verktøyet |
+| `sub_call` | Kaller et underprogram. Uten blokken skrives linjene ved hver vinkel. |
+| `subprogram` | Hvert underprogram, etter `program_end` |
 | `code` | For «Legg til G-kode» |
 | `program_end` | Én gang sist i programmet |
 
@@ -140,7 +160,7 @@ Finnes i alle blokkene.
 |---|---|
 | `index` | Nummer på operasjonen i programmet |
 | `sequence` | Løpenummer for verktøyskift, brukes etter N |
-| `process` | `rough`, `contour`, `groove`, `thread`, `drill`, `cutoff`, `code` eller `transfer` |
+| `process` | `rough`, `contour`, `groove`, `thread`, `drill`, `cutoff`, `code`, `transfer` eller `holes` |
 | `title` | Navnet på prosessen fra `titles` |
 | `approach` | `outside`, `inside` eller `face`. Stikking på plan er `groove` med `face`. |
 | `comment` | Kommentaren til operasjonen, tom når kommentarer er slått av under Innstillinger |
@@ -223,6 +243,41 @@ Brukes i `thread_cycle`. Verdiene følger G276.
 | `transfer.orient` | Spindlene skal dreies til en vinkel først |
 | `transfer.c1` `transfer.c2` | C på hovedspindelen, og U på andre spindel |
 
+### Fresing
+
+Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til operasjonen, der Z peker mot verktøyet. **X er radius**, ikke diameter.
+
+| Navn | Betydning |
+|---|---|
+| `mill` | Verdiene under. Bruk `{?mill}` for å se om operasjonen er fresing. |
+| `milling` | Kodene for fresespindelen fra posten |
+| `x` `y` `z` | Det første stedet ved denne vinkelen, og den sikre høyden |
+| `c` | Vinkelen til rotasjonsaksen, fra 0 til 360. For andre spindel er den regnet om til U. |
+| `turned` | Vinkelen er en annen enn den forrige |
+| `raise` | Verktøyet må opp før det flyttes, for denne operasjonen har en høyere sikker høyde |
+| `second_front` | Operasjonen er i fronten på andre spindel, og trenger to G68 |
+| `sub_number` | Nummeret på underprogrammet, i `sub_call` og `subprogram` |
+| `mill.around` | Fra siden (B90), ellers i fronten |
+| `mill.work` | `drill`, `chip`, `peck`, `tap`, `ream` eller `spiral` |
+| `mill.safe` | Høyden over alt, der aksen kan dreies |
+| `mill.retract` | Høyden der matingen starter |
+| `mill.bottom` | Bunnen, målt til spissen |
+| `mill.over` | Verktøyet må opp til den sikre høyden mellom hullene |
+| `mill.feed` | Mating per minutt |
+| `mill.dwell` | Sekunder i bunnen |
+| `mill.pitch` | Stigningen til gjengetappen |
+| `mill.stations` | Vinklene, for funksjoner. Hver har `c`, `holes` med `x` og `y`, og `moves`. |
+| `cycle` | Verdiene under, i `hole_cycle` og `hole_next` |
+| `cycle.code` | Koden for syklusen, fra `cycles` |
+| `cycle.back` | `G99` tilbake til `mill.retract`, eller `G98` helt opp |
+| `cycle.bottom` `cycle.retract` | Bunnen, og høyden der matingen starter |
+| `cycle.q` | `Q` og lengden på hvert steg, ellers tom |
+| `cycle.p` | `P` og ventetiden i millisekunder, ellers tom |
+| `cycle.f` | Matingen. Ved gjengetapping bestemmer `tap_feed` hva den er. |
+| `cycle.tap` | Syklusen er gjengetapping |
+
+En fresebevegelse har `kind`, `x`, `y`, `z`, `f`, `r`, `ccw`, `i` og `j`.
+
 ### Bevegelser
 
 En funksjon kan gå gjennom `moves`. Hver bevegelse har:
@@ -275,6 +330,7 @@ end,
 | `api.render` | `api.render(mal, op)` fyller ut en mal |
 | `api.emit` | `api.emit("tool_end", op)` skriver en annen blokk rett til programmet |
 | `api.move` | `api.move(m)` skriver en bevegelse på vanlig måte |
+| `api.mill_move` | `api.mill_move(m)` gjør det samme for en fresebevegelse |
 
 `api` finnes også som `post.api`.
 
@@ -373,6 +429,42 @@ Avstikket er et vanlig verktøyskift med dette i tillegg:
 
 > **Ikke prøvd på maskinen.** `M511`, `M512` og `M513` er hentet fra Mazaks manual for Integrex e-serien. Sjekk dem mot M-kodelisten til maskinen før første bruk, og kjør uten emne først. Verktøyskiftet skjer mens andre spindel står inntil delen, så se etter at det er plass. Turtallsgrensen i prosessen må passe for begge chuckene.
 
+## Fresing
+
+En freseoperasjon har et plan (front eller omkrets), en startvinkel og et antall steder. Rotasjonsaksen er låst mens verktøyet arbeider. For Mazak blir det slik:
+
+| Linje | Hva som skjer |
+|---|---|
+| `M901` `G54` `M200` | Spindelen velges og settes i fresemodus. Andre spindel: `M902` `G55` `M300`. |
+| `M212` | Aksen løsnes. Andre spindel: `M312`. |
+| `G97S…M3` | Fresespindelen starter |
+| `G10.9X0.` | X i radius |
+| `G68X0.Y0.Z0.I0J1K0R0.` | Front: X og Y er planet, og Z peker ut av delen |
+| `G68X0.Y0.Z0.I0J1K0R90.` | Omkrets, med B90: X går innover i delen fra Z0, Y er til siden, og Z er avstanden fra senter |
+| `G68…J1K0R180.` og `G68…K1R180.` | Fronten på andre spindel, med B180 |
+| `G17` | Planet |
+| `G0G94Y…Z…C…` og `X…` | Til over det første stedet. Fra siden: `X…Y…C…` og så `Z…`, så maskinens X alltid går sist. |
+| `M210` | Aksen låses. Andre spindel: `M310`. |
+| `G99G81…` | Borsyklusen, med én linje for hvert hull etter det første |
+| `M212` `G0…C60.` `M210` | Neste vinkel |
+| `M212` `G69` `G10.9X1.` `M5` | Aksen løsnes, G68 av, X i diameter, fresespindelen stopper |
+
+- Verktøybytte er ikke lov mens G68 er på. Derfor står `G69` før verktøyet går hjem.
+- **Vinkelen.** C på hovedspindelen er vinkelen sett forfra, mot klokken. U på andre spindel er vinkelen med motsatt fortegn, fordi delen der er snudd. Fra siden på andre spindel byttes også fortegnet på X og Y.
+- Er linjene like ved hver vinkel, og minst `sub_lines` av dem, skrives de én gang etter `M30` og kalles med `M98H…`.
+
+| Syklus | `cycles` | Mazak | Fanuc |
+|---|---|---|---|
+| Boring | `drill` | G81 | G81 |
+| Boring med venting i bunnen | `dwell` | G82 | G82 |
+| Sponbryting | `chip` | G73 | G73 |
+| Dypboring, helt ut for hvert steg | `peck` | G83 | G83 |
+| Brotsj og utboring, mating ut igjen | `ream` | G85 | G85 |
+| Gjengetapp | `tap` | G84.2, F er stigningen | M29 og G84, F er mm/min |
+| Venstregjenget tapp | `tap_left` | G84.3 | M29 og G74 |
+
+> **Ikke prøvd på maskinen.** Rekkefølgen, G68, G81 og M98H er bygd opp som i et program som går i maskinen. Retningen på C, `G82`, `G73`, `G83`, `G85` og gjengetappingen er bare hentet fra manualen for SmoothAi (side 13-9 til 13-26). G84.2 er et tilleggsvalg i styringen. Tørrkjør med verktøyet godt unna delen, og se at hullene kommer på riktig side når vinkelen ikke er 0.
+
 ## Hva som kommer fra MDD, dokumentet og operasjonen
 
 | Sted | Verdier |
@@ -395,14 +487,22 @@ Avstikket er et vanlig verktøyskift med dette i tillegg:
 | G53 | Maskinkoordinater, gjelder bare linjen den står på |
 | G54, G55 | Nullpunkt for hoved- og andre spindel |
 | G92 | Turtallsgrense |
+| G17 | XY-planet, for fresing |
+| G68 | Dreier koordinatene så planet ligger på tvers av verktøyet |
+| G98, G99 | Etter hvert hull: helt opp, eller til R |
+| G73, G81, G82, G83, G85 | Borsykluser, se [Fresing](#fresing) |
+| G84.2, G84.3 | Synkron gjengetapping, høyre og venstre |
 | G94, G95 | Mating per minutt og per omdreining |
 | G96, G97 | Konstant skjærefart på og av |
-| G10.9 | X som diameter (X1.) |
+| G10.9 | X som diameter (X1.) eller radius (X0.) |
 | G276 | Gjengesyklus. Går tilbake til X-en der den startet. |
 | H | Verktøydata for lengden, samme nummer som verktøyet |
 | M0, M1 | Programstopp og valgfri stopp |
 | M6, T | Verktøyskift. `T001.01T7M6` skifter til 1 og gjør klar 7. |
 | M30 | Slutt på programmet |
+| M3, M4, M5 | Fresespindelen med og mot klokken, og stopp |
+| M98, M99 | Kaller et underprogram i samme fil (H er N-nummeret), og går tilbake |
+| M210, M212, M310, M312 | Låser og løsner C på hovedspindelen, og U på andre spindel |
 | M107, M108 | Låser og løsner B-aksen |
 | M200, M300 | C-aksen på hovedspindelen og U-aksen på andre spindel |
 | U | C-aksen til andre spindel |
@@ -421,7 +521,7 @@ Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
 
 ## Kodene i Fanuc-posten
 
-Posten er for en vanlig fres med tre akser. Foreløpig skriver den starten, egen G-kode og slutten av programmet. Fresingen kommer i neste versjoner. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
+Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull; konturer og lommer kommer i neste versjoner. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
 
 | Kode | Betydning |
 |---|---|
@@ -432,6 +532,11 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den starten, egen
 | G90, G91 | Absolutte og inkrementelle mål |
 | G94 | Mating per minutt |
 | G28 | Til referansepunktet. Skrives alltid med G91: uten den går Z først til nullpunktet på delen. |
+| G43, H | Lengden på verktøyet, med samme nummer som verktøyet |
+| G73, G81, G82, G83, G84, G74, G85 | Borsykluser, se [Fresing](#fresing) |
+| G98, G99 | Etter hvert hull: helt opp, eller til R |
+| M29 | Gjengetappingen som kommer, er synkron. Noen maskiner bruker en annen kode. |
+| M6, T | Verktøyskift |
 | G54 | Nullpunktet på delen |
 | M3, M4, M5 | Spindel med og mot klokken, og stopp |
 | M9 | Kjøling av |
@@ -449,4 +554,6 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den starten, egen
 | Maskinen har bare én spindel (MDD) | Flytt operasjonen til hovedspindelen, eller rett antallet i MDD |
 | Det står alt en del i spindelen som tar imot | Slå av det egne emnet til spindelen i dokumentet, eller overfør delen som står der, først |
 | Kjølingen finnes ikke i maskindefinisjonen (MDD) | Velg en annen kjøling i prosessen, eller legg den inn i MDD |
+| `the post processor has no blocks for milling` | Posten er laget for bare dreiing. Kopier `milling`, `cycles`, `mill_…`, `hole_…`, `sub_…` og `subprogram`, og de nye kodene i `spindles`, fra Mazak-posten. |
+| `the post processor has no cycle for …` | Legg koden inn i `cycles` |
 | `the post processor ran for too long` | En funksjon i posten går i ring |

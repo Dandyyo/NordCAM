@@ -17,6 +17,12 @@ return {
     { label = "MILLING SPINDLE", wcs = "G54", cw = "M3", ccw = "M4", stop = "M5" },
   },
 
+  milling = { cw = "M3", ccw = "M4", stop = "M5" },
+  -- G84 is rigid tapping after M29, and F is mm/min there. Left-hand taps use G74.
+  cycles = { drill = "G81", dwell = "G82", chip = "G73", peck = "G83", ream = "G85", tap = "G84", tap_left = "G74" },
+  tap_feed = "minute",
+  titles = { holes = "HOLES" },
+
   -- G28 is always written with G91. Without it, Z goes to the zero point of the part first.
   program_start = [[
 %
@@ -27,6 +33,45 @@ O{number:4}( {title} )
 G17G40G49G80G90G94
 G91G28Z0.
 G90
+]],
+
+  mill_start = [[
+
+( OPERATION {index}: {title} )
+{?comment}( {comment} )
+( T{tool} {tool_name} )
+N{sequence}T{tool}M6
+G90{spindle.wcs}G0{X}{Y}S{rpm}{turn}
+G43{Z}H{tool}{coolant}
+{?coolant_more}{coolant_more}
+]],
+
+  mill_same_tool = [[
+
+( OPERATION {index}: {title} )
+{?comment}( {comment} )
+S{rpm}{turn}
+{?coolant_change}{coolant_change}
+{?raise}G0{Z}
+G0{X}{Y}
+{!raise}{Z}
+]],
+
+  mill_position = "G0{X}{Y}",
+
+  hole_cycle = [[
+{?cycle.tap}M29S{rpm}
+{cycle.back}{cycle.code}{X}{Y}Z{cycle.bottom}R{cycle.retract}{cycle.q}{cycle.p}F{cycle.f}
+]],
+  hole_next = "{x}{y}",
+  hole_end = "G80G0Z{mill.safe}",
+
+  mill_end = [[
+{milling.stop}
+{coolant_off}
+G91G28Z0.
+G90
+M1
 ]],
 
   code = [[

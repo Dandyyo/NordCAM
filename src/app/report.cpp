@@ -72,7 +72,7 @@ QString measuredAt(const Tool& t) {
 }
 QString speedOf(const Operation& o) {
     if (!usesTool(o.process)) return {};
-    if (o.css && o.process != Process::Thread && o.process != Process::Drill) return speedText(o.cuttingSpeed) + "<br>" + Text::tr("max %1").arg(num(o.maxRpm, 0) + " " + turns());
+    if (o.css && o.process != Process::Thread && o.process != Process::Drill && !mills(o.process)) return speedText(o.cuttingSpeed) + "<br>" + Text::tr("max %1").arg(num(o.maxRpm, 0) + " " + turns());
     return num(o.rpm, 0) + " " + turns();
 }
 QString detailsOf(const Operation& o) {
@@ -84,6 +84,10 @@ QString detailsOf(const Operation& o) {
         break;
     case Process::Drill: out << Text::tr("depth %1").arg(lenUnit(o.depth)); break;
     case Process::Transfer: if (o.transferW) out << "W " + lenUnit(*o.transferW); if (o.keepHold) out << Text::tr("both chucks stay closed"); break;
+    case Process::Holes:
+        out << Text::tr("%n holes", nullptr, static_cast<int>(o.mill.holes.size()) * o.mill.count) << Text::tr("depth %1").arg(lenUnit(o.depth));
+        if (o.mill.count > 1) out << Text::tr("%1 places from C%2°").arg(o.mill.count).arg(num(o.mill.angle));
+        break;
     default: break;
     }
     if (o.finishStock > 0 && o.process == Process::Rough) out << Text::tr("leaves %1").arg(lenUnit(o.finishStock));
@@ -214,7 +218,7 @@ QString reportHtml(const State& s, const ReportData& d) {
         const Operation& o = d.job.operations[k];
         const Tool* t = usesTool(o.process) ? findTool(d.job, o) : nullptr;
         QString name = "<b>" + processName(o.process) + "</b>";
-        if (t && o.process != Process::Drill && o.process != Process::CutOff) name += ", " + approachName(o.approach).toLower();
+        if (t && o.process != Process::Drill && o.process != Process::CutOff && !mills(o.process)) name += ", " + approachName(o.approach).toLower();
         if (d.job.machine.spindles > 1 && o.side == Side::Sub) name += "<br>" + Text::tr("second spindle");
         if (!o.comment.empty()) name += "<br>" + esc(o.comment);
         if (ready) {
@@ -223,7 +227,7 @@ QString reportHtml(const State& s, const ReportData& d) {
             for (const std::string& p : r.problems) name += "<br><span class=\"bad\">" + esc(coreText(p)) + "</span>";
         }
         rows.push_back({QString::number(o.tile), t ? toolId(*t) : QString(), name, detailsOf(o), speedOf(o),
-                        !t ? QString() : o.process == Process::Thread ? QString() : feedText(o.feed) + "/" + Text::tr("rev"), coolantText(d.job.machine, o).toHtmlEscaped(),
+                        !t ? QString() : o.process == Process::Thread ? QString() : mills(o.process) ? feedText(o.mill.feed) + "/" + Text::tr("min") : feedText(o.feed) + "/" + Text::tr("rev"), coolantText(d.job.machine, o).toHtmlEscaped(),
                         ready && t ? clockText(d.results[k].cuttingTime) : QString()});
     }
     if (!rows.empty()) out += heading(Text::tr("Operations")) + list({Text::tr("No."), Text::tr("Tool"), Text::tr("Operation"), Text::tr("Data"), Text::tr("Speed"), Text::tr("Feed"), Text::tr("Coolant"), Text::tr("Time")}, rows);

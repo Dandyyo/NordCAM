@@ -1,0 +1,41 @@
+// The paths of milling operations, and what they do to the workpiece in three dimensions.
+#pragma once
+#include "core/simulate.hpp"
+#include "core/solid.hpp"
+#include <expected>
+
+namespace nc {
+
+// The plane of an operation seen from the spindle that has the part, with the C axis at this angle.
+Frame millFrame(MillPlane plane, double angle);
+
+// How far out the workpiece reaches: in front, and to the side.
+struct Reach { double front{0}, radius{0}; };
+std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+
+Polyline cutterProfile(const Tool& tool); // half of what cuts, from the tip and back
+// Half of the rest: the shank and the holder. They go a little inside the cutter behind it, so that nothing is counted twice.
+std::vector<Polyline> holderProfiles(const Tool& tool);
+double tipLength(const Tool& tool);        // from the tip to the full diameter
+double depthForDiameter(const Tool& tool, double diameter); // to the tip, for a countersink of this diameter
+double diameterAtDepth(const Tool& tool, double depth);
+
+// The flat list of the moves: a whole number is a place between two of them.
+struct MillPlaceNow { Point3 at; double angle{0}; };
+double millMoves(const Toolpath& path);
+MillPlaceNow millPosition(const Toolpath& path, double moves);
+double millMinutes(const Toolpath& path, std::size_t move, double rapid = 20); // for one move, rapid in m/min
+std::vector<Point3> millPoints(Point3 from, const MillMove& m, double tolerance = 0.005); // without `from`
+
+struct MillRun {
+    std::shared_ptr<const Solid> stock;
+    std::vector<std::string> problems;
+    double cuttingTime{0}, rapidTime{0}; // minutes; the first includes the second
+    double removed{0};                   // mm3
+};
+// `check` looks for collisions, which playback has no use for.
+MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const std::shared_ptr<const Solid>& stock, double from = 0, double to = 1e12, double rapid = 20, bool check = true);
+// What goes into the chuck or the jaws. They are taken as round, as they are when the spindle turns.
+ChuckHit millChuckHit(const Operation& op, const Tool& tool, const Toolpath& path, const Region& chuck);
+
+} // namespace nc

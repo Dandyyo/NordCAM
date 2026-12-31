@@ -593,6 +593,7 @@ struct Writer {
     void operator()(const char* k, QString& v) { o[k] = v; }
     void operator()(const char* k, std::optional<double>& v) { if (v) o[k] = *v; }
     void operator()(const char* k, std::vector<Point>& v) { if (v.empty()) return; QJsonArray a; for (const Point p : v) a.append(json(p)); o[k] = a; }
+    void operator()(const char* k, std::vector<Hole>& v) { QJsonArray a; for (const Hole& h : v) a.append(QJsonArray{h.x, h.y, h.angle}); o[k] = a; }
     template <class E> requires std::is_enum_v<E> void operator()(const char* k, E& v) { o[k] = static_cast<int>(v); }
     template <class E> void range(const char* k, E& v, int) { (*this)(k, v); }
 };
@@ -604,6 +605,7 @@ struct Reader {
     void operator()(const char* k, std::string& v) const { v = o[QLatin1String(k)].toString(QString::fromStdString(v)).toStdString(); }
     void operator()(const char* k, QString& v) const { v = o[QLatin1String(k)].toString(v); }
     void operator()(const char* k, std::vector<Point>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) v.push_back(point(p)); }
+    void operator()(const char* k, std::vector<Hole>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) { const auto a = p.toArray(); v.push_back({a.at(0).toDouble(), a.at(1).toDouble(), a.at(2).toDouble()}); } }
     void operator()(const char* k, std::optional<double>& v) const { if (o.contains(QLatin1String(k))) v = o[QLatin1String(k)].toDouble(); }
     template <class E> void range(const char* k, E& v, int count) const {
         const int n = o[QLatin1String(k)].toInt(static_cast<int>(v));
@@ -627,7 +629,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f("ramp", m.ramp); f("vc", m.speed); f("fz", m.feed); f("profile", m.drawn);
 }
 template <class V> void fields(V&& f, Operation& o) {
-    f("id", o.id); f.range("process", o.process, 8); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
+    f("id", o.id); f.range("process", o.process, 9); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
     f("comment", o.comment); f("zStart", o.limits.zStart); f("zEnd", o.limits.zEnd); f("xMin", o.limits.xMin); f("xMax", o.limits.xMax);
     f("depthOfCut", o.depthOfCut); f("finishStock", o.finishStock); f("xStock", o.xStock); f("zStock", o.zStock); f("clearance", o.clearance);
     f("pullOff", o.pullOff); f("finishPass", o.finishPass); f("undercuts", o.undercuts); f("css", o.css); f("speed", o.cuttingSpeed);
@@ -643,6 +645,11 @@ template <class V> void fields(V&& f, Operation& o) {
     f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("within", o.within); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
     f("exit", o.exit.on); f("exitRadius", o.exit.radius); f("exitAngle", o.exit.angle); f("exitLine", o.exit.length);
+    if (mills(o.process)) {
+        Milling& m = o.mill;
+        f.range("plane", m.plane, 2); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
+        f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
+    }
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);
 }
 template <class V> void fields(V&& f, Home& h) { f("xOn", h.xOn); f("x", h.x); f("zOn", h.zOn); f("z", h.z); }

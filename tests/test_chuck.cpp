@@ -412,7 +412,16 @@ TEST(Post, EverythingIsInTheManual) {
     applyInsertCode(t, "16ER AG60");
     t.kind = ToolKind::Thread;
     j.tools.push_back(t);
-    j.operations = {j.operations[0], thread, transfer(Side::Main, -900)};
+    Operation holes;
+    holes.process = Process::Holes;
+    holes.toolId = static_cast<int>(j.tools.size());
+    holes.mill.holes = {{20, 0}};
+    holes.mill.count = 2;
+    Tool drill;
+    drill.kind = ToolKind::Drill;
+    drill.diameter = 8;
+    j.tools.push_back(drill);
+    j.operations = {j.operations[0], thread, holes, transfer(Side::Main, -900)};
     std::vector<OperationResult> r = calculate(j);
     for (auto& x : r) x.error.clear();
     r[0].path.moves.push_back({MoveKind::Arc, {-5, 30}, Point{-5, 25}, true, 0.1});
@@ -420,10 +429,10 @@ TEST(Post, EverythingIsInTheManual) {
         local function walk(t, path) for k, v in pairs(t) do
           if type(k) == 'string' and not (path == '' and k == 'job') and k ~= 'job' and k ~= 'operations' then
             seen[path .. k] = true
-            if type(v) == 'table' and k ~= 'moves' and k ~= 'spindle' and k ~= 'from' and k ~= 'to' and k ~= 'chucks' then walk(v, path .. k .. '.') end
+            if type(v) == 'table' and k ~= 'moves' and k ~= 'stations' and k ~= 'spindle' and k ~= 'from' and k ~= 'to' and k ~= 'chucks' then walk(v, path .. k .. '.') end
           end end end
-        local function op(o) walk(o, '') for _, m in ipairs(o.moves) do walk(m, 'move.') end for _, c in ipairs(o.job.chucks) do walk(c, 'chuck.') end return '' end
-        return { tool_change = op, same_tool = op, transfer = op, spindles = {{open='a',close='b',sync='c',sync_off='d'},{open='a',close='b',sync='c',sync_off='d'}},
+        local function op(o) walk(o, '') for _, m in ipairs(o.mill and {} or o.moves) do walk(m, 'move.') end for _, c in ipairs(o.job.chucks) do walk(c, 'chuck.') end return '' end
+        return { tool_change = op, same_tool = op, transfer = op, cycles = { drill = 'G81' }, hole_cycle = op, mill_start = op, mill_position = op, spindles = {{open='a',close='b',sync='c',sync_off='d'},{open='a',close='b',sync='c',sync_off='d'}},
           program_end = function(job) walk(job, '') local l = {} for k in pairs(seen) do l[#l+1] = k end return table.concat(l, '\n') end })";
     const auto out = runPost(probe, "probe", j, r);
     ASSERT_TRUE(out) << out.error();
@@ -434,7 +443,7 @@ TEST(Post, EverythingIsInTheManual) {
     for (const std::string& n : all(post, "\n  ([a-z_]+) = ")) names.insert(n);
     for (const std::string& n : all(prelude, "post\\.([a-z_]+)")) names.insert(n);
     for (const std::string& n : all(prelude, "\n(?:function )?M\\.([a-z_]+)")) names.insert("api." + n);
-    for (const std::string& n : all(post, "[ {]([a-z]+) = \"[MGR]\\d+")) names.insert("spindle." + n);
+    for (const std::string& n : all(post, "[ {]([a-z_]+) = \"[MGR]\\d+")) if (manual.find("`" + n + "`") == std::string::npos) names.insert("spindle." + n);
     for (const std::string& n : names) EXPECT_NE(manual.find("`" + n + "`"), std::string::npos) << n << " is not in docs/postprosessor.md";
     // Every M and G code of the posts is explained too.
     for (const std::string& code : all(post + read("posts/fanuc-3-axis.lua"), "(?:^|[^A-Z0-9a-z])?((?:M|G)\\d+(?:\\.\\d)?)")) EXPECT_NE(manual.find(code), std::string::npos) << code << " is not in docs/postprosessor.md";

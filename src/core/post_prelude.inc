@@ -42,8 +42,8 @@ local function tag(ctx, name)
   local cond, text = name:match("^([%w_%.]+)%?(.*)$")
   if cond then return lookup(ctx, cond) and text or "" end
   if name:match("^G[0123]$") then return M.motion(name) end
-  if name:match("^[XZF]$") then return M.force(name, assert(lookup(ctx, name:lower()), "no value for {" .. name .. "}")) end
-  if name:match("^[xzf]$") then return M.modal(name:upper(), assert(ctx[name], "no value for {" .. name .. "}")) end
+  if name:match("^[XYZF]$") then return M.force(name, assert(lookup(ctx, name:lower()), "no value for {" .. name .. "}")) end
+  if name:match("^[xyzf]$") then return M.modal(name:upper(), assert(ctx[name], "no value for {" .. name .. "}")) end
   local key, pad = name:match("^([%w_%.]+):(%d+)$")
   local v = lookup(ctx, key or name)
   if v == nil then error("unknown name {" .. name .. "} in the post processor", 0) end
@@ -101,8 +101,81 @@ local function default_move(m)
 end
 M.move = default_move
 
+-- Milling moves: X, Y and Z in the plane of the operation.
+local function default_mill_move(m)
+  local code = m.kind == "rapid" and "G0" or m.kind == "arc" and (m.ccw and "G3" or "G2") or "G1"
+  local words = M.modal("X", m.x) .. M.modal("Y", m.y) .. M.modal("Z", m.z)
+  if words == "" then return end
+  if m.kind == "arc" then words = words .. "R" .. M.number(m.r) end
+  local f = (m.kind ~= "rapid" and m.f) and M.modal("F", m.f) or ""
+  return M.motion(code) .. words .. f
+end
+M.mill_move = default_mill_move
+
+-- What is written for one angle of the C axis. The tool is over the first place, at the safe height.
+local function station_body(op, s)
+  local post, m, kept = state.post, op.mill, state.out
+  state.out, state.last = {}, {}
+  if #s.holes > 0 and post.hole_cycle then
+    local code = (post.cycles or {})[m.work == "drill" and m.dwell > 0 and "dwell" or m.work == "tap" and op.ccw and "tap_left" or m.work]
+    if not code then error("the post processor has no cycle for " .. m.work, 0) end
+    local tap = m.work == "tap"
+    op.cycle = {
+      code = code, tap = tap, back = m.over and "G98" or "G99", bottom = m.bottom, retract = m.retract,
+      q = (m.work == "chip" or m.work == "peck") and "Q" .. M.number(op.peck) or "",
+      p = m.dwell > 0 and "P" .. math.tointeger(math.floor(m.dwell * 1000 + 0.5)) or "",
+      f = not tap and m.feed or post.tap_feed == "minute" and m.pitch * op.rpm or m.pitch,
+    }
+    for i, h in ipairs(s.holes) do
+      op.x, op.y = h.x, h.y
+      emit(i == 1 and "hole_cycle" or "hole_next", op)
+    end
+    emit("hole_end", op)
+  else
+    local first = s.moves[1]
+    M.modal("X", first.x) M.modal("Y", first.y) M.modal("Z", first.z)
+    for i = 2, #s.moves do
+      local text = (post.mill_move or default_mill_move)(s.moves[i], M)
+      if text and text ~= "" then state.out[#state.out + 1] = text end
+    end
+  end
+  local text = table.concat(state.out, "\n")
+  state.out, state.last = kept, {}
+  return text
+end
+
+local function milling(op, before)
+  local post, m = state.post, op.mill
+  local name = op.same_tool and "mill_same_tool" or "mill_start"
+  if post[name] == nil then error("the post processor has no blocks for milling", 0) end
+  local bodies, alike = {}, true
+  for i, s in ipairs(m.stations) do
+    bodies[i] = station_body(op, s)
+    alike = alike and bodies[i] == bodies[1]
+  end
+  -- The same lines at several angles become a subprogram.
+  local _, breaks = bodies[1]:gsub("\n", "")
+  local call
+  if alike and #bodies > 1 and post.sub_call and breaks + 1 >= (post.sub_lines or 4) then
+    op.sub_number = (post.sub_first or 1001) + #state.subs
+    state.subs[#state.subs + 1] = { sub_number = op.sub_number, body = bodies[1], comment = op.comment }
+    call = true
+  end
+  local c, height = before and op.same_tool and state.c, before and op.same_tool and before.mill.safe
+  op.raise = height and m.safe > height + 1e-9
+  for i, s in ipairs(m.stations) do
+    op.x, op.y, op.z, op.c, op.turned = s.moves[1].x, s.moves[1].y, m.safe, s.c, c ~= s.c
+    c = s.c
+    state.last = {}
+    emit(i == 1 and name or "mill_position", op)
+    if call then emit("sub_call", op) else state.out[#state.out + 1] = bodies[i] end
+  end
+  state.c, state.last = c, {}
+  if op.last_of_tool then emit("mill_end", op) end
+end
+
 return function(post, job)
-  state = { post = post, job = job, last = {}, out = {} }
+  state = { post = post, job = job, last = {}, out = {}, subs = {} }
   post.api = M
   local ops = job.operations
   job.title = clean(job.name)
@@ -131,6 +204,9 @@ return function(post, job)
     op.tool_name = clean(op.tool_name)
     op.spindle = post.spindles and post.spindles[op.sub and 2 or 1] or {}
     op.turn = op.ccw and op.spindle.ccw or op.spindle.cw
+    op.milling = post.milling or {}
+    op.second_front = op.mill and op.sub and not op.mill.around
+    if op.mill then op.turn = op.ccw and op.milling.ccw or op.milling.cw end
     op.title = (post.titles or {})[op.process] or op.process:upper()
     op.from = op.spindle
     op.to = post.spindles and post.spindles[op.sub and 1 or 2] or {}
@@ -148,6 +224,7 @@ return function(post, job)
   for i, op in ipairs(real) do
     local before = real[i - 1]
     op.same_tool = before ~= nil and before.tool == op.tool and before.suffix == op.suffix and before.sub == op.sub
+      and (before.mill and before.mill.around) == (op.mill and op.mill.around)
       and before.turn == op.turn and not before.sync and not op.sync and ops[op.index - 1] == before
   end
   local sequence = 0
@@ -172,6 +249,8 @@ return function(post, job)
     if toolless[op.process] then
       emit(op.process, op)
       state.last = {}
+    elseif op.mill then
+      milling(op, op.same_tool and ops[op.index - 1])
     else
       local first = op.moves[1] or { x = 0, z = 0 }
       local second = op.moves[2]
@@ -206,6 +285,7 @@ return function(post, job)
     if op.stop and op.stop > 0 then raw(op.stop == 2 and (post.program_stop or "M0") or (post.optional_stop or "M1")) end
   end
   emit("program_end", job)
+  for _, sub in ipairs(state.subs) do emit("subprogram", sub) end
   local eol = post.line_ending or "\n"
   local text = table.concat(state.out, "\n") .. "\n"
   if eol ~= "\n" then text = text:gsub("\n", eol) end

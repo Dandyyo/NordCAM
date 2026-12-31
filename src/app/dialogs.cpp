@@ -93,6 +93,7 @@ std::optional<std::vector<double>> askNumbers(QWidget* parent, const QString& ti
 }
 
 bool toolFits(Process p, const Tool& t) {
+    if (p == Process::Holes) return t.kind == ToolKind::Drill || (t.milling() && !t.threadMill() && t.mill.form != MillForm::Slot && t.mill.form != MillForm::Dovetail && t.mill.form != MillForm::Lollipop);
     if (t.milling()) return false; // turning and drilling along the spindle
     const bool drill = t.kind == ToolKind::Drill;
     return p == Process::Thread ? t.threading() : p == Process::Drill ? drill : p == Process::CutOff ? t.kind == ToolKind::Groove : p == Process::Groove ? t.groove() : !t.threading() && !drill;
@@ -108,6 +109,7 @@ QString processName(Process p) {
     case Process::CutOff: return Text::tr("Cut off");
     case Process::Code: return Text::tr("Add G-code");
     case Process::Transfer: return Text::tr("Utility");
+    case Process::Holes: return Text::tr("Holes (mill)");
     }
     return {};
 }
@@ -507,7 +509,39 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     return {w, read};
 }
 
-Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt) {
+namespace {
+// A tick box for every coolant the machine has; gives back what is chosen.
+std::function<std::vector<CoolantUse>()> coolantRows(QFormLayout* g4, const Machine& machine, const Operation& op) {
+    struct Row { std::string id; QCheckBox* on; QComboBox* level; };
+    std::vector<Row> coolants;
+    for (const CoolantType& t : machine.coolants) {
+        const auto use = std::ranges::find(op.coolants, t.id, &CoolantUse::id);
+        const bool used = use != op.coolants.end();
+        Row r{t.id, check(coreText(t.name) + "  " + QString::fromStdString(t.code), used), nullptr};
+        if (t.levels.empty()) g4->addRow(r.on);
+        else {
+            r.level = new QComboBox;
+            r.level->addItem(Text::tr("No pressure code"), QString());
+            for (const CoolantLevel& l : t.levels) r.level->addItem(QString::fromStdString(l.name + "  " + l.code), QString::fromStdString(l.name));
+            r.level->setCurrentIndex(std::max(0, r.level->findData(QString::fromStdString(used ? use->level : t.standardLevel))));
+            r.level->setEnabled(used);
+            QObject::connect(r.on, &QCheckBox::toggled, r.level, &QWidget::setEnabled);
+            g4->addRow(r.on, r.level);
+        }
+        r.on->setObjectName("coolant_" + QString::fromStdString(t.id));
+        if (r.level) r.level->setObjectName("pressure_" + QString::fromStdString(t.id));
+        coolants.push_back(r);
+    }
+    return [coolants] {
+        std::vector<CoolantUse> out;
+        for (const Row& r : coolants) if (r.on->isChecked()) out.push_back({r.id, r.level ? r.level->currentData().toString().toStdString() : std::string()});
+        return out;
+    };
+}
+} // namespace
+
+Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt, const MillAt& mill) {
+    if (mills(op.process)) return millEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     auto* w = new QWidget;
     auto* outer = new QVBoxLayout(w);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -911,27 +945,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     g3->addRow(Text::tr("Largest spindle speed"), maxRpm);
     g3->addRow(Text::tr("Spindle speed"), rpm);
     if (op.process != Process::Thread) g3->addRow(Text::tr("Feed"), feed);
-    struct Row { std::string id; QCheckBox* on; QComboBox* level; };
-    std::vector<Row> coolants;
-    auto* g4 = group(Text::tr("Coolant"));
-    for (const CoolantType& t : machine.coolants) {
-        const auto use = std::ranges::find(op.coolants, t.id, &CoolantUse::id);
-        const bool used = use != op.coolants.end();
-        Row r{t.id, check(coreText(t.name) + "  " + QString::fromStdString(t.code), used), nullptr};
-        if (t.levels.empty()) g4->addRow(r.on);
-        else {
-            r.level = new QComboBox;
-            r.level->addItem(Text::tr("No pressure code"), QString());
-            for (const CoolantLevel& l : t.levels) r.level->addItem(QString::fromStdString(l.name + "  " + l.code), QString::fromStdString(l.name));
-            r.level->setCurrentIndex(std::max(0, r.level->findData(QString::fromStdString(used ? use->level : t.standardLevel))));
-            r.level->setEnabled(used);
-            QObject::connect(r.on, &QCheckBox::toggled, r.level, &QWidget::setEnabled);
-            g4->addRow(r.on, r.level);
-        }
-        r.on->setObjectName("coolant_" + QString::fromStdString(t.id));
-        if (r.level) r.level->setObjectName("pressure_" + QString::fromStdString(t.id));
-        coolants.push_back(r);
-    }
+    const auto coolants = coolantRows(group(Text::tr("Coolant")), machine, op);
     auto* fromMaterial = new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name));
     g3->addRow(fromMaterial);
     QObject::connect(fromMaterial, &QPushButton::clicked, w, [=] {
@@ -971,8 +985,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         }
         n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
-        n.coolants.clear();
-        for (const Row& r : coolants) if (r.on->isChecked()) n.coolants.push_back({r.id, r.level ? r.level->currentData().toString().toStdString() : std::string()});
+        n.coolants = coolants();
         n.threadDiameter = major->value(); n.pitch = pitch->value(); n.threadDepth = tdepth->value(); n.firstCut = first->value();
         n.threadAllowance = allow->value(); n.springPasses = spring->value(); n.threadCycle = cycle->isChecked();
         if (op.process == Process::Thread) {

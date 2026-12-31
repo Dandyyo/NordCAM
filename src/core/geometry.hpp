@@ -18,6 +18,20 @@ struct Point {
 inline double length(Point p) { return std::hypot(p.z, p.x); }
 inline double distance(Point a, Point b) { return length(a - b); }
 inline Point lerp(Point a, Point b, double t) { return a + (b - a) * t; }
+// A place in the frame of a spindle or of a milled surface.
+struct Point3 {
+    double x{}, y{}, z{};
+    friend bool operator==(const Point3&, const Point3&) = default;
+    friend Point3 operator+(Point3 a, Point3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+    friend Point3 operator-(Point3 a, Point3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+    friend Point3 operator*(Point3 a, double k) { return {a.x * k, a.y * k, a.z * k}; }
+};
+inline double dot(Point3 a, Point3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline Point3 cross(Point3 a, Point3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline double length(Point3 p) { return std::sqrt(dot(p, p)); }
+inline double distance(Point3 a, Point3 b) { return length(a - b); }
+inline Point3 lerp(Point3 a, Point3 b, double t) { return a + (b - a) * t; }
+
 inline double radians(double deg) { return deg * std::numbers::pi / 180.0; }
 
 // Straight line, or circular arc when `center` is set. "ccw" is seen with

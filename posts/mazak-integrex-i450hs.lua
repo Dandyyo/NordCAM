@@ -21,11 +21,16 @@ return {
 
   -- 1 = main spindle, 2 = second spindle
   spindles = {
-    { label = "MAIN SPINDLE", select = "M901", wcs = "G54", turning = "M202", cw = "M203", ccw = "M204", stop = "M205", r = "R1",
+    { label = "MAIN SPINDLE", select = "M901", wcs = "G54", turning = "M202", axis = "C", mill = "M200", clamp = "M210", unclamp = "M212", cw = "M203", ccw = "M204", stop = "M205", r = "R1",
       open = "M206", close = "M207", sync = "M511", sync_off = "M513" },
-    { label = "2ND SPINDLE",  select = "M902", wcs = "G55", turning = "M302", cw = "M303", ccw = "M304", stop = "M305", r = "R2",
+    { label = "2ND SPINDLE",  select = "M902", wcs = "G55", turning = "M302", axis = "U", mill = "M300", clamp = "M310", unclamp = "M312", cw = "M303", ccw = "M304", stop = "M305", r = "R2",
       open = "M306", close = "M307", sync = "M512", sync_off = "M513" },
   },
+
+  -- The milling spindle, and the drilling cycles. G84.2 and G84.3 are synchronous tapping, an option of the control: F is the pitch.
+  milling = { cw = "M3", ccw = "M4", stop = "M5" },
+  cycles = { drill = "G81", dwell = "G82", chip = "G73", peck = "G83", ream = "G85", tap = "G84.2", tap_left = "G84.3" },
+  tap_feed = "pitch",
 
   -- The normal home position, in machine coordinates and always in millimetres. The document can give another X and Z.
   home = { x = 0, z = 0 },
@@ -33,7 +38,7 @@ return {
   titles = {
     rough = "TURN ROUGH", contour = "TURN CONTOUR", groove = "TURN GROOVE",
     thread = "TURN THREAD", drill = "TURN HOLES", cutoff = "TURN CUT OFF",
-    transfer = "TRANSFER",
+    transfer = "TRANSFER", holes = "MILL HOLES",
   },
 
   program_start = [[
@@ -103,6 +108,91 @@ G53Z{home.z}
 {?sync}{to.select}
 {?sync}{to.turning}
 {?sync}G0G53W0.
+{coolant_off}
+M1
+]],
+
+  -- Milling with the C axis (U on the second spindle) locked. G68 turns the coordinates, so that X and Y are the plane and Z
+  -- is along the tool, also from the side (B90). All measures are radius values between G10.9X0. and G10.9X1.
+  -- From the front Z goes in place before X, and from the side the other way round: the last one is always X of the machine.
+  -- A tool change is not allowed while G68 is on, so mill_end turns it off.
+  mill_start = [[
+
+( OPERATION {index}: {title} )
+{?comment}( {comment} )
+( TOOL ID {tool:3}: {tool_name} )
+( {spindle.label} )
+G90G40G80
+N{sequence}T{tool:3}.{suffix:2}T{next_tool}M6
+M108
+G0B{b}
+M107
+{spindle.select}
+{spindle.wcs}
+{spindle.mill}
+{spindle.unclamp}
+G97S{rpm}{turn}
+G10.9X0.
+{?mill.around}G68X0.Y0.Z0.I0J1K0R90.
+{!mill.around}G68X0.Y0.Z0.I0J1K0R{b}
+{?second_front}G68X0.Y0.Z0.I0J0K1R180.
+G17
+{!mill.around}G0G94{Y}{Z}{spindle.axis}{c}{coolant}
+{!mill.around}{X}
+{?mill.around}G0G94{X}{Y}{spindle.axis}{c}{coolant}
+{?mill.around}{Z}
+{?coolant_more}{coolant_more}
+{spindle.clamp}
+]],
+
+  mill_same_tool = [[
+
+( OPERATION {index}: {title} )
+{?comment}( {comment} )
+( TOOL ID {tool:3}: {tool_name} )
+( {spindle.label} )
+G97S{rpm}{turn}
+{?coolant_change}{coolant_change}
+{?raise}G0{Z}
+{?turned}{spindle.unclamp}
+{?turned}G0G94{X}{Y}{spindle.axis}{c}
+{?turned}{spindle.clamp}
+{!turned}G0G94{X}{Y}
+{!raise}{Z}
+]],
+
+  -- The next angle of the same operation.
+  mill_position = [[
+{?turned}{spindle.unclamp}
+{?turned}G0{X}{Y}{spindle.axis}{c}
+{?turned}{spindle.clamp}
+{!turned}G0{X}{Y}
+]],
+
+  hole_cycle = [[
+{cycle.back}{cycle.code}{X}{Y}Z{cycle.bottom}R{cycle.retract}{cycle.q}{cycle.p}F{cycle.f}
+]],
+  hole_next = "{x}{y}",
+  hole_end = "G80G0Z{mill.safe}",
+
+  -- At least this many lines that are the same at every angle are written once, after M30.
+  sub_lines = 4,
+  sub_first = 1001,
+  sub_call = "M98H{sub_number}",
+  subprogram = [[
+
+N{sub_number}
+{body}
+M99
+]],
+
+  mill_end = [[
+{spindle.unclamp}
+G69
+G10.9X1.
+{milling.stop}
+G0G53X{home.x}Y0.
+G53Z{home.z}
 {coolant_off}
 M1
 ]],
