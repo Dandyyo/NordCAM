@@ -140,12 +140,12 @@ int main(int argc, char** argv) {
             QTimer pulse; // what the rest of the window has to wait
             QObject::connect(&pulse, &QTimer::timeout, &w, [&] { worst = std::max(worst, gap.restart()); });
             pulse.setTimerType(Qt::PreciseTimer);
-            pulse.start(2);
+            pulse.start(5);
             gap.start();
             t.start();
             const double c0 = cpu(CLOCK_PROCESS_CPUTIME_ID), m0 = cpu(CLOCK_THREAD_CPUTIME_ID);
             play->setChecked(true);
-            while (static_cast<double>(t.elapsed()) < seconds * 1000 && play->isChecked()) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+            while (static_cast<double>(t.elapsed()) < seconds * 1000 && play->isChecked()) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
             const double wall = static_cast<double>(t.elapsed()) / 1000, used = cpu(CLOCK_PROCESS_CPUTIME_ID) - c0, own = cpu(CLOCK_THREAD_CPUTIME_ID) - m0;
             const int drawn = w.viewer()->drawings() - before;
             play->setChecked(false);

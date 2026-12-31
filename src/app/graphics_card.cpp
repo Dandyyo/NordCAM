@@ -9,12 +9,16 @@
 #include <cstring>
 #include <ctime>
 #include <dlfcn.h>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
 #include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
 // The variables that libglvnd and the driver look at, by "PRIME render offload" in the readme of the driver.
 constexpr const char *kOffload = "__NV_PRIME_RENDER_OFFLOAD", *kVendor = "__GLX_VENDOR_LIBRARY_NAME";
+bool asked = false;
 
 void askForIt() {
     setenv(kOffload, "1", 1);
@@ -68,15 +72,24 @@ bool tried() {
 }
 } // namespace
 
-bool hasFastGraphicsCard() { return access("/proc/driver/nvidia/version", R_OK) == 0; }
+bool hasFastGraphicsCard(const std::string& driver, const std::string& devices) {
+    if (access(driver.c_str(), R_OK) != 0) return false;
+    const auto line = [](const std::filesystem::path& file) { std::string text; std::ifstream(file) >> text; return text; };
+    std::error_code gone;
+    for (std::filesystem::directory_iterator at(devices, gone), end; !gone && at != end; at.increment(gone))
+        if (line(at->path() / "class").starts_with("0x03") && line(at->path() / "vendor") != "0x10de") return true; // draws, and is from somebody else
+    return false;
+}
+std::vector<const char*> fastCardVariables() { return asked ? std::vector<const char*>{kOffload, kVendor} : std::vector<const char*>{}; }
 bool useFastGraphicsCard() {
     // Somebody has chosen already, such as with prime-run.
     for (const char* name : {kOffload, kVendor, "DRI_PRIME"}) if (std::getenv(name)) return false;
     if (!hasFastGraphicsCard() || !tried()) return false;
     askForIt();
-    return true;
+    return asked = true;
 }
 #else
-bool hasFastGraphicsCard() { return false; }
+bool hasFastGraphicsCard(const std::string&, const std::string&) { return false; }
+std::vector<const char*> fastCardVariables() { return {}; }
 bool useFastGraphicsCard() { return false; }
 #endif

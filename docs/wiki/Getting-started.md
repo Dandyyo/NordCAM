@@ -20,7 +20,7 @@ NordCAM starts in Norwegian. Choose **Fil → Innstillinger… → Språk → En
 
 ### Choose the graphics card
 
-On a laptop with two graphics cards, NordCAM draws with the one from NVIDIA when its driver works. It turns more evenly there, but uses more power. On Linux, **Draw with the NVIDIA card** in **File → Preferences…** turns it off. **Help → About** tells which card draws.
+On a laptop with two graphics cards, NordCAM draws with the one from NVIDIA when its driver works. The view rotates more evenly there, but it uses more power. On Linux, **Draw with the NVIDIA card** in **File → Preferences…** turns it off. **Help → About** tells which card draws.
 
 ### Update to a new version
 

@@ -1327,7 +1327,7 @@ bool editSettings(QWidget* parent) {
     auto* send = new QLineEdit(s.value("sendFolder").toString());
     auto* card = check(Text::tr("Draw with the NVIDIA card"), s.value("fastCard", true).toBool());
     card->setObjectName("fastCard");
-    card->setToolTip(Text::tr("On a computer with two graphics cards the workspace turns more evenly with the faster one, but it uses more power. It counts from the next time NordCAM is started. Help > About tells which card draws now."));
+    card->setToolTip(Text::tr("On a computer with two graphics cards the view rotates more evenly with the faster one, but it uses more power. It counts from the next time NordCAM is started. Help > About tells which card draws now."));
     form->addRow(Text::tr("Language"), lang);
     form->addRow(Text::tr("Interface"), level);
     form->addRow(Text::tr("Graphics card"), card);

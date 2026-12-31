@@ -107,6 +107,18 @@ TEST(Solid, TheSlicesAreTheWholeSurface) {
     };
     for (const auto open : {Solid::Open::No, Solid::Open::Above, Solid::Open::Below}) { compare(s, before, open); compare(s.flipped(50), before.flipped(50), open); }
 }
+TEST(Solid, TheFacesWhereItIsCutOpenFollowAWideCut) {
+    // Blocks that lie wholly inside what goes away have no end of a ray, but they had faces where the workpiece is cut open.
+    const Solid drilled = Solid::revolved(rectangle({-100, 0, 0, 25})), parted = Solid::revolved(rectangle({-100, 0, 0, 40}));
+    Solid hole = drilled, rest = parted;
+    hole.cut({{0, 0}, {0, 10}, {60, 10}}, {}, {{0, 0, 5}, {0, 0, -40}}, 1);
+    rest.removeRevolved(rectangle({-40, 0, 0, 50}), 2);
+    for (const auto& [now, then] : {std::pair{&hole, &drilled}, std::pair{&rest, &parted}}) for (const auto open : {Solid::Open::No, Solid::Open::Above, Solid::Open::Below}) {
+        int stale = 0;
+        for (int i = 0; i < now->blocks(); ++i) if (now->stamp(i) == then->stamp(i) && now->mesh(i, open).nodes != then->mesh(i, open).nodes) ++stale;
+        EXPECT_EQ(stale, 0);
+    }
+}
 TEST(Solid, ALookInsideLeavesOutAQuarter) {
     const Solid s = Solid::block({-30, 30, -20, 20, -50, 0});
     for (const auto open : {Solid::Open::Above, Solid::Open::Below}) {

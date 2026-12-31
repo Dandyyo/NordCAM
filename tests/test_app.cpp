@@ -1,6 +1,7 @@
 // Drives the real window: import, workgroups, stock, moving, simulation, posting.
 // Needs a display; run it with xvfb-run to keep it off the desktop.
 #include "editor.hpp"
+#include "graphics_card.hpp"
 #include "mainwindow.hpp"
 #include "theme.hpp"
 #include "units.hpp"
@@ -1318,6 +1319,46 @@ private slots:
         speed->setValue(48);
         w->simPalette()->close();
     }
+    void aDeactivatedTransferIsNotSimulated() {
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 64; s.setup.partLength = 60;
+            s.part = {{{0, 0}, {0, 20}, {-30, 20}, {-30, 30}, {-60, 30}, {-60, 0}}};
+            Operation a; a.tile = 1; a.limits.zEnd = -50;
+            Operation b; b.tile = 2; b.process = Process::Transfer; b.transferW = -500;
+            s.operations = {a, b};
+        });
+        w->waitForPaths();
+        const int turning = static_cast<int>(w->results()[0].path.moves.size());
+        QVERIFY(w->results()[1].error.empty());
+        QCOMPARE(w->playbackLength(), turning + 2);
+        doc.edit("off", [](State& s) { s.operations[1].off = true; });
+        w->waitForPaths();
+        QCOMPARE(w->playbackLength(), turning);
+        w->setPlayback(w->playbackLength());
+        QVERIFY(!w->shownStock().empty());
+        QVERIFY(!w->viewer()->atSecond());
+    }
+    void aComputerWithTwoGraphicsCards() {
+#if defined(__linux__)
+        const auto put = [&](const QString& name, const char* text) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) > 0);
+        };
+        const auto has = [&](const char* driver) { return hasFastGraphicsCard(dir.filePath(driver).toStdString(), dir.filePath("pci").toStdString()); };
+        put("version", "NVRM version\n");
+        QVERIFY(!has("version")); // no devices at all
+        put("pci/0000:01:00.0/class", "0x030000\n"); put("pci/0000:01:00.0/vendor", "0x10de\n");
+        put("pci/0000:02:00.0/class", "0x020000\n"); put("pci/0000:02:00.0/vendor", "0x8086\n");
+        QVERIFY(!has("version")); // only that one draws
+        put("pci/0000:05:00.0/class", "0x038000\n"); put("pci/0000:05:00.0/vendor", "0x1002\n");
+        QVERIFY(has("version"));
+        QVERIFY(!has("no driver"));
+#endif
+        QVERIFY(fastCardVariables().empty()); // the tests draw with what there is
+        QVERIFY(startOutside(QCoreApplication::applicationFilePath(), {"-functions"}));
+        QVERIFY(!startOutside(dir.filePath("nothing here"), {}));
+    }
     void deactivateOperations() {
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
         doc.edit("ops", [](State& s) {
@@ -2175,6 +2216,13 @@ private slots:
         for (const int v : {first / 2, all / 2, 3, all}) where->setValue(v);
         QTRY_COMPARE(w->viewer()->solidFaces(), drawn);
         QTRY_VERIFY(w->pictureIsShown());
+        // Another selection does not disturb the one that is being made.
+        for (int i = 0; i < 12; ++i) {
+            where->setValue(i % 2 ? all : first / 2);
+            w->operationList()->select({1 + i % 2});
+        }
+        where->setValue(all);
+        QTRY_COMPARE(w->viewer()->solidFaces(), drawn);
         // It is dropped when the operations change, and when the simulation is closed.
         where->setValue(first / 2);
         doc.edit("feed", [](State& s) { s.operations[0].mill.plungeFeed *= 2; });

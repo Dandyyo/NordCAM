@@ -7,7 +7,7 @@
 - **Make model** turns the simulated stock into a model, for example as stock for the next setup.
 - **Total time** is shown below the operations. It uses 20 m/min for rapid moves and the tool change time from the machine definition, and both are estimates.
 
-The workpiece is worked out beside the window, on several cores, and only where the tool has been since the last picture. When the computer cannot keep up, some pictures are left out and the speed stays the same.
+The workpiece is worked out in the background, on several cores, and only where the tool has been since the last picture. When the computer cannot keep up, some pictures are left out and the speed stays the same.
 
 ## One operation at a time
 

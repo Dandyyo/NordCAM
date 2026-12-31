@@ -257,6 +257,7 @@ template <class F> bool Solid::remove(Ray& ray, const Hit& h, std::uint8_t tag, 
         const End &in = p[0], &out = p[1];
         if (out.at <= from.at || in.at >= to.at) { next.push_back(in); next.push_back(out); continue; }
         any = true;
+        if (std::max(in.at, from.at) <= 0 && std::min(out.at, to.at) >= 0) changed(0.0); // the faces where it is cut open have no end of their own
         if (from.at - in.at > kThin) { next.push_back(in); next.push_back(from); changed(from.at); } else changed(in.at);
         if (out.at - to.at > kThin) { next.push_back(to); next.push_back(out); changed(to.at); } else changed(out.at);
     }

@@ -310,8 +310,8 @@ Høyreklikk på en operasjon og velg **Deaktiver**, for å prøve programmet ute
 
 ### Skjermkortet, og hvor hardt PC-en jobber
 
-- Emnet i simuleringen regnes ut på CPU-en ved siden av vinduet, på flere kjerner. Bare det verktøyet har rørt siden forrige bilde, regnes på nytt. Rekker ikke PC-en alle bildene, hopper simuleringen over noen, og farten blir den samme.
-- Skjermkortet tegner. Har PC-en to skjermkort, der det ene er fra NVIDIA, bruker NordCAM det raskeste. Det gir jevnere bevegelser når du dreier på et stort vindu, men bruker mer strøm. På Linux slår du det av med **Tegn med NVIDIA-kortet** under **Fil → Innstillinger…**, og det gjelder fra neste gang NordCAM startes. På Windows velger du kort for programmet i skjerminnstillingene.
+- Emnet i simuleringen regnes ut på CPU-en i bakgrunnen, på flere kjerner. Bare det verktøyet har rørt siden forrige bilde, regnes på nytt. Rekker ikke PC-en alle bildene, hopper simuleringen over noen, og farten blir den samme.
+- Skjermkortet tegner. Har PC-en to skjermkort, der det ene er fra NVIDIA, bruker NordCAM det raskeste. Da roterer bildet jevnere i et stort vindu, men det bruker mer strøm. På Linux slår du det av med **Tegn med NVIDIA-kortet** under **Fil → Innstillinger…**, og det gjelder fra neste gang NordCAM startes. På Windows velger du kort for programmet i skjerminnstillingene.
 - **Hjelp → Om** viser hvilket skjermkort som tegner nå. Står det *llvmpipe* der, tegner CPU-en, og da mangler en driver.
 
 ### Hente tall fra modellen

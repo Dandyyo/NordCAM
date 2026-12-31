@@ -1,10 +1,10 @@
 // The window where the user draws a jaw: the measures, a table of the steps, and the jaw from the side and from the front.
 #include "dialogs.hpp"
+#include "editor.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include <QComboBox>
 #include <QCoreApplication>
-#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
@@ -19,7 +19,6 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QTableWidget>
-#include <QUrl>
 #include <algorithm>
 #include <cmath>
 
@@ -125,7 +124,7 @@ public:
                                         const QString n = QInputDialog::getText(this, Text::tr("Save the jaw"), Text::tr("Name"), QLineEdit::Normal, QString::fromStdString(shape_.name), &ok);
                                         if (ok) save(n);
                                     })}));
-        files->addWidget(button("jawFolder", Text::tr("Show the folder"), Text::tr("Opens the folder with the files, so that they can be copied to another computer."), [] { QDir().mkpath(jawDir()); QDesktopServices::openUrl(QUrl::fromLocalFile(jawDir())); }));
+        files->addWidget(button("jawFolder", Text::tr("Show the folder"), Text::tr("Opens the folder with the files, so that they can be copied to another computer."), [] { QDir().mkpath(jawDir()); openOutside(jawDir()); }));
         connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* i) { open(i->text()); });
 
         auto* middle = new QVBoxLayout;

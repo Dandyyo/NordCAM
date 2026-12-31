@@ -2740,6 +2740,7 @@ void MainWindow::showResults() {
     if (waiting_) return;
     refreshTiles();
     for (Manager* m : {operationManager_, toolManager_}) m->refresh();
+    settlePlayback();
     playback_.forget();
     showRange();
     std::set<int> chosen;
@@ -2756,6 +2757,7 @@ int MainWindow::playbackLength() const {
 }
 // A transfer is shown in two steps: the second spindle goes in, and home again.
 std::size_t MainWindow::steps(std::size_t i) const {
+    if (i < job_.operations.size() && job_.operations[i].off) return 0;
     if (i < job_.operations.size() && job_.operations[i].process == Process::Transfer) return results_[i].error.empty() ? 2 : 0;
     return results_[i].path.stations.empty() ? results_[i].path.moves.size() : static_cast<std::size_t>(millMoves(results_[i].path));
 }

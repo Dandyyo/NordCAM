@@ -5143,8 +5143,8 @@
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="1330"/>
-        <source>On a computer with two graphics cards the workspace turns more evenly with the faster one, but it uses more power. It counts from the next time NordCAM is started. Help &gt; About tells which card draws now.</source>
-        <translation>På en PC med to skjermkort dreies arbeidsområdet jevnere med det raskeste, men det bruker mer strøm. Det gjelder fra neste gang NordCAM startes. Hjelp &gt; Om viser hvilket kort som tegner nå.</translation>
+        <source>On a computer with two graphics cards the view rotates more evenly with the faster one, but it uses more power. It counts from the next time NordCAM is started. Help &gt; About tells which card draws now.</source>
+        <translation>På en PC med to skjermkort roterer bildet jevnere med det raskeste, men det bruker mer strøm. Det gjelder fra neste gang NordCAM startes. Hjelp &gt; Om viser hvilket kort som tegner nå.</translation>
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="1331"/>

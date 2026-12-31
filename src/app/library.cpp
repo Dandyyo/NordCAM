@@ -1,10 +1,10 @@
 #include "library.hpp"
 #include "dialogs.hpp"
+#include "editor.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
 #include <BRepBuilderAPI_Transform.hxx>
 #include <QComboBox>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -18,7 +18,6 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTabWidget>
-#include <QUrl>
 #include <algorithm>
 
 using namespace nc;
@@ -229,7 +228,7 @@ Library::Library(Document& doc, QWidget* owner) : Palette(tr("Library"), owner, 
         fill(Tools);
         fill(Operations);
     });
-    connect(look, &QPushButton::clicked, this, [this] { const QString f = kindFolder(static_cast<Kind>(tabs_->currentIndex())); QDir().mkpath(f); QDesktopServices::openUrl(QUrl::fromLocalFile(f)); });
+    connect(look, &QPushButton::clicked, this, [this] { const QString f = kindFolder(static_cast<Kind>(tabs_->currentIndex())); QDir().mkpath(f); openOutside(f); });
     row->addWidget(where);
     row->addWidget(look);
     row->addStretch(1);
