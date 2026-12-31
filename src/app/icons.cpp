@@ -191,6 +191,14 @@ QIcon processIcon(Process process) {
             p.setPen(QPen(kDark, 3)); p.setBrush(kInsert); p.drawEllipse(QPointF(38, 48), 10, 10);
             return;
         }
+        if (process == Process::MillDynamic) { // the same pocket, with many thin cuts from one side
+            p.drawRoundedRect(4, 10, 88, 76, 10, 10);
+            p.setBrush(kDark); p.drawRoundedRect(14, 20, 68, 56, 12, 12);
+            p.setPen(QPen(cutColour(), 4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
+            for (int k = 0; k < 4; ++k) p.drawArc(QRectF(-14 + 11 * k, 25, 46, 46), -62 * 16, 124 * 16);
+            p.setPen(QPen(kDark, 3)); p.setBrush(kInsert); p.drawEllipse(QPointF(68, 48), 10, 10);
+            return;
+        }
         if (process == Process::MillThread) { // a cut through the hole, with the cutter in it
             p.drawRect(4, 14, 88, 74);
             QPolygonF hole{{26, 13}};

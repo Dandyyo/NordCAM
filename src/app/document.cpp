@@ -826,6 +826,7 @@ template <class V> void fields(V&& f, Operation& o) {
         if (clearsArea(o.process)) {
             f.range("area", m.area, 3); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("openEdges", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
             f("holeX", m.holeX); f("holeY", m.holeY); f("before", m.before); f("beforeStock", m.beforeStock);
+            f("minRadius", m.minRadius); f("lift", m.lift); f("linkFeed", m.linkFeed);
         }
     }
     f("transferW", o.transferW); f("press", o.pressDistance); f("pressFeed", o.pressFeed); f("thrust", o.thrust); f("orient", o.orient); f("keepHold", o.keepHold); f("c1", o.mainAngle); f("c2", o.secondAngle);

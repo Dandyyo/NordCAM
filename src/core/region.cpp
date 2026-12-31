@@ -48,6 +48,7 @@ Region grown(const Region& r, double d) {
     if (std::abs(d) < 1e-9) return r;
     return fromClipper(Clipper2Lib::InflatePaths(toClipper(r), d * kScale, Clipper2Lib::JoinType::Round, Clipper2Lib::EndType::Polygon, 2.0, 0.002 * kScale));
 }
+Region simplified(const Region& r, double tolerance) { return fromClipper(Clipper2Lib::SimplifyPaths(toClipper(r), tolerance * kScale)); }
 Region strip(const std::vector<Polyline>& lines, double radius) {
     return fromClipper(Clipper2Lib::InflatePaths(toClipper(lines), radius * kScale, Clipper2Lib::JoinType::Round, Clipper2Lib::EndType::Round, 2.0, 0.002 * kScale));
 }

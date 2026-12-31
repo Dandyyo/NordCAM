@@ -39,7 +39,7 @@ return {
   titles = {
     rough = "TURN ROUGH", contour = "TURN CONTOUR", groove = "TURN GROOVE",
     thread = "TURN THREAD", drill = "TURN HOLES", cutoff = "TURN CUT OFF",
-    transfer = "TRANSFER", holes = "MILL HOLES", mill_contour = "MILL CONTOUR", mill_rough = "MILL ROUGH", mill_thread = "MILL THREADING",
+    transfer = "TRANSFER", holes = "MILL HOLES", mill_contour = "MILL CONTOUR", mill_rough = "MILL ROUGH", mill_thread = "MILL THREADING", mill_dynamic = "MILL DYNAMIC",
   },
 
   program_start = [[

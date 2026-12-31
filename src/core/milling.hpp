@@ -32,6 +32,7 @@ std::vector<MillStation> placesOf(const Milling& m, const Machine& machine); // 
 bool cutsOnLeft(const Operation& op, const Tool& tool);  // of the way it goes
 bool runsBackwards(const Operation& op, const Tool& tool); // against the way the shape is drawn
 double wallRadius(const Tool& tool, const Milling& m);   // from the axis to the wall it makes
+double thinChipFactor(double sideStep, double diameter); // how much faster a thin cut is fed, so that the chip is as thick as in a cut of half the tool
 std::vector<double> millLevels(const Operation& op, const Tool& tool); // depths from the surface
 
 Polyline cutterProfile(const Tool& tool); // half of what cuts, from the tip and back

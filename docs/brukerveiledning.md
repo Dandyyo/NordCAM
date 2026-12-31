@@ -164,6 +164,20 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 
 Programmet varsler når verktøyet er for stort for en del av området, og når sideforflytningen er så bred at det blir stående rygger.
 
+### Dynamisk fresing
+
+**Dynamisk (fres)** tømmer et område med tynne kutt i full dybde. Fresen går inn og ut av hvert kutt på en bue, løfter seg litt og går tilbake til neste kutt der det allerede er frest. Banen svinger før hjørnene og tar dem i små biter. Områdene velges som i grovfresing: lommer med øyer, materialet rundt en form, åpne sider, spor og restfresing.
+
+- **Sideforflytning** er hvor bredt kuttet er. Forslaget er 10 % av fresen. Dybden foreslås til skjærelengden, men ikke mer enn to ganger diameteren.
+- **Raskere mating for tynne spon** øker matingen til sponen er så tykk som i et kutt på halve fresen. Med 10 % sideforflytning blir den 1,67 ganger så høy. Dialogen viser hva den blir.
+- **Minste radius** er hvor krapt banen svinger før hjørnene tas til slutt.
+- **Løft** og **mating på vei tilbake** gjelder bevegelsene mellom kuttene.
+- **Vei ned:** fra en åpen side når det finnes en, ellers i spiral, eller i et hull som er der. I et hull går fresen ned med mating.
+
+Simuleringen skriver hvor mange grader av fresen som er i materialet langs en rett vegg, og det meste i hjørner og trange svinger. Der er matingen satt ned, og banen er oransje. I et skarpt hjørne som er like trangt som fresen, blir det omtrent 90° uansett. Steder som er smalere enn 1,1 ganger fresen, blir stående, og programmet sier fra.
+
+Kuttdata for dynamisk fresing er høyere enn for vanlig fresing. NordCAM foreslår farten til fresen uten å øke den, så bruk tallene fra leverandøren.
+
 ### Gjengefresing
 
 **Gjenge (fres)** freser gjenger i hull og rundt tapper, med en gjengefres som har én tann eller flere tannrader.

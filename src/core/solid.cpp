@@ -321,6 +321,12 @@ void Solid::removeQuarter(bool behind) {
 }
 
 // ---- Cutting ------------------------------------------------------------------------------
+// Is there any material on the ray between two places? Most of what a tool passes is gone already, and this is quick.
+template <class Ray> static bool anyBetween(const Ray& ray, std::pair<double, double> at) {
+    for (auto e = ray.begin(); e + 1 < ray.end(); e += 2) if (e[1].at > at.first && e[0].at < at.second) return true;
+    return false;
+}
+static std::pair<double, double> reach(const Box3& b, int axis) { return axis == 0 ? std::pair{b.x0, b.x1} : axis == 1 ? std::pair{b.y0, b.y1} : std::pair{b.z0, b.z1}; }
 void Solid::cut(const Polyline& half, const Frame& f, const std::vector<Point3>& path, std::uint8_t tag) {
     if (empty()) return;
     own();
@@ -330,7 +336,7 @@ void Solid::cut(const Polyline& half, const Frame& f, const std::vector<Point3>&
     const auto work = [&](int axis) {
         for (const Piece& p : pieces) eachRay(axis, p.box, [&](int b, int c) {
             const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
-            if (!ray.count) return;
+            if (!ray.count || !anyBetween(ray, reach(p.box, axis))) return;
             Hit h;
             if (p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h) && (ray.end() - 1)->at > h.t0 && ray.begin()->at < h.t1 && remove(edit(axis, b, c), h, tag)) touch(changed[idx(axis)], axis, b, c, h);
         });
@@ -351,7 +357,7 @@ double Solid::touched(const Polyline& half, const Frame& f, const std::vector<Po
     for (const Piece& p : sweep(half, f, path, 0.08)) for (int axis = 0; axis < 3; ++axis) eachRay(axis, p.box, [&](int b, int c) {
         const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
         Hit h;
-        if (!ray.count || !p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h)) return;
+        if (!ray.count || !anyBetween(ray, reach(p.box, axis)) || !p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h)) return;
         for (const End* e = ray.begin(); e + 1 < ray.end(); e += 2) most = std::max(most, std::min<double>(h.t1, e[1].at) - std::max<double>(h.t0, e[0].at));
     });
     return most;

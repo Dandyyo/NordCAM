@@ -61,6 +61,16 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         suggestMillOperation(o, t, machine, material);
         return;
     }
+    if (o.process == Process::MillDynamic) { // deep, and thin to the side
+        const Mill& k = t.mill;
+        const auto two = [](double v) { return std::floor(v * 100 + 1e-6) / 100; };
+        o.depthOfCut = two(std::min(k.cut > 0 ? k.cut : 1e9, 2 * t.diameter));
+        o.mill.sideStep = std::max(0.01, two(0.1 * t.largest()));
+        o.mill.rampAngle = std::clamp(k.ramp, 0.1, 10.0);
+        o.thinChips = true;
+        suggestMillOperation(o, t, machine, material);
+        return;
+    }
     if (o.process == Process::MillThread) {
         fitMillThread(o, t);
         suggestMillOperation(o, t, machine, material);
