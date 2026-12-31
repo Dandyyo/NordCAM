@@ -270,7 +270,7 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `mill.comp_centre` | Operasjonen bruker G41 eller G42, og programmet har banen til senteret |
 | `mill.comp_radius` | Radien som skal stå i verktøytabellen når programmet har kanten av fresen |
 | `mill.dwell` | Sekunder i bunnen |
-| `mill.pitch` | Stigningen til gjengetappen |
+| `mill.pitch` | Stigningen til gjengetappen eller til gjengen som freses |
 | `mill.stations` | Vinklene, for funksjoner. Hver har `c`, `holes` med `x` og `y`, og `moves`. |
 | `cycle` | Verdiene under, i `hole_cycle` og `hole_next` |
 | `cycle.code` | Koden for syklusen, fra `cycles` |
@@ -477,6 +477,8 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 | Kanten av fresen | Formen | Hele radien | `( G41/G42: CUTTER RADIUS 5. IN THE TOOL TABLE )` |
 | Senteret av fresen | Banen til senteret | Bare avviket, 0 for en fres med riktig mål | `( G41/G42: ONLY THE DIFFERENCE IN THE TOOL TABLE )` |
 
+**Gjenge (fres)** med radiuskorreksjon starter i midten av hullet: en rett linje med G41 eller G42, en bue inn på gjengen, og det samme ut igjen med G40. Med kanten av fresen har programmet diameteren tennene når ut til.
+
 **Feil verdi i tabellen gir feil mål på hele radien.** Kontroller tabellen mot kommentaren før programmet kjøres. Med fasefres er radien målt i høyden der skjæret møter kanten, ikke den største radien.
 
 | Syklus | `cycles` | Mazak | Fanuc |
@@ -548,7 +550,7 @@ Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
 
 ## Kodene i Fanuc-posten
 
-Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konturer og grovfresing. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
+Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konturer, grovfresing og gjenger. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
 
 | Kode | Betydning |
 |---|---|

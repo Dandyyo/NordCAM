@@ -793,7 +793,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f("ramp", m.ramp); f("vc", m.speed); f("fz", m.feed); f("profile", m.drawn);
 }
 template <class V> void fields(V&& f, Operation& o) {
-    f("id", o.id); f.range("process", o.process, 11); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
+    f("id", o.id); f.range("process", o.process, kProcesses); f.range("approach", o.approach, 3); f.range("side", o.side, 2); f("tool", o.toolId);
     f("comment", o.comment); f("zStart", o.limits.zStart); f("zEnd", o.limits.zEnd); f("xMin", o.limits.xMin); f("xMax", o.limits.xMax);
     f("depthOfCut", o.depthOfCut); f("finishStock", o.finishStock); f("xStock", o.xStock); f("zStock", o.zStock); f("clearance", o.clearance);
     f("pullOff", o.pullOff); f("finishPass", o.finishPass); f("undercuts", o.undercuts); f("css", o.css); f("speed", o.cuttingSpeed);
@@ -818,6 +818,10 @@ template <class V> void fields(V&& f, Operation& o) {
             f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
             f("sideCuts", m.sideCuts); f("sideStep", m.sideStep); f("nullCuts", m.nullCuts); f("overlap", m.overlap); f("roundCorners", m.roundCorners); f("compensation", m.compensation);
             f("ramp", m.ramp); f("rampAngle", m.rampAngle); f("innerFeed", m.innerFeed); f("millChamfer", m.chamfer); f("chamferBelow", m.chamferBelow);
+        }
+        if (o.process == Process::MillThread) {
+            f("threadOutside", m.threadOutside); f("threadLeft", m.threadLeft); f("threadUp", m.threadUp); f("evenChip", m.evenChip);
+            f("sideCuts", m.sideCuts); f("nullCuts", m.nullCuts); f("compensation", m.compensation); f("innerFeed", m.innerFeed);
         }
         if (clearsArea(o.process)) {
             f.range("area", m.area, 3); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("openEdges", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);

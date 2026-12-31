@@ -3,6 +3,7 @@
 #include "core/simulate.hpp"
 #include "core/solid.hpp"
 #include <expected>
+#include <functional>
 
 namespace nc {
 
@@ -21,6 +22,13 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
 // The same for a path along a shape.
 std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+std::expected<Toolpath, std::string> makeMillThread(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+double millThreadDepth(ThreadForm form, double pitch, bool inside, const Tool& tool); // in radius, so that the flanks of this cutter end up in the right place
+bool threadRunsCcw(const Milling& m);                    // the way round, seen along the tool
+bool threadClimbs(const Milling& m, const Tool& tool);
+// The tool stands straight while the thread leans, so it cuts a little too much. This is how much on each flank, along the axis.
+double threadFlankError(const Operation& op, const Tool& tool);
+std::vector<MillStation> placesOf(const Milling& m, const Machine& machine); // one for each angle, with the holes there
 bool cutsOnLeft(const Operation& op, const Tool& tool);  // of the way it goes
 bool runsBackwards(const Operation& op, const Tool& tool); // against the way the shape is drawn
 double wallRadius(const Tool& tool, const Milling& m);   // from the axis to the wall it makes
@@ -40,6 +48,8 @@ MillPlaceNow millPosition(const Toolpath& path, double moves);
 double millMinutes(const Toolpath& path, std::size_t move, double rapid = 20); // for one move, rapid in m/min
 std::vector<Point3> millPoints(Point3 from, const MillMove& m, double tolerance = 0.005); // without `from`
 
+// A stock that is fine enough for the threads that are milled in it.
+Solid stockSolid(const Job& job, const std::function<Solid(int rays)>& make);
 struct MillRun {
     std::shared_ptr<const Solid> stock;
     std::vector<std::string> problems;

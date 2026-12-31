@@ -80,11 +80,11 @@ Polyline Tool::millProfile() const {
         const Tooth o = tooth(*this);
         const int n = mill.form == MillForm::ThreadMulti ? std::max(1, mill.rows) : 1;
         for (int i = 0; i < n; ++i) {
-            const double z = i * pitchMax;
-            p.push_back({z, o.root});
-            p.push_back({z + o.before, r});
-            if (o.flat > 0) p.push_back({z + o.before + o.flat, r});
-            p.push_back({z + o.before + o.flat + o.after, o.root});
+            const double z = i * pitchMax, up = threadShape(threadForm).taper * z; // the diameter is the one at the tip
+            p.push_back({z, o.root + up});
+            p.push_back({z + o.before, r + up});
+            if (o.flat > 0) p.push_back({z + o.before + o.flat, r + up});
+            p.push_back({z + o.before + o.flat + o.after, o.root + up});
         }
         return p;
     }
@@ -119,6 +119,8 @@ void Tool::fitThreadMill() {
     const double coarse = std::max(0.05, pitchMax), fine = mill.form == MillForm::ThreadSingle && pitchMin > 0 ? std::min(pitchMin, coarse) : coarse;
     const ThreadShape& f = threadShape(threadForm);
     const auto flatOf = [&](double pitch) { // a radius is drawn as the flat that leaves the same depth
+        // A nut has a flat of an eighth of the pitch at the major diameter, and the cutter is programmed to that diameter.
+        if (!mill.outside && (threadForm == ThreadForm::Metric || threadForm == ThreadForm::Unified || threadForm == ThreadForm::MetricJ)) return pitch / 8;
         const ThreadTooth t = threadTooth(threadForm, pitch, !mill.outside);
         const double a = radians((f.lead + f.trail) / 2);
         return t.flat > 0 ? t.flat : 2 * t.radius * (1 / std::sin(a) - 1) * std::tan(a);

@@ -90,7 +90,7 @@ struct Solid::Piece {
     }
 };
 
-std::vector<Solid::Piece> Solid::sweep(const Polyline& half, const Frame& f, const std::vector<Point3>& path) {
+std::vector<Solid::Piece> Solid::sweep(const Polyline& half, const Frame& f, const std::vector<Point3>& path, double step) {
     std::vector<Piece> out;
     const auto cone = [&](Point3 at, double from, double to, double r0, double r1) {
         if (to - from < 1e-9 || (r0 <= 1e-9 && r1 <= 1e-9)) return;
@@ -134,7 +134,7 @@ std::vector<Solid::Piece> Solid::sweep(const Polyline& half, const Frame& f, con
         if (first) stand(a);
         first = false;
         // A slope becomes small steps, and a long way short ones, so that few rays are looked at in vain.
-        const int steps = std::max({1, static_cast<int>(std::ceil(std::abs(down) / 0.02)), static_cast<int>(std::ceil(across / std::max(4 * wide, 5.0)))});
+        const int steps = std::max({1, static_cast<int>(std::ceil(std::abs(down) / step)), static_cast<int>(std::ceil(across / std::max(4 * wide, 5.0)))});
         const bool flat = std::abs(down) < 1e-9;
         for (int i = 0; i < steps; ++i) {
             Point3 p = lerp(a, b, static_cast<double>(i) / steps), q = lerp(a, b, static_cast<double>(i + 1) / steps);
@@ -348,7 +348,7 @@ void Solid::cut(const Polyline& half, const Frame& f, const std::vector<Point3>&
 double Solid::touched(const Polyline& half, const Frame& f, const std::vector<Point3>& path) const {
     double most = 0;
     if (empty()) return most;
-    for (const Piece& p : sweep(half, f, path)) for (int axis = 0; axis < 3; ++axis) eachRay(axis, p.box, [&](int b, int c) {
+    for (const Piece& p : sweep(half, f, path, 0.08)) for (int axis = 0; axis < 3; ++axis) eachRay(axis, p.box, [&](int b, int c) {
         const Ray& ray = (*(*rows_[idx(axis)])[idx(c)])[idx(b)];
         Hit h;
         if (!ray.count || !p.hit(along(axis, 0, place((axis + 1) % 3, b), place((axis + 2) % 3, c)), axis, h)) return;

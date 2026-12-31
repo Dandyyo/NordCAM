@@ -61,6 +61,11 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         suggestMillOperation(o, t, machine, material);
         return;
     }
+    if (o.process == Process::MillThread) {
+        fitMillThread(o, t);
+        suggestMillOperation(o, t, machine, material);
+        return;
+    }
     if (o.process == Process::MillContour) {
         const Mill& k = t.mill;
         o.mill.chamfer = k.form == MillForm::Chamfer ? std::min(1.0, 0.4 * (t.diameter - k.tip) / 2) : 0;
@@ -150,6 +155,89 @@ QString holeGroupName(const HoleGroup& g) {
     return t + ", " + (g.plane == MillPlane::Around ? Text::tr("from the side") : Text::tr("in the front"));
 }
 
+// ---- The table of places ---------------------------------------------------------------------
+PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt& at, const PlacesFor& use) {
+    const Milling& m = op.mill;
+    auto* w = new QWidget;
+    auto* pl = new QVBoxLayout(w);
+    auto* row = new QHBoxLayout;
+    auto *fetch = named(new QPushButton(Text::tr("From the selection")), "pickHoles"), *more = named(new QPushButton(Text::tr("Add from the selection")), "addHoles");
+    fetch->setToolTip(Text::tr("Points and circles in the geometry, or holes, edges and points on a model. With a whole model selected all its holes are found."));
+    row->addWidget(fetch);
+    row->addWidget(more);
+    pl->addLayout(row);
+    auto* found = named(new QComboBox, "foundHoles");
+    found->hide();
+    pl->addWidget(found);
+    auto* list = named(new QTableWidget(0, 3), "holes");
+    list->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    list->verticalHeader()->setDefaultSectionSize(26);
+    list->setColumnHidden(2, !machine.turns());
+    list->setMinimumSize(300, 220);
+    pl->addWidget(list, 1);
+    auto* hint = new QLabel;
+    hint->setWordWrap(true);
+    pl->addWidget(hint);
+    // The last row is empty, to write a new place in.
+    auto holes = std::make_shared<std::vector<Hole>>(m.holes);
+    const auto fill = [=] {
+        const QSignalBlocker quiet(list);
+        list->setRowCount(static_cast<int>(holes->size()) + 1);
+        for (int r = 0; r < list->rowCount(); ++r) for (int c = 0; c < 3; ++c) {
+            const Hole h = static_cast<std::size_t>(r) < holes->size() ? (*holes)[static_cast<std::size_t>(r)] : Hole{};
+            list->setItem(r, c, new QTableWidgetItem(static_cast<std::size_t>(r) < holes->size() ? c == 0 ? len(h.x) : c == 1 ? len(h.y) : num(h.angle, 4) : QString()));
+        }
+    };
+    fill();
+    // The form may be gone when a table is changed from the outside, so everything hangs on the widgets.
+    QObject::connect(list, &QTableWidget::cellChanged, w, [=](int r, int c) {
+        const QString text = list->item(r, c)->text().trimmed().replace(',', '.');
+        bool ok = false;
+        const double v = text.toDouble(&ok);
+        const auto k = static_cast<std::size_t>(r);
+        if (text.isEmpty() && k < holes->size() && c == 0) holes->erase(holes->begin() + r); // no X: no hole
+        else if (ok) {
+            if (k >= holes->size()) holes->push_back({});
+            Hole& h = (*holes)[std::min(k, holes->size() - 1)];
+            (c == 0 ? h.x : c == 1 ? h.y : h.angle) = c == 2 ? v : typedLength(v);
+        }
+        QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
+    });
+
+    const auto look = [=] {
+        const bool around = use.plane() == MillPlane::Around;
+        list->setHorizontalHeaderLabels({around ? Text::tr("X (from Z0)") : "X", "Y", "C " + kDeg});
+        hint->setText(around ? Text::tr("X goes from Z0 and into the part, Y is to the side of the centre line, and C is the angle of each hole. An empty X takes the row away.")
+                             : Text::tr("X and Y are measured from the centre line. X points up in the lathe plane. An empty X takes the row away."));
+        if (!machine.turns()) hint->setText(Text::tr("X and Y are measured from the zero point. An empty X takes the row away."));
+    };
+    auto groups = std::make_shared<std::vector<HoleGroup>>();
+    const auto take = [=](const HoleGroup& g, bool add) {
+        if (!add || g.plane != use.plane()) holes->clear();
+        for (const Hole& h : g.holes) if (std::ranges::find(*holes, h) == holes->end()) holes->push_back(h);
+        fill();
+        use.chosen(g);
+    };
+    const auto pick = [=](bool add) {
+        const auto r = at.pick(use.side());
+        found->hide();
+        if (!r) { hint->setText(r.error()); return; }
+        *groups = *r;
+        // With several kinds of holes, the one that the tool fits is the likely one.
+        const auto best = std::ranges::min_element(*groups, {}, use.misfit) - groups->begin();
+        const QSignalBlocker quiet(found);
+        found->clear();
+        for (const HoleGroup& g : *groups) found->addItem(holeGroupName(g));
+        found->setCurrentIndex(static_cast<int>(best));
+        found->setVisible(groups->size() > 1);
+        take((*groups)[static_cast<std::size_t>(best)], add);
+    };
+    QObject::connect(fetch, &QPushButton::clicked, w, [=] { pick(false); });
+    QObject::connect(more, &QPushButton::clicked, w, [=] { pick(true); });
+    QObject::connect(found, &QComboBox::currentIndexChanged, w, [=](int i) { if (i >= 0 && static_cast<std::size_t>(i) < groups->size()) take((*groups)[static_cast<std::size_t>(i)], false); });
+    return {w, hint, [=] { return *holes; }, look};
+}
+
 // ---- The dialog ----------------------------------------------------------------------------------
 Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const MillAt& at, const std::function<std::function<std::vector<CoolantUse>()>(QFormLayout*)>& coolantRows) {
     auto* w = new QWidget;
@@ -208,59 +296,30 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     f->addRow(Text::tr("Wait at the bottom"), dwell);
     f->addRow(Text::tr("Clearance"), clear);
 
-    // The places
-    auto* places = new QWidget;
-    auto* pl = new QVBoxLayout(places);
-    auto* row = new QHBoxLayout;
-    auto *fetch = named(new QPushButton(Text::tr("From the selection")), "pickHoles"), *more = named(new QPushButton(Text::tr("Add from the selection")), "addHoles");
-    fetch->setToolTip(Text::tr("Points and circles in the geometry, or holes, edges and points on a model. With a whole model selected all its holes are found."));
-    row->addWidget(fetch);
-    row->addWidget(more);
-    pl->addLayout(row);
-    auto* found = named(new QComboBox, "foundHoles");
-    found->hide();
-    pl->addWidget(found);
-    auto* list = named(new QTableWidget(0, 3), "holes");
-    list->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    list->verticalHeader()->setDefaultSectionSize(26);
-    list->setColumnHidden(2, !machine.turns());
-    list->setMinimumSize(300, 220);
-    pl->addWidget(list, 1);
-    auto* hint = new QLabel;
-    hint->setWordWrap(true);
-    pl->addWidget(hint);
-    // The last row is empty, to write a new place in.
-    auto holes = std::make_shared<std::vector<Hole>>(m.holes);
-    const auto fill = [=] {
-        const QSignalBlocker quiet(list);
-        list->setRowCount(static_cast<int>(holes->size()) + 1);
-        for (int r = 0; r < list->rowCount(); ++r) for (int c = 0; c < 3; ++c) {
-            const Hole h = static_cast<std::size_t>(r) < holes->size() ? (*holes)[static_cast<std::size_t>(r)] : Hole{};
-            list->setItem(r, c, new QTableWidgetItem(static_cast<std::size_t>(r) < holes->size() ? c == 0 ? len(h.x) : c == 1 ? len(h.y) : num(h.angle, 4) : QString()));
-        }
-    };
-    fill();
-    // The form may be gone when a table is changed from the outside, so everything hangs on the widgets.
-    QObject::connect(list, &QTableWidget::cellChanged, w, [=](int r, int c) {
-        const QString text = list->item(r, c)->text().trimmed().replace(',', '.');
-        bool ok = false;
-        const double v = text.toDouble(&ok);
-        const auto k = static_cast<std::size_t>(r);
-        if (text.isEmpty() && k < holes->size() && c == 0) holes->erase(holes->begin() + r); // no X: no hole
-        else if (ok) {
-            if (k >= holes->size()) holes->push_back({});
-            Hole& h = (*holes)[std::min(k, holes->size() - 1)];
-            (c == 0 ? h.x : c == 1 ? h.y : h.angle) = c == 2 ? v : typedLength(v);
-        }
-        QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
-    });
+    const auto tooling = [=] { const Tool t = toolNow(); return !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer); };
+    auto look = std::make_shared<std::function<void()>>();
+    const auto hinted = std::make_shared<QLabel*>(nullptr);
+    const PlacesPage places = placesPage(op, machine, at, {
+        [=] { return static_cast<Side>(std::max(0, side->currentIndex())); }, [=] { return static_cast<MillPlane>(plane->currentIndex()); },
+        // Holes that are not of this diameter are all the same, so the first group stays.
+        [=](const HoleGroup& g) { return std::abs(g.diameter - toolNow().largest()) < 0.01 ? 0.0 : 1.0; },
+        [=, look = look.get()](const HoleGroup& g) { // the widgets keep it; a pointer that counts would keep itself
+            plane->setCurrentIndex(static_cast<int>(g.plane));
+            if (g.plane == MillPlane::Around) outside->setValue(g.top > 0 ? 2 * g.top : 2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); else top->setValue(g.top);
+            const bool cone = tooling(), spiral = work->currentIndex() == static_cast<int>(HoleWork::Spiral);
+            if (g.depth > 0 && !cone) depth->setValue(g.depth);
+            if (g.diameter > 0 && spiral) hole->setValue(g.diameter);
+            (*look)();
+            if (const double d = toolNow().largest(); g.diameter > 0 && !cone && !spiral && std::abs(d - g.diameter) > 0.01) (*hinted)->setText(Text::tr("The hole is ⌀%1 in the model, and the tool is ⌀%2.").arg(len(g.diameter), len(d)));
+        }});
+    *hinted = places.hint;
 
     const auto tapping = [=] { return work->currentIndex() == static_cast<int>(HoleWork::Tap); };
     const FormPage rotation = rotationPage(op, machine);
     const SpeedPage data = speedPage(op, toolNow, machine, material, coolantRows, tapping, false);
     const auto follow = data.follow, suggested = data.suggest;
 
-    const auto look = [=] {
+    *look = [=] {
         const Tool t = toolNow();
         const auto k = static_cast<HoleWork>(work->currentIndex());
         const bool around = plane->currentIndex() == 1, spiral = k == HoleWork::Spiral, cone = !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer), tip = tipLength(t) > 1e-6;
@@ -274,17 +333,14 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         const QSignalBlocker quiet(mouth);
         mouth->setMaximum(t.largest());
         mouth->setValue(diameterAtDepth(t, depth->value()));
-        list->setHorizontalHeaderLabels({around ? Text::tr("X (from Z0)") : "X", "Y", "C " + kDeg});
-        hint->setText(around ? Text::tr("X goes from Z0 and into the part, Y is to the side of the centre line, and C is the angle of each hole. An empty X takes the row away.")
-                             : Text::tr("X and Y are measured from the centre line. X points up in the lathe plane. An empty X takes the row away."));
-        if (!machine.turns()) hint->setText(Text::tr("X and Y are measured from the zero point. An empty X takes the row away."));
+        places.look();
         follow();
     };
-    QObject::connect(depth, &QDoubleSpinBox::valueChanged, w, look);
+    QObject::connect(depth, &QDoubleSpinBox::valueChanged, w, *look);
     QObject::connect(mouth, &QDoubleSpinBox::valueChanged, w, [=](double v) { const QSignalBlocker quiet(depth); depth->setValue(depthForDiameter(toolNow(), v)); });
-    for (auto* b : {work, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
+    for (auto* b : {work, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, *look);
     QObject::connect(plane, &QComboBox::activated, w, [=](int i) { if (i == 1 && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); });
-    QObject::connect(plane, &QComboBox::currentIndexChanged, w, look);
+    QObject::connect(plane, &QComboBox::currentIndexChanged, w, *look);
     QObject::connect(tool, &QComboBox::activated, w, [=] {
         Operation n = op;
         n.mill.work = static_cast<HoleWork>(work->currentIndex());
@@ -297,51 +353,15 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         to->setCurrentIndex(n.mill.toTip);
         depth->setValue(n.depth);
         suggested();
-        look();
+        (*look)();
     });
-    look();
-
-    auto groups = std::make_shared<std::vector<HoleGroup>>();
-    const auto use = [=](const HoleGroup& g, bool add) {
-        const bool same = static_cast<int>(g.plane) == plane->currentIndex();
-        if (!add || !same) holes->clear();
-        for (const Hole& h : g.holes) if (std::ranges::find(*holes, h) == holes->end()) holes->push_back(h);
-        plane->setCurrentIndex(static_cast<int>(g.plane));
-        if (g.plane == MillPlane::Around) outside->setValue(g.top > 0 ? 2 * g.top : 2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); else top->setValue(g.top);
-        const Tool t = toolNow();
-        const bool cone = !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer);
-        if (g.depth > 0 && !cone) depth->setValue(g.depth);
-        if (g.diameter > 0 && work->currentIndex() == static_cast<int>(HoleWork::Spiral)) hole->setValue(g.diameter);
-        fill();
-        look();
-        if (g.diameter > 0 && !cone && work->currentIndex() != static_cast<int>(HoleWork::Spiral) && std::abs(t.largest() - g.diameter) > 0.01)
-            hint->setText(Text::tr("The hole is ⌀%1 in the model, and the tool is ⌀%2.").arg(len(g.diameter), len(t.largest())));
-    };
-    const auto pick = [=](bool add) {
-        const auto r = at.pick(static_cast<Side>(side->currentIndex()));
-        found->hide();
-        if (!r) { hint->setText(r.error()); return; }
-        *groups = *r;
-        // With several kinds of holes, the one that the tool fits is the likely one.
-        const Tool t = toolNow();
-        std::size_t best = 0;
-        for (std::size_t i = groups->size(); i-- > 0;) if (std::abs((*groups)[i].diameter - t.largest()) < 0.01) best = i;
-        const QSignalBlocker quiet(found);
-        found->clear();
-        for (const HoleGroup& g : *groups) found->addItem(holeGroupName(g));
-        found->setCurrentIndex(static_cast<int>(best));
-        found->setVisible(groups->size() > 1);
-        use((*groups)[best], add);
-    };
-    QObject::connect(fetch, &QPushButton::clicked, w, [=] { pick(false); });
-    QObject::connect(more, &QPushButton::clicked, w, [=] { pick(true); });
-    QObject::connect(found, &QComboBox::currentIndexChanged, w, [=](int i) { if (i >= 0 && static_cast<std::size_t>(i) < groups->size()) use((*groups)[static_cast<std::size_t>(i)], false); });
+    (*look)();
 
     auto* first = new QWidget;
     auto* both = new QHBoxLayout(first);
     both->setContentsMargins(0, 0, 0, 0);
     both->addWidget(page);
-    both->addWidget(places, 1);
+    both->addWidget(places.widget, 1);
     tabs->addTab(first, Text::tr("Holes"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
@@ -359,7 +379,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         o.plane = static_cast<MillPlane>(plane->currentIndex());
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.work = static_cast<HoleWork>(work->currentIndex());
-        o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0; o.holes = *holes;
+        o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0; o.holes = places.read();
         const Tool t = toolNow();
         o.toTip = !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer) || to->currentIndex() == 1;
         return n;

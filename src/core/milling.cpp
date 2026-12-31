@@ -67,10 +67,27 @@ Hole turned(Hole h, const Milling& m, double angle) {
 }
 } // namespace
 
+std::vector<MillStation> placesOf(const Milling& m, const Machine& machine) {
+    std::vector<MillStation> out;
+    // The holes with the same angle are done together.
+    const auto place = [&](double angle, const Hole& h) {
+        angle = std::remainder(angle, 360.0);
+        if (angle < -1e-6) angle += 360.0;
+        for (MillStation& s : out) if (std::abs(std::remainder(s.angle - angle, 360.0)) < 1e-6) { s.holes.push_back(h); return; }
+        out.push_back({std::abs(angle) < 1e-6 ? 0.0 : angle, {}, {h}});
+    };
+    for (int i = 0; i < m.count; ++i) for (const Hole& h : m.holes) {
+        const double angle = m.angle + i * m.stepAngle() + h.angle;
+        if (machine.turns()) place(angle, h); else place(0, turned(h, m, angle));
+    }
+    return out;
+}
+
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine) {
     const Milling& m = op.mill;
     if (op.process == Process::MillContour) return makeMillContour(op, tool, stock, machine);
     if (op.process == Process::MillRough) return makeMillRough(op, tool, stock, machine);
+    if (op.process == Process::MillThread) return makeMillThread(op, tool, stock, machine);
     if (!tool.onAxis()) return std::unexpected("Choose a drill or a milling tool.");
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (m.holes.empty()) return std::unexpected("Choose where the holes are.");
@@ -98,17 +115,7 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
     if (!spiral && tool.milling() && !tool.mill.centre && m.work != HoleWork::Ream && tool.mill.form != MillForm::Chamfer && tool.mill.form != MillForm::CornerRound) path.warnings.emplace_back("The tool does not cut over its centre, and cannot go straight down into solid material.");
     if (around) for (const Hole& h : m.holes) if (std::abs(h.y) > stock.radius) { path.warnings.emplace_back("A hole lies beside the workpiece."); break; }
 
-    // The holes with the same angle are done together.
-    const auto place = [&](double angle, const Hole& h) {
-        angle = std::remainder(angle, 360.0);
-        if (angle < -1e-6) angle += 360.0;
-        for (MillStation& s : path.stations) if (std::abs(std::remainder(s.angle - angle, 360.0)) < 1e-6) { s.holes.push_back(h); return; }
-        path.stations.push_back({std::abs(angle) < 1e-6 ? 0.0 : angle, {}, {h}});
-    };
-    for (int i = 0; i < m.count; ++i) for (const Hole& h : m.holes) {
-        const double angle = m.angle + i * m.stepAngle() + h.angle;
-        if (machine.turns()) place(angle, h); else place(0, turned(h, m, angle));
-    }
+    path.stations = placesOf(m, machine);
     const bool ccw = m.climb == (tool.rotation == Rotation::Cw);
     for (MillStation& s : path.stations) {
         Pen pen{s.moves};

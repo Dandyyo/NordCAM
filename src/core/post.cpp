@@ -57,6 +57,7 @@ const char* name(Process p) {
     case Process::Holes: return "holes";
     case Process::MillContour: return "mill_contour";
     case Process::MillRough: return "mill_rough";
+    case Process::MillThread: return "mill_thread";
     }
     return "";
 }
@@ -131,7 +132,7 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     set(L, "comp_edge", path.tableRadius > 0 && !centre);
     set(L, "comp_radius", path.tableRadius * u);
     set(L, "dwell", m.dwell);
-    set(L, "pitch", (tool ? tool->pitchMax : 0) * u);
+    set(L, "pitch", (op.process == Process::MillThread ? op.pitch : tool ? tool->pitchMax : 0) * u);
     lua_newtable(L);
     int n = 0;
     for (const MillStation& s : path.stations) {

@@ -79,9 +79,9 @@ On Windows, use vcpkg and `--preset windows`. GitHub builds every pull request o
 
 ## Limitations
 
-- Milling makes holes, contours and roughing with straight walls. Thread milling and milling while the C axis turns are not made yet. Neither are several parts in one setup.
+- Milling makes holes, contours, threads and roughing with straight walls. Milling while the C axis turns is not made yet. Neither are several parts in one setup.
 - Grooving and part transfer have not been tried on the machine. Transfer happens with both spindles stopped.
-- Left-hand threads, left-hand holders, taps, API threads and undercuts in grooves are not supported.
+- Turned left-hand threads, left-hand holders, taps, API threads and undercuts in grooves are not supported.
 - Sizes that are filled in for holders, chucks, jaws and thread inserts are typical values. Check them against your own.
 - The milling head and the moves to and from tool changes are not checked for collisions.
 
