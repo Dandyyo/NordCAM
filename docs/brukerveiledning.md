@@ -194,6 +194,31 @@ Simuleringen skriver hvor mange grader av fresen som er i materialet langs en re
 
 Kuttdata for dynamisk fresing er høyere enn for vanlig fresing. NordCAM foreslår farten til fresen uten å øke den, så bruk tallene fra leverandøren.
 
+### 3D-fresing på modell
+
+**3D (fres)** følger flatene på en modell med en kulefres, en fres med hjørneradius eller en annen fres som skjærer med enden. Den er laget for finfresing, så grovfres først.
+
+1. Legg en fres og **3D (fres)** på prosesslisten.
+2. Velg modellen, eller bare de flatene som skal freses. Uten noe valgt tar NordCAM den ferdige delen, eller den eneste modellen som finnes.
+3. Trykk **Do It**.
+
+Fresen hviler på hele modellen overalt, også når bare noen flater er valgt. Derfor skjærer den ikke inn i resten. Den stopper der de valgte flatene slutter.
+
+- **Metode:** nivåer der det er bratt og mønster på resten, mønster over alt, eller nivåer over alt. **Bratt fra** bestemmer hvor nivåene tar over. **Overlapp** skjuler skillet mellom dem.
+- **Mønster:** rader frem og tilbake eller én vei, i valgfri vinkel, eller ringer fra midten eller fra utsiden.
+- **Høyde på ryggene** setter sideforflytningen og høyden mellom nivåene ut fra radien på fresen. Skriver du sideforflytningen selv, viser feltet hvor høye ryggene blir. På en helling på 45° er de opptil dobbelt så høye.
+- **Bare en del av flatene:** mellom to høyder, eller mellom to hellinger, for eksempel 0 til 5° for det som er vannrett.
+- **Ramme rundt arbeidet:** velg lukket geometri, eller kanter på modellen, sammen med modellen eller flatene. Fresen holder seg innenfor, går med senter på formen, eller går forbi den med radien sin. En form inne i en annen blir ikke frest.
+- **Bare der det står igjen emne** freser stedene der emnet står høyere over flaten enn grensen du skriver. Emnet er slik det står etter operasjonene før denne, så en liten fres går bare der en større ikke kom til.
+- **Hvor fresen kommer fra:** automatisk finner retningen som ser mest av de valgte flatene, i fronten eller fra siden i en vinkel. Du kan også velge fronten, siden eller skråstilt selv. En ramme bestemmer retningen.
+- **Inngang og utgang** er buer som tangerer flaten.
+
+Kutt som bare går i luft, blir ikke med. Programmet varsler når emnet står mer enn halve radien til fresen over flaten.
+
+B og C står stille mens fresen skjærer, så flater som heller innunder seg selv, blir ikke frest. Banen består av korte linjer, og ligger innenfor 0,01 mm fra trekantene modellen deles opp i. **Toleranse for kurver fra modeller** i dokumentet bestemmer hvor nær trekantene ligger modellen. Holderen sjekkes mot emnet i simuleringen, men ikke mot den ferdige delen. Simuler, og se på holderen i dype steder.
+
+Åpner du en operasjon igjen, husker den flatene og rammen til du velger noe annet. Endrer du modellen så den får et annet antall flater, ber programmet deg velge flatene på nytt.
+
 ### Gjengefresing
 
 **Gjenge (fres)** freser gjenger i hull og rundt tapper, med en gjengefres som har én tann eller flere tannrader.

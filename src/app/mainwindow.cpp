@@ -414,7 +414,9 @@ void MainWindow::buildCam() {
                           tr("Moves the part from one spindle to the other."), tr("Drills, taps and mills holes with the milling spindle, in the front or from the side, and at several angles of the C axis."), tr("Mills along a shape: outside, inside or on the line, in depths or in a spiral, with radius compensation and chamfers."),
                           tr("Clears an area: pockets with islands, open sides, the material around a shape, flats, and what a larger tool left."),
                           tr("Mills threads in holes and around bosses, with a thread mill that has one tooth or several rows."),
-                          tr("Clears an area with thin cuts at the full depth. The tool is never far into the material, and turns before it reaches a corner.")};
+                          tr("Clears an area with thin cuts at the full depth. The tool is never far into the material, and turns before it reaches a corner."),
+                          tr("Finishes the surfaces of a model: all of it or only some faces, in levels where it is steep and in rows or rings on the rest, or only where stock is left.")};
+    static_assert(text.size() == kProcesses);
     for (int i = 0; i < static_cast<int>(text.size()); ++i) {
         const auto p = static_cast<Process>(i);
         auto* b = new DragButton("function", i);
@@ -439,7 +441,7 @@ void MainWindow::buildCam() {
         b->setToolTip("<b>" + processName(p) + "</b><br>" + text[static_cast<std::size_t>(i)]);
         all.push_back(b);
     }
-    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4], all[8]}}, {tr("Milling"), {all[9], all[10], all[12], all[11]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
+    cam_->body()->addLayout(sections({{tr("Turning"), {all[0], all[1], all[2], all[3], all[5]}}, {tr("Holes"), {all[4], all[8]}}, {tr("Milling"), {all[9], all[10], all[12], all[13], all[11]}}, {tr("Other"), {all[6], all[7]}}}, 8, 3));
     connect(cam_, &Palette::visibilityChanged, this, [this] { updateButtons(); });
 }
 

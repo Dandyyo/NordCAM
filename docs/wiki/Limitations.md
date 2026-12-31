@@ -5,6 +5,7 @@
 
 - **The direction of the C axis** in milling. Try a hole pattern where the angle is not 0.
 - **Milling with the C axis turning.** G12.1 is an option of the control. Check the second place, and the front of the second spindle.
+- **3D milling** on a model. The program is long and has many short lines, so look at how the machine keeps the feed.
 - **Drilling cycles and tapping.** They are written from the manual. G84.2 is an option of the control.
 - **Radius compensation** (G41 and G42), and that the tool table holds what the comment in the program says.
 - **Part transfer**, and cut-off with the part in both chucks. Compare the M-codes with the list of your machine.
@@ -27,7 +28,7 @@
 ## Not made yet
 
 - Holes and threads milled while the C axis turns, and milling with C turning and the head tilted
-- Milled walls that are not straight
+- Roughing of surfaces that are not straight, and milling while B and C both move
 - Several parts in one setup
 - Turned left-hand threads, left-hand turning holders, taps along the centre line and API threads
 - Undercuts in grooves

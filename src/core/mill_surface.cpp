@@ -752,6 +752,23 @@ std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const 
         rest = m.way == RoughWay::Rings || m.way == RoughWay::Inwards ? s.rings(m.slopeFrom, to, more) : s.rows(m.slopeFrom, to, more);
     }
     if (steep.empty() && rest.empty()) return std::unexpected(m.onlyLeft ? "There is no stock left on these surfaces that this tool can reach." : "The tool cannot reach any of these surfaces. Check the faces, the slopes, the heights and the shape around them.");
+    // Cuts that only go through air are left out, such as those along the outside of a bar that is turned. When all of them do, they are wanted.
+    if (s.known && !m.onlyLeft) {
+        std::vector<char> meets(steep.size() + rest.size(), 0);
+        const auto piece = [&](std::size_t i) -> const Piece& { return i < steep.size() ? steep[i] : rest[i - steep.size()]; };
+        inParallel(static_cast<int>(meets.size()), [&](int i) {
+            const std::vector<Point3>& l = piece(static_cast<std::size_t>(i)).line;
+            for (std::size_t k = 1; k < l.size(); ++k) {
+                const int n = std::max(1, static_cast<int>(std::ceil(distance(l[k - 1], l[k]) / (r / 3))));
+                for (int j = 0; j <= n; ++j) { const Point3 p = lerp(l[k - 1], l[k], static_cast<double>(j) / n); if (s.sinks(flat(p), p.z, 0.02)) { meets[static_cast<std::size_t>(i)] = 1; return; } }
+            }
+        });
+        if (std::ranges::find(meets, 1) != meets.end()) {
+            std::size_t i = 0;
+            std::erase_if(steep, [&](const Piece&) { return !meets[i++]; });
+            std::erase_if(rest, [&](const Piece&) { return !meets[i++]; });
+        }
+    }
     Writer w{s, path};
     w.write(steep);
     w.write(rest);

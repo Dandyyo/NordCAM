@@ -22,6 +22,7 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <TopExp_Explorer.hxx>
 #include <QMenuBar>
@@ -2172,6 +2173,33 @@ private slots:
         doc.edit("remove", [&](State& s) { s.removeBody(body); });
         w->waitForPaths();
         QVERIFY(QString::fromStdString(w->results()[0].error).startsWith("The model of this operation is gone"));
+
+        // A bowl with a knob in the front: levels on the steep sides, and rings on the rest.
+        doc.edit("bowl", [&](State& s) {
+            s.operations.clear(); s.processes.clear(); s.sketch = {};
+            s.activePlane = 0;
+            s.setup.stockDiameter = 60; s.setup.faceAllowance = 0; s.setup.partLength = 50;
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 30, 50).Shape();
+            const TopoDS_Shape open = BRepAlgoAPI_Cut(bar, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 9), 26).Shape()).Shape();
+            s.addBody("Bowl", BRepAlgoAPI_Fuse(open, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -17), 9).Shape()).Shape());
+        });
+        v->setView(gp_Dir(0.75, 0.35, 1), gp_Dir(1, 0, 0));
+        v->fitAll();
+        w->placeProcess(Process::Mill3D, 1);
+        list("way")->setCurrentIndex(1);
+        box("ridge")->setValue(0.04);
+        w->processPalette()->close();
+        v->clearSelection();
+        QVERIFY(w->doIt()); // nothing is selected, and there is only one model
+        w->waitForPaths();
+        const OperationResult& bowl = w->results()[0];
+        QVERIFY2(bowl.error.empty(), bowl.error.c_str());
+        QVERIFY(fine().startsWith("The stock stands more than half the radius")); // out of the solid
+        v->clearSelection();
+        shot("fres3d_skaal");
+        w->setPlayback(w->playbackLength());
+        shot("fres3d_skaal_ferdig");
+        w->simPalette()->close();
     }
     void tiltedMilling() {
         // A bar with a flat across the corner of the front, 40 degrees over, and a hole straight into the flat.
