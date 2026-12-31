@@ -60,7 +60,7 @@ struct Tile {
     int number{1};
     QIcon icon;
     QString title, detail, tip;
-    bool error{false}, locked{false}, markers{false}, extra{false};
+    bool error{false}, locked{false}, markers{false}, extra{false}, off{false};
 };
 
 // A column of numbered places; some may be empty.

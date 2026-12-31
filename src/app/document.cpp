@@ -863,7 +863,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f.range("grooveRough", o.grooveRough, kGrooveRoughs); f("roll", o.rollRadius); f("thinChips", o.thinChips); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
     f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
     f("code", o.code);
-    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("simulationStop", o.simulationStop); f("before", o.textBefore); f("after", o.textAfter);
+    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("off", o.off); f("simulationStop", o.simulationStop); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
     f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("within", o.within); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);

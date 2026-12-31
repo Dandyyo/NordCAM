@@ -3,6 +3,7 @@
 #include "core/turning.hpp"
 #include <algorithm>
 #include <tuple>
+#include <utility>
 
 namespace nc {
 
@@ -428,10 +429,25 @@ std::vector<OperationResult> calculate(const Job& job) {
     std::optional<std::size_t> together;
     std::vector<const Tool*> called;
     // Without a transfer in the program, and without a stock of its own on the second spindle, the part is moved by hand.
-    const bool transfers = std::ranges::find(job.operations, Process::Transfer, &Operation::process) != job.operations.end();
+    const bool transfers = std::ranges::any_of(job.operations, [](const Operation& o) { return o.process == Process::Transfer && !o.off; });
+    const auto done = [&](OperationResult r) {
+        for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; r.solids[s] = solid[s]; }
+        out.push_back(std::move(r));
+    };
+    bool first = true;
     for (const Operation& op : job.operations) {
         OperationResult r;
         const std::size_t side = op.side == Side::Sub ? 1 : 0, other = 1 - side;
+        if (op.off) { // it has a place in the results, and the next one gets the stock as it was
+            for (const std::size_t s : {side, other}) if (!held[s]) grab(s);
+            r.held = {*held[0], *held[1]};
+            r.before = at[side].base;
+            r.before.stock = r.stockAfter = at[side].stock;
+            r.threadsBefore = r.threadsAfter = at[side].threads;
+            r.solidBefore = r.solidAfter = solid[side];
+            done(std::move(r));
+            continue;
+        }
         const bool works = op.process != Process::Code, single = job.machine.spindles < 2;
         if (works && at[side].stock.empty() && !at[other].stock.empty()) {
             if (transfers) r.problems.emplace_back("The part is not in this spindle here.");
@@ -452,7 +468,7 @@ std::vector<OperationResult> calculate(const Job& job) {
         r.solidBefore = r.solidAfter = solid[side];
         for (const std::size_t s : {side, other}) if (!held[s]) grab(s);
         r.held = {*held[0], *held[1]};
-        if (out.empty() && !single) { // the ends that point at each other
+        if (std::exchange(first, false) && !single) { // the ends that point at each other
             const auto reach = [&](std::size_t s) { const auto b = bounds(at[s].stock); return std::max(b ? b->zMax : -1e9, held[s]->front); };
             if (reach(0) + reach(1) > secondOrigin(job)) r.problems.emplace_back("The workpiece does not fit between the spindles.");
         }
@@ -579,8 +595,7 @@ std::vector<OperationResult> calculate(const Job& job) {
             r.solidAfter = solid[side] = std::make_shared<const Solid>(std::move(s));
         }
         if (op.process != Process::Transfer) { here.stock = r.stockAfter; here.threads = r.threadsAfter; }
-        for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; r.solids[s] = solid[s]; }
-        out.push_back(std::move(r));
+        done(std::move(r));
     }
     if (together) out[*together].error = "Both chucks hold the part after this transfer, so a cut-off has to come next.";
     return out;

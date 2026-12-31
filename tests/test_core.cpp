@@ -448,6 +448,42 @@ TEST(Post, Coolant) {
     EXPECT_NE(out.error().find("80 bar"), std::string::npos);
 }
 
+// An operation that is off is the same as one that was never made, for the stock, the warnings and the program.
+TEST(Operations, DeactivatedOnesAreLeftOut) {
+    const std::string post = read("posts/mazak-integrex-i450hs.lua");
+    const auto text = [&](const Job& j, const std::vector<OperationResult>& r) { const auto out = runPost(post, "mazak", j, r); EXPECT_TRUE(out) << (out ? "" : out.error()); return out ? out->text : std::string(); };
+    const Job all = shaftJob();
+    for (std::size_t n = 0; n < all.operations.size(); ++n) {
+        Job off = all, gone = all;
+        off.operations[n].off = true;
+        gone.operations.erase(gone.operations.begin() + static_cast<std::ptrdiff_t>(n));
+        const auto a = calculate(off), b = calculate(gone);
+        ASSERT_EQ(a.size(), all.operations.size()); // it keeps its place
+        EXPECT_TRUE(a[n].path.empty() && a[n].error.empty() && a[n].problems.empty());
+        EXPECT_EQ(a[n].cuttingTime, 0);
+        EXPECT_EQ(a[n].before.stock, a[n].stockAfter);
+        EXPECT_EQ(a[n].before.stock, n ? a[n - 1].stockAfter : all.work.stock);
+        for (std::size_t i = 0, k = 0; i < a.size(); ++i) {
+            if (i == n) continue;
+            EXPECT_EQ(a[i].stockAfter, b[k].stockAfter) << n << " " << i;
+            EXPECT_EQ(a[i].problems, b[k].problems) << n << " " << i;
+            EXPECT_EQ(a[i].path.moves.size(), b[k].path.moves.size()) << n << " " << i;
+            ++k;
+        }
+        EXPECT_EQ(text(off, a), text(gone, b)) << n;
+        off.operations[n].off = false; // and back again
+        EXPECT_EQ(text(off, calculate(off)), text(all, calculate(all))) << n;
+    }
+    // What is wrong with it does not stop the others.
+    Job bad = all;
+    bad.operations[2].toolId = 99;
+    bad.operations[2].coolants = {{"nothing", ""}};
+    EXPECT_FALSE(calculate(bad)[2].error.empty());
+    EXPECT_FALSE(runPost(post, "mazak", bad, calculate(bad)));
+    bad.operations[2].off = true;
+    EXPECT_TRUE(runPost(post, "mazak", bad, calculate(bad)));
+}
+
 TEST(Turning, ZLimitIsWhereTheTipStops) {
     Workpiece w;
     w.part = rectangle({-60, 0, 0, 35});

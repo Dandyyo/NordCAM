@@ -212,13 +212,13 @@ QString reportHtml(const State& s, const ReportData& d) {
     std::vector<QStringList> rows;
     std::vector<const Tool*> seen;
     for (const Operation& first : d.job.operations) {
-        const Tool* t = usesTool(first.process) ? findTool(d.job, first) : nullptr;
+        const Tool* t = usesTool(first.process) && !first.off ? findTool(d.job, first) : nullptr;
         if (!t || std::ranges::find(seen, t) != seen.end()) continue;
         seen.push_back(t);
         QStringList used;
         for (std::size_t k = 0; k < d.job.operations.size(); ++k) {
             const Operation& o = d.job.operations[k];
-            if (!usesTool(o.process) || findTool(d.job, o) != t) continue;
+            if (!usesTool(o.process) || o.off || findTool(d.job, o) != t) continue;
             used << QString::number(o.tile);
         }
         const ToolUse use = toolUse(d.job, d.results, *t);
@@ -236,6 +236,7 @@ QString reportHtml(const State& s, const ReportData& d) {
     rows.clear();
     for (std::size_t k = 0; k < d.job.operations.size(); ++k) {
         const Operation& o = d.job.operations[k];
+        if (o.off) continue; // the report is for the program as it is posted
         const Tool* t = usesTool(o.process) ? findTool(d.job, o) : nullptr;
         QString name = "<b>" + processName(o.process) + "</b>";
         if (t && o.process != Process::Drill && o.process != Process::CutOff && !mills(o.process)) name += ", " + approachName(o.approach).toLower();

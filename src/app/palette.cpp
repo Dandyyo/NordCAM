@@ -221,21 +221,24 @@ public:
                 if (n == 1 && l_->tiles_.empty() && !l_->hint_.isEmpty()) p.drawText(r.adjusted(22, 4, -6, -4), Qt::AlignTop | Qt::AlignLeft | Qt::TextWordWrap, l_->hint_);
                 continue;
             }
-            p.setPen(QPen(target ? c.warn : on ? c.accent : t->error ? c.error : c.line, target || on ? 2 : 1));
-            p.setBrush(on ? c.soft : under ? c.hover : c.raised);
+            p.setPen(QPen(target ? c.warn : on ? c.accent : t->error ? c.error : c.line, target || on ? 2 : 1, t->off && !target && !on ? Qt::DashLine : Qt::SolidLine));
+            p.setBrush(on ? c.soft : under ? c.hover : t->off ? c.panel : c.raised);
             p.drawRoundedRect(r, 6, 6);
             p.setPen(c.dim);
             p.drawText(r.adjusted(7, 4, -4, -2), Qt::AlignTop | Qt::AlignLeft, QString::number(n));
             const bool large = l_->large_;
             const int icon = large ? 34 : 22;
             const QRect box(qRound(r.right()) - icon - 6, qRound(r.top()) + (large ? 4 : 3), icon, icon);
-            t->icon.paint(&p, box);
-            p.setPen(t->error ? c.error : c.text);
+            t->icon.paint(&p, box, Qt::AlignCenter, t->off ? QIcon::Disabled : QIcon::Normal);
+            if (t->off) uiIcon("off").paint(&p, box.adjusted(icon / 4, icon / 4, -icon / 4, -icon / 4));
+            p.setPen(t->error ? c.error : t->off ? c.dim : c.text);
             f.setPixelSize(12);
             f.setWeight(QFont::DemiBold);
+            f.setStrikeOut(t->off);
             p.setFont(f);
             const QRectF text(r.left() + (large ? 7 : 24), r.top() + (large ? 17 : 0), box.left() - r.left() - (large ? 9 : 26), large ? 17 : r.height());
             p.drawText(text, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(t->title, Qt::ElideRight, static_cast<int>(text.width())));
+            f.setStrikeOut(false);
             if (large) {
                 f.setWeight(QFont::Normal);
                 f.setPixelSize(11);
