@@ -57,6 +57,7 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 | `spindles` | Kodene for hver spindel. Den første er hovedspindelen, den andre er andre spindel. |
 | `titles` | Navnet hver prosess får i programmet |
 | `milling` | Kodene for fresespindelen: `milling.cw`, `milling.ccw` og `milling.stop` |
+| `compensation` | Radiuskorreksjon i fresing: `left`, `right` og `off`. Er maler, så Fanuc kan ha `G41D{tool}`. Uten den brukes G41, G42 og G40. |
 | `cycles` | Koden for hver borsyklus, se [Fresing](#fresing) |
 | `tap_feed` | Hva F betyr ved gjengetapping: `"pitch"` for stigningen, `"minute"` for mm/min |
 | `sub_lines` | Så mange like linjer må det være ved hver vinkel før de blir et underprogram |
@@ -264,6 +265,10 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `mill.bottom` | Bunnen, målt til spissen |
 | `mill.over` | Verktøyet må opp til den sikre høyden mellom hullene |
 | `mill.feed` | Mating per minutt |
+| `mill.plunge` | Mating rett ned, per minutt |
+| `mill.comp_edge` | Operasjonen bruker G41 eller G42, og programmet har kanten av fresen |
+| `mill.comp_centre` | Operasjonen bruker G41 eller G42, og programmet har banen til senteret |
+| `mill.comp_radius` | Radien som skal stå i verktøytabellen når programmet har kanten av fresen |
 | `mill.dwell` | Sekunder i bunnen |
 | `mill.pitch` | Stigningen til gjengetappen |
 | `mill.stations` | Vinklene, for funksjoner. Hver har `c`, `holes` med `x` og `y`, og `moves`. |
@@ -276,7 +281,17 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `cycle.f` | Matingen. Ved gjengetapping bestemmer `tap_feed` hva den er. |
 | `cycle.tap` | Syklusen er gjengetapping |
 
-En fresebevegelse har `kind`, `x`, `y`, `z`, `f`, `r`, `ccw`, `i` og `j`.
+En fresebevegelse har:
+
+| Navn | Betydning |
+|---|---|
+| `mill_move.kind` | `rapid`, `feed` eller `arc` |
+| `mill_move.x` `mill_move.y` `mill_move.z` | Sluttpunktet. X er radius. Med radiuskorreksjon er det kanten eller senteret av fresen, slik det er valgt i dokumentet. |
+| `mill_move.f` | Mating per minutt |
+| `mill_move.r` | Radius på buen |
+| `mill_move.ccw` | Buen går mot klokken (G3) |
+| `mill_move.i` `mill_move.j` | Fra start av buen til sentrum |
+| `mill_move.comp` | `left`, `right` eller `off` når radiuskorreksjonen slås på eller av i denne bevegelsen, ellers tom |
 
 ### Bevegelser
 
@@ -453,6 +468,17 @@ En freseoperasjon har et plan (front eller omkrets), en startvinkel og et antall
 - **Vinkelen.** C på hovedspindelen er vinkelen sett forfra, mot klokken. U på andre spindel er vinkelen med motsatt fortegn, fordi delen der er snudd. Fra siden på andre spindel byttes også fortegnet på X og Y.
 - Er linjene like ved hver vinkel, og minst `sub_lines` av dem, skrives de én gang etter `M30` og kalles med `M98H…`.
 
+### Radiuskorreksjon
+
+Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette linjen inn mot formen, og av med G40 i den rette linjen ut igjen. Med fresespindelen med klokken gir medfresing G41 og motfresing G42. Dokumentet bestemmer hva programmet har, og hva som skal stå i verktøytabellen:
+
+| Dokument → Innstillinger for bearbeiding | Programmet har | Verktøytabellen har | Kommentaren i programmet |
+|---|---|---|---|
+| Kanten av fresen | Formen | Hele radien | `( G41/G42: CUTTER RADIUS 5. IN THE TOOL TABLE )` |
+| Senteret av fresen | Banen til senteret | Bare avviket, 0 for en fres med riktig mål | `( G41/G42: ONLY THE DIFFERENCE IN THE TOOL TABLE )` |
+
+**Feil verdi i tabellen gir feil mål på hele radien.** Kontroller tabellen mot kommentaren før programmet kjøres. Med fasefres er radien målt i høyden der skjæret møter kanten, ikke den største radien.
+
 | Syklus | `cycles` | Mazak | Fanuc |
 |---|---|---|---|
 | Boring | `drill` | G81 | G81 |
@@ -488,6 +514,7 @@ En freseoperasjon har et plan (front eller omkrets), en startvinkel og et antall
 | G54, G55 | Nullpunkt for hoved- og andre spindel |
 | G92 | Turtallsgrense |
 | G17 | XY-planet, for fresing |
+| G41, G42 | Radiuskorreksjon til venstre og høyre for retningen, i fresing. Radien hentes fra verktøytabellen. |
 | G68 | Dreier koordinatene så planet ligger på tvers av verktøyet |
 | G98, G99 | Etter hvert hull: helt opp, eller til R |
 | G73, G81, G82, G83, G85 | Borsykluser, se [Fresing](#fresing) |
@@ -521,7 +548,7 @@ Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
 
 ## Kodene i Fanuc-posten
 
-Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull; konturer og lommer kommer i neste versjoner. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
+Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull og konturer. Kodene er de vanlige, men M-koder og verktøyskift varierer fra maskin til maskin. Den er ikke prøvd på noen maskin.
 
 | Kode | Betydning |
 |---|---|
@@ -532,6 +559,8 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull; konture
 | G90, G91 | Absolutte og inkrementelle mål |
 | G94 | Mating per minutt |
 | G28 | Til referansepunktet. Skrives alltid med G91: uten den går Z først til nullpunktet på delen. |
+| G0, G1, G2, G3 | Ilgang, rett linje, bue med og mot klokken |
+| G41, G42, D | Radiuskorreksjon til venstre og høyre. D er korreksjonen med samme nummer som verktøyet. |
 | G43, H | Lengden på verktøyet, med samme nummer som verktøyet |
 | G73, G81, G82, G83, G84, G74, G85 | Borsykluser, se [Fresing](#fresing) |
 | G98, G99 | Etter hvert hull: helt opp, eller til R |

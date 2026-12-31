@@ -79,7 +79,7 @@ public:
     // Possible answers to choose between; a click near one of them picks it.
     void setCandidates(const std::vector<nc::Element>& answers, const std::vector<bool>& chosen);
     // Machining markers on a shape, in the frame of the given spindle. An empty profile removes them.
-    void setMarkers(const nc::Profile& shape, const nc::Markers& m, bool sub, double partLength, const OffsetChoice& offset = {});
+    void setMarkers(const nc::Profile& shape, const nc::Markers& m, bool sub, double partLength, const OffsetChoice& offset = {}, const std::optional<nc::cad::Plane>& plane = {}); // in the lathe plane, or in the one a milling tool works in
     // The place on the shape with the markers that was right-clicked, on geometry or on the surface of a model.
     [[nodiscard]] std::optional<nc::Point> markerPlace() const { return place_; }
 
@@ -202,6 +202,8 @@ private:
     std::optional<nc::Point> place_;
     bool markerSub_{false};
     double markerLength_{0};
+    std::optional<nc::cad::Plane> markerPlane_;
+    [[nodiscard]] std::optional<nc::Point> onMarkers(QPoint px) const; // the place under the mouse, as the shape measures it
     enum class Drag { None, Start, End, Dimension, Circle, Turn } drag_{Drag::None};
     struct Handle_ { Drag drag; nc::MarkerGrip grip; nc::Point at; int reach; };
     std::vector<Handle_> handles_;              // the squares, circles and arrows, the ones on top first

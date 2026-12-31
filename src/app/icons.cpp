@@ -176,6 +176,13 @@ QIcon processIcon(Process process) {
             p.drawPolygon(QPolygonF({{70, 42}, {62, 34}, {62, 2}, {78, 2}, {78, 34}}));
             return;
         }
+        if (process == Process::MillContour) { // the tool on its way around a part, seen from above
+            p.drawRoundedRect(8, 30, 54, 56, 12, 12);
+            p.setPen(QPen(cutColour(), 5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+            QPainterPath go; go.moveTo(30, 16); go.lineTo(58, 16); go.arcTo(QRectF(46, 16, 32, 32), 90, -90); go.lineTo(78, 78); p.drawPath(go);
+            p.setPen(QPen(kDark, 3)); p.setBrush(kInsert); p.drawEllipse(QPointF(22, 16), 13, 13);
+            return;
+        }
         if (process == Process::Drill) { p.drawRect(4, 20, 80, 56); p.setBrush(kInsert); p.drawPolygon(QPolygonF({{26, 48}, {40, 36}, {94, 36}, {94, 60}, {40, 60}})); return; }
         p.drawPath(part);
         p.setBrush(Qt::NoBrush); p.setPen(QPen(cutColour(), 5, Qt::SolidLine, Qt::RoundCap));

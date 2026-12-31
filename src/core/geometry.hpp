@@ -43,7 +43,7 @@ struct Segment {
     bool ccw{};
     friend bool operator==(const Segment&, const Segment&) = default;
     [[nodiscard]] double radius() const { return center ? distance(a, *center) : 0.0; }
-    [[nodiscard]] Segment reversed() const { return {b, a, center, !ccw}; }
+    [[nodiscard]] Segment reversed() const { return {b, a, center, center && !ccw}; }
 };
 
 using Profile = std::vector<Segment>;

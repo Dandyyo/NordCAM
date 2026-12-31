@@ -103,6 +103,7 @@ struct Markers {
     double beyondA{0}, beyondB{0};
     friend bool operator==(const Markers&, const Markers&) = default;
 };
+bool wholeWay(const Profile& p, const Markers& m);  // a closed shape with both at the same place
 Markers inOrder(const Profile& p, Markers m);       // the start comes first; a marker inside the shape loses nothing
 Profile markedLine(const Profile& p, const Markers& m); // what is cut, with the parts outside the shape
 // The outline of the material for that cut. Beyond a marker that is outside the shape there is nothing more of it.

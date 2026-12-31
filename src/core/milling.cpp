@@ -69,6 +69,7 @@ Hole turned(Hole h, const Milling& m, double angle) {
 
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine) {
     const Milling& m = op.mill;
+    if (op.process == Process::MillContour) return makeMillContour(op, tool, stock, machine);
     if (!tool.onAxis()) return std::unexpected("Choose a drill or a milling tool.");
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (m.holes.empty()) return std::unexpected("Choose where the holes are.");
@@ -215,7 +216,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
     Solid work = *stock;
     const Polyline cutter = cutterProfile(tool);
     const std::vector<Polyline> behind = check ? holderProfiles(tool) : std::vector<Polyline>{};
-    bool rapidHit = false, holderHit = false;
+    bool rapidHit = false, holderHit = false, coreHit = false;
     double n = 0;
     for (const MillStation& s : path.stations) {
         const Frame frame = millFrame(op.mill.plane, s.angle);
@@ -251,6 +252,12 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
                 if (!rapidHit && work.touched(cutter, frame, line) > 0.05) { rapidHit = true; out.problems.emplace_back("Rapid move through the stock."); }
                 if (!holderHit) for (const Polyline& p : behind) if (work.touched(p, frame, line) > 0.05) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
                 continue;
+            }
+            // Only the edges cut, so what is under the middle of the tool has to be gone already.
+            if (check && !coreHit && op.process != Process::Holes && tool.milling() && !tool.mill.centre && !m.centre && std::hypot(m.to.x - begin.x, m.to.y - begin.y) < 1e-9 && m.to.z < begin.z - 1e-9) {
+                flush();
+                const double r = 0.4 * tool.diameter / 2;
+                if (work.touched({{0, 0}, {0, r}, {0.1, r}}, frame, {start, line.back()}) > 0.05) { coreHit = true; out.problems.emplace_back("The tool does not cut over its centre, and cannot go straight down into solid material."); }
             }
             if (cutting.empty()) cutting.push_back(start);
             cutting.insert(cutting.end(), line.begin(), line.end());

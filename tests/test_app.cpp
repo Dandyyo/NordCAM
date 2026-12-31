@@ -4,6 +4,7 @@
 #include "mainwindow.hpp"
 #include "theme.hpp"
 #include "units.hpp"
+#include "core/offset.hpp"
 #include "core/turning.hpp"
 #include <QTreeWidget>
 #include <QJsonArray>
@@ -1793,6 +1794,134 @@ private slots:
         const QString text = QString::fromUtf8(r.readAll());
         QVERIFY2(text.contains("G81") && text.contains("M98H1") && text.contains("C120.") && text.contains("G68"), qPrintable(text));
         w->simPalette()->close();
+    }
+    void contourMilling() {
+        // A bar with a pocket drawn on its front, and a part with a slot in the side.
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            s.activePlane = 1;
+            Profile p;
+            const auto l = [&](double x0, double y0, double x1, double y1) { p.push_back({{x0, y0}, {x1, y1}, {}, false}); };
+            const auto a = [&](double x0, double y0, double x1, double y1, double cx, double cy) { p.push_back({{x0, y0}, {x1, y1}, Point{cx, cy}, true}); };
+            l(-12, -15, 12, -15); a(12, -15, 20, -7, 12, -7); l(20, -7, 20, 7); a(20, 7, 12, 15, 12, 7); l(12, 15, -12, 15); a(-12, 15, -20, 7, -12, 7); l(-20, 7, -20, -7); a(-20, -7, -12, -15, -12, -7);
+            s.pen().shape(p);
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool bevel = end; bevel.number = bevel.tile = 42; bevel.setMillForm(MillForm::Chamfer); bevel.diameter = 12; bevel.name = "D12 CHAMFER"; bevel.fitMill(); bevel.mill.angle = 90; bevel.mill.tip = 0; bevel.fitHolder();
+            s.tools.push_back(end); s.tools.push_back(bevel);
+        });
+        w->placeProcess(Process::MillContour, 1, 41);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto list = [&](const char* n) { return form->findChild<QComboBox*>(n); };
+        QVERIFY(list("millSide") && box("millDepth"));
+        box("millDepth")->setValue(12);
+        box("depthOfCut")->setValue(4);
+        shot("fresekontur_dybder");
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        form->findChild<QSpinBox*>("nullCuts")->setValue(1);
+        shot("fresekontur_vegg");
+        w->commitForms();
+        QCOMPARE(doc.state().processes[0].op.mill.nullCuts, 1);
+        w->processPalette()->close();
+        auto* v = w->viewer();
+        v->setView(gp_Dir(0.6, -0.5, 1), gp_Dir(1, 0, 0));
+        v->fitAll();
+        v->select(doc.state().sketch.connected(1).features);
+        QTest::qWait(100);
+        shot("fresekontur_markorer");
+        // The circles choose the side, and the black arrow turns the cut.
+        QVERIFY(v->offsetCircle(Offset::Inner) && v->otherArrow());
+        QTest::mouseClick(v, Qt::LeftButton, {}, *v->offsetCircle(Offset::Inner));
+        QTRY_VERIFY(doc.state().processes[0].op.within);
+        QVERIFY(doc.state().processes[0].op.mill.climb);
+        QTest::qWait(50);
+        QTest::mouseClick(v, Qt::LeftButton, {}, *v->otherArrow());
+        QTRY_VERIFY(!doc.state().processes[0].op.mill.climb);
+        w->turnDirection();
+        QVERIFY(doc.state().processes[0].op.mill.climb);
+        // The start of a closed shape can be anywhere, and the end follows it.
+        w->placeMarker(false, {20, 0});
+        QVERIFY(w->markers() && std::abs(w->markers()->a.z - 20) < 1e-6 && std::abs(w->markers()->b.z - 20) < 1e-6);
+        doc.edit("compensation", [](State& s) { s.processes[0].op.mill.compensation = true; });
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 1u);
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        QVERIFY2(w->results()[0].problems.empty(), w->results()[0].problems.empty() ? "" : w->results()[0].problems[0].c_str());
+        QCOMPARE(doc.state().operations[0].line.front().a, (Point{20, 0}));
+        QVERIFY(isClosed(doc.state().operations[0].line));
+        // Chamfer the edge of the same pocket.
+        doc.edit("next", [](State& s) { s.processes.clear(); });
+        w->placeProcess(Process::MillContour, 1, 42);
+        form = w->processPalette();
+        QCOMPARE(box("chamfer")->value(), 1.0);
+        list("millSide")->setCurrentIndex(2);
+        shot("fresekontur_fas");
+        w->processPalette()->close();
+        v->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 2u);
+        QVERIFY2(w->results()[1].error.empty(), w->results()[1].error.c_str());
+        QVERIFY2(w->results()[1].problems.empty(), w->results()[1].problems.empty() ? "" : w->results()[1].problems[0].c_str());
+        v->clearSelection();
+        w->setPlayback(w->playbackLength());
+        shot("fresekontur_ferdig");
+        w->simPalette()->close();
+        const QString f = dir.filePath("fresekontur.EIA");
+        QVERIFY(w->post(f));
+        QFile r(f);
+        QVERIFY(r.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(r.readAll());
+        QVERIFY2(text.contains("G41") && text.contains("CUTTER RADIUS 5."), qPrintable(text));
+        // The shape is moved, and the path with it. Then everything comes back from the file.
+        doc.edit("move", [](State& s) { s.sketch.apply(s.sketch.connected(1).features, [](Point p) { return Point{p.z, p.x + 5}; }); });
+        QVERIFY(std::abs(doc.state().operations[0].line.front().a.x - 0) < 5.01);
+        const auto operations = doc.state().operations;
+        const QString file = dir.filePath("contour.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, operations);
+
+        // On a model: the bottom of a pocket from the side.
+        doc.reset();
+        doc.edit("model", [&](State& s) {
+            s.tools = testTools();
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 8; end.name = "D8 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -60}, gp_Dir(0, 0, 1)), 40, 60).Shape();
+            s.addBody("Pocket", BRepAlgoAPI_Cut(bar, BRepPrimAPI_MakeBox(gp_Pnt(30, -12, -45), gp_Pnt(50, 12, -15)).Shape()).Shape());
+        });
+        w->placeProcess(Process::MillContour, 1, 41);
+        form = w->processPalette();
+        list("millSide")->setCurrentIndex(2);
+        list("height")->setCurrentIndex(1);
+        box("millDepth")->setValue(10);
+        w->processPalette()->close();
+        v->setPickMode(PickMode::Faces);
+        v->setView(gp_Dir(1, 0.2, 0.3), gp_Dir(0, 0, 1));
+        v->fitAll();
+        QTest::qWait(200);
+        QTest::mouseClick(v, Qt::LeftButton, Qt::NoModifier, v->onScreen(gp_Pnt(30, 0, -30)));
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QTest::qWait(100);
+        shot("fresekontur_modell");
+        QVERIFY(w->markers());
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const Operation o = doc.state().operations.back();
+        QCOMPARE(o.mill.plane, MillPlane::Around);
+        QVERIFY(std::abs(o.mill.top - 40) < 1e-6 && std::abs(signedArea(o.line) - 24 * 30) < 1e-3);
+        QVERIFY2(w->results().back().error.empty(), w->results().back().error.c_str());
+        w->clearProcesses();
+        v->clearSelection();
+        w->openOperation(1);
+        QVERIFY(w->markers());
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations.back().line, o.line);
+        w->processPalette()->close();
+        v->setPickMode(PickMode::Bodies);
     }
     void holderCollisionIsShown() {
         draw({line(0, 65, -50, 65)});

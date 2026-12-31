@@ -100,7 +100,7 @@ Trykk **Fresing** øverst i verktøydialogen, og velg formen: endefres, radiefre
 - **Høymatingsfres.** Tegnes med radiusen den skal programmeres med, ikke med den virkelige formen på skjæret.
 - **Egen profil.** Skriv punktene i tabellen, eller tegn halve verktøyet med aksen langs H, radien langs V og spissen til venstre, velg formen og trykk **Fra tegningen**.
 
-Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dreieprosessene. Foreløpig brukes de i **Hull (fres)**.
+Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dreieprosessene. Foreløpig brukes de i **Hull (fres)** og **Kontur (fres)**.
 
 ### Hull med fresespindelen
 
@@ -117,6 +117,31 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 - **Fart og kjøling** regner om mellom skjærehastighet og turtall, og mellom mating per tann og mating i minuttet. Forslagene er anslag.
 - Programmet varsler når et hull ligger utenfor emnet, når skaftet eller holderen treffer emnet, når verktøyet treffer chuck eller bakker, og når Y går utenfor vandringen i MDD.
 - Når samme hull lages på flere vinkler, skrives de én gang som underprogram i NC-koden.
+
+### Kontur med fresespindelen
+
+**Kontur (fres)** freser langs en form: utvendig, innvendig eller med senteret på linjen, i fronten eller fra siden.
+
+1. Legg et freseverktøy og **Kontur (fres)** på prosesslisten.
+2. Marker formen: sammenkoblet geometri, eller flater og kanter på en modell. Planet følger av det du markerer. Det må være fronten, eller rett inn fra siden.
+3. Markørene setter start, slutt og side, som i dreiing. Trykk på pilen for å bytte mellom medfresing og motfresing. På en lukket form er start og slutt samme sted til du drar dem fra hverandre.
+4. Velg dybder, og trykk **Do It**.
+
+**Form og dybde**
+- **Formen ligger** i overflaten, i bunnen av kuttet, eller et annet sted som du skriver selv.
+- Dybden deles jevnt i kutt som ikke er større enn det du skriver. Siste kutt kan ha egen dybde. I **Egne dybder** kan du skrive hver dybde selv, for eksempel `5; 9; 12`.
+- **Ned i spiral** går nedover hele veien rundt en lukket form, og tar en runde til i bunnen.
+- **Fas:** velg en fasefres. Da skriver du bredden på fasen og hvor langt spissen skal gå under den. Dybden og avstanden regnes ut, og bildet viser skjæret mot kanten.
+
+**Vegg og inngang**
+- **Kutt sidelengs** tar veggen i flere omganger. **Nullkutt** er ekstra runder på ferdig mål. **Forbi starten** er hvor langt verktøyet går forbi startpunktet på en lukket form.
+- **Utvendige hjørner** kan rulles rundt eller kjøres ut til spissen.
+- **Saktere i innvendige radier** setter ned matingen, så matingen ved skjæret blir den samme som på rett linje.
+- Inngang og utgang er en linje og en bue som tangerer formen. De regnes ut så de får plass, eller du kan skrive dem selv.
+- **Ned langs formen** ramper ned i stedet for å gå rett ned. Verktøy som ikke skjærer over senter, må ha ramp, spiral eller en plass å gå ned, og programmet varsler ellers.
+- **Radiuskorreksjon** skriver G41 eller G42. Se [Senter eller kant av fresen](#senter-eller-kant-av-fresen).
+
+**Rotasjon** gjentar konturen på flere vinkler av C-aksen, som for hull. Programmet varsler når verktøyet er for stort for en innvendig radius, når inngangen eller utgangen går inn i formen, og når skaft eller holder treffer emnet.
 
 Etter fresing vises emnet i simuleringen slik det virkelig er, også hvis det dreies videre. Firkantemner vises firkantet.
 
@@ -257,10 +282,12 @@ Tallene for Fanuc-fresen er vanlige startverdier, ikke fra en bestemt maskin. Dr
 
 ## Senter eller kant av fresen
 
-**Dokument → Innstillinger for bearbeiding** har valget for hele delen. Det gjelder radiuskorreksjon (G41 og G42) i fresing langs en kontur, som ikke er laget ennå. Hull bruker alltid banen til senteret.
+**Dokument → Innstillinger for bearbeiding** har valget for hele delen. Det gjelder radiuskorreksjon (G41 og G42) når **Radiuskorreksjon** er på i **Kontur (fres)**. Hull bruker alltid banen til senteret.
 
 - **Kanten av fresen**: programmet har selve formen, og verktøytabellen på maskinen skal ha hele radien.
 - **Senteret av fresen**: programmet har banen til senteret, og verktøytabellen skal bare ha avviket.
+
+NC-koden har en kommentar om hva som skal stå i tabellen. **Kontroller tabellen mot den før du kjører**, for feil verdi gir feil mål på hele radien.
 
 ### Flytte MDD til en annen PC
 
@@ -286,8 +313,8 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 - Stikking er ikke prøvd på maskinen. Hvert lag i «lag for lag» og «drei sidelengs» har samme dybde, så på skrå vegger står det igjen trapper som finkjøringen tar. Undersnitt i spor støttes ikke.
 - Venstregjenger, venstreholdere, gjengetapper og API-gjenger støttes ikke. En modell laget av et simulert emne får ikke med gjengesporene.
 - Målene på gjengeskjær er typiske verdier. Sjekk dem mot esken til skjæret.
-- I fresing kan det foreløpig bare lages hull. Kontur, lommer og gjengefresing er ikke laget ennå.
-- NC-koden for hull med fresespindelen er ikke prøvd på maskinen. **Kontroller særlig hvilken vei C-aksen dreier**, og at boresyklusene gjør det du venter. Syklusene er skrevet etter manualen.
+- I fresing kan det foreløpig lages hull og konturer med rette vegger. Lommer og gjengefresing er ikke laget ennå. C-aksen står låst mens det freses.
+- NC-koden for fresing er ikke prøvd på maskinen. **Kontroller særlig hvilken vei C-aksen dreier**, radiuskorreksjonen (G41 og G42), og at boresyklusene gjør det du venter. Syklusene er skrevet etter manualen.
 - Dreide gjenger vises som riller når emnet også er frest, og gjengede hull vises med full diameter uten gjenger. **Sammenlign** og emne til modell gjelder bare det som er dreid.
 - Det er heller ikke flere deler i samme oppspenning eller verktøyskift via mellomposisjoner.
 - Klaringsflater for Air og Rapid på geometri lagres og vises, men påvirker ikke verktøybanene.

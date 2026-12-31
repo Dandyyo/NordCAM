@@ -13,6 +13,13 @@ Frame millFrame(MillPlane plane, double angle);
 struct Reach { double front{0}, radius{0}; };
 std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
 
+// The same for a path along a shape.
+std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine);
+bool cutsOnLeft(const Operation& op, const Tool& tool);  // of the way it goes
+bool runsBackwards(const Operation& op, const Tool& tool); // against the way the shape is drawn
+double wallRadius(const Tool& tool, const Milling& m);   // from the axis to the wall it makes
+std::vector<double> millLevels(const Operation& op, const Tool& tool); // depths from the surface
+
 Polyline cutterProfile(const Tool& tool); // half of what cuts, from the tip and back
 // Half of the rest: the shank and the holder. They go a little inside the cutter behind it, so that nothing is counted twice.
 std::vector<Polyline> holderProfiles(const Tool& tool);
@@ -36,6 +43,8 @@ struct MillRun {
 // `check` looks for collisions, which playback has no use for.
 MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const std::shared_ptr<const Solid>& stock, double from = 0, double to = 1e12, double rapid = 20, bool check = true);
 // What goes into the chuck or the jaws. They are taken as round, as they are when the spindle turns.
+// Every station at its angle, or turned around a point when the machine has no C axis.
+std::vector<MillStation> repeated(const Milling& m, const std::vector<MillMove>& moves, const Machine& machine);
 ChuckHit millChuckHit(const Operation& op, const Tool& tool, const Toolpath& path, const Region& chuck);
 
 } // namespace nc

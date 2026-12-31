@@ -3,6 +3,7 @@
 #include "core/milling.hpp"
 #include "dialogs.hpp"
 #include "icons.hpp"
+#include "mill_form.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include <BRepAdaptor_Curve.hxx>
@@ -33,43 +34,7 @@ using namespace nc;
 namespace {
 struct Text { Q_DECLARE_TR_FUNCTIONS(Dialogs) };
 const QString kDeg = QStringLiteral("°");
-QDoubleSpinBox* number(double v, double lo, double hi, const QString& unit = QStringLiteral(" mm"), int decimals = 3) {
-    auto* b = unitBox(unit, decimals);
-    b->setRange(lo, hi);
-    b->setValue(v);
-    b->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    b->setKeyboardTracking(false);
-    return b;
-}
-template <class W> W* named(W* w, const char* name) { w->setObjectName(name); return w; }
-
-// The part seen from the front, with the places the C axis goes to.
-class AnglePicture : public QWidget {
-public:
-    std::vector<double> angles;
-    AnglePicture() { setMinimumSize(210, 210); }
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const double r = std::min(width(), height()) / 2.0 - 26;
-        const QPointF c(width() / 2.0, height() / 2.0);
-        p.setPen(QPen(theme().dim, 1.5));
-        p.setBrush(QColor("#8fb4d6"));
-        p.drawEllipse(c, r, r);
-        p.setPen(QPen(theme().dim, 1, Qt::DashLine));
-        p.drawLine(c, c + QPointF(0, -r - 6));
-        for (std::size_t i = 0; i < angles.size(); ++i) { // X is up, as in the lathe plane, and C is counted against the clock
-            const double a = radians(angles[i]);
-            const QPointF d(-std::sin(a), -std::cos(a));
-            p.setPen(Qt::NoPen);
-            p.setBrush(i == 0 ? theme().accent : QColor("#2c3a48"));
-            p.drawEllipse(c + d * r * 0.78, 6, 6);
-            if (angles.size() > 16) continue;
-            p.setPen(theme().text);
-            p.drawText(QRectF(c + d * (r + 14) - QPointF(24, 9), QSizeF(48, 18)), Qt::AlignCenter, num(angles[i], 1) + kDeg);
-        }
-    }
-};
+QDoubleSpinBox* number(double v, double lo, double hi, const QString& unit = QStringLiteral(" mm"), int decimals = 3) { return millNumber(v, lo, hi, unit, decimals); }
 } // namespace
 
 QString holeWorkName(HoleWork w) {
@@ -83,24 +48,18 @@ QString holeWorkName(HoleWork w) {
     }
     return {};
 }
-std::vector<double> millAngles(const Milling& m) {
-    std::vector<double> out;
-    for (int i = 0; i < m.count; ++i) { const double a = std::remainder(m.angle + i * m.stepAngle(), 360.0); out.push_back(a < -1e-9 ? a + 360 : a); }
-    return out;
-}
-void suggestMillOperation(Operation& o, const Tool& tool, const Machine& machine, int material) {
-    Tool t = tool;
-    if (t.milling()) {
-        if (t.mill.speed <= 0) suggestMilling(t, material);
-        o.rpm = std::max(1.0, t.millRpm(machine.millRpm));
-        o.mill.feed = std::max(1.0, std::round(t.millFeed(machine.millRpm)));
+void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int material) {
+    if (o.process == Process::MillContour) {
+        const Mill& k = t.mill;
+        o.mill.chamfer = k.form == MillForm::Chamfer ? std::min(1.0, 0.4 * (t.diameter - k.tip) / 2) : 0;
+        if (k.form == MillForm::Chamfer) o.mill.chamferBelow = std::min(0.5, 0.1 * t.diameter);
+        o.depthOfCut = std::round(std::min(k.cut > 0 ? k.cut : 1e9, k.form == MillForm::Face || k.form == MillForm::HighFeed || k.form == MillForm::Slot ? k.cut : t.diameter / 2) * 100) / 100;
+        if (k.form == MillForm::CornerRound) o.depth = k.corner;
+        o.mill.ramp = !k.centre;
+        o.mill.rampAngle = std::clamp(k.ramp, 0.1, 30.0);
+        suggestMillOperation(o, t, machine, material);
         return;
     }
-    const double d = t.centre.empty() ? t.diameter : t.centreMouth(t.centreDepth(1e9) / 2), n = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].drill * 1000 / (std::numbers::pi * std::max(0.5, d));
-    o.rpm = std::max(1.0, std::round(machine.millRpm > 0 ? std::min(n, machine.millRpm) : std::min(n, 12000.0)));
-    o.mill.feed = std::max(1.0, std::round(o.rpm * std::clamp(0.015 * t.diameter, 0.01, 0.3)));
-}
-void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int material) {
     const bool tap = t.milling() && t.mill.form == MillForm::Tap, finish = t.milling() && (t.mill.form == MillForm::Reamer || t.mill.form == MillForm::BoringHead);
     if (tap) o.mill.work = HoleWork::Tap;
     else if (finish) o.mill.work = HoleWork::Ream;
@@ -284,104 +243,10 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
     });
 
-    // The C axis
-    auto* turning = new QWidget;
-    auto* tl = new QHBoxLayout(turning);
-    auto* tf = new QFormLayout;
-    tl->addLayout(tf);
-    auto* picture = new AnglePicture;
-    tl->addWidget(picture, 1);
-    auto* start = named(takes(number(m.angle, -360, 360, kDeg, 4), Takes::Angle), "startAngle");
-    auto* count = named(new QSpinBox, "count");
-    count->setRange(1, 360);
-    count->setValue(m.count);
-    auto* even = named(new QCheckBox(Text::tr("Evenly over a full turn")), "even");
-    even->setChecked(m.even);
-    auto* step = named(number(m.stepAngle(), -360, 360, kDeg, 4), "stepAngle");
-    auto *cx = number(m.centreX, -5000, 5000), *cy = number(m.centreY, -5000, 5000);
-    auto* angles = new QLabel;
-    angles->setWordWrap(true);
-    angles->setMinimumWidth(230);
-    tf->addRow(Text::tr("First place"), start);
-    tf->addRow(Text::tr("Number of places in all"), count);
-    tf->addRow(even);
-    tf->addRow(Text::tr("Degrees between them"), step);
-    tf->addRow(Text::tr("Turned around X"), cx);
-    tf->addRow(Text::tr("Turned around Y"), cy);
-    for (auto* b : {cx, cy}) tf->setRowVisible(b, !machine.turns());
-    tf->addRow(angles);
-    auto* note = new QLabel(machine.turns() ? Text::tr("Everything in this operation is done at every place, with the C axis locked. The angles are seen from the front, against the clock. Check the direction on the machine the first time.")
-                                            : Text::tr("The machine has no C axis, so the places are written as turned coordinates."));
-    note->setWordWrap(true);
-    tf->addRow(note);
-    const auto turned = [=] {
-        Milling n;
-        n.angle = start->value(); n.count = count->value(); n.even = even->isChecked(); n.step = step->value();
-        step->setEnabled(!n.even);
-        if (n.even) { const QSignalBlocker quiet(step); step->setValue(n.stepAngle()); }
-        picture->angles = millAngles(n);
-        QStringList l;
-        for (const double a : picture->angles) l << num(a, 3) + kDeg;
-        angles->setText(l.size() > 24 ? l.mid(0, 24).join("  ") + "  …" : l.join("  "));
-        picture->update();
-    };
-    for (auto* b : {start, step}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, turned);
-    QObject::connect(count, &QSpinBox::valueChanged, w, turned);
-    QObject::connect(even, &QCheckBox::toggled, w, turned);
-    turned();
-
-    // Speed, feed and coolant
-    auto* data = new QWidget;
-    auto* dl = new QVBoxLayout(data);
-    auto* g3 = new QFormLayout;
-    dl->addLayout(g3);
-    const double limit = machine.millRpm > 0 ? machine.millRpm : 60000;
-    auto *vc = named(number(0, 0, 3000, " m/min", 1), "millSpeed"), *rpm = named(number(op.rpm, 1, limit, Text::tr(" rpm"), 0), "millRpm"), *each = named(number(0, 0, 20, Text::tr(" mm/tooth"), 4), "toothFeed"), *feed = named(number(m.feed, 0.1, 50000, Text::tr(" mm/min"), 1), "millFeed");
-    auto* suggestion = named(new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name)), "suggestMill");
-    g3->addRow(Text::tr("Cutting speed"), vc);
-    g3->addRow(Text::tr("Spindle speed"), rpm);
-    g3->addRow(Text::tr("Feed for each tooth"), each);
-    g3->addRow(Text::tr("Feed"), feed);
-    g3->addRow(suggestion);
-    if (machine.millRpm > 0) { auto* l = new QLabel(Text::tr("The milling spindle turns %1 rpm at most (MDD).").arg(num(machine.millRpm, 0))); l->setWordWrap(true); g3->addRow(l); }
-    auto* cool = new QGroupBox(Text::tr("Coolant"));
-    const auto coolants = coolantRows(new QFormLayout(cool));
-    dl->addWidget(cool);
-    dl->addStretch(1);
-    // rpm and mm/min are what is kept; the others are worked out from them.
     const auto tapping = [=] { return work->currentIndex() == static_cast<int>(HoleWork::Tap); };
-    const auto follow = [=] {
-        const Tool t = toolNow();
-        const QSignalBlocker a(vc), b(each), c(feed);
-        vc->setValue(rpm->value() * std::numbers::pi * t.largest() / 1000);
-        if (tapping()) feed->setValue(rpm->value() * t.pitchMax);
-        each->setValue(feed->value() / std::max(1.0, rpm->value()) / (t.milling() ? std::max(1, t.mill.teeth) : 1));
-        qobject_cast<QLabel*>(g3->labelForField(each))->setText(t.milling() ? Text::tr("Feed for each tooth") : Text::tr("Feed for each turn"));
-        static_cast<LengthBox*>(each)->setPer((t.milling() ? Text::tr(" mm/tooth") : Text::tr(" mm/rev")).mid(3));
-        g3->setRowVisible(each, !tapping());
-        feed->setEnabled(!tapping());
-    };
-    QObject::connect(vc, &QDoubleSpinBox::valueChanged, w, [=](double v) { // the chip keeps its thickness
-        const double keep = each->value(), d = std::max(0.01, toolNow().largest());
-        { const QSignalBlocker q(rpm); rpm->setValue(std::round(v * 1000 / (std::numbers::pi * d))); }
-        const Tool t = toolNow();
-        { const QSignalBlocker q(feed); feed->setValue(keep * rpm->value() * (t.milling() ? std::max(1, t.mill.teeth) : 1)); }
-        follow();
-    });
-    QObject::connect(rpm, &QDoubleSpinBox::valueChanged, w, [=](double n) {
-        const Tool t = toolNow();
-        { const QSignalBlocker q(feed); feed->setValue(each->value() * n * (t.milling() ? std::max(1, t.mill.teeth) : 1)); }
-        follow();
-    });
-    QObject::connect(each, &QDoubleSpinBox::valueChanged, w, [=](double v) { const Tool t = toolNow(); feed->setValue(v * rpm->value() * (t.milling() ? std::max(1, t.mill.teeth) : 1)); });
-    QObject::connect(feed, &QDoubleSpinBox::valueChanged, w, follow);
-    const auto suggested = [=] {
-        Operation n = op;
-        suggestMillOperation(n, toolNow(), machine, material);
-        { const QSignalBlocker a(rpm), b(feed); rpm->setValue(n.rpm); feed->setValue(n.mill.feed); }
-        follow();
-    };
-    QObject::connect(suggestion, &QPushButton::clicked, w, suggested);
+    const FormPage rotation = rotationPage(op, machine);
+    const SpeedPage data = speedPage(op, toolNow, machine, material, coolantRows, tapping, false);
+    const auto follow = data.follow, suggested = data.suggest;
 
     const auto look = [=] {
         const Tool t = toolNow();
@@ -466,8 +331,8 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     both->addWidget(page);
     both->addWidget(places, 1);
     tabs->addTab(first, Text::tr("Holes"));
-    tabs->addTab(turning, Text::tr("Rotation"));
-    tabs->addTab(data, Text::tr("Speed and coolant"));
+    tabs->addTab(rotation.widget, Text::tr("Rotation"));
+    tabs->addTab(data.widget, Text::tr("Speed and coolant"));
 
     const auto read = [=] {
         Operation n = op;
@@ -475,17 +340,16 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         n.side = static_cast<Side>(std::max(0, side->currentIndex()));
         n.comment = comment->text().toStdString();
         n.css = false;
-        n.depth = depth->value(); n.depthOfCut = turn->value(); n.peck = peck->value(); n.clearance = clear->value(); n.rpm = rpm->value();
-        n.coolants = coolants();
+        n.depth = depth->value(); n.depthOfCut = turn->value(); n.peck = peck->value(); n.clearance = clear->value();
+        rotation.read(n);
+        data.read(n);
         Milling& o = n.mill;
         o.plane = static_cast<MillPlane>(plane->currentIndex());
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.work = static_cast<HoleWork>(work->currentIndex());
-        o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0; o.feed = feed->value(); o.holes = *holes;
+        o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0; o.holes = *holes;
         const Tool t = toolNow();
         o.toTip = !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer) || to->currentIndex() == 1;
-        o.angle = start->value(); o.count = count->value(); o.even = even->isChecked(); if (!o.even) o.step = step->value();
-        o.centreX = cx->value(); o.centreY = cy->value();
         return n;
     };
     return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};

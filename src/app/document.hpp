@@ -218,6 +218,15 @@ nc::cad::Result<nc::Profile> modelProfile(const State& s, Uid model, nc::Side si
 nc::cad::Result<nc::Profile> cuttingProfile(const State& s, const nc::Operation& op);
 // Fills in the cutting shape of an operation from its geometry or its model.
 std::string refreshShape(const State& s, nc::Operation& op);
+// ---- Milling along a shape ----
+// A shape in a plane that the milling spindle can reach. Closed ones run against the clock.
+struct MillOutline { nc::Profile line; nc::MillPlane plane{nc::MillPlane::Front}; double angle{0}, height{0}; };
+nc::cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, nc::Side side);
+// The same out of picked faces and edges. A face gives its outline and the outlines of the holes in it.
+nc::cad::Result<std::vector<MillOutline>> millOutlines(const State& s, const std::vector<TopoDS_Shape>& shapes, nc::Side side);
+nc::cad::Plane millPlane(const State& s, nc::Side side, const MillOutline& at); // where it is in the workspace
+nc::Profile millLine(const nc::Profile& outline, const nc::Markers& m); // the part that is cut
+std::string refreshMill(const State& s, nc::Operation& op);
 // Grooves in the front face, where the markers are at the two walls.
 bool faceGroove(const std::vector<nc::Tool>& tools, const nc::Operation& op);
 nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach, bool groove = false);
