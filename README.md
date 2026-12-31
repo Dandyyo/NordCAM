@@ -73,7 +73,7 @@ build/release/src/app/nordcam
 
 On Linux without these packages, `tools/oppsett.sh` sets up a build environment; then run `source ~/.nordcam-miljo/aktiver` in each new shell.
 
-On Windows, use vcpkg and `--preset windows`. GitHub builds every pull request on Windows and tests the core there, but with conda packages, so the vcpkg preset is untested. The window itself has not been tried on an ordinary Windows computer yet.
+On Windows, use vcpkg and `--preset windows`. GitHub builds NordCAM on Windows and tests the core there before each release, but with conda packages, so the vcpkg preset is untested. The window itself has not been tried on an ordinary Windows computer yet.
 
 `--preset sanitize` builds the core with ASan and UBSan. Add `-DNORDCAM_GUI=ON` to include the window.
 
