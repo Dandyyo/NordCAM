@@ -39,7 +39,7 @@ A *process* is a type of machining with its tool and settings. An *operation* is
 4. **Processes**: double-click an empty place in the process list. Choose the type of machining, then the tool.
 
    ![Choosing the type of machining](images/new-process.png)
-5. **Select what to machine**: a shape, a model, or faces on it. The blue line is what will be cut. Drag the [markers](Turning#markers) to machine only a part of it.
+5. **Select what to machine**: a shape, a model, or faces on it, as in [Select on a model](Geometry-and-models#select-on-a-model). The blue line is what will be cut. Drag the [markers](Turning#markers) to machine only a part of it.
 6. **Do It** makes the operations.
 7. **Simulation** plays the cut. Operations with a problem turn red.
 8. **Post** writes the NC program and opens it in the editor chosen under **File → Preferences…**.
@@ -64,7 +64,9 @@ Right-click an operation and choose **Deactivate** to leave it out for now, for 
 
 | Action | Mouse |
 |---|---|
-| Select | Left |
+| Select | Left. Hold the mouse still to see what it takes |
+| Select what belongs together, or the whole model | Double-click, or three clicks |
+| Select with a box | Drag to the right for what is inside, to the left also for what it touches |
 | Add to the selection | Ctrl or Shift + left |
 | Rotate the view | Drag with the middle button |
 | Move the view | Drag with the right button, Ctrl + left, or Shift + middle |
@@ -82,6 +84,7 @@ Right-click an operation and choose **Deactivate** to leave it out for now, for 
 | Ctrl+I, Ctrl+E | Import and export a model |
 | Ctrl+M | Move and turn the selection |
 | Ctrl+T | Reverse an arc |
+| Tab | The next thing under the mouse, also behind the model |
 | F | Show everything |
 | Ctrl+H | Straight at the coordinate system |
 | Ctrl+Shift+I | Isometric view |

@@ -700,7 +700,7 @@ Result<Plane> planeFrom(const TopoDS_Shape& s) {
         const BRepAdaptor_Surface f(TopoDS::Face(s));
         if (f.GetType() != GeomAbs_Plane) return std::unexpected("Select a flat face.");
         gp_Dir n = f.Plane().Axis().Direction();
-        if (s.Orientation() == TopAbs_REVERSED) n.Reverse();
+        if ((s.Orientation() == TopAbs_REVERSED) == f.Plane().Direct()) n.Reverse(); // the axes of a mirrored model are left-handed
         GProp_GProps g;
         BRepGProp::SurfaceProperties(s, g);
         const gp_Dir up = std::abs(n.X()) < 0.9 ? gp_Dir(1, 0, 0) : gp_Dir(0, 1, 0);

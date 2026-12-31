@@ -126,6 +126,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     systems_ = new CsPanel(doc_, viewer_, geometry_, this);
     bag_ = new BodyBag(doc_, this);
     model_ = new ModelProperties(doc_, this);
+    partList_ = new PartList(doc_, viewer_, this);
     library_ = new Library(doc_, this);
     library_->chosen = [this](Library::Kind k) { return (k == Library::Tools ? tools_ : operations_)->selection(); };
     library_->before = [this] { commitForms(); };
@@ -179,17 +180,29 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(viewer_, &Viewer::selectionChanged, this, [this] {
         const auto s = viewer_->selection();
         if (!s.empty()) reopened_.clear();
-        const auto n = s.shapes.size() + s.geometry.size() + s.dimensions.size();
-        QString t = n ? tr("%1 selected").arg(n) : QString();
-        if (s.geometry.size() == 1 && s.shapes.empty()) if (const Element* e = doc_.state().sketch.find(s.geometry[0])) {
-            const double k = doc_.state().vScale();
-            if (e->kind == Kind::Circle) t += "   R" + len(e->radius);
-            else if (e->kind == Kind::Line) { const auto g = doc_.state().sketch.segments(e->id); t += g.empty() ? "   " + num(std::remainder(e->angle * 180 / std::numbers::pi, 180.0)) + "°" : "   L" + len(distance(g[0].a, g[0].b)); }
-            else if (e->kind == Kind::Point) t += "   " + len(e->p.z) + ", " + len(e->p.x * k);
-        }
-        info_->setText(t);
+        picks_->setText(selectionText(s, doc_.state(), *viewer_));
         updateMarkers();
     });
+    viewer_->nameOf = [this](const Target& t) { return pickName(t, doc_.state(), *viewer_); };
+    // After a moment the status bar tells what more a click can do there.
+    connect(viewer_, &Viewer::hoveredFor, this, [this](bool on) {
+        const auto t = on ? viewer_->hovered() : std::nullopt;
+        QStringList what;
+        if (t && t->body && viewer_->pickMode() != PickMode::Bodies) if (const auto map = viewer_->partMap(t->body)) {
+            const auto more = map->around(t->shapes, viewer_->ways());
+            what << tr("Double-click: %1").arg(more.empty() ? tr("the whole model") : groupName(more.front()));
+        }
+        if (t && viewer_->manyUnder()) what << tr("Tab: what is behind it");
+        info_->setText(what.join(QStringLiteral("   ·   ")));
+    });
+    connect(viewer_, &Viewer::elsewhereClicked, this, [this](int id, bool twice) {
+        const Element* e = doc_.state().sketch.find(id);
+        if (!e) return;
+        if (!twice) { statusBar()->showMessage(tr("This geometry is in workgroup %1. Double-click it to work there.").arg(e->group), 6000); return; }
+        groups_->makeCurrent(e->group);
+        geometry_->selectShape(id);
+    }, Qt::QueuedConnection);
+    connect(picks_, &PickBar::listWanted, partList_, &Palette::open);
     connect(viewer_, &Viewer::featureDoubleClicked, geometry_, &GeometryUi::selectShape);
     connect(viewer_, &Viewer::bodyDoubleClicked, this, [this](int uid) { doc_.edit(tr("Put in the bag"), [uid](State& s) { for (Body& b : s.bodies) if (b.uid == uid) b.visible = false; }); });
     connect(viewer_, &Viewer::menuRequested, this, &MainWindow::workspaceMenu);
@@ -359,7 +372,13 @@ void MainWindow::buildColumns() {
     right->setMinimumWidth(160);
     auto* all = new QSplitter;
     all->addWidget(left);
-    all->addWidget(viewer_);
+    auto* middle = new QWidget;
+    auto* ml = new QVBoxLayout(middle);
+    ml->setContentsMargins(0, 0, 0, 0);
+    ml->setSpacing(0);
+    ml->addWidget(picks_ = new PickBar(viewer_));
+    ml->addWidget(viewer_, 1);
+    all->addWidget(middle);
     all->addWidget(right);
     all->setStretchFactor(1, 1);
     all->setSizes({172, 1096, 172});
@@ -651,24 +670,12 @@ void MainWindow::buildPalettes() {
     button("view_top", tr("From above"), tr("Looks down on the part."), [this] { if (machine_.turns()) viewer_->setView(gp_Dir(1, 0, 0), gp_Dir(0, -1, 0)); else viewer_->setView(gp_Dir(0, 0, 1), gp_Dir(0, 1, 0)); });
     button("view_iso", tr("Isometric"), tr("Looks from a corner."), [this] { lookFromCorner(); });
     toggle("labels", tr("Labels"), tr("Shows the number of each line, circle and point."), false, [this](bool on) { viewer_->setLabels(on); viewer_->show(doc_.state()); });
-    auto* picks = new QButtonGroup(this);
-    const auto pick = [&](const char* icon, const QString& name, PickMode m, bool on) {
-        auto* b = button(icon, name, tr("What a click on a model selects."), [this, m] { viewer_->setPickMode(m); });
-        b->setCheckable(true);
-        b->setChecked(on);
-        picks->addButton(b);
-    };
-    pick("pick_bodies", tr("Select models"), PickMode::Bodies, true);
-    viewer_->setPickMode(PickMode::Bodies);
-    pick("pick_faces", tr("Select faces"), PickMode::Faces, false);
-    pick("pick_edges", tr("Select edges"), PickMode::Edges, false);
-    pick("pick_points", tr("Select points"), PickMode::Points, false);
     button("part", tr("Use as finished part"), tr("The selected model, or the current workgroup, becomes the finished part."), [this] { usePart(); });
     button("stock", tr("Use as stock"), tr("The selected model, or the current workgroup, becomes the stock."), [this] { useStock(); });
     oneSpindle_ = toggle("one_spindle", tr("Only one spindle"), tr("Shows only the spindle that is worked on, or the one the simulation is at. Both are shown while the part goes over."), false, [this](bool on) { QSettings().setValue("oneSpindle", on); viewer_->showOneSpindle(on); });
     close_ = toggle("spindles_close", tr("Spindles close together"), tr("Draws a short distance between the spindles. Only the picture changes: the real distance is in the machine definition (MDD), and the program is the same."), false,
                     [this](bool on) { QSettings().setValue("closeSpindles", on); doc_.setClose(on); refresh(); if (!results_.empty()) showResults(); viewer_->fitAll(); });
-    view_->body()->addLayout(sections({{tr("Spindles"), {oneSpindle_, close_}}, {tr("Look from"), {all[0], all[1], all[2], all[3], all[4], all[5]}}, {tr("A click selects"), {all[6], all[7], all[8], all[9]}}, {tr("Use as"), {all[10], all[11]}}}, 6, 2));
+    view_->body()->addLayout(sections({{tr("Spindles"), {oneSpindle_, close_}}, {tr("Look from"), {all[0], all[1], all[2], all[3], all[4], all[5]}}, {tr("Show"), {all[6]}}, {tr("Use as"), {all[7], all[8]}}}, 6, 2));
 
     using Rows = std::vector<QStringList>;
     groupManager_ = new Manager(tr("Workgroup manager"), {tr("No."), tr("Comment"), tr("Category"), tr("Visible"), tr("Type"), tr("Elements")}, this);
@@ -889,7 +896,7 @@ QString MainWindow::viewerHelp() const {
     QString t = "<b>" + tr("Workspace") + "</b><br>";
     if (!hint_->text().isEmpty()) t += hint_->text() + "<br><br>";
     if (shown_) t += tr("The blue line is what is cut. White is the start and black is the end. Drag the squares to other lines, and the circles to the exact points. The blue arrow shows the direction; click the other one to turn it. The large circles beside the line choose the side the tool runs on.") + "<br><br>";
-    return t + tr("Click to select, and hold Ctrl to add to the selection. Drag with the wheel pressed to turn the view, and with the right button, or Ctrl and the left button, to move it. Turn the wheel to zoom. Right-click for more. Stand in a number field, hold Alt and click a point, an edge or a face to get the number from there.");
+    return t + tr("Click to select, and hold Ctrl to add to the selection. Double-click takes what belongs together, such as a pocket, an outline or all the holes that are alike, and a third click takes the whole model. Tab goes on to what is behind. Drag a box to the right to select what is inside it, or to the left to take what it touches too.") + "<br><br>" + tr("Drag with the wheel pressed to turn the view, and with the right button, or Ctrl and the left button, to move it. Turn the wheel to zoom. Right-click for more. Stand in a number field, hold Alt and click a point, an edge or a face to get the number from there.");
 }
 void MainWindow::setLevel(int level) {
     for (QAction* a : levelTwo_) { a->setVisible(level > 1); if (level < 2 && a->isChecked()) a->trigger(); }
@@ -928,6 +935,11 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
         m->insertSeparator(first);
         m->popup(static_cast<QContextMenuEvent*>(e)->globalPos());
         return true;
+    }
+    // Tab goes on to what is behind the thing under the mouse, wherever the focus is; not while something is being typed.
+    if (e->type() == QEvent::KeyPress && o->isWidgetType() && viewer_->manyUnder() && static_cast<QWidget*>(o)->window() == this) if (const auto* k = static_cast<QKeyEvent*>(e); (k->key() == Qt::Key_Tab || k->key() == Qt::Key_Backtab) && !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) {
+        const QWidget* f = QApplication::focusWidget();
+        if (!(f && f->testAttribute(Qt::WA_InputMethodEnabled)) && !qobject_cast<const QComboBox*>(f)) { viewer_->nextUnder(k->key() == Qt::Key_Backtab); return true; }
     }
     // The comma of a Norwegian keyboard, and of its number pad, is the decimal point in a number field.
     if (e->type() == QEvent::KeyPress) if (auto* k = static_cast<QKeyEvent*>(e); k->text() == "," && !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && (qobject_cast<QDoubleSpinBox*>(o) || (o->parent() && qobject_cast<QDoubleSpinBox*>(o->parent())))) {
@@ -1433,9 +1445,13 @@ void MainWindow::deleteSelected() {
         if (list->hasFocus()) return deleteTiles(kind, QList<int>(list->selection().begin(), list->selection().end()));
     const auto sel = viewer_->selection();
     if (sel.empty()) return;
+    // A face cannot be deleted, and the model it is on is not what was meant.
+    std::vector<Uid> whole;
+    for (std::size_t i = 0; i < sel.shapes.size(); ++i) if (sel.shapes[i].ShapeType() < TopAbs_FACE) whole.push_back(sel.owner[i]);
+    if (whole.empty() && sel.geometry.empty() && sel.dimensions.empty()) { statusBar()->showMessage(tr("Only faces or edges are selected. Click three times on the model to select all of it, and delete it then."), 10000); return; }
     doc_.edit(tr("Delete"), [&](State& s) {
         s.sketch.erase(sel.geometry);
-        for (const Uid u : sel.bodies) s.removeBody(u);
+        for (const Uid u : whole) s.removeBody(u);
         std::erase_if(s.dimensions, [&](const Dimension& d) { return std::ranges::find(sel.dimensions, d.id) != sel.dimensions.end(); });
     });
 }
@@ -2043,9 +2059,16 @@ const ProcessTile* MainWindow::markerProcess() const {
     for (const ProcessTile& t : doc_.state().processes) if (t.hasProcess && (cutsShape(t.op.process) || followsShape(t.op.process) || t.op.process == Process::Thread) && (!p || processes_->selection().contains(t.tile))) p = &t;
     return p;
 }
+void MainWindow::followProcess() {
+    const ProcessTile* p = nullptr;
+    for (const ProcessTile& t : doc_.state().processes) if (t.hasProcess && (!p || processes_->selection().contains(t.tile))) p = &t;
+    const Process k = p ? p->op.process : Process::Code;
+    viewer_->setPickFor(!p ? PickFor::Anything : atPlaces(k) ? PickFor::Holes : followsShape(k) || clearsArea(k) ? PickFor::Outlines : cutsShape(k) || k == Process::Thread ? PickFor::Faces : PickFor::Anything);
+}
 // The markers show while a process is waiting and one shape or model is selected.
 void MainWindow::updateMarkers() {
     if (loading_) return;
+    followProcess();
     const State& s = doc_.state();
     const ProcessTile* p = markerProcess();
     shown_.reset();
@@ -2386,6 +2409,7 @@ void MainWindow::operationToGeometry(int tile) {
 void MainWindow::workspaceMenu(QPoint at) {
     QMenu m;
     const auto sel = viewer_->selection();
+    addPickMenus(m, viewer_, doc_.state());
     m.addAction(tr("Do It"), this, [this] { doIt(); })->setEnabled(doIt_->isEnabled());
     m.addAction(tr("Redo the selected operations"), this, [this] { doIt(true); })->setEnabled(redoIt_->isEnabled());
     m.addSeparator();

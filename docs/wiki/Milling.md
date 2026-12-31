@@ -36,7 +36,7 @@ They work in three directions: **in the front (B0)**, **from the side (B90)** an
 ## Contours
 
 1. Put a milling tool and **Contour (mill)** in the process list.
-2. Select connected geometry, or faces and edges on a model. The plane follows from what you select.
+2. Select connected geometry, or [faces, holes and edges on a model](Geometry-and-models#select-on-a-model). The plane follows from what you select. Of a whole pocket the bottom is used, and of walls or a hole alone the line at their foot.
 3. The markers set start, end and side, as in [turning](Turning#markers). Click the arrow to change between climb and conventional milling.
 
 | Group | Choices |
