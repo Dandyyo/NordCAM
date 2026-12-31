@@ -1,10 +1,8 @@
-# Builds and tests every pull request on Linux and Windows, and packs the program. The private parts are not on GitHub, so their test is skipped.
-# A release is only made when the workflow is started by hand on main with "release" on; the version is in CMakeLists.txt.
+# Builds, tests and packs the program on Linux and Windows. The private parts are not on GitHub, so their test is skipped.
+# It is only started by hand. With "release" on, on main, it publishes a release when both systems pass; the version is in CMakeLists.txt.
+# With "release" off it only tests, for example a branch with a change that may behave differently on Windows.
 name: Bygg og test
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       release: {description: 'Publish the zip files as a release', type: boolean, default: false}
