@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [64](#rev-64) | 2027-01-01 | The program can be built on Windows again | No | PR 54 |
 | [63](#rev-63) | 2027-01-01 | Milling tools can be checked for breakage before the tool change | Yes | PR 52 |
 | [62](#rev-62) | 2027-01-01 | Windows that show the measures and work out the numbers | No | PR 51 |
 | [61](#rev-61) | 2027-01-01 | All the code read through, and 108 errors corrected | Yes | PR 51 |
@@ -69,6 +70,11 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 64
+2027-01-01 · [PR 54](https://github.com/Dandyyo/NordCam/pull/54)
+
+- **Development:** The program can be built on Windows again. A name in the code for roughing was one that Windows uses itself, so the build stopped. Nothing works differently, and the programs are the same as before.
 
 ## Rev. 63
 2027-01-01 · [PR 52](https://github.com/Dandyyo/NordCam/pull/52)

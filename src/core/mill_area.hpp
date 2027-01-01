@@ -247,10 +247,10 @@ struct Planner {
         if (closed) if (const auto p = nearest(samples(line, r / 2), near0, open)) { line = from(line, *p); s.enter = Enter::Free; s.at = line.front(); return true; }
         if (m.entry != RoughEntry::Hole) { // or go to it from the open
             std::vector<Point> free;
-            const auto near = [&](Point q, Point p) { return (air || distance(q, p) < 8 * r) && straight(q, p); };
+            const auto inReach = [&](Point q, Point p) { return (air || distance(q, p) < 8 * r) && straight(q, p); };
             for (const Region& g : {centres, grown(centres, -0.3)}) for (const Polyline& l : clipped(loops(g), blocked, false)) { const auto more = samples(l, r / 2); free.insert(free.end(), more.begin(), more.end()); }
-            if (closed) if (const auto p = nearest(free, near0, [&](Point q) { return near(q, from(line, q).front()); })) { line = from(line, *p); s.enter = Enter::Free; s.at = *p; return true; }
-            if (const auto p = nearest(free, line.front(), [&](Point q) { return near(q, line.front()); })) { s.enter = Enter::Free; s.at = *p; return true; }
+            if (closed) if (const auto p = nearest(free, near0, [&](Point q) { return inReach(q, from(line, q).front()); })) { line = from(line, *p); s.enter = Enter::Free; s.at = *p; return true; }
+            if (const auto p = nearest(free, line.front(), [&](Point q) { return inReach(q, line.front()); })) { s.enter = Enter::Free; s.at = *p; return true; }
         }
         if (m.entry == RoughEntry::Straight) return false;
         if (m.entry != RoughEntry::Ramp) {
