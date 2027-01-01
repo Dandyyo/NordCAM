@@ -11,6 +11,16 @@
 
 On a closed shape, the start and the end are in the same place. Drag the black marker back along the shape to mill only a part of it.
 
+## On the floor of a pocket
+
+Select the floor of a pocket, or the line at the foot of a wall on a model, and press **Do It** in a new process:
+
+- The contour goes on the free side of the wall, from the surface of the stock down to the foot of the wall.
+- The walls around the floor are milled inside, and islands on it outside. Each gets its own operation.
+- Holes in the floor, and shapes the tool is too large for, are left out. The status bar tells how many. Use a [hole](Holes-with-the-milling-spindle) or a smaller tool for them.
+
+On an open face, such as the top of a part, the side and the depth in the dialog count. **The shape lies** is only changed when it is **On the surface**. An operation you open again keeps what it has.
+
 ## Shape and depth
 
 | Field | What it is |

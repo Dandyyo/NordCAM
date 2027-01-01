@@ -1,5 +1,7 @@
 What the signs on the operations mean, and what to do. Hold the mouse over an operation to read its text. [Collision and other checks](Collision-and-other-checks#find-the-problem) tells how to find the place.
 
+**Outdated** on an operation means that its toolpath is an old one. Press F5. See [Calculation](Processes-and-operations#calculation).
+
 Messages not listed here say themselves what is missing, such as "Choose a tool."
 
 ## Collisions and the finished part
@@ -27,6 +29,8 @@ Messages not listed here say themselves what is missing, such as "Choose a tool.
 | The spindle speed is higher than the largest one for this clamping. | The limit is in [Chuck and jaws](Chucks-and-jaws#largest-spindle-speed) |
 | The feed is high for … Check that it is typed right. | Over 0.8 times the nose radius (never over 1.2 mm), over 10 % of the diameter of a drill, or over 15 % of the width of a grooving insert. The limits are estimates. |
 | The depth of cut is more than two thirds of the cutting edge. | Check it |
+| The cut is deeper than two thirds of the cutting edge in some places. | Rough it first. **Contour** takes all that is there in one cut. |
+| Much more than a finishing cut comes off in one cut in some places. | The same, or lower the feed. The limit, 2.5 mm, is an estimate. |
 | The cut goes so close to the centre that the C axis has to turn very fast there. | Mill with the C axis locked, or with a lower feed |
 
 ## Shapes, markers and models
@@ -47,6 +51,7 @@ Messages not listed here say themselves what is missing, such as "Choose a tool.
 
 | Message | What to do |
 |---|---|
+| There is material left behind a shoulder. | Tick [Rough undercuts](Rough#settings), or rough it with another tool before the finishing cut |
 | Inside turning needs a hole. Drill the stock first. | Put a [drilling](Drill-on-the-centre-line) before it, or give the stock a hole |
 | The cut stops before the shoulder, because the whole edge of this insert would cut there. | Use an insert with another lead angle for the rest |
 | The front edge leans forward, so more and more of it cuts at the end of each pass. | Use an insert with a larger lead angle, or a smaller depth of cut |

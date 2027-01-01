@@ -29,6 +29,7 @@
 #include <QGridLayout>
 #include <QHelpEvent>
 #include <QJsonArray>
+#include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
@@ -62,6 +63,7 @@
 
 using namespace nc;
 
+const char* calculationSum(); // of the sources that the toolpaths come from; made by tools/kildesum.cmake
 namespace {
 QString partFilter() { return MainWindow::tr("NordCAM part (*.ncam)"); }
 QString modelFilter() { return MainWindow::tr("Models (*.step *.stp *.stl *.igs *.iges *.brep)"); }
@@ -282,13 +284,28 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     connect(progressWindow_, &ProgressWindow::moved, this, [this](int percent) { if (waiting_ && !reading_.progress) total_->setText(tr("Calculating") + QStringLiteral(" <b>%1 %</b>").arg(percent)); });
     connect(&watcher_, &QFutureWatcherBase::finished, this, [this] {
         waiting_ = false;
-        if (std::exchange(again_, false) || progress_->stopped()) { recalculate(true); return; }
-        results_ = watcher_.result();
+        if (calculatedFor_ == opened_) { // and not of a part that is closed
+            results_ = watcher_.result();
+            resultsOf_ = calculating_;
+        } else again_ = true;
+        if (std::exchange(again_, false) || progress_->stopped()) { // what was done until then is kept
+            calculated_ = false;
+            recalculate(asked_);
+            return;
+        }
+        asked_ = Calculate::Changed;
         for (std::size_t i = 0; i < std::min(results_.size(), progress_->took.size()); ++i)
-            if (const Operation& o = job_.operations[i]; !o.off && results_[i].error.empty()) took_[o.tile] = {o.process, progress_->took[i]};
+            if (const Operation& o = job_.operations[i]; !o.off && !results_[i].kept && results_[i].error.empty()) took_[o.tile] = {o.process, progress_->took[i]};
         showResults();
         progressWindow_->follow();
+        if (std::exchange(saveAgain_, false) && !doc_.modified() && !doc_.path.isEmpty() && !doc_.changedOnDisk()) if (const QString e = doc_.save(doc_.path); !e.isEmpty()) statusBar()->showMessage(e, 10000);
     });
+    doc_.calculated = [this]() -> Document::Paths {
+        if (waiting_ || results_.empty() || results_.size() != doc_.state().operations.size()) return {};
+        const std::string all = packResults(job_, results_);
+        return {madeBy(), qCompress(reinterpret_cast<const uchar*>(all.data()), static_cast<qsizetype>(all.size()), 1)};
+    };
+    connect(total_, &QLabel::linkActivated, this, &MainWindow::calculateOutdated);
     connect(&cutter_, &QFutureWatcherBase::finished, this, [this] {
         if (!cutting_ || !cutter_.future().isFinished()) return; // it was not needed after all
         cutting_ = false;
@@ -874,7 +891,8 @@ void MainWindow::buildMenus() {
     edit->addAction(tr("Select nothing"), this, [this] { viewer_->clearSelection(); operations_->select({}); });
     edit->addAction(tr("Properties…"), QKeySequence("Alt+Return"), this, &MainWindow::properties);
     edit->addSeparator();
-    edit->addAction(tr("Calculate all operations again"), this, [this] { recalculate(true); });
+    edit->addAction(tr("Calculate the outdated operations"), QKeySequence("F5"), this, &MainWindow::calculateOutdated);
+    edit->addAction(tr("Calculate all operations again"), this, &MainWindow::calculateAgain);
 
     auto* view = menuBar()->addMenu(tr("&View"));
     view->addAction(tr("Show everything"), QKeySequence("F"), viewer_, &Viewer::fitAll);
@@ -955,7 +973,7 @@ void MainWindow::buildMenus() {
         {tr("Print drawing…"), tr("Prints what is seen in the workspace, or saves it as a PDF.")}, {tr("Job report…"), tr("The job, the stock, the jaws, the tools and the operations on paper or as a PDF.")}, {tr("Preferences…"), tr("Language, level and how the program behaves.")}, {tr("Quit"), tr("Closes the program. It asks first when something is not saved.")},
         {tr("Undo"), tr("Takes back the last change.")}, {tr("Redo"), tr("Does again what was taken back.")}, {tr("Delete"), tr("Deletes what is selected in the workspace or in the lists.")},
         {tr("Select all geometry in the workgroup"), tr("Selects everything that is drawn in the current workgroup.")}, {tr("Select nothing"), tr("Lets go of everything that is selected.")},
-        {tr("Properties…"), tr("Numbers and settings of the one thing that is selected: geometry, a model or an operation.")}, {tr("Calculate all operations again"), tr("Makes all the toolpaths again from the stock and the shapes as they are now.")},
+        {tr("Properties…"), tr("Numbers and settings of the one thing that is selected: geometry, a model or an operation.")}, {tr("Calculate the outdated operations"), tr("Only the operation you work on is calculated when you change something. What comes after it, and was made from a workpiece that is another one now, is outdated. This calculates those again, and nothing else.")}, {tr("Calculate all operations again"), tr("Makes all the toolpaths again from the stock and the shapes as they are now.")},
         {tr("Show everything"), tr("Zooms so that everything is seen.")}, {tr("Zoom in"), tr("Closer. The wheel of the mouse does the same.")}, {tr("Zoom out"), tr("Farther away. The wheel of the mouse does the same.")},
         {tr("Straight at the coordinate system"), tr("Turns the view to the current coordinate system.")}, {tr("Isometric"), tr("Looks from a corner.")}, {tr("Show models"), tr("Shows or hides all models.")},
         {tr("Show toolpaths"), tr("Shows or hides the toolpaths of the operations.")}, {tr("Large tiles"), tr("Large tiles show the picture and the comment. Small ones give room for more of them.")},
@@ -1120,6 +1138,7 @@ bool MainWindow::write(const QString& f) {
     const bool again = !asked && !doc_.modified() && QFileInfo(f) == QFileInfo(doc_.path) && doc_.savedWith == QCoreApplication::applicationVersion(); // the same is written once more
     const bool kept = again || keepVersion(f);
     if (!kept && asked && QMessageBox::warning(this, "NordCAM", tr("What is there now could not be kept among the earlier versions. Save over it anyway?"), QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Save) return false;
+    saveAgain_ = waiting_;
     if (const QString e = doc_.save(f); !e.isEmpty()) { error(e); return false; }
     rememberPart(f);
     if (!kept) statusBar()->showMessage(tr("The part is saved, but the one from before could not be kept among the earlier versions."), 10000);
@@ -1169,7 +1188,7 @@ void MainWindow::saveCopy() {
     QString f;
     for (int n = 1; f.isEmpty() || QFile::exists(f); ++n) f = i.path() + "/" + i.completeBaseName() + " " + tr("copy") + (n > 1 ? " " + QString::number(n) : QString()) + ".ncam";
     QSaveFile copy(f); // just what Save would have written
-    if (!copy.open(QIODevice::WriteOnly) || copy.write(doc_.contents()) < 0 || !copy.commit()) return error(copy.errorString());
+    if (!copy.open(QIODevice::WriteOnly) || copy.write(doc_.file()) < 0 || !copy.commit()) return error(copy.errorString());
     statusBar()->showMessage(tr("Saved %1").arg(f), 5000);
 }
 void MainWindow::openPath(const QString& f) {
@@ -1272,6 +1291,8 @@ void MainWindow::refresh() {
         playback_.forget();
         timesOf_ = -1;
         calculated_ = false;
+        asked_ = Calculate::Changed;
+        saveAgain_ = false;
         showRange();
         for (auto& m : marked_) m.reset();
         madeFrom_.reset();
@@ -1340,6 +1361,14 @@ void MainWindow::refresh() {
         job_ = doc_.state().job(); // for the picture of the stock; the paths are worked out below
         job_.machine = machine_;
         if (sim_->isVisible()) showPicture(0, 0, {});
+        resultsOf_ = job_;
+        for (Operation& o : resultsOf_.operations) o.simulationStop = false;
+        // The paths that were saved with the part are as good as new, when this is the same program and the same machine.
+        if (!doc_.paths.data.isEmpty() && doc_.paths.madeBy == madeBy()) {
+            const QByteArray bytes = qUncompress(doc_.paths.data);
+            if (auto r = unpackResults(resultsOf_, {bytes.constData(), static_cast<std::size_t>(bytes.size())})) results_ = std::move(*r);
+        }
+        doc_.paths = {};
     }
     if (post_->isVisible()) fillPost(); else if (another) showProgram();
     showSetting();
@@ -1403,6 +1432,11 @@ void MainWindow::refreshTiles() {
             i.tip = tips.join("\n");
             i.error = !r.error.empty() || !r.problems.empty();
             i.note = !i.error && !r.path.notes.empty();
+            if (r.outdated) {
+                i.mark += (i.mark.isEmpty() ? QString() : QStringLiteral(" · ")) + tr("Outdated");
+                i.tip.prepend(outdatedText() + "\n");
+                i.note = !i.error;
+            }
         }
         if (changed_.contains(o.tile)) {
             i.detail = tr("Changed, press Redo");
@@ -1418,6 +1452,9 @@ void MainWindow::refreshTiles() {
     if (const auto sum = times()) {
         total_->setText(tr("Total time") + " <b>" + clockText(sum->all()) + "</b>");
         total_->setToolTip(tr("Cutting %1, rapid moves %2, %3 tool changes %4").arg(clockText(sum->cutting), clockText(sum->rapid)).arg(sum->changes).arg(clockText(sum->changing)));
+        if (const auto old = outdated(); !old.empty())
+            total_->setText(total_->text() + QStringLiteral("<br><span style='color:%1'>▲</span> ").arg(theme().warn.name()) + tr("%n outdated", nullptr, static_cast<int>(old.size()))
+                + QStringLiteral("&nbsp; <a href='calculate' style='color:%1'>%2</a>").arg(theme().accent.name(), tr("Calculate")));
     } else { total_->setText(tr("Total time") + (s.operations.empty() ? " –" : " …")); total_->setToolTip({}); }
     updateButtons();
 }
@@ -2119,7 +2156,8 @@ void MainWindow::operationMenu(int tile, QPoint at) {
     m.addAction(tr("Remove the gaps"), this, [=] { sort(false); })->setToolTip(tr("Moves the tiles together, so that there are no empty places between them. The holes in the part are not touched."));
     m.setToolTipsVisible(true);
     m.addAction(tr("Sort by tool number"), this, [=] { sort(true); });
-    m.addAction(tr("Calculate all operations again"), this, [this] { recalculate(true); });
+    m.addAction(tr("Calculate the outdated operations"), this, &MainWindow::calculateOutdated);
+    m.addAction(tr("Calculate all operations again"), this, &MainWindow::calculateAgain);
     m.addAction(tr("Operation manager"), operationManager_, &Palette::open);
     m.addAction(operations_->large() ? tr("Small tiles") : tr("Large tiles"), this, [this] { operations_->setLarge(!operations_->large()); });
     m.exec(at);
@@ -2536,8 +2574,22 @@ cad::Result<std::vector<MainWindow::Cut>> MainWindow::millCuts(const Operation& 
     auto lines = millOutlines(s, sel.shapes, second ? Side::Sub : process.side, lock);
     if (!lines) return std::unexpected(lines.error());
     if (const Body* b = lock && !sel.bodies.empty() ? s.body(sel.bodies[0]) : nullptr) for (MillOutline& m : *lines) besideTheWall(s, b->shape, second ? Side::Sub : process.side, m);
-    for (MillOutline& m : *lines) { Cut c; c.model = sel.bodies.empty() ? 0 : sel.bodies[0]; c.outline = std::move(m); out.push_back(std::move(c)); }
+    for (MillOutline& m : *lines) { Cut c; c.model = c.on = sel.bodies.empty() ? 0 : sel.bodies[0]; c.outline = std::move(m); out.push_back(std::move(c)); }
     return out;
+}
+void MainWindow::findWalls(std::vector<Cut>& cuts, Side side) const {
+    const State& s = doc_.state();
+    std::set<Uid> models;
+    for (const Cut& c : cuts) if (c.outline && c.on) models.insert(c.on);
+    for (const Uid id : models) {
+        const Body* b = s.body(id);
+        if (!b) continue;
+        std::vector<MillOutline> lines;
+        std::vector<Cut*> of;
+        for (Cut& c : cuts) if (c.outline && c.on == id) { lines.push_back(*c.outline); of.push_back(&c); }
+        const auto walls = wallsAt(s, b->shape, b->second ? Side::Sub : side, lines);
+        for (std::size_t i = 0; i < of.size(); ++i) of[i]->wall = walls[i];
+    }
 }
 cad::Result<MainWindow::Marked> MainWindow::markMill(const State& s, const Cut& cut, const Operation& process) const {
     const bool second = s.shapeAtSecond(cut.features, cut.model);
@@ -2798,11 +2850,12 @@ void MainWindow::showMarkers() {
     const ProcessTile* p = markerProcess();
     shown_.reset();
     const bool milled = p && followsShape(p->op.process);
-    const auto all = !p ? std::vector<Cut>{} : milled ? millCuts(p->op).value_or(std::vector<Cut>{}) : cuts();
+    auto all = !p ? std::vector<Cut>{} : milled ? millCuts(p->op).value_or(std::vector<Cut>{}) : cuts();
     // A very detailed model is not calculated for a click, only by Do It.
     const auto ready = [&](const Cut& c) { const TopoDS_Shape& b = s.body(c.model)->shape; return turnedModelReady(b) || cad::corners(b) < 1500; };
     if (all.size() == 1 && (milled || !all[0].model || ready(all[0]))) {
         const Wait wait;
+        if (const Body* b = milled ? s.body(all[0].on) : nullptr; b && cad::corners(b->shape) < 1500) findWalls(all, p->op.side);
         if (auto m = mark(s, all[0], p->op)) {
             shown_ = p->op.approach;
             shownSlot_ = markedSlot(s, p->op);
@@ -2827,9 +2880,14 @@ void MainWindow::showMarkers() {
     offset.turns = cutsShape(p->op.process) || milled;
     offset.reverse = offset.turns && backwards(s.tools, p->op);
     if (milled) {
+        Operation o = p->op;
         offset.can = {Offset::Outer, Offset::On, Offset::Inner};
-        offset.now = p->op.onLine ? Offset::On : p->op.within ? Offset::Inner : Offset::Outer;
-        offset.reverse = p->op.onLine ? p->op.reverse : p->hasTool && runsBackwards(p->op, s.tools[static_cast<std::size_t>(p->op.toolId)]);
+        if (m.cut.wall && m.cut.wall->rises) { // there is room on one side only
+            o.within = m.cut.wall->inside;
+            offset.can = o.within ? std::vector{Offset::On, Offset::Inner} : std::vector{Offset::Outer, Offset::On};
+        }
+        offset.now = o.onLine ? Offset::On : o.within ? Offset::Inner : Offset::Outer;
+        offset.reverse = o.onLine ? o.reverse : p->hasTool && runsBackwards(o, s.tools[static_cast<std::size_t>(p->op.toolId)]);
     }
     shownReverse_ = offset.reverse;
     viewer_->setMarkers(m.line, m.at, m.side == Side::Sub, s.turnLength(m.second), offset, m.plane);
@@ -3009,7 +3067,8 @@ bool MainWindow::doIt(bool redo) {
     for (const Operation& o : n.operations) link = std::max(link, o.link);
     ++link;
     int step = 0;
-    bool standing = false, footed = false;
+    bool standing = false, footed = false, floored = false;
+    std::size_t leftOut = 0;
     std::array<std::optional<std::vector<HoleGroup>>, 2> holes; // in the selection, seen from each spindle
     std::vector<Operation> all;
     for (const ProcessTile& p : n.processes) if (p.hasProcess && (p.hasTool || !usesTool(p.op.process))) all.push_back(p.op);
@@ -3031,6 +3090,21 @@ bool MainWindow::doIt(bool redo) {
             if (!c) { error(c.error()); return false; }
             if (c->empty()) { error(tr("Select the shape to mill along: connected geometry, or faces and edges on a model.")); return false; }
             mine = std::move(*c);
+            if (!p.op.onLine) {
+                findWalls(mine, p.op.side);
+                // Around a floor the holes in it are no walls, and are not followed down there.
+                if (std::ranges::any_of(mine, [](const Cut& m) { return m.wall && m.wall->rises; })) leftOut += std::erase_if(mine, [](const Cut& m) { return m.wall && !m.wall->rises && m.wall->inside; });
+                const Tool& t = n.tools[static_cast<std::size_t>(p.op.toolId)];
+                const double off = t.diameter / 2 + p.op.finishStock;
+                const auto inside = [&](const Cut& m) { return m.wall && m.wall->inside && (m.wall->rises || mine.size() > 1); };
+                const auto tight = [&](const Cut& m) {
+                    if (p.op.mill.chamfer > 0 || !inside(m)) return false;
+                    Polyline l = toPolyline(m.outline->line, 0.01);
+                    if (area({l}) < 0) std::ranges::reverse(l);
+                    return area(grown({l}, -off)) < 1e-4;
+                };
+                if (!std::ranges::all_of(mine, tight)) leftOut += std::erase_if(mine, tight);
+            }
         }
         if (clearsArea(p.op.process) || onModel(p.op)) {
             Operation what = p.op;
@@ -3078,6 +3152,10 @@ bool MainWindow::doIt(bool redo) {
                 if (milled) {
                     if (!sel.empty()) fromModel(o, {}, todo[k].outline.has_value());
                     if (todo[k].outline && o.mill.height == MillTop::Shape && stands(o)) { o.mill.height = MillTop::Auto; footed = true; } // the line is at the foot of the faces, so nothing is below it
+                    if (const auto& wall = todo[k].wall; wall && !o.onLine) {
+                        if (wall->rises || (wall->inside && todo.size() > 1)) { floored = floored || o.within != wall->inside; o.within = wall->inside; }
+                        if (wall->rises && !sel.empty() && o.mill.height == MillTop::Shape) { o.mill.height = MillTop::Auto; floored = true; } // the line is the bottom
+                    }
                     o.mill.outline.clear();
                     if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.tilt = todo[k].outline->tilt; o.mill.shapeAngle = todo[k].outline->angle; o.mill.onCylinder = todo[k].outline->rolled; o.mill.shapeHeight = todo[k].outline->height; }
                     if (const auto e = refreshMill(n, o); !e.empty()) { error(e); return false; }
@@ -3140,6 +3218,12 @@ bool MainWindow::doIt(bool redo) {
         if (p.op.process == Process::Contour && p.op.measure && !p.op.onLine) stopToMeasure(made, first);
     }
     if (footed) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so the contour is milled from the surface of the stock and down to their foot."), 12000);
+    if (floored || leftOut) {
+        QStringList say;
+        if (floored) say << tr("The contour is milled on the free side of the wall, down to its foot.");
+        if (leftOut) say << tr("Shapes left out, because they are holes in the floor or too small for the tool: %1.").arg(leftOut);
+        statusBar()->showMessage(say.join(" "), 12000);
+    }
     if (standing) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so they are milled directly on the model, with the side of the tool."), 12000);
     if (drilled.isEmpty()) drilled = others;
     if (!drilled.isEmpty()) statusBar()->showMessage(tr("Holes: %1").arg(drilled.join("; ")), 12000);
@@ -3210,7 +3294,7 @@ void MainWindow::openOperation(int tile) {
         if (onModel(o) && (!surface || o.tile == tile)) surface = o;
         Cut cut{o.features, o.features.empty() ? o.model : 0, {}, {}};
         if (followsShape(o.process)) {
-            if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, {}, o.mill.tilt, o.mill.onCylinder}; if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
+            if (o.features.empty()) { cut.outline = MillOutline{o.mill.outline, o.mill.plane, o.mill.shapeAngle, o.mill.shapeHeight, {}, o.mill.tilt, o.mill.onCylinder}; for (const ModelPart& q : o.mill.from) if (q.model > 0) { cut.on = q.model; break; } if (std::ranges::none_of(reopened_, [&](const Cut& c) { return c.same(cut); })) reopened_.push_back(cut); }
             else if (std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
             if (auto line = cut.outline ? cad::Result<MillOutline>(*cut.outline) : millOutline(s, o.features, o.side, lockOf(o))) {
                 const bool closed = isClosed(line->line, 1e-3);
@@ -3288,7 +3372,7 @@ void MainWindow::openOperation(int tile) {
     else if (gone) error(tr("The geometry this operation was made on is gone. Select other geometry or a model before Redo."));
 }
 void MainWindow::operationToGeometry(int tile) {
-    waitForPaths();
+    waitForCalculation();
     const int i = operationAt(tile);
     if (i < 0 || i >= static_cast<int>(results_.size())) return;
     const Operation& o = doc_.state().operations[static_cast<std::size_t>(i)];
@@ -3537,14 +3621,29 @@ std::optional<Box> MainWindow::limitsFromSelection(Side side) const {
 }
 
 // ---- Toolpaths and simulation ----------------------------------------------------------------------
-void MainWindow::recalculate(bool force) {
+// The sources that the paths come from and the machine: when one of them is another, the saved paths are not used.
+QByteArray MainWindow::madeBy() const {
+    QCryptographicHash sum(QCryptographicHash::Sha256);
+    sum.addData(QByteArray(calculationSum()));
+    sum.addData(machineText(machine_.forPaths()));
+    return sum.result().toHex();
+}
+QString MainWindow::outdatedText() { return tr("Outdated: an operation before it, or something around it, has changed after it was calculated. Calculate it again before you trust it."); }
+std::vector<int> MainWindow::outdated() const {
+    std::vector<int> out;
+    if (!waiting_) for (std::size_t i = 0; i < std::min(results_.size(), job_.operations.size()); ++i) if (results_[i].outdated && !job_.operations[i].off) out.push_back(job_.operations[i].tile);
+    return out;
+}
+void MainWindow::recalculate(Calculate what) {
     Job next = doc_.state().job();
     next.machine = machine_;
     for (Operation& o : next.operations) o.simulationStop = false; // changes no toolpath
-    if (!force && calculated_ && next == job_) { again_ = false; return; }
+    if (calculated_ && next == job_ && (what == Calculate::Changed || (what == Calculate::Outdated && (waiting_ ? asked_ != Calculate::Changed : outdated().empty())))) { again_ = false; return; }
+    asked_ = waiting_ ? std::max(asked_, what) : what;
     if (waiting_) { again_ = true; progress_->stop(); return; } // one at a time; the newest state wins
     settlePlayback();
-    job_ = std::move(next);
+    job_ = calculating_ = std::move(next);
+    calculatedFor_ = opened_;
     calculated_ = waiting_ = true;
     showPostNotes(); // the old ones are not about this
     progress_ = std::make_shared<Progress>();
@@ -3552,19 +3651,25 @@ void MainWindow::recalculate(bool force) {
         const auto known = took_.find(o.tile);
         progress_->expected.push_back(!o.off && known != took_.end() && known->second.first == o.process ? known->second.second : Progress::Effort{});
     }
-    watcher_.setFuture(QtConcurrent::run([job = job_, progress = progress_] {
-        try { return calculate(job, progress.get()); }
-        catch (const Progress::Stopped&) { return std::vector<OperationResult>{}; }
+    auto earlier = std::make_shared<Earlier>();
+    if (what != Calculate::All) *earlier = {resultsOf_, results_};
+    if (what == Calculate::All) asked_ = Calculate::Outdated; // if it is stopped, what was done is new already
+    watcher_.setFuture(QtConcurrent::run([job = job_, progress = progress_, earlier, all = what != Calculate::Changed] {
+        try { return calculate(job, progress.get(), *earlier, all); }
         catch (const std::exception& e) { std::vector<OperationResult> r(job.operations.size()); for (auto& o : r) o.error = e.what(); return r; }
     }));
     progressWindow_->follow();
 }
-void MainWindow::waitForPaths() {
+void MainWindow::waitForCalculation() {
     commitForms();
     do {
         while (waiting_) QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents | QEventLoop::WaitForMoreEvents);
         QCoreApplication::processEvents(); // what the user did meanwhile, and that can start it again
     } while (waiting_);
+}
+void MainWindow::waitForPaths() {
+    waitForCalculation();
+    while (!outdated().empty()) { calculateOutdated(); waitForCalculation(); }
 }
 Underway MainWindow::underway() const {
     if (reading_.progress || !waiting_) return reading_;
@@ -3912,6 +4017,7 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
     if (const QString reach = r.problems.empty() ? reachText(*tool, r.stickOut) : QString(); !reach.isEmpty()) t += "<br>" + reach;
     if (r.path.engagementLimit > 0) t += "<br>" + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
     if (mills(op.process) && compare_->isChecked()) t += yellow(tr("The comparison is only for what is turned."));
+    if (r.outdated) t += yellow(outdatedText());
     simText_->setText(t + others());
 }
 

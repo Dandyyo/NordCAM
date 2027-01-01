@@ -58,6 +58,7 @@ struct Machine {
     [[nodiscard]] bool mills() const { return kind != MachineKind::Lathe; }
     [[nodiscard]] const ChuckType* chuck(const std::string& id) const;
     [[nodiscard]] const ChuckType* standardChuck(int spindle) const; // the first one that fits
+    [[nodiscard]] Machine forPaths() const { Machine m = *this; m.name.clear(); m.coolantOff.clear(); m.coolants.clear(); m.toolChange = 0; m.post.clear(); return m; } // without what only the program and the total time need
     friend bool operator==(const Machine&, const Machine&) = default;
 };
 struct CoolantUse { // a choice in one operation

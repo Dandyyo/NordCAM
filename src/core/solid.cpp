@@ -242,9 +242,9 @@ void Solid::touch(Changed& to, int axis, int b, int c, double at) const {
     for (int z = range[2].first; z <= range[2].second; ++z) for (int y = range[1].first; y <= range[1].second; ++y) for (int x = range[0].first; x <= range[0].second; ++x)
         to[idx(x + m_[0] * (y + m_[1] * z))] = 1;
 }
+std::uint64_t Solid::freshStamp() { static std::atomic<std::uint64_t> last{0}; return ++last; }
 void Solid::stampAll(const Changed& c) {
-    static std::atomic<std::uint64_t> last{0};
-    const std::uint64_t now = ++last;
+    const std::uint64_t now = freshStamp();
     for (std::size_t i = 0; i < c.size(); ++i) if (c[i]) stamps_[i] = now;
 }
 template <class F> bool Solid::remove(Ray& ray, const Hit& h, std::uint8_t tag, F&& changed) {
@@ -662,6 +662,22 @@ void Solid::add(Mesh& out, const std::array<int, 3>& block, Open open) const {
         }
         out.tags.push_back(x.end.tag);
     }
+}
+
+bool Solid::sameAs(const Solid& s) const {
+    if (empty() || s.empty()) return empty() == s.empty();
+    if (!sameRays(s)) return false;
+    for (std::size_t a = 0; a < 3; ++a) {
+        if (rows_[a] == s.rows_[a]) continue;
+        for (std::size_t c = 0; c < rows_[a]->size(); ++c) {
+            const auto &mine = (*rows_[a])[c], &other = (*s.rows_[a])[c];
+            if (mine == other) continue;
+            if (!std::ranges::equal(*mine, *other, [](const Ray& p, const Ray& q) {
+                    return std::ranges::equal(p.begin(), p.end(), q.begin(), q.end(), [](const End& e, const End& o) { return e.at == o.at && e.normal == o.normal && e.tag == o.tag; });
+                })) return false;
+        }
+    }
+    return true;
 }
 
 } // namespace nc

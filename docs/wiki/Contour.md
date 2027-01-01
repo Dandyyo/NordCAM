@@ -20,6 +20,8 @@
 | **Break the chips** | The same as in [Rough](Rough#long-chips). Each time the insert lets go can leave a mark in the surface. |
 | **Own entry**, **Own exit**, **Way in and out** | See [Way in and out](Way-in-and-out) |
 
+You get a yellow sign when it takes much more than a finishing cut in some places, as where roughing did not reach behind a shoulder. It turns red when the cut is deeper than two thirds of the cutting edge. The limits are estimates.
+
 A grooving tool can be used in **Contour** too. It then finishes a groove with two walls from both walls to the middle, when its own entry and exit are off.
 
 ## Several cuts

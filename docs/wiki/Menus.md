@@ -20,6 +20,7 @@ Every menu choice, and where to read more.
 | **Delete** | Deletes what is selected in the workspace or in the lists |
 | **Select all geometry in the workgroup**, **Select nothing** | [Select on a model](Select-on-a-model) |
 | **Properties…** | Numbers and settings of the one thing that is selected |
+| **Calculate the outdated operations** (F5) | [Calculation](Processes-and-operations#calculation) |
 | **Calculate all operations again** | [Calculation](Processes-and-operations#calculation) |
 
 ## View

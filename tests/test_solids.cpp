@@ -305,7 +305,7 @@ TEST(CutShape, ExtensionPastThePartIsNoProblem) {
     j.operations = {o};
     const auto r = calculate(j)[0];
     EXPECT_EQ(r.error, "");
-    EXPECT_TRUE(r.problems.empty()) << r.problems.front();
+    EXPECT_TRUE(std::ranges::none_of(r.problems, [](const Problem& p) { return p.starts_with("Past the end"); }));
 }
 TEST(Lead, ArcAndLineTouchTheCut) {
     // A cut towards the chuck, with the tool outside: in from the front and above, out ahead and above.

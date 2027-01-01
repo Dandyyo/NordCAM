@@ -80,6 +80,8 @@ public:
         }
     }
     [[nodiscard]] bool empty() const { return !rows_[0]; }
+    [[nodiscard]] bool sameAs(const Solid& s) const;      // the same material, whatever way it was made
+    friend struct SolidStore;                             // writes it to a file, and reads it again
 
 private:
     struct End { float at; std::array<std::int8_t, 3> normal; std::uint8_t tag; }; // the normal points out of the material
@@ -110,6 +112,7 @@ private:
     [[nodiscard]] Ray& edit(int axis, int b, int c);
     using Changed = std::vector<char>; // blocks
     void touch(Changed& to, int axis, int b, int c, double at) const; // an end of a ray that came or went
+    static std::uint64_t freshStamp();
     void stampAll(const Changed& c);
     // Tells where every end was that came or went.
     template <class F> static bool remove(Ray& ray, const Hit& h, std::uint8_t tag, F&& changed);

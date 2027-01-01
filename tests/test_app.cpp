@@ -1165,10 +1165,12 @@ private slots:
         w->waitForPaths();
         const auto& r = w->results().back();
         QVERIFY2(r.error.empty(), r.error.c_str());
-        QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str());
+        QVERIFY(std::ranges::all_of(r.problems, [](const Problem& p) { return p.starts_with("The cut is deeper than two thirds"); })); // nothing has roughed it
         shot("inngang_utgang_bane");
         const QString f = dir.filePath("inngang.EIA");
+        answer = QMessageBox::Yes;
         QVERIFY(w->post(f));
+        boxes.clear();
         QFile t(f);
         QVERIFY(t.open(QIODevice::ReadOnly));
         const QString text = QString::fromUtf8(t.readAll());
@@ -5607,6 +5609,158 @@ private slots:
             QVERIFY(!isClosed(doc.state().operations[0].line));
         }
     }
+    void contourOnAPocketFloor() {
+        // A pocket with an island in it and a small hole in its floor. The side and the height are what they are in a new process.
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 120; s.setup.partLength = 60;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+            const auto round = [](double x, double r, double z0, double z1) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, 0, z0}, gp_Dir(0, 0, 1)), r, z1 - z0).Shape(); };
+            TopoDS_Shape b = BRepAlgoAPI_Cut(round(0, 60, -60, 0), BRepPrimAPI_MakeBox(gp_Pnt(-35, -25, -10), gp_Pnt(35, 25, 5)).Shape()).Shape();
+            b = BRepAlgoAPI_Fuse(b, round(12, 4, -11, 0)).Shape();
+            b = BRepAlgoAPI_Cut(b, round(-15, 2, -30, 5)).Shape();
+            s.addBody("Pocket", b);
+            s.partFrom = Source::Model; s.partId = s.bodies[0].uid;
+            QCOMPARE(s.refreshPart(), std::string());
+        });
+        const Uid part = doc.state().bodies[0].uid;
+        TopoDS_Shape floor;
+        for (TopExp_Explorer e(doc.state().bodies[0].shape, TopAbs_FACE); e.More(); e.Next())
+            if (const auto p = cad::planeFrom(e.Current()); p && std::abs(p->origin.Z() + 10) < 1e-6 && std::abs(p->normal().Z()) > 0.99) floor = e.Current();
+        QVERIFY(!floor.IsNull());
+        w->placeProcess(Process::MillContour, 1, 41);
+        w->processPalette()->close();
+        QVERIFY(!doc.state().processes[0].op.within);
+        QCOMPARE(doc.state().processes[0].op.mill.height, MillTop::Shape);
+        w->viewer()->choose({{part, {floor}}}, Choose::Replace);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto look = [&] {
+            const auto& ops = doc.state().operations;
+            QCOMPARE(ops.size(), 2u); // the walls and the island; the hole is for a drill
+            QVERIFY(ops[0].within && !ops[1].within);
+            for (std::size_t i = 0; i < 2; ++i) {
+                QCOMPARE(ops[i].mill.height, MillTop::Auto);
+                QVERIFY(std::abs(ops[i].mill.top - ops[i].depth + 10) < 1e-6);
+                const auto& r = w->results()[i];
+                QVERIFY2(r.error.empty(), r.error.c_str());
+                for (const Problem& p : r.problems) QVERIFY2(!p.starts_with("The tool cuts %1"), p.c_str());
+            }
+        };
+        look();
+        QVERIFY(w->statusBar()->currentMessage().contains("1"));
+        w->viewer()->clearSelection();
+        w->setPlayback(w->playbackLength());
+        shot("kontur_lommebunn");
+        w->simPalette()->close();
+        // The same again when it is opened and made once more.
+        w->openOperation(2);
+        w->processPalette()->close();
+        QVERIFY(w->doIt(true));
+        w->waitForPaths();
+        look();
+        // With a top face the side that was chosen counts.
+        doc.edit("again", [](State& s) { s.operations.clear(); });
+        TopoDS_Shape front;
+        for (TopExp_Explorer e(doc.state().bodies[0].shape, TopAbs_FACE); e.More(); e.Next())
+            if (const auto p = cad::planeFrom(e.Current()); p && std::abs(p->origin.Z()) < 1e-6 && std::abs(p->normal().Z()) > 0.99 && cad::corners(e.Current()) > 2) front = e.Current();
+        QVERIFY(!front.IsNull());
+        w->clearProcesses();
+        w->placeProcess(Process::MillContour, 1, 41);
+        w->processPalette()->close();
+        w->viewer()->choose({{part, {front}}}, Choose::Replace);
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.size(), 2u);
+        QVERIFY(!doc.state().operations[0].within && doc.state().operations[1].within); // around the part, and inside the pocket
+        QCOMPARE(doc.state().operations[0].mill.height, MillTop::Shape);
+        w->waitForPaths();
+    }
+    void onlyWhatWasWorkedOn() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 56), line(-30, 56, -55, 56)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 62; s.setup.partLength = 60; });
+        w->placeProcess(Process::Rough, 1);
+        w->placeProcess(Process::Contour, 2);
+        w->processPalette()->close();
+        w->viewer()->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->waitForCalculation();
+        QCOMPARE(w->results().size(), 2u);
+        QVERIFY(w->outdated().empty());
+        w->viewer()->clearSelection();
+        w->operationList()->select({});
+        // A comment changes no path.
+        doc.edit("comment", [](State& s) { s.operations[0].comment = "ROUGH"; });
+        w->waitForCalculation();
+        QVERIFY(w->results()[0].kept && w->results()[1].kept && w->outdated().empty());
+        // More is left: only that one is calculated, and the one after it says that it is old.
+        const auto moves = w->results()[1].path.moves.size();
+        doc.edit("more", [](State& s) { s.operations[0].finishStock = 1; });
+        w->waitForCalculation();
+        QVERIFY(!w->results()[0].kept && w->results()[1].kept);
+        QCOMPARE(w->outdated(), std::vector<int>{2});
+        QCOMPARE(w->results()[1].path.moves.size(), moves);
+        auto* total = w->findChild<QLabel*>("totalTime");
+        QVERIFY(total->text().contains("href='calculate'"));
+        shot("utdatert");
+        // It does not get into a program without being calculated, and nothing is written when one says no.
+        const QString f = dir.filePath("UTDATERT.EIA");
+        QVERIFY(!w->post(f));
+        QCOMPARE(boxes.size(), 1);
+        QVERIFY(boxes[0].endsWith("2"));
+        boxes.clear();
+        QVERIFY(!QFile::exists(f));
+        QCOMPARE(w->outdated().size(), 1u);
+        press = MainWindow::tr("Calculate and go on");
+        QVERIFY(w->post(f));
+        press.clear();
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QVERIFY(w->outdated().empty() && QFile::exists(f));
+        // Undo brings the old one back, and the link calculates what is outdated.
+        doc.undo();
+        w->waitForCalculation();
+        QCOMPARE(w->outdated(), std::vector<int>{2});
+        emit total->linkActivated("calculate");
+        w->waitForCalculation();
+        QVERIFY(w->outdated().empty() && w->results()[0].kept && !w->results()[1].kept);
+        QVERIFY(!total->text().contains("href"));
+        // The paths are in the file, also those that are outdated, and nothing is calculated when it is opened.
+        doc.edit("more", [](State& s) { s.operations[0].finishStock = 0.7; });
+        w->waitForCalculation();
+        const QString part = dir.filePath("husker.ncam");
+        QCOMPARE(doc.save(part), QString());
+        const auto before = w->results();
+        doc.reset();
+        w->waitForCalculation();
+        QVERIFY(w->results().empty());
+        QCOMPARE(doc.load(part), QString());
+        w->waitForCalculation();
+        QCOMPARE(w->results().size(), 2u);
+        QVERIFY(w->results()[0].kept && w->results()[1].kept);
+        QCOMPARE(w->outdated(), std::vector<int>{2});
+        for (std::size_t i = 0; i < 2; ++i) QVERIFY(w->results()[i].path.moves.size() == before[i].path.moves.size() && w->results()[i].stockAfter == before[i].stockAfter);
+        QVERIFY(!doc.modified());
+        // Somebody has changed the file: then the paths in it are not for it any more.
+        QFile file(part);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QByteArray all = file.readAll();
+        file.close();
+        QVERIFY(all.contains("\"stockDiameter\":62"));
+        all.replace("\"stockDiameter\":62", "\"stockDiameter\":64");
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(all) == all.size());
+        file.close();
+        QCOMPARE(doc.load(part), QString());
+        w->waitForCalculation();
+        QVERIFY(!w->results()[0].kept && !w->results()[1].kept && w->outdated().empty());
+        // Saved before the paths were there: they come into the file when they are done.
+        doc.edit("feed", [](State& s) { s.operations[0].feed = 0.2; s.operations[1].feed = 0.1; });
+        QVERIFY(w->write(part));
+        w->waitForCalculation();
+        QVERIFY(!doc.modified());
+        QCOMPARE(doc.load(part), QString());
+        w->waitForCalculation();
+        QVERIFY(w->results()[0].kept && w->results()[1].kept && w->outdated().empty());
+    }
     void contourMilling() {
         // A bar with a pocket drawn on its front, and a part with a slot in the side.
         doc.edit("part", [&](State& s) {
@@ -9758,7 +9912,8 @@ private slots:
             if (++round == 4) doc.edit("slow", [](State& s) { s.setup.partLength = 61; }); // the part before is still being worked out
             answer = QMessageBox::Discard;
             w->openPath(f);
-            QVERIFY(w->results().empty() && w->playbackLength() == 0 && w->viewer()->shownPaths() == 0);
+            QVERIFY(w->results().empty() || bounds(w->results()[0].before.stock)->xMax == (f == small ? 21.5 : 91.5)); // the paths that were saved with it
+            QVERIFY(w->viewer()->shownPaths() == 0);
             QCOMPARE(bounds(w->shownStock())->xMax, f == small ? 21.5 : 91.5); // the stock of the new part
             QVERIFY(!play->isChecked() && w->operationList()->selection().empty());
             QCOMPARE(which->currentIndex(), 0);

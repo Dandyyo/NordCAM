@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [65](#rev-65) | 2027-01-02 | Only the operation you work on is calculated, the toolpaths are kept in the file, and better start values on the floor of a pocket | Yes | PR 55 |
 | [64](#rev-64) | 2027-01-01 | The program can be built on Windows again | No | PR 54 |
 | [63](#rev-63) | 2027-01-01 | Milling tools can be checked for breakage before the tool change | Yes | PR 52 |
 | [62](#rev-62) | 2027-01-01 | Windows that show the measures and work out the numbers | No | PR 51 |
@@ -70,6 +71,19 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 65
+2027-01-02 · [PR 55](https://github.com/Dandyyo/NordCam/pull/55)
+
+- **Changed:** A change calculates only the operations it was made in. Before, all of them were calculated again each time. Operations after it, which were made from a workpiece that is another one now, keep their toolpath and are marked **Outdated**.
+- **Added:** **Calculate the outdated operations** in the **Edit** menu (F5), in the menu of an operation, and as a link below the operations. **Post** asks first, and calculates them, before it makes a program. An outdated toolpath never gets into a program.
+- **Changed:** The toolpaths are saved in the file of the part, also the outdated ones, and are there at once when it is opened again. They are calculated again when the file, the machine or the way NordCAM calculates has changed since. The files get larger.
+- **Changed:** **Contour (mill)** on the floor of a pocket, or at the foot of a wall on a model, starts on the free side of the wall and goes down to its foot. Before, it started on the surface and outside, and went below the floor.
+- **Changed:** When the floor has islands, each of them gets the side that is free: inside the walls and outside the islands. Holes in the floor, and shapes too small for the tool, are left out. The status bar says so. Before, they became operations with errors, which stopped **Post**.
+- **Added:** **Rough** says when it leaves material behind a shoulder because **Rough undercuts** is off.
+- **Added:** **Contour** in turning says when it takes much more than a finishing cut in some places. It turns red when a cut is deeper than two thirds of the cutting edge.
+
+Operations made before this keep the numbers they have. Look at the side and the depth of contours on a model when you make them again, and dry-run the program.
 
 ## Rev. 64
 2027-01-01 · [PR 54](https://github.com/Dandyyo/NordCam/pull/54)

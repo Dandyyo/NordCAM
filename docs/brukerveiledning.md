@@ -62,6 +62,7 @@ Delen lagres i én fil av typen `.ncam`, med modeller, verktøy og operasjoner.
 - **Siste deler** i **Fil**-menyen, og pilen ved **Åpne**, har de ti siste delene. Er filen slettet, går den ut av listen når du velger den. Er disken borte, blir den stående til disken er tilbake.
 - **Etter et krasj eller strømbrudd:** Det du ikke har lagret, skrives til en egen fil senest to minutter etter endringen. Delen selv røres ikke. Neste gang NordCAM starter, kan du hente endringene tilbake. De er ikke lagret i delen før du lagrer. Det du holder på å skrive i en dialog, er ikke med før dialogen er lukket.
 - **Fil → Tidligere versjoner…** har delen slik den var før hver gang du lagret. De ti siste beholdes, og den siste fra hver av de ti siste dagene. Lagrer du igjen uten å ha endret noe, kommer det ingen ny. Den du åpner, blir delen når du lagrer, og den du hadde, havner i den samme listen. Listen følger navnet og mappen til filen. Flytter du filen, starter den på nytt.
+- **Verktøybanene lagres i filen**, også de utdaterte, og er der med en gang når du åpner delen igjen. De regnes ut på nytt hvis noe annet har endret filen, hvis maskindefinisjonen er en annen, eller hvis en ny NordCAM regner på en annen måte. Lagrer du mens det regnes, kommer banene inn i filen når de er ferdige. Filer med mye fresing blir større.
 - Er delen endret av et annet vindu eller program siden du åpnet den, spør NordCAM før den lagres over.
 - Er filen laget i en nyere NordCAM, med noe som endrer NC-koden og som denne ikke kjenner, blir den ikke åpnet. Det gjelder også biblioteket og prosessgruppene. Ellers blir delen åpnet, og NordCAM sier fra at det som er nytt i den, går tapt hvis du lagrer den her. Oppdater alle PC-ene som deler en mappe, samtidig.
 
@@ -69,8 +70,14 @@ Kopiene ligger i datamappen til brukeren: `~/.local/share/NordCAM/NordCAM` på L
 
 ### Mens operasjonene regnes
 
-Alle operasjonene regnes på nytt når noe er endret. Dreiing er ferdig med en gang, mens fresing kan ta noen sekunder, og fresing direkte på en modell lenger. Er det mer enn omtrent et halvt sekund igjen, viser et lite vindu operasjonen, hva som gjøres med den, og hvor langt alt sammen er kommet i prosent. Prosenten står også nederst i listen over operasjonene.
+Når du endrer noe, regnes bare operasjonene du har endret. De andre beholder verktøybanen de har. Dreiing er ferdig med en gang, mens fresing kan ta noen sekunder, og fresing direkte på en modell lenger. Er det mer enn omtrent et halvt sekund igjen, viser et lite vindu operasjonen, hva som gjøres med den, og hvor langt alt sammen er kommet i prosent. Prosenten står også nederst i listen over operasjonene.
 
+- Operasjoner etter den du endret, kan være laget ut fra et emne som nå er et annet. De merkes **Utdatert**. Banen vises fortsatt, men den er den gamle, så ikke stol på simuleringen eller merkene til en utdatert operasjon.
+- Trykk **Beregn** under operasjonene, eller F5, for å regne ut de utdaterte. Det samme ligger i **Rediger → Beregn de utdaterte operasjonene**.
+- **Post** skriver aldri en utdatert bane. Den spør, og regner dem ut først.
+- Angrer du endringen, er de riktige igjen uten å regnes ut.
+- Endrer du emnet, den ferdige delen eller oppspenningen, blir alle utdatert. Et endret verktøy gjelder bare operasjonene som bruker det. Kommentarer og kjøling endrer ingen bane.
+- **Rediger → Beregn alle operasjonene på nytt** regner ut alt fra begynnelsen.
 - Du kan jobbe videre imens. Endrer eller angrer du noe, stopper utregningen og starter på nytt med endringen.
 - Programmet husker hvor lang tid hver operasjon tok, så lenge det er åpent. Første gang er det anslått, så linjen kan gå litt ujevnt.
 - Lukk vinduet hvis det er i veien. Da er det borte til utregningen er ferdig. Drar du det til et annet sted, åpnes det der neste gang.
@@ -191,6 +198,10 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - En side uten vegg kjøres rett inn og ut. Har et annet verktøy åpnet midten, gjøres den ene siden ferdig før den andre.
 - Der sporet er nesten like smalt som skjæret, stikkes det rett ned.
 - Tallene bygger på det skjærprodusenter oppgir generelt. De er ikke prøvd på maskinen, så start forsiktig og tørrkjør først.
+
+### Materiale som står igjen etter grovdreiing
+
+**Grov** går rett inn forfra. Er **Grovdrei underskjæringer** av, blir materiale bak en ansats stående, og operasjonen får gult merke. Da tar **Kontur** alt sammen i ett kutt. Den får gult merke når det er mye mer enn et finkutt (2,5 mm, som er anslått), og rødt når kuttet er dypere enn to tredeler av skjæreggen. Kryss av for underskjæringer, eller grovdrei det med et annet verktøy først.
 
 ### Kontur i flere kutt og stopp for å måle
 
@@ -369,6 +380,8 @@ NC-koden er den samme som når prosessene lages hver for seg, men se over dybden
 2. Marker formen: sammenkoblet geometri, eller flater og kanter på en modell. Planet følger av det du markerer. Det må være fronten, eller rett inn fra siden.
 3. Markørene setter start, slutt og side, som i dreiing. Trykk på pilen for å bytte mellom medfresing og motfresing, eller velg **Freseretning** i vinduet. På en lukket form er start og slutt samme sted. Dra den svarte bakover langs formen for å frese bare en del av den.
 4. Velg dybder, og trykk **Do It**.
+
+**Bunnen av en lomme:** velg bunnen, eller linjen ved foten av en vegg, og trykk **Do It** i en ny prosess. Konturen går da på den frie siden av veggen, fra overflaten av emnet og ned til foten. Veggene rundt freses innvendig og øyer utvendig, med hver sin operasjon. Hull i bunnen og former som er for små for verktøyet, blir utelatt, og statuslinjen sier hvor mange. På en åpen flate gjelder siden og dybden som står i vinduet.
 
 **Form og dybde**
 - **Formen ligger** i overflaten, i bunnen av kuttet, eller et annet sted som du skriver selv. **Automatisk** bruker en flate eller kant på en modell som bunn og starter på overflaten av emnet.
@@ -653,6 +666,7 @@ Startverdiene ligger i `own-start.ncamstart` i samme mappe som prosessgruppene. 
 |---|---|
 | Rød trekant | Noe er galt. Ved kollisjon eller for høyt turtall spør posten før den skriver programmet. Kan banen ikke lages, blir det ikke noe program før operasjonen er rettet eller slått av. |
 | Gul trekant | Noe du bør se på, men som ikke stopper programmet |
+| **Utdatert** | Banen er gammel. Trykk F5, se [Mens operasjonene regnes](#mens-operasjonene-regnes). |
 
 Hold musen over operasjonen for å lese teksten. Har den en verktøybane, står teksten også under glidebryteren i **Simulering**. **Post** viser en liste over alle merkene før du lager programmet, med de røde først, og hva som ikke er kontrollert: verktøy uten holdermål, chuck som er slått av, og egen G-kode.
 

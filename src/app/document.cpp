@@ -766,6 +766,48 @@ void besideTheWall(const State& s, const TopoDS_Shape& body, Side side, MillOutl
     const std::vector<bool> there = cad::filled(body, {p.at(at + left * 0.05).Translated(up), p.at(at - left * 0.05).Translated(up)});
     if (!there[0] && there[1]) m.line = reversed(m.line);
 }
+std::vector<std::optional<LineWall>> wallsAt(const State& s, const TopoDS_Shape& body, Side side, const std::vector<MillOutline>& lines) {
+    std::vector<std::optional<LineWall>> out(lines.size());
+    // Close to the line first, and then further out, where there is a radius at the foot of the wall.
+    constexpr std::array kOut{0.05, 0.5, 2.0};
+    std::vector<gp_Pnt> at;
+    std::vector<std::pair<std::size_t, bool>> from; // the line, and whether its left side is inside
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const MillOutline& m = lines[i];
+        if (m.rolled || !isClosed(m.line, 1e-3)) continue;
+        const cad::Plane p = millPlane(s, side, m);
+        const gp_Vec up = gp_Vec(p.normal()) * 0.05;
+        const bool leftInside = area({toPolyline(m.line, 0.02)}) > 0;
+        const std::size_t step = std::max<std::size_t>(1, m.line.size() / 6);
+        for (std::size_t k = 0; k < m.line.size(); k += step) {
+            if (distance(m.line[k].a, pointAt(m.line[k], 0.5)) < 0.2) continue;
+            const Point c = pointAt(m.line[k], 0.5), d = directionAt(m.line[k], 0.5), left{-d.x, d.z};
+            from.emplace_back(i, leftInside);
+            for (const double w : kOut) for (const double h : {1.0, -1.0}) for (const double q : {1.0, -1.0}) at.push_back(p.at(c + left * (q * w)).Translated(up * h));
+        }
+    }
+    if (at.empty()) return out;
+    const std::vector<bool> there = cad::filled(body, at);
+    std::vector<char> differs(lines.size(), 0), open(lines.size(), 0);
+    for (std::size_t n = 0; n < from.size(); ++n) {
+        const auto [i, leftInside] = from[n];
+        std::optional<LineWall> here;
+        for (std::size_t w = 0; w < kOut.size() && !here; ++w) {
+            const std::size_t k = (n * kOut.size() + w) * 4;
+            if (there[k] != there[k + 1]) here = LineWall{true, there[k] != leftInside};
+            else if (w == 0 && !there[k] && there[k + 2] != there[k + 3]) { // nothing above it, unless a radius begins there
+                here = LineWall{false, there[k + 2] != leftInside};
+            }
+        }
+        if (!here) { open[i] = 1; continue; }
+        // A pocket can be open to a side, and the walls that are there still tell where the tool has room.
+        if (!out[i] || (here->rises && !out[i]->rises)) { if (out[i]) open[i] = 1; out[i] = here; }
+        else if (out[i]->rises && !here->rises) open[i] = 1;
+        else if (out[i]->inside != here->inside) differs[i] = 1;
+    }
+    for (std::size_t i = 0; i < out.size(); ++i) if (differs[i] || (open[i] && out[i] && !out[i]->rises)) out[i].reset(); // it is not the same all the way around
+    return out;
+}
 void withoutHoles(const State& s, const Body& b, Side side, std::vector<MillOutline>& shapes) {
     if (shapes.size() < 2 || shapes[0].rolled) return;
     const auto mesh = milledModel(s, b, side);
@@ -1406,7 +1448,7 @@ void adoptOldMachines(const QString& from) {
         if (saveMachine(name, *mine).isEmpty()) QFile::rename(old, old + ".moved");
     }
 }
-QString saveMachine(const QString& name, const Machine& m) {
+QByteArray machineText(const Machine& m) {
     const auto q = [](const std::string& s) { return QString::fromStdString(s); };
     QJsonArray coolants;
     for (const CoolantType& t : m.coolants) {
@@ -1416,14 +1458,17 @@ QString saveMachine(const QString& name, const Machine& m) {
     }
     QJsonArray chucks;
     for (ChuckType c : m.chucks) { Writer w; fields(w, c); chucks.append(w.o); }
+    Writer w{QJsonObject{{"format", "nordcam-mdd"}, {"name", q(m.name)}, {"coolantOff", q(m.coolantOff)}, {"coolants", coolants},
+        {"spindles", m.spindles}, {"spindleDistance", m.spindleDistance}, {"toolChange", m.toolChange}, {"chucks", chucks}}};
+    { Machine own = m; fields(w, own); }
+    return QJsonDocument(w.o).toJson();
+}
+QString saveMachine(const QString& name, const Machine& m) {
     const QString file = machineFile(name);
     QDir().mkpath(QFileInfo(file).path());
     QSaveFile f(file);
     if (!f.open(QIODevice::WriteOnly)) return QDir::toNativeSeparators(file) + "\n" + f.errorString();
-    Writer w{QJsonObject{{"format", "nordcam-mdd"}, {"name", q(m.name)}, {"coolantOff", q(m.coolantOff)}, {"coolants", coolants},
-        {"spindles", m.spindles}, {"spindleDistance", m.spindleDistance}, {"toolChange", m.toolChange}, {"chucks", chucks}}};
-    { Machine own = m; fields(w, own); }
-    f.write(QJsonDocument(w.o).toJson());
+    f.write(machineText(m));
     return f.commit() ? QString() : QDir::toNativeSeparators(file) + "\n" + f.errorString();
 }
 
@@ -1528,10 +1573,21 @@ QByteArray Document::contents(const QJsonObject& more) const {
         {"part", json(s.second.part)}, {"arcs", secondArcs}, {"stock", json(s.second.stock)}};
     return QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
+namespace {
+QByteArray sumOfPart(const QByteArray& contents) { return QCryptographicHash::hash(contents, QCryptographicHash::Sha256).toHex(); }
+}
+QByteArray Document::file() const {
+    QByteArray all = contents();
+    const Paths p = calculated ? calculated() : Paths{};
+    if (p.data.isEmpty() || !all.endsWith('}')) return all;
+    const QJsonObject o{{"part", QString::fromLatin1(sumOfPart(all))}, {"madeBy", QString::fromLatin1(p.madeBy)}, {"data", QString::fromLatin1(p.data.toBase64())}};
+    all.chop(1);
+    return all + ",\"paths\":" + QJsonDocument(o).toJson(QJsonDocument::Compact) + "}";
+}
 QString Document::save(const QString& file) {
     QSaveFile f(file); // the old file survives if anything goes wrong
     if (!f.open(QIODevice::WriteOnly)) return f.errorString();
-    const QByteArray all = contents();
+    const QByteArray all = this->file();
     f.write(all);
     if (!f.commit()) return f.errorString();
     path = QFileInfo(file).absoluteFilePath(); // the folder that the program was started from is another one next time
@@ -1606,8 +1662,12 @@ QString Document::open(const QString& file, const QString& part, bool saved) {
     if (!f.open(QIODevice::ReadOnly)) return f.errorString();
     QJsonParseError error;
     const QByteArray all = f.readAll();
-    const QJsonObject root = QJsonDocument::fromJson(all, &error).object();
+    QJsonObject root = QJsonDocument::fromJson(all, &error).object();
     if (error.error != QJsonParseError::NoError) return error.errorString();
+    Paths found;
+    if (const QJsonObject p = root.take("paths").toObject(); !p.isEmpty()) found = {p["madeBy"].toString().toLatin1(), QByteArray::fromBase64(p["data"].toString().toLatin1()), p["part"].toString().toLatin1()};
+    // Somebody has changed the file by hand: then the paths in it are not for it any more.
+    if (const auto at = all.lastIndexOf(",\"paths\":"); at < 0 || sumOfPart(all.left(at) + "}") != found.part) found = {};
     if (root["format"].toString() != "nordcam") return tr("This is not a NordCAM file.");
     const int version = root["version"].toInt();
     const QString with = root["savedWith"].toString();
@@ -1780,6 +1840,7 @@ QString Document::open(const QString& file, const QString& part, bool saved) {
     path = full;
     savedWith = with;
     posted.clear();
+    paths = std::move(found);
     ++opened;
     emit changed();
     return {};
