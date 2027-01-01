@@ -66,6 +66,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 - **Added:** A question before saving over a part that another window or program has changed since it was opened.
 - **Changed:** A file with an operation this version does not know is refused. Until now it was read as roughing.
 - **Changed:** Saving a part with a large model again is faster, because the models are only converted once.
+- **Changed:** The buttons at the top stand closer together when the window is narrow. Before, the last ones were hidden behind an arrow.
 - **Fixed:** Things from the part before stayed when another part was opened: the toolpaths, the stock and the playing in the simulation, the selected tiles, open forms, the post processor in **Post**, the picture in the job report, and the shape of a milling operation that had been double-clicked. **Do It** could then replace an operation in the new part, or mill along the shape from the old one.
 - **Fixed:** A process group that cannot be read looked empty. Now it says why.
 

@@ -5786,7 +5786,20 @@ private slots:
         const QByteArray saved = before.readAll();
         QVERIFY(Recovery::left().empty());
         // All the buttons are there in a window of this size, also with the arrow beside Open.
-        for (auto* b : w->findChild<QToolBar*>()->findChildren<QToolButton*>()) if (b->defaultAction()) QVERIFY2(b->isVisible(), qPrintable(b->text()));
+        auto* bar = w->findChild<QToolBar*>();
+        const auto hidden = [&] { QStringList out; for (const auto* b : bar->findChildren<QToolButton*>()) if (b->defaultAction() && !b->isVisible()) out << b->text(); return out.join(' '); };
+        const auto tight = [&] { return bar->property("look").toString() == "tight"; };
+        QTRY_COMPARE(hidden(), QString());
+        const QSize size = w->size();
+        const bool first = tight();
+        const int wide = bar->sizeHint().width();
+        w->resize(wide + 200, size.height());
+        QTRY_VERIFY(!tight() && hidden().isEmpty());
+        w->resize(wide - (first ? 0 : 60), size.height()); // they stand closer together
+        QTRY_VERIFY(tight() && hidden().isEmpty());
+        shot("smal_linje");
+        w->resize(size);
+        QTRY_VERIFY(tight() == first && hidden().isEmpty());
         QString left;
         {
             Recovery r(doc);

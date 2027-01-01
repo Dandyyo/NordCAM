@@ -36,6 +36,8 @@ QToolButton:pressed { background: @line; }
 QToolButton:checked { background: @soft; border-color: @accent; }
 QToolButton:disabled { color: @dim; }
 QToolButton[popupMode="1"] { padding-right: 20px; }
+QToolBar[look="tight"] QToolButton { padding: 3px; }
+QToolBar[look="tight"] QToolButton[popupMode="1"] { padding-right: 17px; }
 QToolButton::menu-button { border: none; width: 16px; }
 QToolButton::menu-arrow { image: url(:/icons/chevron-down-@theme.svg); width: 12px; height: 12px; }
 QToolButton::menu-indicator { image: none; }

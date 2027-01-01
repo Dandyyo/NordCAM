@@ -946,18 +946,31 @@ QString MainWindow::viewerHelp() const {
 }
 void MainWindow::setLevel(int level) {
     for (QAction* a : levelTwo_) { a->setVisible(level > 1); if (level < 2 && a->isChecked()) a->trigger(); }
+    fitBar();
+}
+// In a narrow window the buttons stand closer together, so that the last ones do not hide behind an arrow.
+void MainWindow::fitBar() {
+    const bool tight = bar_->property("look").toString() == "tight";
+    int less = 0; // 3 on each side of them, as in theme.qss
+    for (const QAction* a : bar_->actions()) if (a->isVisible() && !a->isSeparator()) less += 6;
+    const bool narrow = bar_->sizeHint().width() + (tight ? less : 0) > width();
+    if (narrow == tight) return;
+    setLook(bar_, narrow ? "tight" : "");
+    for (auto* b : bar_->findChildren<QToolButton*>()) { b->style()->unpolish(b); b->style()->polish(b); b->updateGeometry(); }
 }
 
 // ---- Window events ----------------------------------------------------------
 void MainWindow::showEvent(QShowEvent* e) {
     QMainWindow::showEvent(e);
     if (!e->spontaneous()) QTimer::singleShot(0, this, [this] { view_->open(); });
+    fitBar();
 }
 void MainWindow::moveEvent(QMoveEvent* e) {
     QMainWindow::moveEvent(e);
     if (!isVisible()) return;
     for (Palette* p : findChildren<Palette*>()) if (p->isVisible()) p->move(p->pos() + e->pos() - e->oldPos());
 }
+void MainWindow::resizeEvent(QResizeEvent* e) { QMainWindow::resizeEvent(e); if (isVisible()) fitBar(); }
 bool MainWindow::eventFilter(QObject* o, QEvent* e) {
     // The palettes are never the active window, and without this Qt gives their buttons no names.
     if (e->type() == QEvent::Show) if (auto* w = qobject_cast<QWidget*>(o); w && w->isWindow()) w->setAttribute(Qt::WA_AlwaysShowToolTips);

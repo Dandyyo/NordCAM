@@ -131,11 +131,13 @@ protected:
     void closeEvent(QCloseEvent*) override;
     void changeEvent(QEvent*) override;
     void moveEvent(QMoveEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
     void showEvent(QShowEvent*) override;
     bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void buildMenus();
+    void fitBar();                      // all its buttons, also in a narrow window
     // The number field that a click on the model with Alt held down fills in.
     [[nodiscard]] QDoubleSpinBox* fieldToFill() const;
     [[nodiscard]] std::optional<double> valueFor(const QDoubleSpinBox* field, const nc::cad::Reading& r, bool second) const;
