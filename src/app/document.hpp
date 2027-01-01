@@ -190,7 +190,12 @@ public:
     QString save(const QString& file); // empty on success, else an error text
     QString load(const QString& file);
     QString restore(const QString& file, const QString& part); // an older copy of the part: it counts as changed until it is saved
-    [[nodiscard]] QByteArray contents(const QJsonObject& more = {}) const; // the file as it would be written now
+    [[nodiscard]] QByteArray contents(const QJsonObject& more = {}) const; // the part as it would be written now
+    // The same with what was calculated for it, so that it is there when the part is opened again.
+    [[nodiscard]] QByteArray file() const;
+    struct Paths { QByteArray madeBy, data, part{}; }; // `madeBy`: what else the results depend on, as the program and the machine
+    std::function<Paths()> calculated;         // what there is now; no data when there is nothing
+    Paths paths;                               // from the file that was opened, and a sum of the part they are for
     [[nodiscard]] bool changedOnDisk() const; // by something else, since it was opened or saved here
     QString saveDefault(const QString& file); // setup and tools for new parts
     void begin(const QString& defaults);     // a new part, from the defaults when they exist
@@ -269,6 +274,10 @@ std::string refreshMill(const State& s, nc::Operation& op);
 // Finds the sides of a shape on a model where nothing stands beside it. `hole`: it lies inside another shape.
 void findOpenSides(const State& s, const TopoDS_Shape& body, nc::Side side, bool hole, MillOutline& m);
 // An open line at the foot of a wall runs with the wall on its left, so that the tool starts out on the free side.
+// Where the material is beside a closed line on a model, seen along the tool. `rises`: the wall goes up from the line, so the
+// tool has room on one side only, and the line is the bottom. Otherwise the material ends there, and goes down from the line.
+struct LineWall { bool rises{false}, inside{false}; }; // `inside`: the free side is inside the line
+std::vector<std::optional<LineWall>> wallsAt(const State& s, const TopoDS_Shape& body, nc::Side side, const std::vector<MillOutline>& lines);
 void besideTheWall(const State& s, const TopoDS_Shape& body, nc::Side side, MillOutline& m);
 // A hole in a floor is inside its outline, but it is no island: nothing stands there, and the tool goes straight over it.
 void withoutHoles(const State& s, const Body& b, nc::Side side, std::vector<MillOutline>& shapes);
@@ -312,6 +321,7 @@ QString machineFile(const QString& name);    // with its path
 std::optional<nc::Machine> loadMachine(const QString& name); // nothing when it is missing or not an MDD
 // Makes a machine of its own from another one; the name of the file, or an error text.
 std::expected<QString, QString> createMachine(const QString& name, nc::Machine from);
+QByteArray machineText(const nc::Machine& m); // what the file of it says
 QString saveMachine(const QString& name, const nc::Machine& m); // an error text or nothing
 // Up to version 0.1 changes to the MDD were kept with the settings of the user. Moves them, once, to the folder mdd.
 void adoptOldMachines(const QString& from);

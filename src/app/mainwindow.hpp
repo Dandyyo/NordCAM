@@ -60,8 +60,11 @@ public:
     void newGroup(const QString& name);
     void moveSelection(const MoveValues& v) { solids_->move(v); }
     bool stockToModel();
-    void waitForPaths();
-    void calculateAgain() { recalculate(true); }
+    void waitForCalculation(); // of the operation that was worked on; the others can be outdated
+    void waitForPaths();       // calculates what is outdated too, so that everything is right
+    void calculateAgain() { recalculate(Calculate::All); }
+    void calculateOutdated() { recalculate(Calculate::Outdated); }
+    [[nodiscard]] std::vector<int> outdated() const; // the operations that are; none while it calculates
     void setPlayback(int position);
     struct ProblemPlace { std::size_t operation{0}; double move{0}; auto operator<=>(const ProblemPlace&) const = default; }; // it can be inside a move
     void showProblem(ProblemPlace p);
@@ -176,7 +179,10 @@ private:
     void showNoted(const QString& link);  // the operations that a note is about
     void lookFromCorner();
     void refreshForms();
-    void recalculate(bool force = false);
+    enum class Calculate { Changed, Outdated, All }; // only what was worked on, also what depends on it, or everything from the start
+    void recalculate(Calculate what = Calculate::Changed);
+    static QString outdatedText();
+    [[nodiscard]] QByteArray madeBy() const;  // what the results depend on besides the part
     [[nodiscard]] Underway underway() const;    // what the progress window tells about
     void beside(const QString& title, const QString& what, const std::function<void()>& work); // on another thread, and comes back when it is done
     void readModels(const std::vector<Uid>& turning, const std::vector<std::pair<Uid, nc::Side>>& milling = {});
@@ -263,12 +269,15 @@ private:
         Uid model{0};
         std::vector<TopoDS_Shape> faces;
         std::optional<MillOutline> outline{}; // milling: out of picked faces or edges
+        Uid on{0};                            // the model that the outline is on
+        std::optional<LineWall> wall{};       // and its wall there, when it was asked for
         [[nodiscard]] bool same(const Cut& o) const;
     };
     struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; bool second{false}; std::optional<nc::cad::Plane> plane{}; bool around{false}, round{false}, own{false}; }; // the plane is for milling. `second`: drawn at the second spindle. `round`: goesRound(). `own`: the markers were moved
     [[nodiscard]] std::vector<Cut> cuts() const;
     [[nodiscard]] std::optional<ShapeFacts> shapeFacts(const nc::Operation& of) const;
     [[nodiscard]] std::optional<nc::Operation> madeNow(const nc::Operation& of) const;
+    void findWalls(std::vector<Cut>& cuts, nc::Side side) const; // for milling along outlines of a model
     std::vector<Cut> reopened_; // shapes from a model that came back with an operation; used until something is selected
     [[nodiscard]] nc::cad::Result<std::vector<Cut>> millCuts(const nc::Operation& process) const; // for milling along a shape
     [[nodiscard]] std::expected<std::vector<nc::Operation>, std::string> roughOperations(const State& s, const nc::Operation& process) const; // clearing what is selected
@@ -398,4 +407,9 @@ private:
     ProgressWindow* progressWindow_;
     int opened_{0};
     bool again_{false}, shownSub_{false};
+    Calculate asked_{Calculate::Changed};     // by the calculation that is running, and what waits for it
+    nc::Job calculating_;                     // what it calculates, and for which of the parts that were opened
+    int calculatedFor_{0};
+    nc::Job resultsOf_;                       // what the results were calculated for
+    bool saveAgain_{false};                   // the part was saved before its paths were there
 };

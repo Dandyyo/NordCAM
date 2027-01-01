@@ -5,6 +5,14 @@ add_library(nordcam_app STATIC document.cpp document.hpp model_parts.cpp replace
   palette.cpp palette.hpp measure_picture.cpp turn_picture.hpp turn_picture.cpp measure_picture.hpp progress_ui.cpp progress_ui.hpp geometry_ui.cpp geometry_ui.hpp part_files.cpp part_files.hpp posted.cpp posted.hpp post_ui.cpp panels.cpp panels.hpp pick_ui.cpp pick_ui.hpp
   models_ui.cpp library.cpp library.hpp report.cpp report.hpp units.cpp units.hpp
   dialogs.cpp chuck_ui.cpp jaw_ui.cpp tool_ui.cpp mill_ui.cpp hole_ui.cpp mill_form.cpp way_ui.cpp way_ui.hpp contour_ui.cpp rough_ui.cpp surface_ui.cpp thread_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp cut_data_ui.cpp own_start.cpp own_start.hpp hole_recipe.cpp hole_recipe.hpp hole_recipe_ui.cpp hole_recipe_ui.hpp)
+# What the toolpaths come from. Paths that were saved by a program with other sources are calculated again.
+file(GLOB NORDCAM_CALCULATION CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/*.cpp ${CMAKE_SOURCE_DIR}/src/core/*.hpp ${CMAKE_SOURCE_DIR}/src/cad/*.cpp ${CMAKE_SOURCE_DIR}/src/cad/*.hpp ${CMAKE_CURRENT_SOURCE_DIR}/document.cpp)
+list(SORT NORDCAM_CALCULATION)
+string(REPLACE ";" "," NORDCAM_CALCULATION_LIST "${NORDCAM_CALCULATION}")
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/calculation_sum.cpp
+  COMMAND ${CMAKE_COMMAND} "-DFILES=${NORDCAM_CALCULATION_LIST}" -DTO=${CMAKE_CURRENT_BINARY_DIR}/calculation_sum.cpp -P ${CMAKE_SOURCE_DIR}/tools/kildesum.cmake
+  DEPENDS ${NORDCAM_CALCULATION} ${CMAKE_SOURCE_DIR}/tools/kildesum.cmake VERBATIM)
+target_sources(nordcam_app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/calculation_sum.cpp)
 # Icons, fonts and the style sheet are built into the program.
 file(GLOB NORDCAM_RESOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/theme.qss ${CMAKE_SOURCE_DIR}/resources/icons/*.svg ${CMAKE_SOURCE_DIR}/resources/fonts/*.ttf
   ${CMAKE_SOURCE_DIR}/resources/logo/nordcam.svg ${CMAKE_SOURCE_DIR}/resources/logo/nordcam-small.svg)

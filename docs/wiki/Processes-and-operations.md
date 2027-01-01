@@ -46,12 +46,22 @@ New operations are put last. To put them somewhere else, click the line between 
 
 ## Calculation
 
-All the operations are calculated again when something is changed. Turning is ready at once. Milling can take seconds, and milling directly on a model longer. A small window then shows how far it has come.
+When you change something, only the operations you changed are calculated. The others keep the toolpaths they have. Turning is ready at once. Milling can take seconds, and milling directly on a model longer. A small window then shows how far it has come.
+
+Operations after the one you changed can have been made from a workpiece that is another one now. They are marked **Outdated**:
+
+- Their toolpath is still shown, but it is the old one. Do not trust the simulation or the warnings of an outdated operation.
+- Press **Calculate** below the operations, or F5, to calculate them. **Edit → Calculate the outdated operations** is the same.
+- [Post](NC-program#outdated-operations) never writes an outdated toolpath. It asks, and calculates them first.
+- If you undo the change, they are right again without being calculated.
+- A change of the stock, the finished part or the clamping makes all the operations outdated. A new tool only concerns the operations that use it. Comments and coolant change no toolpath.
+
+The toolpaths are [saved with the part](Files-and-versions#the-toolpaths-are-in-the-file).
 
 - You can go on working meanwhile. If you change something, the calculation starts again with the change.
 - Close the window if it is in the way. The percent is also shown below the operations.
 - The first time a detailed model is used, the window **Reading the model** comes. The program then waits until it is ready.
-- **Edit → Calculate all operations again** makes all the toolpaths again.
+- **Edit → Calculate all operations again** makes all the toolpaths again, also those that are in order. The stock in the simulation of a thread mill can be finer afterwards, when the thread was added last.
 
 ## The lists
 

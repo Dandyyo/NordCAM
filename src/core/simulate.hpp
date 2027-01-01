@@ -4,6 +4,7 @@
 #include <cmath>
 #include <expected>
 #include <memory>
+#include <string_view>
 
 namespace nc {
 class Solid;
@@ -89,6 +90,16 @@ struct ToolUse {
     [[nodiscard]] int parts(double life) const { return life > 0 && cutting > 0 ? static_cast<int>(std::floor(life / cutting + 1e-9)) : 0; }
 };
 
+// What is on the spindles at one moment between two operations, each seen from its own spindle.
+struct Moment {
+    struct Place { Workpiece base; Region stock; Threads threads; double length{0}; friend bool operator==(const Place&, const Place&) = default; };
+    std::array<Place, 2> at;
+    std::array<std::shared_ptr<const Solid>, 2> solid;
+    std::array<std::optional<Held>, 2> held;  // nothing until an operation needs to know where the chuck is
+    std::optional<Side> together;             // both chucks hold the part after a transfer, and this spindle gave it
+    [[nodiscard]] bool same(const Moment& o, std::size_t spindle) const;
+};
+
 struct OperationResult {
     Toolpath path;
     Workpiece before;             // setup frame of the operation
@@ -108,11 +119,29 @@ struct OperationResult {
     // The workpiece in three dimensions, from the first milling on or when it is rectangular; nothing where it is round.
     std::shared_ptr<const Solid> solidBefore, solidAfter; // on the spindle of the operation
     std::array<std::shared_ptr<const Solid>, 2> solids;   // on each spindle after it
+    // What it was calculated from, so that it can be told later whether it still holds.
+    std::shared_ptr<const Moment> from, to;
+    std::shared_ptr<const Moment> start;  // before the first operation
+    std::shared_ptr<const Job> setup;     // the job without its operations and tools; nothing when that is not known any more
+    bool outdated{false};                 // something before it or around it has changed after it was calculated
+    bool kept{false};                     // it was there from before, and not calculated this time
 };
 class Progress;
 // Calculates every operation in order; each one sees the stock left by the previous. With `progress` another thread can see how
 // far it is, and stop it: then Progress::Stopped is thrown.
 std::vector<OperationResult> calculate(const Job& job, Progress* progress = nullptr);
+// The same with what was calculated before, for the job as it was then. An operation that is new, or that was changed itself or
+// has another tool, is calculated. Of the others those that still hold are kept as they are. Those that do not are kept too, and
+// are `outdated`, unless `all` is asked for: then they are calculated again. When it is stopped, nothing is thrown: what was
+// done comes back, and the rest as it was before, so that the next calculation can go on from there.
+struct Earlier { Job job; std::vector<OperationResult> results; };
+std::vector<OperationResult> calculate(const Job& job, Progress* progress, const Earlier& earlier, bool all);
+std::shared_ptr<const Job> setupOf(const Job& job); // the job without its operations and tools
+bool sameSetup(const Job& a, const Job& b, const Operation& op); // as far as this operation is concerned
+// Results as bytes, for a file, and back. They belong to the job they were calculated for: whoever keeps them has to make sure
+// that it is the same one. Nothing comes back when the bytes cannot be read.
+std::string packResults(const Job& job, const std::vector<OperationResult>& results);
+std::optional<std::vector<OperationResult>> unpackResults(const Job& job, std::string_view bytes);
 // What is inside the chuck or the jaws on the way along the path.
 struct ChuckHit { bool insert{false}, holder{false}; double insertAt{-1}, holderAt{-1}; }; // in which move
 ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck);

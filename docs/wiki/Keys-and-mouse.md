@@ -10,6 +10,7 @@
 | Delete | Deletes what is selected |
 | Ctrl+A | Selects all geometry in the workgroup |
 | Alt+Enter | Properties |
+| F5 | Calculates the outdated operations |
 | Ctrl+D | **Do It** |
 | Ctrl+R | **Redo** the selected operations |
 | Ctrl+Shift+D | Deactivates or activates the selected operations |

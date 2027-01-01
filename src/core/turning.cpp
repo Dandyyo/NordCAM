@@ -939,6 +939,11 @@ private:
                 levels(one, *b, true);
                 outsideLimit(*b);
             }
+        } else if (path_.moves.size() > 1) { // a small neck is for the finishing tool, but what is deeper has to be told
+            for (const auto& pocket : intersect(open, shadowed)) if (const auto b = bounds(Region{pocket}); b && b->xMax - b->xMin > 1.0 && area(Region{pocket}) > 2.0) {
+                path_.notes.emplace_back("There is material left behind a shoulder, where the cuts do not reach straight in from the front. Tick Rough undercuts, or rough it with another tool before the finishing cut.");
+                break;
+            }
         }
         if (path_.moves.size() < 2) return std::unexpected("There is no material to rough here.");
         retreat();

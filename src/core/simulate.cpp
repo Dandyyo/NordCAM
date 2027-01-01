@@ -475,10 +475,11 @@ std::optional<double> holeFor(const Tool& tool, const Toolpath& path, const Regi
 // Tells where the calculation is, and how long each operation took. The parts are by what was measured the last time.
 class Course {
 public:
-    Course(const Job& job, Progress* progress) : to_(progress) {
+    // `kept`: those that are likely to be there already.
+    Course(const Job& job, Progress* progress, const std::vector<std::optional<std::size_t>>& kept) : to_(progress) {
         for (std::size_t i = 0; i < job.operations.size(); ++i) {
             Progress::Effort e = to_ && i < to_->expected.size() ? to_->expected[i] : Progress::Effort{};
-            if (e.all() <= 0) e = guess(job.operations[i]);
+            if (kept[i]) e = {1e-3, 0}; else if (e.all() <= 0) e = guess(job.operations[i]);
             effort_.push_back(e);
             all_ += e.all();
         }
@@ -497,6 +498,7 @@ public:
         if (to_) to_->beginTrying();
         part(before_ + effort_[at_].path, before_ + effort_[at_].all());
     }
+    void skip() { before_ += effort_[at_].all(); } // it was there from before
     void done() {
         const double all = seconds();
         if (to_) to_->took[at_] = to_->trying() ? Progress::Effort{path_, all - path_} : Progress::Effort{all, 0};
@@ -530,20 +532,86 @@ double edgeBreak(const Operation& op, const Tool& tool) {
     if (tool.mill.form == MillForm::Chamfer) return op.process == Process::Holes ? tool.largest() / 2 : op.mill.chamfer + 0.1;
     return 0;
 }
+constexpr double kFinishCut = 2.5; // mm straight out from the surface; more than this is roughing
 void tellCut(OperationResult& r, const Operation& op, const Tool& tool, const std::optional<CutInto>& cut) {
     if (!cut) return;
     if (cut->depth > edgeBreak(op, tool)) r.problems.emplace_back("The tool cuts %1 into the finished part.", cut->move, cut->depth);
     else r.path.notes.emplace_back(!tool.centre.empty() ? "The centre hole is larger than on the finished part, or the finished part has none." : tool.mill.form == MillForm::CornerRound ? "The rounding is larger than on the finished part, or the finished part has none." : "The chamfer is larger than on the finished part, or the finished part has none.");
 }
+constexpr const char* kBothHold = "Both chucks hold the part after this transfer, so a cut-off has to come next.";
+constexpr const char* kNoStop = "There is no program stop before the last cut, so it cannot be measured. Give this operation a stop in Operation data.";
+constexpr const char* kNotHere = "The part is not in this spindle here.";
+constexpr const char* kMixedUp = "Another tool in the program has the same number and suffix, and the machine cannot tell them apart.";
+constexpr const char* kNoRoom = "The workpiece does not fit between the spindles.";
+// Two operations that give the same path. What is left out here is only for the list and the program.
+Operation pathOnly(Operation o) {
+    o.comment.clear(); o.textBefore.clear(); o.textAfter.clear(); o.coolants.clear();
+    o.id = o.tile = o.link = o.step = o.stop = o.toolId = 0;
+    o.lockData = o.simulationStop = false;
+    o.mill.from.clear();
+    return o;
+}
+std::optional<Tool> shapeOnly(const Tool* t) {
+    if (!t) return {};
+    Tool k = *t;
+    k.name.clear(); k.comment.clear(); k.holder.clear(); k.material.clear(); k.data.clear();
+    k.number = k.suffix = k.tile = 0;
+    k.life = 0;
+    k.inch = false;
+    return k;
+}
+// For each operation the one it was before, or nothing when it has to be calculated.
+std::vector<std::optional<std::size_t>> sameAsBefore(const Job& job, const Earlier* earlier) {
+    std::vector<std::optional<std::size_t>> out(job.operations.size());
+    if (!earlier || earlier->results.size() != earlier->job.operations.size()) return out;
+    struct What { Operation op; std::optional<Tool> tool; bool operator==(const What&) const = default; };
+    const auto all = [](const Job& j) { std::vector<What> w; for (const Operation& o : j.operations) w.push_back({pathOnly(o), shapeOnly(findTool(j, o))}); return w; };
+    const auto now = all(job), then = all(earlier->job);
+    std::vector<char> used(then.size(), 0);
+    const auto take = [&](std::size_t i, std::size_t k) {
+        if (out[i] || used[k] || job.operations[i].off || earlier->job.operations[k].off || !earlier->results[k].from || !(now[i] == then[k])) return;
+        out[i] = k;
+        used[k] = 1;
+    };
+    // The one in the same place first, then the one with the same number, and then any: they can have changed places.
+    for (std::size_t i = 0; i < std::min(now.size(), then.size()); ++i) take(i, i);
+    for (std::size_t i = 0; i < now.size(); ++i) for (std::size_t k = 0; k < then.size(); ++k) if (job.operations[i].tile == earlier->job.operations[k].tile) take(i, k);
+    for (std::size_t i = 0; i < now.size(); ++i) for (std::size_t k = 0; k < then.size(); ++k) take(i, k);
+    return out;
+}
 } // namespace
-std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
-    std::vector<OperationResult> out;
-    Course course(job, progress);
+// The job without what each operation is compared for on its own.
+std::shared_ptr<const Job> setupOf(const Job& job) {
+    Job s;
+    s.partLength = job.partLength; s.machine = job.machine.forPaths(); s.chucking = job.chucking; s.work = job.work; s.second = job.second; s.secondLength = job.secondLength;
+    s.blocks = job.blocks; s.models = job.models; s.finished = job.finished;
+    return std::make_shared<const Job>(std::move(s));
+}
+static bool usesFinished(const Operation& o) { return mills(o.process) || o.process == Process::Drill; }
+bool sameSetup(const Job& a, const Job& b, const Operation& op) {
+    if (a.partLength != b.partLength || a.machine.forPaths() != b.machine.forPaths() || a.chucking != b.chucking || a.work != b.work || a.second != b.second || a.secondLength != b.secondLength || a.blocks != b.blocks) return false;
+    const std::size_t side = op.side == Side::Sub ? 1 : 0;
+    if (usesFinished(op) && a.finished[side] != b.finished[side]) return false;
+    const auto model = [&](const Job& j) { const auto m = std::ranges::find_if(j.models, [&](const ModelAt& k) { return k.id == op.model && k.side == op.side; }); return m == j.models.end() ? nullptr : m->mesh; };
+    return !mills(op.process) || model(a) == model(b);
+}
+bool Moment::same(const Moment& o, std::size_t s) const {
+    return at[s] == o.at[s] && held[s] == o.held[s] && together == o.together && (solid[s] == o.solid[s] || (solid[s] && o.solid[s] && solid[s]->sameAs(*o.solid[s])));
+}
+static void calculateFrom(const Job& job, Progress* progress, const Earlier* earlier, const std::vector<std::optional<std::size_t>>& known, bool all, std::vector<OperationResult>& out) {
+    const auto setup = setupOf(job);
+    Course course(job, progress, all ? std::vector<std::optional<std::size_t>>(known.size()) : known);
     // What is on each spindle, seen from there.
-    struct Place { Workpiece base; Region stock; Threads threads; double length; };
+    using Place = Moment::Place;
     std::array<Place, 2> at{Place{job.work, job.work.stock, {}, job.partLength}, Place{job.second, job.second.stock, {}, job.secondLength}};
     std::array<std::shared_ptr<const Solid>, 2> solid;
     for (const std::size_t s : {0u, 1u}) if (job.blocks[s] && !at[s].stock.empty()) solid[s] = std::make_shared<const Solid>(stockSolid(job, [&](int rays) { return Solid::block(*job.blocks[s], rays); }));
+    // A thread mill asks for a finer picture of a rectangular stock. When it comes after other operations, the stock they have is used.
+    if (earlier) for (const OperationResult& e : earlier->results) if (e.start && e.setup && e.setup->blocks == job.blocks) {
+        for (const std::size_t s : {0u, 1u}) if (solid[s] && e.start->solid[s] && e.start->at[s] == at[s]) solid[s] = e.start->solid[s];
+        break;
+    }
+    const auto start = std::make_shared<const Moment>(Moment{at, solid, {}, {}});
     std::array<std::optional<Solid>, 2> finished; // the part as it is to be, in the same rays
     std::array<std::optional<Held>, 2> held;
     std::array<Region, 2> chuck;
@@ -570,11 +638,14 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
     // Between a transfer that keeps both chucks closed and the cut-off: the operation number of the transfer.
     std::optional<std::size_t> together;
     std::vector<const Tool*> called;
+    std::array<bool, 2> old{}; // what is on the spindle comes from an operation that is outdated
+    const auto moment = [&] { Moment m{at, solid, held, {}}; if (together) m.together = job.operations[*together].side; return m; };
     // Without a transfer in the program, and without a stock of its own on the second spindle, the part is moved by hand.
     const bool transfers = std::ranges::any_of(job.operations, [](const Operation& o) { return o.process == Process::Transfer && !o.off; });
     const auto done = [&](OperationResult r) {
-        course.done();
+        if (r.kept) course.skip(); else course.done();
         for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; r.solids[s] = solid[s]; }
+        r.start = start;
         out.push_back(std::move(r));
     };
     bool first = true;
@@ -594,8 +665,9 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
         }
         const bool works = op.process != Process::Code, single = job.machine.spindles < 2;
         if (works && at[side].stock.empty() && !at[other].stock.empty()) {
-            if (transfers) r.problems.emplace_back("The part is not in this spindle here.");
+            if (transfers) r.problems.emplace_back(kNotHere);
             move(other);
+            old[side] = old[side] || old[other];
         }
         Place& here = at[side];
         Workpiece w = here.base;
@@ -604,7 +676,7 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
         const Tool* tool = findTool(job, op);
         r.before = w;
         if (tool && usesTool(op.process)) {
-            if (std::ranges::any_of(called, [&](const Tool* t) { return mixedUp(*t, *tool); })) r.problems.emplace_back("Another tool in the program has the same number and suffix, and the machine cannot tell them apart.");
+            if (std::ranges::any_of(called, [&](const Tool* t) { return mixedUp(*t, *tool); })) r.problems.emplace_back(kMixedUp);
             if (std::ranges::find(called, tool) == called.end()) called.push_back(tool);
         }
         r.stockAfter = w.stock;
@@ -614,7 +686,34 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
         r.held = {*held[0], *held[1]};
         if (std::exchange(first, false) && !single) { // the ends that point at each other
             const auto reach = [&](std::size_t s) { const auto b = bounds(at[s].stock); return std::max(b ? b->zMax : -1e9, held[s]->front); };
-            if (reach(0) + reach(1) > secondOrigin(job)) r.problems.emplace_back("The workpiece does not fit between the spindles.");
+            if (reach(0) + reach(1) > secondOrigin(job)) r.problems.emplace_back(kNoRoom);
+        }
+        // Only the spindle it works on counts, unless the part is on its way from one to the other.
+        const auto from = std::make_shared<const Moment>(moment());
+        const bool both = together || op.process == Process::Transfer;
+        const bool tainted = old[side] || (both && old[other]);
+        if (const auto was = known[out.size()]) {
+            const OperationResult& e = earlier->results[*was];
+            const bool holds = !tainted && e.setup && sameSetup(*e.setup, job, op) && e.from->same(*from, side) && (!both || e.from->same(*from, other));
+            if (holds || !all) {
+                OperationResult k = e;
+                k.kept = true;
+                k.outdated = !holds;
+                if (holds) k.held = r.held;
+                std::erase_if(k.problems, [](const Problem& p) { return p == kNotHere || p == kMixedUp || p == kNoRoom; });
+                k.problems.insert(k.problems.begin(), r.problems.begin(), r.problems.end());
+                std::erase(k.path.notes, kNoStop);
+                if (k.error == kBothHold) k.error.clear();
+                // What follows sees the workpiece as it was after this one, and then what is made of it is outdated too.
+                for (const std::size_t s : {side, other}) if (s == side || both || e.to->together) {
+                    at[s] = e.to->at[s]; solid[s] = e.to->solid[s]; held[s] = e.to->held[s];
+                    chuck[s] = held[s] ? held[s]->swept() : Region{};
+                    old[s] = k.outdated;
+                }
+                if (op.process == Process::Transfer) { if (e.to->together) together = out.size(); } else if (!e.to->together) together.reset();
+                done(std::move(k));
+                continue;
+            }
         }
         if (!canRun(job.machine, op.process)) {
             r.error = mills(op.process) ? "This machine cannot mill." : "This machine cannot turn.";
@@ -707,6 +806,16 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
                         s = std::move(t);
                     }
                 }
+            // What roughing did not reach, as behind a shoulder, would come off in one cut at the feed of a finishing cut.
+            if (op.process == Process::Contour && !tool->groove()) {
+                const Region taken = subtract(w.stock, s.stock);
+                const double each = std::max(1, op.cuts), heavy = tool->edgeLength > 0 ? tool->edgeLength * 2 / 3 : 1e9;
+                const auto thicker = [&](double than) { return area(inflate(taken, -than / 2)) > 0.2; };
+                if (thicker(each * kFinishCut)) {
+                    if (thicker(each * heavy)) r.problems.emplace_back("The cut is deeper than two thirds of the cutting edge in some places. Rough it first.");
+                    else r.path.notes.emplace_back("Much more than a finishing cut comes off in one cut in some places, as where roughing did not reach behind a shoulder. Rough it first, or lower the feed.");
+                }
+            }
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
             // A hole may be drilled before the inside is drawn, so this is only for a part that comes from a model.
@@ -790,15 +899,34 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             r.solidAfter = solid[side] = std::make_shared<const Solid>(std::move(s));
         }
         if (op.process != Process::Transfer) { here.stock = r.stockAfter; here.threads = r.threadsAfter; }
+        if (both) old[0] = old[1] = tainted;
+        r.from = from;
+        r.to = std::make_shared<const Moment>(moment());
+        r.setup = setup;
+        r.outdated = tainted;
         done(std::move(r));
     }
-    if (together) out[*together].error = "Both chucks hold the part after this transfer, so a cut-off has to come next.";
+    if (together) out[*together].error = kBothHold;
     // The stop to measure can be taken away, or go with an operation that is deleted or deactivated.
     std::vector<std::size_t> active;
     for (std::size_t i = 0; i < job.operations.size(); ++i) if (!job.operations[i].off) active.push_back(i);
     for (std::size_t k = 0; k + 1 < active.size(); ++k) {
         const Operation &a = job.operations[active[k]], &b = job.operations[active[k + 1]];
-        if (a.part == 1 && b.part == 2 && a.stop == 0) out[active[k]].path.notes.emplace_back("There is no program stop before the last cut, so it cannot be measured. Give this operation a stop in Operation data.");
+        if (a.part == 1 && b.part == 2 && a.stop == 0) out[active[k]].path.notes.emplace_back(kNoStop);
+    }
+}
+
+std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
+    std::vector<OperationResult> out;
+    calculateFrom(job, progress, nullptr, std::vector<std::optional<std::size_t>>(job.operations.size()), true, out);
+    return out;
+}
+std::vector<OperationResult> calculate(const Job& job, Progress* progress, const Earlier& earlier, bool all) {
+    std::vector<OperationResult> out;
+    const auto known = sameAsBefore(job, &earlier);
+    try { calculateFrom(job, progress, &earlier, known, all, out); }
+    catch (const Progress::Stopped&) {
+        while (out.size() < job.operations.size()) out.push_back(known[out.size()] ? earlier.results[*known[out.size()]] : OperationResult{});
     }
     return out;
 }

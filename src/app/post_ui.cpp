@@ -162,6 +162,7 @@ void MainWindow::showPostNotes() {
             if (at->tiles.empty() || at->tiles.back() != o.tile) at->tiles.push_back(o.tile);
             if (move) at->moves.emplace(o.tile, *move); // the first place
         };
+        if (results_[i].outdated) note(false, tr("Outdated: an operation before it, or something around it, has changed after it was calculated. It is calculated again before the program is made."));
         if (!results_[i].error.empty()) note(true, coreText(results_[i].error));
         for (const Problem& p : results_[i].problems) note(true, coreText(p), p.move >= 0 && steps(i) > 0 ? std::optional(std::clamp(p.move, 0.001, static_cast<double>(steps(i)))) : std::nullopt);
         for (const auto& p : results_[i].path.notes) note(false, coreText(p));
@@ -341,6 +342,11 @@ void MainWindow::checkProgram() {
     ProgramChanges broken;
     broken.broken = true;
     for (std::size_t i = 0; i < results_.size(); ++i) if (!s.operations[i].off && !results_[i].error.empty()) broken.changed.push_back(s.operations[i].tile);
+    if (const auto old = outdated(); broken.changed.empty() && !old.empty()) { // what the program would be is not known before they are calculated
+        ProgramChanges c;
+        c.changed = old;
+        return done(Checked{*last, c});
+    }
     QFile f(postDir() + "/" + s.setup.post);
     if (!broken.changed.empty() || toPost(false).first.empty() || !f.open(QIODevice::ReadOnly)) return done(Checked{*last, broken});
     Job job = programJob();
@@ -365,7 +371,17 @@ Job MainWindow::programJob() const {
     return job;
 }
 std::optional<std::pair<PostResult, Posted>> MainWindow::program(bool selectedOnly) {
-    waitForPaths();
+    waitForCalculation();
+    if (const QString old = rangesOf(outdated()).replace("_", ", "); !old.isEmpty()) { // an old path never ends up in a program
+        QMessageBox box(QMessageBox::Question, "NordCAM", tr("Operations that are outdated: %1").arg(old), QMessageBox::Cancel, this);
+        box.setObjectName("outdated");
+        box.setInformativeText(tr("They have to be calculated again before a program can be made, because something before them or around them has changed."));
+        auto* go = box.addButton(tr("Calculate and go on"), QMessageBox::AcceptRole);
+        box.setDefaultButton(go);
+        box.exec();
+        if (box.clickedButton() != go) return {};
+        waitForPaths();
+    }
     Job job = programJob();
     std::vector<OperationResult> results = results_;
     if (selectedOnly) {

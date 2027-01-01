@@ -48,6 +48,7 @@ The code for it has not been tried on the machine, so dry-run it the first time.
 
 ## Good to know
 
+- The cuts go straight in from the front. Material behind a shoulder stays there when **Rough undercuts** is off, and you get a yellow sign. Tick it, or use another tool, before the finishing cut.
 - A limit where the cuts start, with stock left outside it, makes the first cut deeper than the depth of cut. The operation then turns red. Turn that stock off first, or move the limit.
 - You get a yellow sign when the depth of cut is over two thirds of the cutting edge.
 - Use **Rough** with **Front face** to face off more than one cut. Stock in front of Z0 is shared between the layers.

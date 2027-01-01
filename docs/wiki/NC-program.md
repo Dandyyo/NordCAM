@@ -26,6 +26,13 @@ The text is always from the file in **Program file**. If you choose another file
 > [!CAUTION]
 > Selected operations start from where the workpiece should be by then. Check that the machine is there too.
 
+## Outdated operations
+
+If operations in the program are [outdated](Processes-and-operations#calculation), NordCAM lists them and asks:
+
+- **Calculate and go on** calculates them, and then makes the program. New warnings stop it as usual, so read them.
+- **Cancel** makes no program.
+
 ## What the program has
 
 - At the top: the file of the part, the revision from the job report, when it was made, and with which version of NordCAM.

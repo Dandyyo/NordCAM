@@ -17,6 +17,14 @@ The same buttons are in **Document**, on the **General** tab.
 
 A recent part that is deleted leaves the list when you choose it. One on a disk that is away stays in the list until the disk is back.
 
+## The toolpaths are in the file
+
+The toolpaths and the stock after each operation are saved with the part, so they are there at once when you open it again. Operations that were [outdated](Processes-and-operations#calculation) still are.
+
+- They are calculated again if something else has changed the file, if the machine definition is another one, or if a new version of NordCAM calculates in another way.
+- If you save while NordCAM calculates, the toolpaths come into the file when they are ready.
+- Files with much milling get larger. A file without toolpaths, from an older NordCAM, opens as before.
+
 ## Get work back after a crash
 
 NordCAM writes what you have not saved to a file of its own, two minutes after the change at the latest. The part itself is not touched.
