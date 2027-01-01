@@ -1107,7 +1107,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("rpm", o.rpm); f("maxRpm", o.maxRpm); f("feed", o.feed); f("threadDiameter", o.threadDiameter);
     f("pitch", o.pitch); f("threadDepth", o.threadDepth); f("firstCut", o.firstCut); f("allowance", o.threadAllowance);
     f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f.range("threadForm", o.threadForm, kThreadForms);
-    f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f("cutOffX", o.cutOffX);
+    f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f.range("drillStart", o.drillStart, kDrillStarts); f("startDepth", o.startDepth); f("cutOffX", o.cutOffX);
     f.range("grooveRough", o.grooveRough, kGrooveRoughs); f("roll", o.rollRadius); f("thinChips", o.thinChips); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
     f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
     f("code", o.code);

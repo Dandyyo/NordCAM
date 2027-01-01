@@ -125,6 +125,47 @@ struct Pen {
     void feed(Point3 p, double f) { if (distance(at, p) > 1e-9) out.push_back({MoveKind::Feed, p, {}, false, f}); at = p; }
     void arc(Point3 p, Point3 c, bool ccw, double f) { out.push_back({MoveKind::Arc, p, c, ccw, f}); at = p; }
 };
+// How deep the tip can go in every one of the places without touching anything, as a height; nothing when there is no hole.
+std::optional<double> endOfHoles(const Operation& op, const Tool& tool, const Solid& solid, double blind, const Machine& machine, double surface, const Toolpath& path) {
+    Polyline thin = cutterProfile(tool); // so that the wall of a hole with its own size is free
+    for (Point& p : thin) p.x = std::max(0.0, p.x - 0.04);
+    double deepest = path.bottom;
+    const auto there = [&] { return deepest + blind < surface - 0.1; };
+    for (const MillStation& s : path.stations) {
+        const Frame f = millFrame(op.mill, machine.turns() ? s.angle : 0);
+        for (const Hole& h : s.holes) {
+            const auto free = [&](double z) { return solid.touched(thin, f, {{h.x, h.y, path.safe}, {h.x, h.y, z}}) < 0.05; };
+            if (free(deepest)) continue;
+            double low = deepest, high = path.safe;
+            while (high - low > 0.01) { const double z = (low + high) / 2; (free(z) ? high : low) = z; }
+            deepest = high;
+            if (!there()) return {};
+        }
+    }
+    return there() ? std::optional(deepest + blind) : std::nullopt;
+}
+// Where the tip of a drill comes to material, or where it was told to start; nothing when it starts over the surface.
+std::expected<std::optional<double>, std::string> drillStart(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine, double surface, Toolpath& path) {
+    const Milling& m = op.mill;
+    if (op.drillStart == DrillStart::Surface || !startsInHole(m.work)) return std::nullopt;
+    // Between the rays of the workpiece nothing is seen. The point goes so much deeper before it meets one of them, and a
+    // drill that is thinner than this can go all the way down between them.
+    const double gap = stock.solid ? stock.solid->step() * (m.plane == MillPlane::Tilted ? 1.25 : 1) : 0;
+    const bool hidden = tool.largest() / 2 < gap + 0.05;
+    if (op.drillStart == DrillStart::Depth) {
+        if (m.top - op.startDepth <= path.bottom + 1e-6) return std::unexpected(kStartsTooDeep);
+        if (op.startDepth <= 0) return std::nullopt;
+        if (hidden) path.notes.emplace_back("The drill is so thin on this large workpiece that the simulation cannot see if the hole is there. Check the start depth yourself.");
+        return m.top - op.startDepth;
+    }
+    if (hidden) {
+        path.notes.emplace_back("The drill is so thin on this large workpiece that the simulation cannot see where the hole ends, so it starts at the surface. Type the start depth instead.");
+        return std::nullopt;
+    }
+    const auto end = stock.solid ? endOfHoles(op, tool, *stock.solid, depthForDiameter(tool, 2 * gap) + 0.1, machine, surface, path) : std::nullopt;
+    if (!end) path.notes.emplace_back(kNoHoleToStartIn);
+    return end;
+}
 // Turns a place around a point, for a machine without a C axis.
 Hole turned(Hole h, const Milling& m, double angle) {
     const double c = std::cos(radians(angle)), s = std::sin(radians(angle)), x = h.x - m.centreX, y = h.y - m.centreY;
@@ -197,10 +238,14 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
         for (const Hole& h : s.holes) round = unite(round, grown({{{h.x - 1e-3, h.y - 1e-3}, {h.x + 1e-3, h.y - 1e-3}, {h.x + 1e-3, h.y + 1e-3}, {h.x - 1e-3, h.y + 1e-3}}}, wide));
         begin = startHeight(op, stock, machine, begin, round, {s.angle});
     }
-    if (begin > m.top) path.notes.emplace_back(kStartsHigher);
-    path.retract = begin + op.clearance;
+    const double out = begin + op.clearance; // clear of the hole
+    path.retract = out;
     path.safe = std::max(highest(stock, m), begin) + op.clearance;
     path.bottom = m.top - op.depth - (m.toTip || spiral ? 0 : tipLength(tool));
+    if (const auto start = drillStart(op, tool, stock, machine, begin, path); !start) return std::unexpected(start.error()); else if (*start) path.retract = std::min(out, **start + op.clearance);
+    const bool inside = path.retract < out - 1e-9; // it starts down in a hole
+    if (begin > m.top && !inside) path.notes.emplace_back(kStartsHigher);
+    if (inside && m.work == HoleWork::Peck && m.dwell > 0) path.notes.emplace_back("The drill does not wait at the bottom when it starts down in a hole and goes all the way out.");
     // Below the surface of the stock the way to the next hole goes over it.
     const double between = path.retract < path.safe - 1e-6 ? path.safe : path.retract;
     const double feed = tap ? op.rpm * tool.pitchMax : m.feed;
@@ -234,16 +279,17 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
                     if (z < path.retract) pen.rapid(at(std::min(z + 1, path.retract)));
                     pen.feed(at(next), feed);
                     z = next;
-                    if (z > path.bottom + 1e-9) pen.rapid(at(m.work == HoleWork::Peck ? path.retract : std::min(z + 1, path.retract)));
+                    if (z > path.bottom + 1e-9) pen.rapid(at(m.work == HoleWork::Peck ? out : std::min(z + 1, path.retract)));
                 }
             } else {
                 pen.feed(at(path.bottom), feed);
                 if (tap || m.work == HoleWork::Ream) pen.feed(at(path.retract), feed);
             }
-            pen.rapid(at(path.retract));
+            pen.rapid(at(between)); // up first, and then to the next one
         }
         pen.rapid({pen.at.x, pen.at.y, path.safe});
-        if (spiral) s.holes.clear(); // no cycle for this one
+        // No cycle for these: the one for deep holes goes back to where it started, and not out of the hole.
+        if (spiral || (inside && m.work == HoleWork::Peck)) s.holes.clear();
     }
     // Half of the travel to each side of the centre line, or the whole one from the zero point of a milling machine.
     if (machine.turns() && machine.travel[1] > 0) for (const Hole& h : m.holes) if (std::abs(h.y) + (spiral ? ring : 0) > machine.travel[1] / 2) { path.warnings.emplace_back("Y is outside the travel of the machine."); break; }

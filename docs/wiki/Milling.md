@@ -61,6 +61,7 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 - The depth is to the full diameter or to the tip. A centre drill or chamfer mill can use the diameter at the surface.
 - **Mill the hole in a spiral** goes round and down, and takes one round at the bottom. A tool that does not cut over the centre needs a hole to go down in, and NordCAM warns when a core would be left.
 - A tap uses its own pitch, so the feed follows the speed.
+- **The feed starts** lets a drill go down with rapid in a [hole that is already drilled](Turning#a-drill-in-a-hole-that-is-already-drilled).
 
 ## Contours
 

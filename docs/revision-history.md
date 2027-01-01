@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [46](#rev-46) | 2027-01-01 | A drill can start to feed down in a hole that is already drilled | Yes | PR 46 |
 | [45](#rev-45) | 2027-01-01 | The start and end markers follow the way the tool goes, also inside and in facing | Yes | PR 45 |
 | [44](#rev-44) | 2026-12-31 | A small window shows how far the calculation has come | No | PR 44 |
 | [43](#rev-43) | 2026-12-31 | The lock to a coordinate plane holds for all drilling and threading | Yes | PR 43 |
@@ -51,6 +52,16 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 46
+2027-01-01 · [PR 46](https://github.com/Dandyyo/NordCam/pull/46)
+
+**A drill that follows another one in the same hole no longer has to feed all the way from the surface.** The code for drilling is the same as before until you use the new choice, except for the fix below. It has not been tried on the machine, so dry-run it the first time.
+
+- **Added:** **The feed starts** in **Holes** and **Holes (mill)**: at the surface, where the hole ends, or at a depth you type. Where the hole ends is found from the operations before, also when the drills have different point angles, and follows when they change. The drill goes down with rapid to the clearance before it.
+- **Added:** The operation turns red when the start depth takes the drill into material with rapid, and says so when there is no hole to start in.
+- **Added:** With pecks that go all the way out, the drill leaves the hole for every peck, also when it starts down in it. With the milling spindle this is written with G0 and G1, because G83 only goes back to where the feed started.
+- **Fixed:** When several holes are milled in a spiral under the top of the stock, the tool went up and across to the next one in a single rapid. It goes straight up first now.
 
 ## Rev. 45
 2027-01-01 · [PR 45](https://github.com/Dandyyo/NordCam/pull/45)

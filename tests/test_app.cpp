@@ -2652,6 +2652,96 @@ private slots:
         w->findChild<QToolButton*>("cutOpen")->click();
         w->simPalette()->close();
     }
+    // A drill that follows another one in the same hole starts to feed down in the hole, turned and milled.
+    void drillStartsInAHole() {
+        doc.edit("tools", [](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 90; s.setup.faceAllowance = 0;
+            const auto add = [&](int number, double d, double angle) {
+                Tool t; t.number = t.tile = number; t.kind = ToolKind::Drill; t.name = "D" + std::to_string(static_cast<int>(d)); t.diameter = d; t.pointAngle = angle; t.edgeLength = 100; t.fitHolder();
+                s.tools.push_back(t);
+            };
+            add(60, 20, 118); add(61, 16, 140);
+            s.processes.clear();
+        });
+        const auto run = [&](Process process, const char* name) {
+            const bool turned = process == Process::Drill;
+            doc.edit("next", [](State& s) { s.operations.clear(); s.processes.clear(); });
+            for (const int tile : {60, 61}) {
+                doc.edit("next", [](State& s) { s.processes.clear(); });
+                w->placeProcess(process, 1, tile);
+                auto* form = w->processPalette();
+                const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+                auto* way = form->findChild<QComboBox*>("drillStart");
+                QVERIFY(way && box("startDepth"));
+                QVERIFY(way->isVisible() && !box("startDepth")->isVisible());
+                QCOMPARE(way->count(), kDrillStarts);
+                box("holeDepth")->setValue(tile == 60 ? 30 : 60);
+                if (!turned && tile == 61) {
+                    auto* work = form->findChild<QComboBox*>("work");
+                    for (const HoleWork k : {HoleWork::Ream, HoleWork::Spiral, HoleWork::Drill}) {
+                        work->setCurrentIndex(static_cast<int>(k));
+                        QCOMPARE(way->isVisible(), startsInHole(k));
+                    }
+                }
+                if (!turned) { form->findChild<QTableWidget*>("holes")->item(0, 0)->setText("0"); QCoreApplication::processEvents(); }
+                if (tile == 61) {
+                    way->setCurrentIndex(static_cast<int>(DrillStart::Depth));
+                    QVERIFY(box("startDepth")->isVisible());
+                    box("startDepth")->setValue(25);
+                    QTest::qWait(100);
+                    shot((std::string(name) + "_dybde").c_str());
+                    w->commitForms();
+                    QCOMPARE(doc.state().processes[0].op.startDepth, 25.0);
+                    way->setCurrentIndex(static_cast<int>(DrillStart::Hole));
+                    QVERIFY(!box("startDepth")->isVisible());
+                }
+                w->commitForms();
+                w->processPalette()->close();
+                QVERIFY(w->doIt());
+                w->waitForPaths();
+            }
+            QCOMPARE(doc.state().operations.size(), 2u);
+            QCOMPARE(doc.state().operations[1].drillStart, DrillStart::Hole);
+            for (const auto& r : w->results()) QVERIFY2(r.error.empty() && r.problems.empty(), (r.error + (r.problems.empty() ? "" : r.problems[0])).c_str());
+            const std::string file = dir.filePath("start.ncam").toStdString();
+            const auto operations = doc.state().operations;
+            QCOMPARE(doc.save(QString::fromStdString(file)), QString());
+            QCOMPARE(doc.load(QString::fromStdString(file)), QString());
+            QCOMPARE(doc.state().operations, operations);
+            w->waitForPaths();
+            w->viewer()->setView(gp_Dir(0, -1, 0), gp_Dir(1, 0, 0));
+            w->viewer()->fitAll();
+            shot((std::string(name) + "_baner").c_str());
+            // Too deep for the hole that is there: the drill goes with rapid into the stock.
+            doc.edit("deep", [](State& s) { s.operations[1].drillStart = DrillStart::Depth; s.operations[1].startDepth = 50; });
+            w->waitForPaths();
+            QVERIFY(!w->results()[1].problems.empty());
+            QVERIFY(w->results()[0].problems.empty());
+            shot((std::string(name) + "_for_dypt").c_str());
+        };
+        run(Process::Drill, "borstart_dreid");
+        if (QTest::currentTestFailed()) return;
+        run(Process::Holes, "borstart_frest");
+        if (QTest::currentTestFailed()) return;
+        // A centre drill makes its own hole, also when it takes the place of another drill.
+        for (const Process process : {Process::Drill, Process::Holes}) {
+            doc.edit("centre", [&](State& s) {
+                s.operations.clear(); s.processes.clear();
+                ProcessTile a{1, true, true, {}};
+                a.op.process = process; a.op.drillStart = DrillStart::Depth; a.op.startDepth = 25;
+                for (std::size_t i = 0; i < s.tools.size(); ++i) {
+                    if (s.tools[i].tile == 61) a.op.toolId = static_cast<int>(i);
+                    if (s.tools[i].tile == 60) { s.tools[i].centre = "A"; s.tools[i].diameter = 4; s.tools[i].bodyDiameter = 10; }
+                }
+                s.processes = {a};
+            });
+            w->placeTool(60, 1);
+            QCOMPARE(doc.state().processes[0].op.drillStart, DrillStart::Surface);
+            w->openProcess(1);
+            QVERIFY(!w->processPalette()->findChild<QComboBox*>("drillStart")->isVisible());
+            w->processPalette()->close();
+        }
+    }
     void holesWithTheMillingSpindle() {
         // A shaft with four holes in the front and three from the side.
         const auto bore = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };

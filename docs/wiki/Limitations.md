@@ -41,6 +41,7 @@
 - Open sides in milling at the edge of the stock are worked out from the stock in the document, not from what earlier operations removed.
 - Threads made with a tap are shown as a hole with the full diameter.
 - Parts that are not round are turned to the shape they cover when they rotate.
+- Turning does not see what the milling spindle has removed. The stock is still whole there for the turning operations that follow.
 - Clearance marked as Air or Rapid on geometry does not change turning toolpaths.
 - The window has not been tried on an ordinary Windows computer yet.
 
