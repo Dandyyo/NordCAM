@@ -120,6 +120,7 @@ public:
     [[nodiscard]] BodyBag* bag() const { return bag_; }
     [[nodiscard]] ModelProperties* modelProperties() const { return model_; }
     [[nodiscard]] Library* library() const { return library_; }
+    [[nodiscard]] class HoleRecipeUi* recipe() const { return recipe_; }
     [[nodiscard]] ReportPalette* report() const { return report_; }
     [[nodiscard]] QString totalText() const { return total_->text(); }
     [[nodiscard]] SolidsUi* solids() const { return solids_; }
@@ -270,6 +271,7 @@ private:
     void askMarker(bool end);
     [[nodiscard]] const ProcessTile* markerProcess() const;
     void chooseTool(nc::Process p, int processTile);
+    [[nodiscard]] nc::Operation freshProcess(const State& s, nc::Process kind, int toolId, bool hasTool, nc::Side side, bool* own = nullptr, QString* trouble = nullptr) const;
     void makeToolFor(nc::Process p, int processTile);
     void groupMenu(const QString& name, int processTile, QPoint at);
     QString writeProcesses(const QString& file);
@@ -288,6 +290,8 @@ private:
     ModelProperties* model_;
     Library* library_;
     ReportPalette* report_;
+    class HoleRecipeUi* recipe_;
+    QAction* recipeAction_;
     TileList *tools_, *processes_, *operations_;
     Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_, *new_;
     QWidget* choices_{nullptr};         // the step shown in new_

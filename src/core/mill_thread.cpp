@@ -12,6 +12,8 @@ double flanksOf(ThreadForm f) { const ThreadShape& s = threadShape(f); return st
 double toothCentre(const Tool& t) { return t.toothHeight * std::tan(radians(threadShape(t.threadForm).lead)) + t.tipFlat / 2; }
 } // namespace
 
+// The way in starts a quarter of a turn below the first one.
+double threadMillTip(const Tool& t, double pitch) { return toothCentre(t) + 0.25 * pitch; }
 double millThreadDepth(ThreadForm form, double pitch, bool inside, const Tool& tool) {
     const ThreadTooth t = threadTooth(form, pitch, inside);
     const bool nut = inside && sixty(form);

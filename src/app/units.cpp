@@ -160,10 +160,8 @@ QString LengthBox::textFromValue(double v) const {
 }
 double LengthBox::valueFromText(const QString& text) const {
     if (!inch_) return QDoubleSpinBox::valueFromText(text);
-    QString t = text;
-    if (!specialValueText().isEmpty() && t == specialValueText()) return minimum();
-    if (t.endsWith(suffix())) t.chop(suffix().size());
-    t = t.trimmed();
+    if (!specialValueText().isEmpty() && text == specialValueText()) return minimum();
+    const QString t = bare(text).trimmed();
     if (t == textFromValue(value())) return value(); // untouched, so nothing is rounded
     bool ok = false;
     const double v = locale().toDouble(t, &ok);
@@ -173,9 +171,7 @@ QValidator::State LengthBox::validate(QString& text, int& at) const {
     if (!inch_ || isSum(text)) return SumBox::validate(text, at);
     if (!specialValueText().isEmpty() && text == specialValueText()) return QValidator::Acceptable;
     text.replace(',', '.');
-    QString t = text;
-    if (t.endsWith(suffix())) t.chop(suffix().size());
-    t = t.trimmed();
+    const QString t = bare(text).trimmed();
     if (t.isEmpty() || t == "-" || t == "." || t == "-." || t == ",") return QValidator::Intermediate;
     bool ok = false;
     double v = locale().toDouble(t, &ok);

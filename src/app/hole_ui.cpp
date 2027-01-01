@@ -156,12 +156,12 @@ void shorten(HoleGroup& g) {
 }
 bool cone(const Tool& t) { return !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer); } // it goes as deep as its diameter at the surface tells
 } // namespace
-std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, Side side) {
+std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, Side side, bool rims) {
     std::vector<HoleGroup> out;
     const gp_Trsf toSpindle = s.spindleFrame(side == Side::Sub).Inverted();
     bool away = false;
     const auto round = [](double v) { return std::abs(v) < 5e-5 ? 0.0 : std::round(v * 1e4) / 1e4; };
-    const auto add = [&](gp_Pnt at, gp_Dir way, double diameter, double depth, bool free, bool through = false, const ModelPart* from = nullptr) {
+    const auto add = [&](gp_Pnt at, gp_Dir way, double diameter, double depth, bool free, bool through = false, const ModelPart* from = nullptr, const cad::RoundHole* rim = nullptr) {
         at.Transform(toSpindle);
         way.Transform(toSpindle);
         // What is drawn from behind is still machined from the front.
@@ -189,7 +189,8 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
         g.diameter = round(diameter); g.top = round(top); g.depth = round(depth); g.through = through;
         g.from = {from ? *from : ModelPart{}};
         g.holes = {h};
-        for (HoleGroup& e : out) if (e.plane == g.plane && std::abs(e.tilt - g.tilt) < 1e-3 && std::abs(e.diameter - g.diameter) < 1e-3 && std::abs(e.top - g.top) < 1e-3 && std::abs(e.depth - g.depth) < 1e-3 && e.through == g.through) {
+        if (rim && rims) { g.rim = round(rim->rim); g.rimDiameter = round(rim->rimDiameter); g.rounded = rim->rounded; }
+        for (HoleGroup& e : out) if (e.plane == g.plane && std::abs(e.tilt - g.tilt) < 1e-3 && std::abs(e.diameter - g.diameter) < 1e-3 && std::abs(e.top - g.top) < 1e-3 && std::abs(e.depth - g.depth) < 1e-3 && e.through == g.through && std::abs(e.rim - g.rim) + std::abs(e.rimDiameter - g.rimDiameter) < 1e-3 && e.rounded == g.rounded) {
             join(e, g);
             return;
         }
@@ -208,13 +209,21 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
         TopExp::MapShapes(b.shape, has);
         for (const TopoDS_Shape& p : shapes) if (has.Contains(p) && p.ShapeType() >= TopAbs_FACE) own.push_back(p);
         if (own.empty() && !whole) continue;
-        for (const cad::RoundHole& h : cad::roundHoles(b.shape, own)) { const ModelPart part = s.holePart(b, h); add(h.mouth, h.out, h.diameter, h.depth, false, h.through, &part); }
+        for (const cad::RoundHole& h : cad::roundHoles(b.shape, own)) { const ModelPart part = s.holePart(b, h); add(h.mouth, h.out, h.diameter, h.depth, false, h.through, &part, &h); }
         for (const TopoDS_Shape& p : own) if (p.ShapeType() == TopAbs_VERTEX) { const ModelPart part = s.partsOf({p}).front(); add(BRep_Tool::Pnt(TopoDS::Vertex(p)), s.plane().normal(), 0, 0, true, false, &part); }
     }
     if (out.empty()) return std::unexpected(away ? Text::tr("These holes look away from the front, so the tool cannot reach them from this spindle.") : Text::tr("Select points, circles or holes in the model first."));
     std::ranges::stable_sort(out, std::greater{}, [](const HoleGroup& g) { return g.holes.size(); });
     for (HoleGroup& g : out) shorten(g);
     return out;
+}
+void addPlaces(Milling& to, const Milling& more) {
+    const auto group = [](const Milling& m) { HoleGroup g; g.holes = m.holes; g.from = m.from; g.from.resize(m.holes.size()); return g; };
+    HoleGroup all = group(to);
+    join(all, group(more));
+    shorten(all);
+    to.holes = all.holes;
+    to.from = ofModels(all.from);
 }
 QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<MillLock>& lock) {
     if (!lock) return {};

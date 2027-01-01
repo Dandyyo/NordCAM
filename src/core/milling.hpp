@@ -71,6 +71,7 @@ Polyline cutterProfile(const Tool& tool); // half of what cuts, from the tip and
 std::vector<Polyline> holderProfiles(const Tool& tool);
 double tipLength(const Tool& tool);        // from the tip to the full diameter
 double depthForDiameter(const Tool& tool, double diameter); // to the tip, for a countersink of this diameter
+double threadMillTip(const Tool& tool, double pitch); // how far the tip of a thread mill goes below the last whole thread
 double diameterAtDepth(const Tool& tool, double depth);
 
 // The flat list of the moves: a whole number is a place between two of them.

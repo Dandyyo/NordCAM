@@ -283,6 +283,42 @@ Legg for eksempel senterbor, bor og gjengetapp på prosesslisten, la stedene st�
 
 Simuleringen gir rød feil når gjengetappen ikke har noe hull å gå ned i, eller når hullet er for trangt eller for kort for spissen av tappen.
 
+#### Hulloppskrift: alle verktøyene på én gang
+
+Hulloppskriften finner verktøyene og regner ut dybdene selv, og viser alt før noe blir laget.
+
+1. Marker modellen, noen av hullene, eller sirkler og punkter i geometrien.
+2. Velg **Hulloppskrift…** i menyen **Bearbeiding**, eller knappen **Hulloppskrift** når du lager en ny prosess. Markerer du noe annet mens vinduet er åpent, trykker du **Fra det markerte**.
+3. Se over listen. Like hull står sammen, og under dem står verktøyene i den rekkefølgen de skal gå. Velg hva hullene skal bli: **Bore**, **Bore og brotsje**, **Bore og gjenge**, **Bore og frese gjenge**, **Frese i spiral** eller **Utelat**. For en gjenge velger du også størrelsen.
+4. Trykk **Do It**, eller **Legg i prosesslisten** når du vil endre noe først. Det som ligger på prosesslisten fra før, blir byttet ut. Operasjonene som er laget, blir stående.
+
+Reglene øverst gjelder alle hullene, og huskes til neste gang:
+
+- **Senterbor først** bruker det bredeste senterboret som ikke setter merke rundt hullet, og går ikke dypere enn hullet.
+- **Fas i munningen, bredere med** er hvor mye bredere fasen er enn hullet eller gjengen, i diameter. 0,5 gir en fas på 0,25. Er fasen tegnet i modellen, blir den som på tegningen, og da må fasefresen ha samme vinkel. Under et annet hull og i en avrundet munning blir det ingen fas. Det blir det heller ikke når spissen av fresen ville gått ned i bunnen.
+- **Forbi et hull som går gjennom** er hvor langt boret går ut på den andre siden, med full diameter.
+- **Plass under gjengetapp eller brotsj** er avstanden fra spissen av tappen til bunnen av det borede hullet. Er hullet for grunt, sier oppskriften fra. I et hull som går gjennom, går boret lenger i stedet.
+- **Sponbryting når dypere enn** er regnet i antall diametre. 0 er aldri.
+
+Oppskriften følger disse reglene:
+
+- Forslaget kommer fra diameteren og verktøyene i delen. **Se over det**, for modellen sier ikke hvilke hull som har gjenge eller pasning:
+  - Har du en brotsj eller et utboringsstål med samme diameter, og et bor før det, blir hullet boret og brotsjet.
+  - Er diameteren den som bores før en gjenge du har tapp til, blir hullet gjenget. 6,8 blir for eksempel M8. Gjengefres blir bare foreslått når hullet er tegnet med diameteren mellom gjengene.
+  - Ellers blir hullet boret. Finnes ikke boret, men en endefres som passer og når ned, blir det frest i spiral.
+- Et bredere hull over et smalere, som for hodet på en skrue, freses i spiral så det blir flatt i bunnen. Er det dypere enn det er bredt, kan det også bli brotsjet eller gjenget. Det smale hullet bores først, fra toppen.
+- Like hull som ligger ulikt i delen, for eksempel med og uten plass til et skruehode, får hver sin linje. Et hull tvers gjennom en aksel bores fra siden der det er bredest.
+- Et spor inne i et smalere hull blir utelatt, for verktøyet kommer ikke til.
+- Finnes det ikke noe bor før en gjenge, kan en endefres ta hullet i spiral.
+- Mangler et verktøy, står det hvilket. Hullet blir da ikke laget, men de andre blir det. Mangler bare senterboret eller fasefresen, lages hullet uten.
+- Hull midt i fronten er utelatt når spindelen kan dreie, for de bores med **Hull** i dreiing.
+- Hull fra sirkler og punkter har ingen dybde, og et punkt har ingen diameter. Da skriver du tallene på linjen.
+- Åpner du vinduet igjen med de samme hullene, står valgene som da du lukket det. Er noe annet markert, hentes de nye hullene.
+- Hull som lages på samme måte, blir én operasjon. Hvert verktøy gjør seg ferdig med alle hullene før det neste begynner: senterbor, bor, endefres, fasefres, og til slutt gjengetapp og brotsj.
+- Fart, mating og kjøling kommer fra verktøyet og fra [dine egne startverdier](#egne-startverdier), som når du lager prosessen selv.
+
+NC-koden er den samme som når prosessene lages hver for seg, men se over dybdene i simuleringen før du kjører.
+
 ### Kontur med fresespindelen
 
 **Kontur (fres)** freser langs en form: utvendig, innvendig eller med senteret på linjen, i fronten eller fra siden.

@@ -6,6 +6,7 @@
 #include "core/post.hpp"
 #include "core/turning.hpp"
 #include "editor.hpp"
+#include "hole_recipe_ui.hpp"
 #include "icons.hpp"
 #include "part_files.hpp"
 #include "theme.hpp"
@@ -131,6 +132,40 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     library_ = new Library(doc_, this);
     library_->chosen = [this](Library::Kind k) { return (k == Library::Tools ? tools_ : operations_)->selection(); };
     library_->before = [this] { commitForms(); };
+    recipe_ = new HoleRecipeUi(this);
+    recipe_->find = [this, was = std::make_shared<Viewer::Selection>()](Side side, bool again) -> std::expected<FoundHoles, QString> {
+        const Viewer::Selection picked = again ? *was : viewer_->selection();
+        // Where holes are picked on a model it is only those, also when they are not there any more.
+        std::vector<Uid> whole = picked.bodies;
+        for (std::size_t i = 0; i < picked.shapes.size(); ++i) if (picked.shapes[i].ShapeType() >= TopAbs_FACE) std::erase(whole, picked.owner[i]);
+        auto all = holesFrom(doc_.state(), picked.geometry, picked.shapes, whole, side, true);
+        if (!all) return std::unexpected(all.error());
+        *was = picked;
+        // What is drawn on the side starts at the stock.
+        if (const auto around = bounds(doc_.state().stockSeen(side))) for (HoleGroup& g : *all) if (g.plane == MillPlane::Around && g.top <= 0) g.top = around->xMax;
+        return FoundHoles{*all, holesFrom(doc_.state(), {}, {}, picked.bodies, side, true).value_or(std::vector<HoleGroup>{})};
+    };
+    recipe_->side = [this] { const auto sel = viewer_->selection(); return sel.bodies.empty() ? (doc_.state().plane().second ? Side::Sub : Side::Main) : doc_.state().shapeAtSecond({}, sel.bodies[0]) ? Side::Sub : Side::Main; };
+    recipe_->choice = [this] { return machine_.spindles > 1; };
+    recipe_->turns = [this] { return machine_.turns(); };
+    recipe_->tools = [this] { return doc_.state().tools; };
+    recipe_->fresh = [this](Process p, int tool, Side side) {
+        QString trouble;
+        const Operation o = freshProcess(doc_.state(), p, tool, true, side, nullptr, &trouble);
+        if (!trouble.isEmpty()) statusBar()->showMessage(trouble, 12000);
+        return o;
+    };
+    recipe_->use = [this](const std::vector<Operation>& work, bool run) {
+        if (!canRun(machine_, Process::Holes)) { error(tr("%1 cannot do this. Choose another machine in the document, or another process.").arg(QString::fromStdString(machine_.name))); return false; }
+        commitForms();
+        doc_.edit(tr("Hole recipe"), [&](State& s) {
+            s.processes.clear();
+            for (const Operation& o : work) { ProcessTile p; p.tile = static_cast<int>(s.processes.size()) + 1; p.op = o; p.hasTool = p.hasProcess = true; s.processes.push_back(std::move(p)); }
+        });
+        operations_->select({});
+        return !run || doIt();
+    };
+    connect(recipe_, &HoleRecipeUi::problem, this, qOverload<const QString&>(&MainWindow::error));
     report_ = new ReportPalette(doc_, this);
     report_->data = [this] {
         ReportData d;
@@ -858,6 +893,8 @@ void MainWindow::buildMenus() {
     cam->addAction(tr("Use the cylinder in document control as stock"), this, [this] { doc_.edit(tr("Stock"), [](State& s) { s.stockFrom = Source::Cylinder; s.stock.clear(); }); });
     cam->addAction(tr("Machine definition (MDD)…"), this, &MainWindow::openMachine);
     cam->addSeparator();
+    recipeAction_ = cam->addAction(processIcon(Process::Holes), tr("Hole recipe…"), this, [this] { commitForms(); recipe_->open(); });
+    cam->addSeparator();
     cam->addAction(tr("Do It"), QKeySequence("Ctrl+D"), this, [this] { doIt(); });
     cam->addAction(tr("Redo the selected operations"), QKeySequence("Ctrl+R"), this, [this] { doIt(true); });
     cam->addAction(tr("Deactivate or activate the selected operations"), QKeySequence("Ctrl+Shift+D"), this, &MainWindow::activateSelected);
@@ -896,7 +933,7 @@ void MainWindow::buildMenus() {
         {tr("Curves to lines…"), tr("Divides arcs and curves into short lines.")}, {tr("Change CS, keep the place in space"), tr("Moves the geometry to the current coordinate system. It stays where it is, and gets new numbers.")},
         {tr("Change CS, keep the coordinates"), tr("Moves the geometry to the current coordinate system. It keeps its numbers, and moves in space.")},
         {tr("Use as finished part"), tr("The selected model, or the current workgroup, becomes the finished part.")}, {tr("Use as stock"), tr("The selected model, or the current workgroup, becomes the stock.")},
-        {tr("Use the cylinder in document control as stock"), tr("The stock is the diameter and length in the document again.")}, {tr("Machine definition (MDD)…"), tr("Travel, speeds, coolants, codes and chucks of the machine.")},
+        {tr("Use the cylinder in document control as stock"), tr("The stock is the diameter and length in the document again.")}, {tr("Hole recipe…"), tr("All the tools for the holes at once: centre drill, drill, chamfer, tap, reamer or mill, chosen from the holes and the tools you have.")}, {tr("Machine definition (MDD)…"), tr("Travel, speeds, coolants, codes and chucks of the machine.")},
         {tr("Do It"), tr("Makes operations from all processes, on the selected shape.")}, {tr("Redo the selected operations"), tr("Replaces the selected operations with new ones from the processes.")},
         {tr("Deactivate or activate the selected operations"), tr("A deactivated operation stays in the list, but it is not calculated, simulated or in the program.")},
         {tr("Clear the process list"), tr("Empties the process list. The operations stay.")}, {tr("Make a model of the simulated stock"), tr("Turns the simulated workpiece into a model, which can be stock for the next setup.")},
@@ -1217,6 +1254,7 @@ void MainWindow::refresh() {
         postText_->clear();
         checked_.reset();
         viewer_->clearSelection();
+        recipe_->forget();
     } else if (doc_.path != partPath_ && partPath_.isEmpty()) { // saved for the first time, so now the programs have a part
         for (Posted& p : std::exchange(doc_.posted, {})) if (postedTo(p.file) == p) { p.part = doc_.path; rememberPosted(p); }
     } else if (doc_.path != partPath_) { // saved as another part, with programs of its own
@@ -1242,6 +1280,7 @@ void MainWindow::refresh() {
     if (seenTurning_ != machine_.turns()) { seenTurning_ = machine_.turns(); lookFromCorner(); } // Z is up on a milling machine
     if (auto* end = view_->findChild<QToolButton*>("viewEnd")) end->setVisible(machine_.turns());
     if (auto* front = view_->findChild<QToolButton*>("viewFront")) front->setVisible(!machine_.turns());
+    recipeAction_->setEnabled(canRun(machine_, Process::Holes));
     for (int i = 0; auto* b = cam_->findChild<DragButton*>(QStringLiteral("function%1").arg(i)); ++i) b->setEnabled(canRun(machine_, static_cast<Process>(i)));
     if (doc_.state().setup.inch != inches()) {
         setInches(doc_.state().setup.inch);
@@ -1254,6 +1293,7 @@ void MainWindow::refresh() {
     bag_->refresh();
     model_->refresh();
     report_->refresh();
+    recipe_->refresh();
     for (Manager* m : {groupManager_, toolManager_, processManager_, operationManager_}) m->refresh();
     viewer_->show(doc_.state());
     if (another) {
@@ -2006,6 +2046,38 @@ void MainWindow::makeRoom(int tile, int count) {
     });
 }
 void MainWindow::ownTitle(int tile) { process_.palette->setTitle(tr("Process %1: %2, with your start values").arg(tile).arg(processName(process_.shown.process))); }
+// A process as it is when it is new. Without a tool the values are only those that do not depend on one.
+Operation MainWindow::freshProcess(const State& s, Process kind, int toolId, bool hasTool, Side side, bool* own, QString* trouble) const {
+    Operation o;
+    o.process = kind;
+    o.toolId = toolId;
+    o.side = side;
+    suggest(o, s.setup.material);
+    for (const CoolantType& c : machine_.coolants) if (c.standard) o.coolants.push_back({c.id, c.standardLevel});
+    if (kind == Process::Rough) o.finishStock = 0.2;
+    if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
+    o.clearance = usualClearance(s, kind);
+    if (mills(kind)) { o.depth = 10; o.peck = 3; o.depthOfCut = 1; }
+    if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
+    if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
+    if (kind == Process::MillThread) o.threadFromShape = false;
+    o.mill.depthOfHole = kind == Process::Holes;
+    if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
+    if (kind == Process::Groove) o.grooveStock = 0.1;
+    const Tool* t = hasTool ? &s.tools[static_cast<std::size_t>(toolId)] : nullptr;
+    // The user's own values come before what follows from the tool, such as the peck of a centre drill.
+    const auto start = ownStart(groupFolder(), kind, t ? approachFor(*t, kind, o.approach) : o.approach);
+    if (!start) { if (trouble) *trouble = start.error(); } else if (*start) { startAs(o, **start, machine_.coolants); if (own) *own = true; }
+    if (t) {
+        fitTool(o, *t);
+        if (mills(kind)) fitMillTool(o, *t, machine_, s.setup.material);
+        else { easeFeed(o, *t); useToolData(o, *t, s.setup.material); }
+        if (kind == Process::Groove) o.depthOfCut = grooveLayer(o.grooveRough, t->width);
+        if (start && *start) startAfterTool(o, **start, *t);
+    }
+    if (!mills(kind)) { const RpmLimit limit = limitOn(o.side); o.rpm = limit.held(o.rpm); o.maxRpm = limit.held(o.maxRpm); }
+    return o;
+}
 void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
     commitForms();
     if (tile < 1 || tile > 99) return;
@@ -2017,40 +2089,11 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         auto i = std::ranges::find(s.processes, tile, &ProcessTile::tile);
         ProcessTile p;
         if (i != s.processes.end()) p = *i;
-        Operation o;
-        o.process = kind;
-        o.toolId = p.op.toolId;
-        o.side = s.plane().second ? Side::Sub : p.op.side;
-        suggest(o, s.setup.material);
-        for (const CoolantType& c : machine_.coolants) if (c.standard) o.coolants.push_back({c.id, c.standardLevel});
-        if (kind == Process::Rough) o.finishStock = 0.2;
-        if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
-        o.clearance = usualClearance(s, kind);
-        if (mills(kind)) { o.depth = 10; o.peck = 3; o.depthOfCut = 1; }
-        if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
-        if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
-        if (kind == Process::MillThread) o.threadFromShape = false;
-        o.mill.depthOfHole = kind == Process::Holes;
-        if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
-        if (kind == Process::Groove) o.grooveStock = 0.1;
         // A tool that cannot do this is replaced by one that can.
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
-        if ((!p.hasTool || chosen >= 0) && found >= 0) { o.toolId = found; p.hasTool = true; }
-        // The user's own values come before what follows from the tool, such as the peck of a centre drill.
-        const Approach way = p.hasTool ? approachFor(s.tools[static_cast<std::size_t>(o.toolId)], kind, o.approach) : o.approach;
-        const auto mine = ownStart(groupFolder(), kind, way);
-        const std::optional<Operation> start = mine.value_or(std::nullopt);
-        if (!mine) trouble = mine.error();
-        if (start) startAs(o, *start, machine_.coolants);
-        own = start.has_value();
-        if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
-        if (p.hasTool && !mills(kind)) { easeFeed(o, s.tools[static_cast<std::size_t>(o.toolId)]); useToolData(o, s.tools[static_cast<std::size_t>(o.toolId)], s.setup.material); }
-        if (p.hasTool && mills(kind)) fitMillTool(o, s.tools[static_cast<std::size_t>(o.toolId)], machine_, s.setup.material);
-        if (kind == Process::Groove && p.hasTool) o.depthOfCut = grooveLayer(o.grooveRough, s.tools[static_cast<std::size_t>(o.toolId)].width);
-        if (start && p.hasTool) startAfterTool(o, *start, s.tools[static_cast<std::size_t>(o.toolId)]);
-        if (!mills(kind)) { const RpmLimit limit = limitOn(o.side); o.rpm = limit.held(o.rpm); o.maxRpm = limit.held(o.maxRpm); }
+        if ((!p.hasTool || chosen >= 0) && found >= 0) { p.op.toolId = found; p.hasTool = true; }
+        p.op = freshProcess(s, kind, p.op.toolId, p.hasTool, s.plane().second ? Side::Sub : p.op.side, &own, &trouble);
         p.tile = tile;
-        p.op = o;
         p.hasProcess = true;
         if (i != s.processes.end()) *i = p; else { s.processes.push_back(p); std::ranges::sort(s.processes, {}, &ProcessTile::tile); }
     });
@@ -2092,6 +2135,19 @@ void MainWindow::newProcess(int tile) {
         }, Qt::QueuedConnection);
         l->addWidget(b, 1 + k / 4, k % 4);
     }
+    // All the tools for the holes at once.
+    auto* recipe = new QToolButton;
+    recipe->setObjectName("holeRecipe");
+    recipe->setIcon(uiIcon("g_holes"));
+    recipe->setIconSize({40, 40});
+    recipe->setText(tr("Hole recipe"));
+    recipe->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    recipe->setAutoRaise(true);
+    recipe->setMinimumWidth(92);
+    recipe->setToolTip(tr("All the tools for the holes that are selected at once: centre drill, drill, chamfer and tap."));
+    recipe->setEnabled(canRun(machine_, Process::Holes));
+    connect(recipe, &QToolButton::clicked, this, [this] { new_->close(); recipe_->open(); }, Qt::QueuedConnection);
+    l->addWidget(recipe, 1 + kProcesses / 4, kProcesses % 4);
     // Own groups: several processes with their tools and settings at once.
     int row = 5;
     const QStringList groups = processGroups();

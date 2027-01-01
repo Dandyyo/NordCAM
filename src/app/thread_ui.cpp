@@ -30,6 +30,7 @@ QString milledThreadName(const Operation& o) {
         return QString::fromStdString(z.name) + (o.mill.threadLeft ? " " + Text::tr("left-hand") : QString());
     return "⌀" + lenUnit(o.threadDiameter) + " × " + lenUnit(o.pitch) + (o.mill.threadLeft ? " " + Text::tr("left-hand") : QString());
 }
+int threadCuts(double pitch) { return pitch <= 1 ? 1 : pitch <= 2 ? 2 : 3; }
 void fitMillThread(Operation& o, const Tool& t) {
     if (!t.threadMill()) return;
     Milling& m = o.mill;
@@ -48,7 +49,7 @@ void fitMillThread(Operation& o, const Tool& t) {
         else if (!fits(o.threadDiameter)) o.threadDiameter = std::ceil(1.4 * t.diameter);
     }
     o.threadDepth = std::round(millThreadDepth(o.threadForm, o.pitch, !m.threadOutside, t) * 1000) / 1000;
-    m.sideCuts = o.pitch <= 1 ? 1 : o.pitch <= 2 ? 2 : 3;
+    m.sideCuts = threadCuts(o.pitch);
 }
 
 Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const MillAt& at, const CoolantRows& coolantRows) {

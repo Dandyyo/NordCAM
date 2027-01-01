@@ -5,12 +5,16 @@
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
 #include "core/simulate.hpp"
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
 #include <gtest/gtest.h>
 #include <iostream>
 
@@ -124,6 +128,24 @@ TEST(Cad, FindsTheRoundHoles) {
     EXPECT_NEAR(side.mouth.Z(), -25, 1e-6);
     // The outside of a shaft is round, and it is no hole.
     EXPECT_TRUE(cad::roundHoles(BRepPrimAPI_MakeCylinder(10, 20).Shape(), {}).empty());
+}
+TEST(Cad, AHoleKnowsTheChamferOverIt) {
+    TopoDS_Shape s = BRepPrimAPI_MakeBox(gp_Pnt(-20, -20, -40), 140, 40, 40).Shape();
+    const auto drill = [](double x, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, 0, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+    for (const TopoDS_Shape& c : {drill(0, 6.8, 20), BRepPrimAPI_MakeCone(gp_Ax2({0, 0, 0}, gp_Dir(0, 0, -1)), 4.2, 3.4, 0.8).Shape(), drill(40, 9, 60), drill(80, 12, 15)}) s = BRepAlgoAPI_Cut(s, c).Shape();
+    // A rounding of 1 on the edge of the last one.
+    BRepFilletAPI_MakeFillet fillet(s);
+    for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+        const BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+        if (c.GetType() == GeomAbs_Circle && std::abs(c.Circle().Radius() - 6) < 1e-6 && std::abs(c.Circle().Location().Z()) < 1e-6) { fillet.Add(1, TopoDS::Edge(e.Current())); break; }
+    }
+    s = fillet.Shape();
+    for (const cad::RoundHole& h : cad::roundHoles(s)) {
+        if (std::abs(h.diameter - 6.8) < 1e-6) { EXPECT_NEAR(h.mouth.Z(), -0.8, 1e-6); EXPECT_NEAR(h.rim, 0.8, 1e-6); EXPECT_NEAR(h.rimDiameter, 8.4, 1e-6); EXPECT_FALSE(h.rounded); }
+        else if (std::abs(h.diameter - 9) < 1e-6) { EXPECT_EQ(h.rim, 0); EXPECT_EQ(h.rimDiameter, 0); }
+        else { EXPECT_NEAR(h.diameter, 12, 1e-6); EXPECT_NEAR(h.rim, 1, 1e-6); EXPECT_NEAR(h.rimDiameter, 14, 1e-6); EXPECT_TRUE(h.rounded); }
+    }
+    EXPECT_EQ(cad::roundHoles(s).size(), 3u);
 }
 TEST(Cad, AHoleWithStepsComesOutOnce) {
     const auto drill = [](double x, double z, double way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, 0, z}, gp_Dir(0, 0, way)), d / 2, l).Shape(); };

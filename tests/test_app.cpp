@@ -3,6 +3,7 @@
 #include "editor.hpp"
 #include "posted.hpp"
 #include "graphics_card.hpp"
+#include "hole_recipe_ui.hpp"
 #include "mainwindow.hpp"
 #include "mill_form.hpp"
 #include "own_start.hpp"
@@ -2951,6 +2952,149 @@ private slots:
         QCOMPARE(doc.save(file), QString());
         QCOMPARE(doc.load(file), QString());
         QVERIFY(doc.state().processes[1].op == before[1].op && doc.state().processes[1].op.mill.depthOfHole);
+    }
+    // All the tools for the holes at once: what is suggested for each, the order, the depths, and what is missing.
+    void holeRecipe() {
+        const auto bore = [](double x, double y, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        const auto cut = [&](double r, double a, double d, double l) { part = BRepAlgoAPI_Cut(part, bore(r * std::cos(a * std::numbers::pi / 180), r * std::sin(a * std::numbers::pi / 180), d, l)).Shape(); };
+        for (const int a : {0, 90, 180, 270}) cut(28, a, 6.647, 18);      // M8
+        for (const int a : {45, 225}) cut(28, a, 6.647, 41);              // and all the way through
+        for (const int a : {135, 315}) { cut(28, a, 6.6, 41); cut(28, a, 11, 6.5); } // for a screw with a round head
+        cut(16, 20, 10, 15);                                              // for a pin
+        cut(0, 0, 12, 41);                                                // turned
+        QSettings().remove("holeRecipe");
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Flange", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            s.tools.clear();
+            const auto add = [&](ToolKind kind, double d, const char* name, MillForm form = MillForm::End) -> Tool& {
+                Tool t; t.kind = kind; t.diameter = d; t.pointAngle = 140; t.edgeLength = 50;
+                if (kind == ToolKind::Mill) { t.setMillForm(form); t.diameter = d; }
+                t.name = name; t.number = t.tile = static_cast<int>(s.tools.size()) + 1;
+                s.tools.push_back(t);
+                return s.tools.back();
+            };
+            { Tool& t = add(ToolKind::Drill, 4, "CENTRE"); t.centre = "A"; t.pilotLength = 5; t.bodyDiameter = 10; }
+            add(ToolKind::Drill, 6.6, "D6.6"); add(ToolKind::Drill, 6.8, "D6.8"); add(ToolKind::Drill, 9.8, "D9.8");
+            { Tool& t = add(ToolKind::Mill, 8, "M8", MillForm::Tap); t.pitchMin = t.pitchMax = 1.25; }
+            add(ToolKind::Mill, 10, "R10", MillForm::Reamer);
+            { Tool& t = add(ToolKind::Mill, 16, "CHAMFER", MillForm::Chamfer); t.mill.tip = 2; }
+            add(ToolKind::Mill, 8, "D8 END", MillForm::End);
+            for (Tool& t : s.tools) { if (t.milling()) { t.fitMill(); t.edgeLength = std::max(t.edgeLength, 45.0); } t.fitHolder(); }
+        });
+        HoleRecipeUi* r = w->recipe();
+        r->open();
+        QVERIFY(r->wishes().empty() && !r->findChild<QPushButton*>("recipeDoIt")->isEnabled());
+        r->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        r->open();
+        const auto kinds = [&] { QStringList out; for (const HoleWish& h : r->wishes()) out << QString("%1 x %2 %3: %4%5").arg(h.holes.holes.size()).arg(h.holes.diameter).arg(h.holes.through ? "through" : "blind").arg(static_cast<int>(h.kind)).arg(h.kind == HoleKind::Tap ? " " + QString::fromStdString(threadSizes()[static_cast<std::size_t>(h.thread)].name) : QString()); out.sort(); return out.join(", "); };
+        QCOMPARE(kinds(), QString("1 x 10 blind: 2, 1 x 12 through: 0, 2 x 11 blind: 5, 2 x 6.6 through: 1, 2 x 6.647 through: 3 M8, 4 x 6.647 blind: 3 M8"));
+        shot("hulloppskrift");
+        r->findChild<QPushButton*>("recipeDoIt")->click();
+        QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; ")));
+        QVERIFY(!r->isVisible());
+        const auto all = [&] { QStringList out; for (const Operation& o : doc.state().operations) out << QString("%1 %2 x %3 from %4").arg(QString::fromStdString(doc.state().tools[static_cast<std::size_t>(o.toolId)].name)).arg(o.mill.holes.size()).arg(o.depth).arg(o.mill.top); return out.join(", "); };
+        QCOMPARE(all().split(", "), (QStringList{"CENTRE 9 x 5.09 from 0", "D6.8 4 x 18 from 0", "D6.8 2 x 43.5 from 0", "D6.6 2 x 41 from 0", "D9.8 1 x 15 from 0", "D8 END 2 x 6.5 from 0", "CHAMFER 6 x 3.25 from 0", "CHAMFER 2 x 4.75 from 0", "CHAMFER 1 x 4.25 from 0", "M8 4 x 14.5 from 0", "M8 2 x 40 from 0", "R10 1 x 13.5 from 0"}));
+        w->waitForPaths();
+        for (const auto& k : w->results()) QVERIFY2(k.error.empty() && k.problems.empty(), k.problems.empty() ? k.error.c_str() : k.problems[0].c_str());
+    }
+    // The rules behind it, for holes that lie over and under each other, and for diameters that can be several things.
+    void holeRecipeRules() {
+        std::vector<Tool> tools;
+        const auto add = [&](ToolKind kind, double d, MillForm form = MillForm::End) -> Tool& {
+            Tool t; t.kind = kind; t.diameter = d; t.pointAngle = 140; t.edgeLength = 60;
+            if (kind == ToolKind::Mill) { t.setMillForm(form); t.diameter = d; }
+            t.name = (kind == ToolKind::Drill ? "D" : form == MillForm::Tap ? "TAP" : form == MillForm::Chamfer ? "CHAMFER" : form == MillForm::ThreadSingle ? "THREAD" : form == MillForm::Reamer ? "REAMER" : "END") + std::to_string(std::lround(10 * d));
+            t.number = t.tile = static_cast<int>(tools.size()) + 1;
+            tools.push_back(t);
+            return tools.back();
+        };
+        const auto tap = [&](double d, double pitch) -> Tool& { Tool& t = add(ToolKind::Mill, d, MillForm::Tap); t.pitchMin = t.pitchMax = pitch; return t; };
+        const auto group = [](double d, double top, double depth, bool through, std::vector<Hole> at = {{20, 0, 0}}, MillPlane plane = MillPlane::Front) { HoleGroup g; g.plane = plane; g.diameter = d; g.top = top; g.depth = depth; g.through = through; g.from.resize(at.size()); g.holes = std::move(at); return g; };
+        const auto wishes = [&](std::vector<HoleGroup> holes, std::vector<HoleGroup> others = {}) { return wishesFor({std::move(holes), std::move(others)}, tools, true); };
+        const auto kind = [&](double d, double depth = 15) {
+            const HoleWish h = wishes({group(d, 0, depth, false)})[0];
+            return QString::number(static_cast<int>(h.kind)) + (h.kind == HoleKind::Tap || h.kind == HoleKind::MillThread ? " " + QString::fromStdString(threadSizes()[static_cast<std::size_t>(h.thread)].name) : QString());
+        };
+        const HoleRules rules;
+        const auto steps = [&](const std::vector<HoleWish>& h) { // tool, top and depth
+            QStringList out;
+            for (const auto& of : holeSteps(h, rules, tools, [&](Process p, int tool) { return w->recipe()->fresh(p, tool, Side::Main); })) {
+                QStringList line;
+                for (const HoleStep& s : of) line << (s.tool < 0 ? QString(s.needed ? "MISSING" : "without") : QString("%1 %2 %3").arg(QString::fromStdString(tools[static_cast<std::size_t>(s.tool)].name)).arg(s.op.mill.top).arg(s.op.depth));
+                out << line.join(", ");
+            }
+            return out.join(" | ");
+        };
+        doc.edit("tools", [&](State& s) { s.tools.clear(); });
+        const auto use = [&] { for (Tool& t : tools) { if (t.milling()) { const double reach = t.edgeLength; t.fitMill(); t.edgeLength = std::max(t.edgeLength, reach); } t.fitHolder(); } doc.edit("tools", [&](State& s) { s.tools = tools; }); };
+        // The diameter tells what it is for only when it is just as the tables say, and there is a tap for it.
+        add(ToolKind::Drill, 6.8); add(ToolKind::Drill, 9); tap(8, 1.25); tap(12, 1.75);
+        { Tool& t = add(ToolKind::Mill, 6, MillForm::ThreadSingle); t.pitchMin = 0.625; t.pitchMax = 1.25; }
+        use();
+        QCOMPARE(kind(6.8), QString("3 M8"));
+        QCOMPARE(kind(6.647), QString("3 M8"));
+        QCOMPARE(kind(6.6), QString("1")); // for an M6 screw, and the drill is missing
+        QCOMPARE(kind(10), QString("1"));
+        QCOMPARE(kind(9), QString("1"));   // and not M10 x 1, which the thread mill can make
+        QCOMPARE(kind(8.917), QString("4 M10x1"));
+        tools[2].rotation = Rotation::Ccw;
+        use();
+        QCOMPARE(kind(6.8), QString("1")); // the only tap is left-handed
+        tools[2].rotation = Rotation::Cw;
+        // A reamer needs a drill before it, or the hole is as good as drilled.
+        add(ToolKind::Mill, 9, MillForm::Reamer); use();
+        QCOMPARE(kind(9), QString("1"));
+        add(ToolKind::Drill, 8.8); use();
+        QCOMPARE(kind(9), QString("2"));
+        // The head of a screw, and a wide hole that is deeper than wide.
+        { const auto h = wishes({group(9, 0, 30, false), group(5, -30, 10, true), group(18, 0, 2, false, {{-20, 0, 0}}), group(9, -2, 38, true, {{-20, 0, 0}})});
+          QCOMPARE(h.size(), 4u);
+          QVERIFY(h[0].kind == HoleKind::Ream && h[2].kind == HoleKind::Round && h[2].inner == 9 && h[3].under == 18 && h[3].above == std::vector<int>{2}); }
+        // The chamfer does not go through the seat under a shallow head, and there is none under it, also when the head is left out.
+        tools.clear();
+        add(ToolKind::Drill, 9); add(ToolKind::Mill, 12); { Tool& t = add(ToolKind::Mill, 20, MillForm::Chamfer); t.mill.tip = 4; } { Tool& t = add(ToolKind::Drill, 4); t.centre = "A"; t.pilotLength = 5; t.bodyDiameter = 10; t.name = "CENTRE"; }
+        use();
+        auto screw = wishes({group(18, 0, 2, false), group(9, -2, 38, true)});
+        QCOMPARE(steps(screw), QString("END120 0 2, without | CENTRE 0 5.09, D90 0 41"));
+        screw[0].kind = HoleKind::Skip;
+        QCOMPARE(steps(screw), QString(" | D90 -2 39"));
+        QCOMPARE(steps(wishes({group(9, -2, 38, true)}, {group(18, 0, 2, false), group(9, -2, 38, true)})), QString("D90 -2 39")); // and when it was not selected
+        screw = wishes({group(18, 0, 8, false), group(9, -8, 32, true)});
+        QCOMPARE(steps(screw), QString("END120 0 8, CHAMFER200 0 7.25 | CENTRE 0 5.09, D90 0 41")); // room for the tip in the hole under it
+        // The same hole through two flanges: all of it from the first one.
+        QCOMPARE(steps(wishes({group(9, 0, 10, true), group(9, -18, 10, true)})), QString("CENTRE 0 5.09, D90 0 11, CHAMFER200 0 2.75 | CENTRE 0 5.09, D90 0 29"));
+        // A groove in a hole.
+        { const auto h = wishes({group(20, 0, 5, true), group(21, -5, 1.1, true), group(20, -6.1, 20, true)});
+          QVERIFY(h[1].behind && h[1].kind == HoleKind::Skip && !h[0].behind && !h[2].behind);
+          QVERIFY(steps(h).contains("| without |")); }
+        // Holes that are alike, but lie in different ways.
+        { const auto h = wishes({group(9, -2, 38, true, {{20, 0, 0}, {-20, 0, 0}, {0, 0, 0}}), group(18, 0, 2, false)});
+          QCOMPARE(h.size(), 4u);
+          QVERIFY(h[0].under == 18 && h[0].above == std::vector<int>{3} && h[1].under == 0 && h[1].kind == HoleKind::Drill && h[2].middle && h[2].kind == HoleKind::Skip); }
+        // Through a shaft: from the side with the head.
+        { const auto h = wishes({group(9, 20, 34, true, {{15, 2, 180}}, MillPlane::Around), group(18, 20, 6, false, {{15, -2, 0}}, MillPlane::Around)});
+          QVERIFY(h[0].holes.holes[0] == (Hole{15, -2, 0}) && h[0].holes.top == 14 && h[0].under == 18 && h[1].kind == HoleKind::Round); }
+        // A chamfer that is drawn is made as it is drawn, with a tool that has its angle.
+        { HoleGroup g = group(9, -1, 20, false);
+          g.rim = 1; g.rimDiameter = 11;
+          QCOMPARE(steps(wishes({g})), QString("CENTRE 0 5.09, D90 -1 20, CHAMFER200 0 3.5"));
+          g.rimDiameter = 12;
+          QCOMPARE(steps(wishes({g})), QString("CENTRE 0 5.09, D90 -1 20, without"));
+          g.rounded = true;
+          QCOMPARE(steps(wishes({g})), QString("CENTRE 0 5.09, D90 -1 20, without")); }
+        // A centre drill is not deeper than the hole, and a thread mill has room for its tip.
+        QVERIFY(steps(wishes({group(9, 0, 3, false)})).startsWith("CENTRE 0 3, "));
+        { Tool& t = add(ToolKind::Mill, 16, MillForm::ThreadSingle); t.pitchMin = 0.75; t.pitchMax = 3; }
+        use();
+        { auto h = wishes({group(17.294, 0, 40, false)});
+          QVERIFY(h[0].kind == HoleKind::MillThread && threadSizes()[static_cast<std::size_t>(h[0].thread)].name == std::string("M20"));
+          const Tool& t = tools.back();
+          const auto all = holeSteps(h, rules, tools, [&](Process p, int tool) { return w->recipe()->fresh(p, tool, Side::Main); });
+          const Operation& o = all[0].back().op;
+          QVERIFY2(o.depth + threadMillTip(t, 2.5) <= 39.001 && o.depth > 37 && o.mill.sideCuts == 3, qPrintable(QString("%1 %2").arg(o.depth).arg(o.mill.sideCuts))); }
     }
     void holesOfTwoDepthsAreOpenedAgain() {
         const auto bore = [](double x, double y, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
@@ -7119,6 +7263,7 @@ private slots:
         look(w->geometry()->expert(), "expert"); w->geometry()->expert()->close();
         w->openSetup(); look(w->setupPalette(), "document"); w->setupPalette()->close();
         w->openMachine(); look(w->machinePalette(), "machine"); w->machinePalette()->close();
+        w->recipe()->open(); look(w->recipe(), "hole recipe"); told(w->recipe(), "hole recipe"); w->recipe()->close();
         for (const Tool& t : testTools()) { w->openTool(t.tile); look(w->toolPalette(), "tool " + QString::fromStdString(t.name)); w->toolPalette()->close(); }
         doc.edit("mills", [](State& s) { // every process has a tool
             for (const MillForm form : {MillForm::End, MillForm::ThreadSingle}) {

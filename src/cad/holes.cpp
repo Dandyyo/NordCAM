@@ -9,6 +9,9 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Cone.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Torus.hxx>
 #include <algorithm>
 #include <bitset>
 #include <cmath>
@@ -97,6 +100,36 @@ RoundHole roundHole(const Bore& b, BRepClass3d_SolidClassifier& inside) {
     return {at(up ? b.to : b.from), up ? b.axis.Direction() : b.axis.Direction().Reversed(), 2 * b.radius, b.to - b.from, low && high};
 }
 
+namespace {
+// Looks for a chamfer or a rounding that begins where the hole ends.
+void findRim(RoundHole& h, const TopoDS_Shape& solid) {
+    const gp_Lin axis(h.mouth, h.out);
+    for (TopExp_Explorer f(solid, TopAbs_FACE); f.More(); f.Next()) {
+        const BRepAdaptor_Surface s(TopoDS::Face(f.Current()));
+        if (s.GetType() != GeomAbs_Cone && s.GetType() != GeomAbs_Torus) continue;
+        const gp_Ax1 own = s.GetType() == GeomAbs_Cone ? s.Cone().Axis() : s.Torus().Axis();
+        if (!own.Direction().IsParallel(h.out, 1e-5) || axis.Distance(own.Location()) > 1e-4) continue;
+        double low = 1e300, high = -1e300, inner = 0, outer = 0;
+        for (TopExp_Explorer e(f.Current(), TopAbs_EDGE); e.More(); e.Next()) {
+            const TopoDS_Edge& edge = TopoDS::Edge(e.Current());
+            if (BRep_Tool::Degenerated(edge)) continue;
+            const BRepAdaptor_Curve curve(edge);
+            for (int i = 0; i <= 8; ++i) {
+                const gp_Pnt p = curve.Value(curve.FirstParameter() + (curve.LastParameter() - curve.FirstParameter()) * i / 8);
+                const double t = gp_Vec(h.mouth, p).Dot(gp_Vec(h.out)), r = axis.Distance(p);
+                if (t < low) { low = t; inner = r; }
+                if (t > high) { high = t; outer = r; }
+            }
+        }
+        if (std::abs(low) > 1e-3 || std::abs(inner - h.diameter / 2) > 1e-3 || high < 1e-3 || outer < inner + 1e-3) continue;
+        h.rim = high;
+        h.rimDiameter = 2 * outer;
+        h.rounded = s.GetType() == GeomAbs_Torus;
+        return;
+    }
+}
+} // namespace
+
 std::vector<RoundHole> roundHoles(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& picked) {
     TopTools_IndexedMapOfShape wanted;
     for (const TopoDS_Shape& p : picked) { TopExp::MapShapes(p, TopAbs_FACE, wanted); TopExp::MapShapes(p, TopAbs_EDGE, wanted); }
@@ -109,7 +142,7 @@ std::vector<RoundHole> roundHoles(const TopoDS_Shape& solid, const std::vector<T
                 for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) if (wanted.Contains(e.Current())) return true;
                 return false;
             };
-            if (picked.empty() || std::ranges::any_of(b.faces, chosen)) out.push_back(roundHole(b, inside));
+            if (picked.empty() || std::ranges::any_of(b.faces, chosen)) { out.push_back(roundHole(b, inside)); findRim(out.back(), solid); }
         }
         return out;
     } catch (const Standard_Failure&) { return {}; }

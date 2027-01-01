@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [59](#rev-59) | 2027-01-01 | Hole recipe: all the tools for the holes at once | No | PR 59 |
 | [58](#rev-58) | 2027-01-01 | Your own start values for new processes | No | PR 58 |
 | [57](#rev-57) | 2027-01-01 | Tools keep cutting data for each material | Yes | PR 57 |
 | [56](#rev-56) | 2027-01-01 | Holes as deep as in the model, a sign when the model was changed afterwards, and quicker down in contour milling | Yes | PR 56 |
@@ -64,6 +65,12 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 59
+2027-01-01 · PR 59
+
+- **Added:** **Hole recipe** makes all the operations for the holes at once. Select the model, and each group of holes gets a centre drill, a drill, a chamfer, and a tap, a thread mill or a reamer, with depths from the model and from a few rules. The list shows every tool before anything is made, and names the ones that are missing.
+- **Added:** The recipe suggests what each hole is for from its diameter and the tools in the part. Check the suggestion, because a model does not tell which holes have a thread.
 
 ## Rev. 58
 2027-01-01 · [PR 58](https://github.com/Dandyyo/NordCam/pull/58)
