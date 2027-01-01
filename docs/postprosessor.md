@@ -528,6 +528,8 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 | Gjengetapp | `tap` | G84.2, F er stigningen | M29 og G84, F er mm/min |
 | Venstregjenget tapp | `tap_left` | G84.3 | M29 og G74 |
 
+**Start nede i et hull.** Med **Matingen starter** på noe annet enn overflaten er R i syklusen nede i hullet, `Klaring` over der boret møter materiale, og `G98` tar boret helt opp etter hvert hull. Dypboring skrives da uten syklus, med G0 og G1, fordi G83 bare går tilbake til R mellom stegene og ikke helt ut av hullet. Hull i dreiing skrives alltid med G0 og G1.
+
 > **Ikke prøvd på maskinen.** Rekkefølgen, G68, G81 og M98H er bygd opp som i et program som går i maskinen. Retningen på C, `G82`, `G73`, `G83`, `G85` og gjengetappingen er bare hentet fra manualen for SmoothAi (side 13-9 til 13-26). G84.2 er et tilleggsvalg i styringen. Tørrkjør med verktøyet godt unna delen, og se at hullene kommer på riktig side når vinkelen ikke er 0.
 
 ## Hva som kommer fra MDD, dokumentet og operasjonen

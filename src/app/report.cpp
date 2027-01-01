@@ -75,6 +75,9 @@ QString speedOf(const Operation& o) {
     if (o.css && o.process != Process::Thread && o.process != Process::Drill && !mills(o.process)) return speedText(o.cuttingSpeed) + "<br>" + Text::tr("max %1").arg(num(o.maxRpm, 0) + " " + turns());
     return num(o.rpm, 0) + " " + turns();
 }
+QString startOf(const Operation& o) { // of a drill, when it is down in a hole
+    return o.drillStart == DrillStart::Hole ? Text::tr("starts where the hole ends") : o.drillStart == DrillStart::Depth && o.startDepth > 0 ? Text::tr("starts at depth %1").arg(lenUnit(o.startDepth)) : QString();
+}
 QString detailsOf(const Operation& o) {
     QStringList out;
     switch (o.process) {
@@ -82,10 +85,11 @@ QString detailsOf(const Operation& o) {
     case Process::Thread:
         out << "⌀" + lenUnit(o.threadDiameter) + " × " + lenUnit(o.pitch) + (o.threadStarts > 1 ? ", " + Text::tr("%n starts", nullptr, o.threadStarts) : QString());
         break;
-    case Process::Drill: out << Text::tr("depth %1").arg(lenUnit(o.depth)); break;
+    case Process::Drill: out << Text::tr("depth %1").arg(lenUnit(o.depth)); if (const QString s = startOf(o); !s.isEmpty()) out << s; break;
     case Process::Transfer: if (o.transferW) out << "W " + lenUnit(*o.transferW); if (o.keepHold) out << Text::tr("both chucks stay closed"); break;
     case Process::Holes:
         out << Text::tr("%n holes", nullptr, static_cast<int>(o.mill.holes.size()) * o.mill.count) << Text::tr("depth %1").arg(lenUnit(o.depth));
+        if (const QString s = startsInHole(o.mill.work) ? startOf(o) : QString(); !s.isEmpty()) out << s;
         if (o.mill.count > 1) out << Text::tr("%1 places from C%2°").arg(o.mill.count).arg(num(o.mill.angle));
         break;
     case Process::MillContour:

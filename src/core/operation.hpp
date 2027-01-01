@@ -30,6 +30,12 @@ inline constexpr int kGrooveRoughs = 7;
 // From both walls to the middle, all in one cut, or the far corner first and then the rest.
 enum class GrooveFinish { BothWalls, OneCut, CornerFirst };
 
+// Where a drill starts to feed: at the surface, where a hole that is there already ends, or at `startDepth`.
+enum class DrillStart { Surface, Hole, Depth };
+inline constexpr int kDrillStarts = 3;
+inline constexpr const char* kStartsTooDeep = "The drill must start over the bottom of the hole.";
+inline constexpr const char* kNoHoleToStartIn = "There is no hole to start in here, so the drill starts at the surface.";
+
 struct Limits { // the machining markers; radius values
     std::optional<double> zStart, zEnd, xMin, xMax;
     friend bool operator==(const Limits&, const Limits&) = default;
@@ -42,6 +48,7 @@ enum class MillPlane { Front, Around, Tilted };
 inline constexpr int kMillPlanes = 3;
 enum class HoleWork { Drill, ChipBreak, Peck, Tap, Ream, Spiral };
 inline constexpr int kHoleWorks = 6;
+inline bool startsInHole(HoleWork w) { return w == HoleWork::Drill || w == HoleWork::ChipBreak || w == HoleWork::Peck; } // `drillStart` counts
 struct Hole {
     double x{0}, y{0};
     double angle{0};            // the C axis for this one, on top of the start angle
@@ -178,6 +185,8 @@ struct Operation {
     // Drill / cut-off
     double depth{30.0};
     double peck{0.0};
+    DrillStart drillStart{DrillStart::Surface};
+    double startDepth{0};       // of the tip, from the surface; the feed starts `clearance` over it
     double cutOffX{0.0};
     // Groove; depthOfCut is the height of a layer
     GrooveRough grooveRough{GrooveRough::Side};

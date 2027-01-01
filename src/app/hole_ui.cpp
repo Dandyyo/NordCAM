@@ -49,6 +49,26 @@ QString holeWorkName(HoleWork w) {
     }
     return {};
 }
+StartRows drillStartRows(QFormLayout* f, const Operation& op) {
+    auto* way = named(new QComboBox, "drillStart");
+    auto* depth = named(takes(number(op.startDepth, 0, 5000), Takes::Length), "startDepth");
+    way->addItems({Text::tr("At the surface"), Text::tr("Where the hole ends"), Text::tr("At a depth")});
+    way->setCurrentIndex(static_cast<int>(op.drillStart));
+    way->setToolTip(Text::tr("A drill that follows another one in the same hole can go down with rapid. Where the hole ends is taken from the operations before this one, and the feed starts the clearance before the drill meets material."));
+    depth->setToolTip(Text::tr("The depth of the tip, from the surface. The feed starts the clearance before it. The hole has to be at least as wide as this drill, otherwise the operation turns red."));
+    f->addRow(Text::tr("The feed starts"), way);
+    f->addRow(Text::tr("Start depth"), depth);
+    const auto show = [=](bool on) {
+        f->setRowVisible(way, on);
+        f->setRowVisible(depth, on && way->currentIndex() == static_cast<int>(DrillStart::Depth));
+    };
+    QObject::connect(way, &QComboBox::currentIndexChanged, way, [=] { show(f->isRowVisible(way)); });
+    show(true);
+    return {show, [=](Operation& o) {
+        o.drillStart = f->isRowVisible(way) ? static_cast<DrillStart>(way->currentIndex()) : DrillStart::Surface;
+        o.startDepth = depth->value();
+    }};
+}
 void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int material) {
     if (o.process == Process::MillRough) {
         const Mill& k = t.mill;
@@ -104,6 +124,7 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
     if (!t.milling() && o.mill.work == HoleWork::Spiral) o.mill.work = HoleWork::Drill;
     if (!t.centre.empty()) { o.depth = std::round(t.centreDepth(1e9) / 2 * 100) / 100; o.mill.toTip = true; }
     if (t.milling() && t.mill.form == MillForm::Chamfer) { o.depth = std::round(depthForDiameter(t, t.diameter * 0.6) * 100) / 100; o.mill.toTip = true; }
+    if (!t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer)) o.drillStart = DrillStart::Surface; // it makes its own hole
     if (o.mill.holeDiameter <= t.largest()) o.mill.holeDiameter = std::ceil(t.largest() * 1.5);
     suggestMillOperation(o, t, machine, material);
 }
@@ -368,6 +389,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     f->addRow(Text::tr("Depth"), depth);
     f->addRow(Text::tr("The depth is"), to);
     f->addRow(Text::tr("Diameter at the surface"), mouth);
+    const StartRows starts = drillStartRows(f, op);
     f->addRow(Text::tr("Down for each turn"), turn);
     f->addRow(Text::tr("Direction"), climb);
     f->addRow(Text::tr("Each peck"), peck);
@@ -410,6 +432,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         for (QWidget* x : std::initializer_list<QWidget*>{hole, turn, climb}) f->setRowVisible(x, spiral);
         f->setRowVisible(peck, k == HoleWork::ChipBreak || k == HoleWork::Peck);
         f->setRowVisible(dwell, !spiral && k != HoleWork::Tap);
+        starts.show(startsInHole(k) && !cone);
         f->setRowVisible(to, !spiral && !cone && tip);
         f->setRowVisible(mouth, !spiral && (cone || (tip && to->currentIndex() == 1 && t.kind == ToolKind::Drill)));
         const QSignalBlocker quiet(mouth);
@@ -465,6 +488,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         n.comment = comment->text().toStdString();
         n.css = false;
         n.depth = depth->value(); n.depthOfCut = turn->value(); n.peck = peck->value(); n.clearance = clear->value();
+        starts.read(n);
         rotation.read(n);
         data.read(n);
         Milling& o = n.mill;

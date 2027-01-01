@@ -159,6 +159,113 @@ TEST(Milling, TheMachineWithThreeAxes) {
     j.operations[0].mill.plane = MillPlane::Around;
     EXPECT_EQ(calculate(j)[0].error, "This machine has no C axis, so it cannot mill around the part.");
 }
+TEST(Milling, ADrillStartsInTheHoleOfAnother) {
+    Job j = job();
+    j.tools = {drill(8), drill(8), drill(6)};
+    j.tools[1].number = 9;
+    const std::vector<Hole> at{{20, 0}, {-20, 5}};
+    Operation first = holes(at, 15), second = holes(at, 40);
+    second.toolId = 1;
+    second.clearance = 2;
+    second.drillStart = DrillStart::Hole;
+    j.operations = {first, second};
+    const double tip = 4 / std::tan(radians(70));
+    auto r = calculate(j);
+    for (const auto& x : r) { ASSERT_EQ(x.error, ""); EXPECT_TRUE(x.problems.empty()) << x.problems[0]; }
+    EXPECT_GE(r[1].path.retract, -15 - tip + 2);
+    EXPECT_LT(r[1].path.retract, -15 - tip + 2.5);
+    EXPECT_NEAR(r[1].path.safe, 2, 1e-9);
+    // Between the holes it is over the part.
+    Point3 was = r[1].path.stations[0].moves[0].to;
+    for (const MillMove& m : r[1].path.stations[0].moves) {
+        if (std::hypot(m.to.x - was.x, m.to.y - was.y) > 1e-9) { EXPECT_NEAR(was.z, 2, 1e-9); EXPECT_NEAR(m.to.z, 2, 1e-9); }
+        was = m.to;
+    }
+    const double left = r[1].solidAfter->volume();
+    j.operations[1].drillStart = DrillStart::Surface;
+    EXPECT_NEAR(calculate(j)[1].solidAfter->volume(), left, 1);
+    // The cycle starts down there, and goes back to where it came from.
+    j.operations[1].drillStart = DrillStart::Depth;
+    j.operations[1].startDepth = 15;
+    std::string t = post(j);
+    EXPECT_TRUE(has(t, "G98G81X20.Y0.Z-41.4559R-13.F200.\nX-20.Y5.\nG80G0Z2.\n")) << t;
+    j.operations[1].mill.work = HoleWork::ChipBreak;
+    j.operations[1].peck = 10;
+    EXPECT_TRUE(has(post(j), "G98G73X20.Y0.Z-41.4559R-13.Q10.F200.\n")) << post(j);
+    // The cycle for deep holes would only go back to the start, so this one is written out: all the way out for every peck.
+    j.operations[1].mill.work = HoleWork::Peck;
+    r = calculate(j);
+    EXPECT_TRUE(r[1].problems.empty());
+    EXPECT_NEAR(r[1].solidAfter->volume(), left, 1);
+    t = post(j);
+    EXPECT_FALSE(has(t, "G83")) << t;
+    EXPECT_TRUE(has(t, "Z-13.\nG1Z-23.F200.\nG0Z2.\nZ-22.\nG1Z-33.\nG0Z2.\nZ-32.\nG1Z-41.4559\nG0Z2.\nX-20.Y5.\nZ-13.\n")) << t;
+    // Too deep for the hole, and a hole that is too small for the drill.
+    j.operations[1].startDepth = 25;
+    EXPECT_FALSE(calculate(j)[1].problems.empty());
+    j.operations[1].startDepth = 10;
+    j.operations[0].toolId = 2;
+    EXPECT_FALSE(calculate(j)[1].problems.empty());
+    j.operations[1].startDepth = 45;
+    EXPECT_EQ(calculate(j)[1].error, kStartsTooDeep);
+    // One of the places has no hole yet.
+    j.operations[0].toolId = 0;
+    j.operations[0].mill.holes = {at[0]};
+    j.operations[1].drillStart = DrillStart::Hole;
+    j.operations[1].mill.work = HoleWork::Drill;
+    r = calculate(j);
+    EXPECT_TRUE(r[1].problems.empty());
+    EXPECT_NEAR(r[1].path.retract, 2, 1e-9);
+    EXPECT_TRUE(std::ranges::contains(r[1].path.notes, kNoHoleToStartIn));
+}
+// The rays of a large workpiece are far apart. The drill must not take the gaps between them for a hole.
+TEST(Milling, ADrillFindsTheHoleOnALargePart) {
+    Job j = job();
+    j.work.stock = cylinderStock(500, 300, 0, 0, 0);
+    j.partLength = 500;
+    j.work.part = {};
+    j.tools = {drill(8.5), drill(8.5), drill(2)};
+    j.tools[0].pointAngle = j.tools[1].pointAngle = 118;
+    j.tools[1].number = 9; j.tools[2].number = 10;
+    std::vector<Hole> at;
+    for (int i = 0; i < 12; ++i) at.push_back({30 + 8.137 * i, 61.3 - 11.719 * i});
+    Operation first = holes(at, 15), second = holes(at, 40);
+    second.toolId = 1;
+    second.clearance = 0.5;
+    second.peck = 10;
+    second.drillStart = DrillStart::Hole;
+    const double tip = 4.25 / std::tan(radians(59));
+    for (const HoleWork w : {HoleWork::Drill, HoleWork::Peck}) {
+        second.mill.work = w;
+        for (const Hole& h : at) { // one by one, for the shallowest one decides
+            first.mill.holes = second.mill.holes = {h};
+            j.operations = {first, second};
+            auto r = calculate(j);
+            EXPECT_TRUE(r[1].error.empty() && r[1].problems.empty() && r[1].path.notes.empty()) << h.x;
+            EXPECT_GE(r[1].path.retract, -15 - tip + 0.5) << h.x;
+            EXPECT_LT(r[1].path.retract, -15 - tip + 1.6) << h.x;
+            j.operations = {second};
+            r = calculate(j);
+            EXPECT_EQ(r[0].path.notes, std::vector<std::string>{kNoHoleToStartIn}) << h.x;
+            EXPECT_NEAR(r[0].path.retract, 0.5, 1e-9) << h.x;
+            EXPECT_EQ(r[0].path.stations[0].holes.size(), 1u) << h.x; // still a cycle
+        }
+    }
+    // This one could go between the rays without being seen.
+    second.toolId = 2;
+    second.mill.work = HoleWork::Drill;
+    j.operations = {second};
+    auto r = calculate(j);
+    EXPECT_NEAR(r[0].path.retract, 0.5, 1e-9);
+    ASSERT_EQ(r[0].path.notes.size(), 1u);
+    EXPECT_TRUE(has(r[0].path.notes[0], "cannot see where the hole ends"));
+    j.operations[0].drillStart = DrillStart::Depth;
+    j.operations[0].startDepth = 10;
+    r = calculate(j);
+    EXPECT_NEAR(r[0].path.retract, -9.5, 1e-9);
+    ASSERT_EQ(r[0].path.notes.size(), 1u);
+    EXPECT_TRUE(has(r[0].path.notes[0], "Check the start depth yourself"));
+}
 TEST(Milling, Tapping) {
     Job j = job();
     Tool tap = endMill(8);

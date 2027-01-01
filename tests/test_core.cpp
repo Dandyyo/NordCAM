@@ -353,6 +353,78 @@ TEST(Simulation, DrillingInThePartIsNoProblem) {
     EXPECT_EQ(r.error, "");
     EXPECT_TRUE(r.problems.empty()) << r.problems.front();
 }
+TEST(Turning, ADrillStartsInTheHoleOfAnother) {
+    Job j;
+    j.partLength = 80;
+    j.work.part = subtract(cylinderStock(80, 60, 0, 0, 0), rectangle({-80, 0, 0, 12}));
+    j.work.stock = cylinderStock(80, 60, 0, 1, 20);
+    const auto drill = [](double d, double angle) { Tool t; t.kind = ToolKind::Drill; t.number = static_cast<int>(d + angle); t.diameter = d; t.pointAngle = angle; t.edgeLength = 90; t.noseRadius = 0; t.fitHolder(); return t; };
+    j.tools = {drill(20, 118), drill(20, 140), drill(24, 140)};
+    const auto hole = [](int tool, double depth, DrillStart start) { Operation o; o.process = Process::Drill; o.toolId = tool; o.depth = depth; o.css = false; o.clearance = 2; o.drillStart = start; return o; };
+    j.operations = {hole(0, 30, DrillStart::Surface), hole(1, 60, DrillStart::Hole)};
+    auto r = calculate(j);
+    expectClean(r);
+    // The point is flatter than the bottom it comes to, so the corners meet it first: at the full diameter of the first one.
+    const double tip = 10 / std::tan(radians(70));
+    const auto& m = r[1].path.moves;
+    ASSERT_EQ(m.size(), 4u);
+    EXPECT_EQ(m[0].to.z, 3);
+    EXPECT_EQ(m[1].kind, MoveKind::Rapid);
+    EXPECT_NEAR(m[1].to.z, 1 - 30 - tip + 2, 0.06);
+    EXPECT_EQ(m[2].kind, MoveKind::Feed);
+    EXPECT_NEAR(m[2].to.z, 1 - 60 - tip, 1e-6);
+    EXPECT_EQ(m[3].to.z, 3);
+    const double whole = area(r[1].stockAfter);
+    j.operations[1].drillStart = DrillStart::Surface;
+    r = calculate(j);
+    EXPECT_EQ(r[1].path.moves.size(), 3u);
+    EXPECT_NEAR(area(r[1].stockAfter), whole, 1e-6);
+    // A typed depth is the tip, and every peck goes all the way out.
+    j.operations[1].drillStart = DrillStart::Depth;
+    j.operations[1].startDepth = 30;
+    j.operations[1].peck = 20;
+    r = calculate(j);
+    expectClean(r);
+    EXPECT_NEAR(r[1].path.moves[1].to.z, 1 - 30 + 2, 1e-9);
+    EXPECT_NEAR(r[1].path.moves[2].to.z, 1 - 30 - 20, 1e-9);
+    EXPECT_EQ(r[1].path.moves[3].to.z, 3);
+    // Deeper than the hole that is there, a drill that is too wide for it, and a start under the bottom.
+    j.operations[1].startDepth = 50;
+    EXPECT_FALSE(calculate(j)[1].problems.empty());
+    j.operations[1].startDepth = 20;
+    j.operations[1].toolId = 2;
+    EXPECT_FALSE(calculate(j)[1].problems.empty());
+    j.operations[1].drillStart = DrillStart::Hole; // it goes in as far as its point
+    r = calculate(j);
+    expectClean(r);
+    EXPECT_NEAR(r[1].path.moves[1].to.z, 1 - 10 / std::tan(radians(70)) + 2, 0.06);
+    j.operations[1].drillStart = DrillStart::Depth;
+    j.operations[1].startDepth = 70;
+    EXPECT_EQ(calculate(j)[1].error, kStartsTooDeep);
+    // Without a hole it starts at the surface, and says so.
+    j.operations = {hole(1, 60, DrillStart::Hole)};
+    r = calculate(j);
+    expectClean(r);
+    EXPECT_EQ(r[0].path.moves.size(), 3u);
+    ASSERT_EQ(r[0].path.notes.size(), 1u);
+    EXPECT_EQ(r[0].path.notes[0], kNoHoleToStartIn);
+    // The depth is counted from a shoulder down in the stock, or from a place in front of it. Solid stock is not a hole.
+    for (const double start : {-20.0, -5.0, 4.0}) {
+        j.operations[0].limits.zStart = start;
+        r = calculate(j);
+        EXPECT_EQ(r[0].path.moves.size(), 3u) << start;
+        EXPECT_EQ(r[0].path.notes, std::vector<std::string>{kNoHoleToStartIn}) << start;
+    }
+    j.work.stock = subtract(cylinderStock(80, 60, 0, 1, 20), rectangle({-20, 5, 0, 20})); // a bore down to Z-20
+    j.operations[0].depth = 30;
+    for (const double start : {-20.0, -30.0, 1.0}) {
+        j.operations[0].limits.zStart = start;
+        r = calculate(j);
+        expectClean(r);
+        ASSERT_EQ(r[0].path.moves.size(), 4u) << start;
+        EXPECT_NEAR(r[0].path.moves[1].to.z, -18, 0.1) << start;
+    }
+}
 TEST(Simulation, RapidThroughStockIsReported) {
     Tool t; Operation o; Toolpath p;
     p.moves = {{MoveKind::Rapid, {5, 40}, {}, false, 0}, {MoveKind::Rapid, {-20, 10}, {}, false, 0}};

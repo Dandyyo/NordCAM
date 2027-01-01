@@ -2,6 +2,7 @@
 #include "editor.hpp"
 #include "graphics_card.hpp"
 #include "icons.hpp"
+#include "mill_form.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include <QButtonGroup>
@@ -712,6 +713,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         QObject::connect(approach, &QComboBox::currentIndexChanged, w, offset);
         offset();
     }
+    StartRows feedStart;
     if (op.process == Process::Drill) {
         hole->setObjectName("holeDepth");
         auto* mouth = takes(number(0, 0, 1000), Takes::Diameter);
@@ -719,6 +721,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         mouth->setToolTip(Text::tr("The diameter of the centre hole at the front face. It follows the depth, and the depth follows it."));
         g1->addRow(Text::tr("Depth, full diameter"), hole);
         g1->addRow(Text::tr("Diameter at the front"), mouth);
+        feedStart = drillStartRows(g1, op);
         // A centre drill is measured to its tip.
         const auto look = [=] {
             const Tool t = toolNow();
@@ -727,6 +730,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             qobject_cast<QLabel*>(g1->labelForField(hole))->setText(centre ? Text::tr("Depth to the tip") : Text::tr("Depth, full diameter"));
             const QSignalBlocker quiet(mouth);
             if (centre) mouth->setValue(t.centreMouth(hole->value()));
+            feedStart.show(!centre);
         };
         QObject::connect(hole, &QDoubleSpinBox::valueChanged, w, look);
         QObject::connect(mouth, &QDoubleSpinBox::valueChanged, w, [=](double v) { const QSignalBlocker quiet(hole); hole->setValue(toolNow().centreDepth(v)); });
@@ -990,6 +994,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.limits = {z0.value(), z1.value(), x0.value(), x1.value()};
         n.depthOfCut = depth->value(); n.finishStock = stock->value(); n.xStock = xs->value() / 2; n.zStock = zs->value();
         n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
+        if (op.process == Process::Drill) feedStart.read(n);
         n.onLine = shaped ? on->currentIndex() == 1 : op.onLine;
         n.within = shaped ? on->currentIndex() == 2 : op.within;
         if (const bool back = turn->currentIndex() == 1; op.process != Process::Groove && back != op.reverse) n.reverse = n.grooveReverse = back;

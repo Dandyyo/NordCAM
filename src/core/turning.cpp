@@ -1,5 +1,6 @@
 #include "core/turning.hpp"
 #include "core/groove_dynamic.hpp"
+#include "core/milling.hpp"
 #include <algorithm>
 #include <limits>
 
@@ -1284,6 +1285,29 @@ std::expected<Toolpath, Error> drill(const Operation& op, const Tool& tool, cons
     const auto go = [&t](MoveKind k, double z, double f = 0) { t.moves.push_back({k, {z, 0}, {}, false, f}); };
     go(MoveKind::Rapid, sb->zMax + op.clearance);
     double z = top;
+    bool inside = false; // it starts down in a hole
+    if (op.drillStart == DrillStart::Depth) {
+        if (top - op.startDepth <= bottom + 1e-6) return std::unexpected(kStartsTooDeep);
+        z = top - op.startDepth;
+        inside = z < std::min(top, sb->zMax);
+    } else if (op.drillStart == DrillStart::Hole) {
+        // The deepest place the drill can go to without touching anything. It is a little thinner here, so the wall of a hole with its own size is free.
+        const Polyline half = cutterProfile(tool);
+        const auto free = [&](double at) {
+            Polyline p;
+            for (const Point q : half) p.push_back({at + q.z, std::max(0.0, q.x - 0.02)});
+            const double back = std::max(sb->zMax, p.back().z) + 1;
+            p.push_back({back, p.back().x});
+            p.push_back({back, 0});
+            return area(intersect(work.stock, unite(Region{p}, {}))) < 1e-3;
+        };
+        double deep = bottom, high = sb->zMax;
+        if (free(bottom)) high = bottom;
+        while (high - deep > 1e-3) { const double at = (high + deep) / 2; (free(at) ? high : deep) = at; }
+        inside = high < sb->zMax - 0.1;
+        if (inside) z = high; else t.notes.emplace_back(kNoHoleToStartIn);
+    }
+    if (inside) go(MoveKind::Rapid, z + op.clearance);
     while (op.peck > 0 && z - op.peck > bottom + 1e-6) {
         z -= op.peck;
         go(MoveKind::Feed, z, op.feed);

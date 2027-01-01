@@ -133,6 +133,18 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - Der sporet er nesten like smalt som skjæret, stikkes det rett ned.
 - Tallene bygger på det skjærprodusenter oppgir generelt. De er ikke prøvd på maskinen, så start forsiktig og tørrkjør først.
 
+### Bore videre i et hull
+
+Når et annet bor har vært i hullet, trenger ikke boret å mate hele veien fra overflaten. **Matingen starter** i **Hull** og **Hull (fres)** bestemmer hvor det går fra ilgang til mating:
+
+- **Ved overflaten** er det vanlige.
+- **Der hullet slutter** finner dybden fra operasjonene før denne, også når borene har ulik spissvinkel, og følger med når du endrer dem. Er det flere hull i operasjonen, gjelder det grunneste. Er det ikke noe hull der, starter boret ved overflaten, og operasjonen sier fra.
+- **På dybde** bruker tallet i **Start på dybde**, målt til spissen fra samme overflate som dybden. Er hullet for grunt eller for trangt, blir operasjonen rød.
+
+Ilgangen stopper så langt før den dybden som **Klaring** sier. **Hull** i dreiing ser bare hull som er dreid eller boret i dreiing, og ikke hull laget med **Hull (fres)** i senterlinjen. På store deler er tynne bor for små til å følges i simuleringen, og da sier operasjonen fra. Når boret går helt ut for hvert steg, går det helt ut av hullet også her. Valget finnes ikke for senterbor, gjenging, brotsjing og spiral.
+
+NC-koden med start nede i hullet er ikke prøvd på maskinen, så tørrkjør den første gangen.
+
 ### Senterbor
 
 **Senterbor** er et eget valg i verktøydialogen, med form **A** (60°), **B** (60° med beskyttelsesfas på 120°) og **R** (radius). Velg **Standardstørrelse**, så fylles målene inn etter ISO 866, ISO 2540 og ISO 2541. Lengden på tappen og radien på form R har et slingringsmonn i standarden, og her brukes midten av det. Mål boret hvis dybden er viktig.
@@ -163,6 +175,7 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 - **Rotasjon** gjentar alt i operasjonen på flere vinkler av C-aksen, med C-aksen låst. Oppgi første plass, **antall plasser i alt** og graden mellom dem, eller fordel dem jevnt. Bildet viser plassene sett forfra.
 - **Frese hullet i spiral** går rundt og nedover og tar en runde i bunnen til slutt. Et verktøy som ikke skjærer over senter, må ha et hull å gå ned i, og programmet varsler når det ville stått igjen en kjerne.
 - **Gjenge** bruker stigningen til gjengetappen, så matingen følger turtallet.
+- **Matingen starter** lar boret gå i ilgang ned i et hull som alt er boret, se [Bore videre i et hull](#bore-videre-i-et-hull).
 - **Fart og kjøling** regner om mellom skjærehastighet og turtall, og mellom mating per tann og mating i minuttet. Forslagene er anslag.
 - Programmet varsler når et hull ligger utenfor emnet, når skaftet eller holderen treffer emnet, når verktøyet treffer chuck eller bakker, og når Y går utenfor vandringen i MDD.
 - Når samme hull lages på flere vinkler, skrives de én gang som underprogram i NC-koden.

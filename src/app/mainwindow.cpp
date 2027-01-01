@@ -86,6 +86,7 @@ void fitTool(Operation& o, const Tool& t) {
         o.depth = std::round(t.centreDepth(centreMouthOf(t)) * 100) / 100;
         o.feed = std::clamp(std::round(t.diameter * 2) / 100, 0.02, 0.12); // the pilot is thin; an estimate
         o.peck = 0;
+        o.drillStart = DrillStart::Surface; // it makes its own hole
     }
 }
 // A thread belongs to one cylinder (or a slight cone) of the shape: the one with its diameter, else the first from the front.

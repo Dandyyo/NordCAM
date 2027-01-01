@@ -23,6 +23,10 @@ AimRows aimRows(QWidget* owner, QFormLayout* f, const nc::Operation& op, const n
 struct HeadRows { QComboBox* tool{nullptr}; AimRows aim; ToolNow toolNow; std::function<void(nc::Operation&)> read; };
 HeadRows headRows(QWidget* owner, QFormLayout* f, const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, const MillAt& at);
 
+// Where a drill starts to feed, also in the dialog for a hole that is turned.
+struct StartRows { std::function<void(bool)> show; std::function<void(nc::Operation&)> read; };
+StartRows drillStartRows(QFormLayout* f, const nc::Operation& op);
+
 struct FormPage { QWidget* widget{nullptr}; std::function<void(nc::Operation&)> read; };
 FormPage rotationPage(const nc::Operation& op, const nc::Machine& machine);
 struct SpeedPage : FormPage { std::function<void()> follow, suggest; }; // after another tool or another work
