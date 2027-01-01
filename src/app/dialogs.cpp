@@ -21,6 +21,7 @@
 #include <numbers>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
@@ -844,7 +845,15 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     tells(hole, Text::tr("Measured from the start Z, or from the front of the stock when that is not ticked. A drill is measured to where it has its full diameter, and the point goes deeper. A centre drill is measured to the tip."));
     tells(cut, Text::tr("Where the cut ends. 0 is the centre line, and a number below 0 goes past it."));
     if (op.process == Process::Rough) { g1->addRow(Text::tr("Depth of cut (radius)"), depth); g1->addRow(Text::tr("Pull off"), pull); }
-    if (shaped) { g1->addRow(Text::tr("Finish stock"), stock); g1->addRow(Text::tr("X stock (diameter)"), xs); g1->addRow(Text::tr("Z stock"), zs); }
+    if (shaped) {
+        g1->addRow(Text::tr("Finish stock"), stock);
+        auto* extra = new QHBoxLayout;
+        extra->addWidget(new QLabel(QStringLiteral("X ⌀")));
+        extra->addWidget(xs, 1);
+        extra->addWidget(new QLabel(QStringLiteral("Z")));
+        extra->addWidget(zs, 1);
+        g1->addRow(Text::tr("Extra stock"), extra);
+    }
     auto* on = new QComboBox;
     on->setObjectName("noseSide");
     on->addItems({Text::tr("Beside the shape"), Text::tr("Nose centre on the shape"), Text::tr("Inside the shape")});
@@ -1500,7 +1509,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     // ---- The picture, in the column that has room for it, and the measures in it
     if (TurnPicture::has(op.process)) {
         const bool beside = op.process == Process::Rough || op.process == Process::Groove || op.process == Process::Thread;
-        picture->setMinimumHeight(op.process == Process::Thread ? 230 : op.process == Process::Groove ? 175 : 160);
+        picture->setMinimumHeight(op.process == Process::Thread ? 230 : op.process == Process::Groove ? 150 : 160);
         (beside ? right : left)->addWidget(picture, 1);
         for (const char* name : {"depthOfCut", "pullOff", "finishStock", "xStock", "zStock", "clearance", "cornerSize", "cutStep", "layer", "stepover", "rollRadius", "grooveStock", "peck", "peckRetract", "holeDepth", "mouth", "startDepth",
                                  "slowLast", "edgeBreak", "endDiameter", "zEnd", "threadDepth", "firstCut", "threadAllowance", "pitch", "runIn", "runOut", "entryRadius", "entryLine", "exitRadius", "exitLine", "entry", "exit"})

@@ -86,6 +86,7 @@ How you work with the program is the same. The windows tell more about what the 
 **Turning processes**
 - **Added:** Rough, Contour, Groove, Thread, Holes and Cut off have a picture with the measures of the process.
 - **Added:** Limits that are not typed show in grey what the markers on the shape give. The tick starts with that number.
+- **Changed:** The extra stock in X and Z is on one line, so the window takes less room.
 - **Added:** Thread reads the shape when it is selected, and tells which standard thread it is, where the bottom gets, and the core. The cutting speed and the spindle speed of threads and drills follow each other.
 - **Added:** How deep the point of a drill gets, how high the ridges are with this nose and feed, how much the last cut takes, and from which diameter the largest spindle speed takes over.
 

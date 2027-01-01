@@ -53,6 +53,7 @@ Vindustestene kjøres på skjulte skjermer, flere samtidig, og skjermbildene hav
 ```
 tools/vindustest.sh                      # alle, mørkt tema
 tools/vindustest.sh -t light toolDialog  # én test, lyst tema
+tools/vindustest.sh -p 10                # med teksten like stor som på PC-en (KDE, 10 punkt)
 ```
 Mangler pakkene (for eksempel i en skyøkt), lager `tools/oppsett.sh` byggemiljøet. Kjør så `source ~/.nordcam-miljo/aktiver` i hvert nytt skall.
 GitHub bygger og tester på Linux og Windows bare når `.github/workflows/bygg.yml` startes. Runner starter den ved utgivelse, med `release` slått på. Windows prøves ikke ellers, så feil der kan dukke opp først da. Uten `release` tester den bare, også på en gren: `gh api -X POST repos/dandyyo/nordcam/actions/workflows/bygg.yml/dispatches -f ref=<gren>`.

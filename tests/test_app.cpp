@@ -178,6 +178,7 @@ private slots:
         QLocale::setDefault(QLocale::c());
         QVERIFY(nb.load(NORDCAM_QM));
         if (qgetenv("NORDCAM_LANG") != "en") qApp->installTranslator(&nb); // English for pictures to the wiki
+        if (const int size = qEnvironmentVariableIntValue("NORDCAM_TEXT")) { QFont f = QApplication::font(); f.setPointSize(size); QApplication::setFont(f); } // what the desktop asks for
         applyTheme(*qApp, qEnvironmentVariable("NORDCAM_THEME", "dark"));
         QSettings().remove("window"); // the pictures have the same size every time
         for (const char* old : {"/recovery", "/versions"}) QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + old).removeRecursively(); // from a run that was stopped

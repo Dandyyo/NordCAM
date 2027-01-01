@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Runs the window tests on hidden screens, several at a time, and keeps the pictures.
-#   tools/vindustest.sh [-t dark|light] [-j count] [-o folder] [test ...]
+#   tools/vindustest.sh [-t dark|light] [-p points] [-j count] [-o folder] [test ...]
 # Without names every test is run. The pictures end up in build/bilder/<theme>.
+# -p 10 is the size of the text on a KDE desktop. Without it the text is 9 points where there is no desktop.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-theme=dark jobs=4 out=
-while getopts "t:j:o:h" o; do
-  case $o in t) theme=$OPTARG ;; j) jobs=$OPTARG ;; o) out=$OPTARG ;; *) sed -n '2,5p' "$0"; exit 1 ;; esac
+theme=dark jobs=4 out= points=0
+while getopts "t:p:j:o:h" o; do
+  case $o in t) theme=$OPTARG ;; p) points=$OPTARG ;; j) jobs=$OPTARG ;; o) out=$OPTARG ;; *) sed -n '2,5p' "$0"; exit 1 ;; esac
 done
 shift $((OPTIND - 1))
 out=${out:-$root/build/bilder/$theme}
@@ -33,7 +34,7 @@ run() { # number, tests
   cd "$root/build/release"
   # Only the test gets that home. The screen closes a little later, and would write its shader cache there while the
   # folder is being deleted.
-  MESA_SHADER_CACHE_DISABLE=true QT_QPA_PLATFORM=xcb NORDCAM_THEME=$theme NORDCAM_SHOTS=$out \
+  MESA_SHADER_CACHE_DISABLE=true QT_QPA_PLATFORM=xcb NORDCAM_THEME=$theme NORDCAM_TEXT=$points NORDCAM_SHOTS=$out \
     xvfb-run -a -s "-screen 0 1440x900x24" env -u MESA_SHADER_CACHE_DISABLE HOME="$work/$i" "$test" "$@" > "$out/log-$i.txt" 2>&1
 }
 rm -f "$out"/log-*.txt
