@@ -243,7 +243,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         setLook(lowest, "dim");
         one->addRow(lowest);
 
-        auto* count = new QSpinBox;
+        auto* count = new WholeBox;
         count->setObjectName("count");
         count->setRange(1, kMaxJaws);
         two->addRow(Text::tr("Number of jaws"), count);
@@ -271,14 +271,13 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         table->setFixedHeight(130);
         table->setToolTip(Text::tr("An empty field follows the others."));
         QObject::connect(table, &QTableWidget::cellChanged, page, [=](int r, int column) {
-            QString t = table->item(r, column)->text().trimmed();
-            t.replace(',', '.');
-            bool ok = false;
-            const double shown = t.toDouble(&ok), v = column ? shown : typedLength(shown);
+            const QString text = table->item(r, column)->text().trimmed();
+            const auto typed = sumOf(text);
+            const double v = column ? typed.value_or(0) : typedLength(typed.value_or(0));
             change([&](Chucking& c) {
                 if (static_cast<int>(c.places.size()) <= r) c.places.resize(static_cast<std::size_t>(r) + 1);
                 JawPlace& p = c.places[static_cast<std::size_t>(r)];
-                (column ? p.angle : p.radius) = ok && std::abs(v) <= 1000 && (column || v >= 0) ? std::optional(v) : std::nullopt;
+                if (typed || text.isEmpty()) (column ? p.angle : p.radius) = typed && std::abs(v) <= 1000 && (column || v >= 0) ? std::optional(v) : std::nullopt;
             });
         });
         two->addRow(table);

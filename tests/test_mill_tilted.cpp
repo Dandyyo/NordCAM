@@ -55,7 +55,7 @@ std::string post(const Job& j, const char* file) {
     std::erase(t, '\r');
     return t;
 }
-std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+std::string all(const auto& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
 // The part of the bar (100 across, 100 long) that is above a height along the tool, over a rectangle of the plane.
 double volumeAbove(double tilt, double height, const Box& over, double step = 0.25) {
     const Frame f = millFrame(MillPlane::Tilted, 0, tilt);

@@ -54,11 +54,10 @@ int main(int argc, char** argv) {
             if (qt.load("qtbase_nb", QLibraryInfo::path(QLibraryInfo::TranslationsPath)) || qt.load("qtbase_nn", QLibraryInfo::path(QLibraryInfo::TranslationsPath))) app.installTranslator(&qt);
         }
         applyTheme(app, themeChoice());
-        const QByteArray geometry = window ? window->saveGeometry() : QByteArray();
+        if (window) window->keepLayout();
         window = std::make_unique<MainWindow>(document);
         QObject::connect(&recovery, &Recovery::failed, window.get(), [&](const QString& why) { window->statusBar()->showMessage(Recovery::tr("The changes that are not saved could not be kept in case of a crash: %1").arg(why)); });
         QObject::connect(window.get(), &MainWindow::appearanceChanged, &app, [&] { build(); }, Qt::QueuedConnection);
-        if (!geometry.isEmpty()) window->restoreGeometry(geometry);
         window->show();
     };
     build();

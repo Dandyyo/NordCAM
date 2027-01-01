@@ -66,7 +66,7 @@ std::string post(const Job& j, const char* file) {
     const auto r = runPost(s.str(), file, j, calculate(j));
     return r ? r->text : "ERROR " + r.error();
 }
-std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+std::string all(const auto& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
 double removed(const OperationResult& r) { return r.solidBefore->volume() - r.solidAfter->volume(); }
 double corners(double r, int n) { return n * (1 - kPi / 4) * r * r; }
 

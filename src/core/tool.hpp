@@ -30,6 +30,18 @@ struct Mill {
     friend bool operator==(const Mill&, const Mill&) = default;
 };
 
+// Cutting data of a tool for one material: from its maker, or what was used before.
+struct CutData {
+    int material{-1};           // the place in the list of materials; -1 = all of them
+    int process{-1};            // the Process it is for; -1 = all of them
+    double speed{0};            // m/min
+    double feed{0};             // mm for each turn, or for each tooth of a milling tool; 0 = not given
+    double depth{0}, side{0};   // the cut it was used in: how deep, and how far sideways when milling; 0 = not given
+    bool tried{false};          // on the machine
+    std::string note;
+    friend bool operator==(const CutData&, const CutData&) = default;
+};
+
 struct Tool {
     int number{1};
     int suffix{1};              // Mazak tool ID suffix, e.g. T001.02
@@ -80,10 +92,12 @@ struct Tool {
     double mountDiameter{0};    // 0 = not known
     double life{0};             // minutes in the cut for one edge; 0 = not known
     double minHole{0};          // the smallest hole diameter a bar can work in, by its maker; 0 = worked out from its measures
+    std::vector<CutData> data;
     Mill mill;                  // `diameter` is the cutting one, and `edgeLength` is how far the tool reaches out of the holder
     friend bool operator==(const Tool&, const Tool&) = default;
 
     [[nodiscard]] bool milling() const { return kind == ToolKind::Mill; }
+    [[nodiscard]] const CutData* dataFor(int of, int process) const; // for a material: the row that says the most about it, or none
     [[nodiscard]] bool onAxis() const { return kind == ToolKind::Drill || milling(); } // turns around its own axis
     [[nodiscard]] bool threadMill() const { return milling() && (mill.form == MillForm::ThreadSingle || mill.form == MillForm::ThreadMulti); }
     // Half of the cutting part of a milling tool, from the middle of the tip and back; it may be narrower further back.

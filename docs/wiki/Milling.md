@@ -22,7 +22,7 @@ They work in three directions: **in the front (B0)**, **from the side (B90)** an
 
 **When the stock stands higher than the surface**, for example because the front is not faced yet, NordCAM starts the work up at the stock and tells you. The extra height is shared into the cuts, and the depth is still from the surface. A higher wall beside the cut does not count.
 
-**Suggested speeds and feeds are estimates.** Use the numbers from the tool manufacturer when you have them.
+**Suggested speeds and feeds are estimates.** Use the numbers from the tool manufacturer when you have them. The tool can [keep them](Tools#cutting-data) for each material.
 
 ## Locking to a coordinate plane
 
@@ -55,13 +55,66 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 ## Holes
 
 1. Put a drill or a milling tool and **Holes (mill)** in the process list.
-2. Select points, circles, holes, edges or a whole model, and press **From the selection**. If there are several sizes of holes, choose the group in the list. You can also type X, Y and C in the table.
+2. Select points, circles, holes, edges or a whole model, and press **From the selection**. If there are several sizes of holes, choose the group in the list. You can also type X, Y and C in the table, or leave it empty and press **Do It** with the holes selected, see [several tools in the same holes](#several-tools-in-the-same-holes).
 3. Choose the direction, the work and the depth. From the side, X is the distance from Z0 and into the part, and Y is the distance to the side of the centre line.
 
+- **The depth of the hole in the model** is ticked in new processes. Each hole then gets the depth it has in the model, at the full diameter. Holes that go through the part get what is in **Past a hole that goes through** on top of that, so the whole tip comes out. When you type a depth yourself, the tick goes away, and the number counts for all the holes. A hole that goes on as a narrower one, as under the head of a screw, does not count as going through. Points and circles have no depth, and always use the number. Centre drills, chamfer mills and taps do not have this choice.
 - The depth is to the full diameter or to the tip. A centre drill or chamfer mill can use the diameter at the surface.
 - **Mill the hole in a spiral** goes round and down, and takes one round at the bottom. A tool that does not cut over the centre needs a hole to go down in, and NordCAM warns when a core would be left.
 - A tap uses its own pitch, so the feed follows the speed.
 - **The feed starts** lets a drill go down with rapid in a [hole that is already drilled](Turning#a-drill-in-a-hole-that-is-already-drilled).
+
+### Several tools in the same holes
+
+Put for example a centre drill, a drill and a tap in the process list, leave the places empty, select the holes or the whole model, and press **Do It**:
+
+- A drill, a reamer or a spiral takes the holes with the diameter that it makes. A tap takes the holes that are drilled for it, or else those with the diameter of the thread or of the hole before it. The drill before the tap can be a little wider than the hole in the model.
+- Tools that fit none of the holes, such as the centre drill or a smaller drill, go in all the holes that the other tools take.
+- Holes with different depths or surfaces become operations of their own. Centre drills and chamfer mills take all the holes in the same surface in one operation, and start at the top of a hole with steps.
+- The depth of a thread is always typed. Check it when the holes are not equally deep.
+- The line at the bottom of the window tells which holes it was, for example "4 × ⌀8, depth 20".
+- When none of the tools fit, the largest group that the tool goes down in is used. When the tool is wider than all the holes, the program says so, and makes nothing.
+- When you open the operations again, each depth has a process of its own in the list, and **Redo** makes all of them.
+
+**Add from the selection** leaves the depth and the surface as they are. When the new holes have another depth, the tick goes away, and the form tells you. Check the numbers, or make these holes in an operation of their own.
+
+The simulation gives a red error when a tap has no hole to go down in, or when the hole is too narrow, or too short for the tip of the tap.
+
+### Hole recipe: all the tools at once
+
+The hole recipe finds the tools and works out the depths, and shows everything before it is made.
+
+1. Select the model, some of its holes, or circles and points in the geometry.
+2. Choose **Hole recipe…** in the **Machining** menu, or the **Hole recipe** button when you make a new process. When you select something else while the window is open, press **From the selection**.
+3. Look at the list. Holes that are alike are together, and under them are the tools in the order they go. Choose what the holes are going to be: **Drill**, **Drill and ream**, **Drill and tap**, **Drill and mill a thread**, **Mill in a spiral** or **Leave out**. For a thread you also choose the size.
+4. Press **Do It**, or **Put in the process list** to change something first. What is in the process list is replaced. Operations that are made already stay.
+
+The rules at the top are for all the holes, and are kept for the next time:
+
+- **Centre drill first** uses the widest centre drill that leaves no mark around the hole. It goes no deeper than the hole.
+- **Chamfer the mouth, wider by** is how much wider the chamfer is than the hole or the thread, in diameter. 0.5 is a chamfer of 0.25. When the chamfer is drawn in the model it is made as it is drawn, and the chamfer mill must have the same angle. There is no chamfer under another hole or in a rounded mouth, and none when the tip of the mill would go into the bottom.
+- **Past a hole that goes through** is how far the full diameter of the drill goes past the other side.
+- **Room under a tap or a reamer** is from the tip of the tap to the bottom of the drilled hole. The recipe tells you when the hole is too short. In a hole that goes through, the drill goes further instead.
+- **Pecks when deeper than** counts in diameters. 0 is never.
+
+This is how the recipe chooses:
+
+- The suggestion comes from the diameter and the tools in the part. **Check it**, because the model does not tell which holes have a thread or a fit:
+  - With a reamer or a boring head of the same diameter, and a drill to go before it, the hole is drilled and reamed.
+  - When the diameter is the one that is drilled for a thread that you have a tap for, the hole is tapped. 6.8 becomes M8, for example. A thread mill is only suggested when the hole is drawn with the diameter between the teeth.
+  - Other holes are drilled. Without the drill, but with an end mill that fits and is long enough, they are milled in a spiral.
+- A wider hole above a narrower one, as for the head of a screw, is milled in a spiral to be flat at the bottom. When it is deeper than it is wide, it can be reamed or tapped too. The narrow hole is drilled first, from the top.
+- Holes that are alike but lie in different ways, for example with and without room for the head of a screw, have a line each. A hole all the way through a shaft is drilled from the side where it is widest.
+- A groove inside a narrower hole is left out, because no tool gets to it.
+- Without a drill for a thread, an end mill can take the hole in a spiral.
+- A tool that is missing is named. That hole is not made then, but the others are. When only the centre drill or the chamfer mill is missing, the hole is made without it.
+- Holes in the middle of the front are left out when the spindle can turn, because they are drilled with **Holes** in turning.
+- Holes from circles and points have no depth, and a point has no diameter. Type the numbers on the line.
+- When you open the window again with the same holes, your choices are as you left them. When something else is selected, the new holes are fetched.
+- Holes that are made in the same way become one operation. Each tool does all of the holes before the next one starts: centre drill, drill, end mill, chamfer mill, and then tap and reamer.
+- Speed, feed and coolant come from the tool and from your own start values, as when you make the process yourself.
+
+The NC code is the same as when the processes are made one by one, but check the depths in the simulation before you run it.
 
 ## Contours
 
@@ -76,6 +129,8 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 | Outside corners | Rolled around, or run out to a point |
 | Entry and exit | A line and an arc that are worked out to fit, or typed. A ramp along the shape replaces the plunge. |
 | Radius compensation | G41 or G42, see [edge or centre of the cutter](Document-and-machine#edge-or-centre-of-the-cutter) |
+
+When the cutter goes down at the same place more than once, it moves with rapid to 0.5 mm above where it has been before, and feeds on from there.
 
 **Chamfers**: choose a chamfer mill, and type the width of the chamfer and how far the tip goes below it.
 

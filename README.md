@@ -19,7 +19,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 ## What it does
 
 - **Turning**: roughing, contouring, facing, grooving, threading, drilling and cut-off, outside and inside.
-- **Milling**: holes, contours, chamfers, pockets, dynamic milling, surfaces of a model in 3D, and threads, in the front, from the side, or in a plane tilted with the B axis. A process can be locked to a coordinate plane. The C axis is locked, or turns in the cut (G12.1 and G7.1).
+- **Milling**: holes, contours, chamfers, pockets, dynamic milling, surfaces of a model in 3D, and threads, in the front, from the side, or in a plane tilted with the B axis. A process can be locked to a coordinate plane. The C axis is locked, or turns in the cut (G12.1 and G7.1). The hole recipe puts a centre drill, a drill, a chamfer and a tap together for all the holes of a model at once.
 - **Directly on models**: import STEP, STL, IGES or BREP and machine the whole model or only the faces you pick. A double-click takes a whole pocket, an outline or all the holes that are alike. Drawing geometry is optional.
 - **Tools from the insert code**: type `CNMG 120408` or `16ER 1.5 ISO`, or choose the insert shape and holder with buttons. Milling tools, taps and centre drills have shapes of their own.
 - **Simulation**: material removal in 3D, with threads as real helices. Run everything or one operation, stop where you want, and compare the result with the finished part.
@@ -50,7 +50,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 5. **Select** what to machine: a shape, a model or faces. Drag the markers to machine only a part of it.
 6. **Do It** makes the operations. Double-click an operation to get its processes back, and use **Redo** to replace it. Click the line between two operations to put new ones there.
 7. **Simulation** plays the cut and shows collisions.
-8. **Post** writes the NC program and opens it in your editor.
+8. **Post** writes the NC program and shows it. **Open in editor** opens it in your editor.
 
 **Balloons** (Ctrl+B) explain whatever the mouse points at. The wiki has the same steps with more detail, in [Getting started](https://github.com/Dandyyo/NordCam/wiki/Getting-started).
 

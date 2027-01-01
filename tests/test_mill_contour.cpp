@@ -3,6 +3,7 @@
 #include "core/post.hpp"
 #include "core/turning.hpp"
 #include <fstream>
+#include <functional>
 #include <gtest/gtest.h>
 #include <set>
 #include <sstream>
@@ -68,7 +69,7 @@ std::string post(const Job& j, const char* file) {
     std::erase(t, '\r');
     return t;
 }
-std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+std::string all(const auto& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
 double removed(const OperationResult& r) { return r.solidBefore->volume() - r.solidAfter->volume(); }
 double deepest(const OperationResult& r) { double z = 0; for (const auto& s : r.path.stations) for (const auto& m : s.moves) z = std::min(z, m.to.z); return z; }
 } // namespace
@@ -265,6 +266,49 @@ TEST(MillContour, AroundThePartAtSeveralAngles) {
     EXPECT_NE(text.find("M98H1001"), std::string::npos) << text;
     EXPECT_NE(text.find("G41X17.5Y-.5"), std::string::npos) << text;
     EXPECT_NE(text.find("G68X0.Y0.Z0.I0J1K0R90."), std::string::npos) << text;
+}
+TEST(MillContour, GoesDownInRapidWhereItHasBeen) {
+    // Every way in and down, with more than one depth. What a feed straight down has opened is not fed through again.
+    struct Case { const char* name; std::function<void(Operation&)> set; };
+    const std::vector<Case> cases{
+        {"plain", [](Operation&) {}},
+        {"sideways", [](Operation& o) { o.mill.sideCuts = 3; o.mill.sideStep = 2; }},
+        {"compensation", [](Operation& o) { o.mill.compensation = true; }},
+        {"arc", [](Operation& o) { o.entry = o.exit = {true, 4, 90, 2}; }},
+        {"null cuts", [](Operation& o) { o.mill.nullCuts = 2; }},
+        {"ramp", [](Operation& o) { o.mill.ramp = true; o.mill.rampAngle = 5; }},
+        {"open", [](Operation& o) { o.line = {line(-30, 0, 30, 0)}; o.onLine = true; }},
+        {"open ramp", [](Operation& o) { o.line = {line(-30, 0, 30, 0)}; o.onLine = true; o.mill.ramp = true; o.mill.nullCuts = 1; }},
+        {"typed depths", [](Operation& o) { o.mill.depths = {1, 1.2, 9, 12}; }},
+        {"over the surface", [](Operation& o) { o.mill.above = 1; }},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.name);
+        Operation o = contour(rounded(30, 20, 5), 12);
+        o.depthOfCut = 3;
+        c.set(o);
+        const auto r = calculate(plate({endMill(10)}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        const auto& moves = r[0].path.stations[0].moves;
+        struct Plunge { Point3 at; double to; };
+        std::vector<Plunge> plunges;
+        int quick = 0;
+        Point3 at = moves[0].to;
+        for (const MillMove& m : moves) {
+            if (std::hypot(m.to.x - at.x, m.to.y - at.y) < 1e-9 && m.to.z < at.z - 1e-9) {
+                double open = 1e9;
+                for (const Plunge& p : plunges) if (std::hypot(p.at.x - at.x, p.at.y - at.y) < 1e-6) open = std::min(open, p.to);
+                if (m.kind == MoveKind::Rapid) { if (m.to.z < 1) { ++quick; EXPECT_GT(m.to.z, open + 0.5 - 1e-9); } }
+                else {
+                    if (open < 1e8) { EXPECT_LT(at.z, std::max(open, m.to.z) + 0.5 + 1e-9); }
+                    plunges.push_back({at, m.to.z});
+                }
+            }
+            at = m.to;
+        }
+        EXPECT_GE(quick, 2);
+    }
 }
 TEST(MillContour, SaysWhatIsWrong) {
     const auto error = [](Operation o, Tool t = endMill(10)) { return calculate(plate({t}, {o}))[0].error; };

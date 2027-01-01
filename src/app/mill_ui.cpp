@@ -160,13 +160,13 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
     side->addItems({Text::tr("Inside thread"), Text::tr("Outside thread")});
     side->setToolTip(Text::tr("The teeth of a full profile are made for one of them. The depth of the thread and the width of the tip are different."));
     auto* pitchMin = named(number(0.1, 50), "millPitchMin"), *pitchMax = named(number(0.1, 50), "millPitchMax");
-    auto* rows = named(new QSpinBox, "millRows");
+    auto* rows = named(new WholeBox, "millRows");
     rows->setRange(1, 100);
     auto* flat = named(number(0, 50), "millFlat"), *tooth = named(number(0.01, 100), "millTooth");
     auto* cut = named(number(0.01, 500), "millCut");
     auto* neck = named(takes(number(0, 500), Takes::Diameter), "millNeck"), *neckLength = named(number(0, 1000), "millNeckLength");
     auto* shank = named(takes(number(0, 500), Takes::Diameter), "millShank"), *reach = named(number(0.1, 2000), "millReach");
-    auto* teeth = named(new QSpinBox, "millTeeth");
+    auto* teeth = named(new WholeBox, "millTeeth");
     teeth->setRange(1, 200);
     auto* ramp = named(number(0, 90, kDeg, 1), "millRamp");
     auto* centre = named(new QCheckBox(Text::tr("Cuts over the centre")), "millCentre");
@@ -306,10 +306,9 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
     QObject::connect(centre, &QCheckBox::toggled, page, [=](bool on) { change([=](Tool& t) { t.mill.centre = on; }); });
     QObject::connect(typical, &QPushButton::clicked, page, [=] { change([=](Tool& t) { suggestMilling(t, at.material); }); });
     QObject::connect(table, &QTableWidget::cellChanged, page, [=](int r, int c) {
-        bool ok = false;
-        QString s = table->item(r, c)->text();
-        const double typed = s.replace(',', '.').toDouble(&ok), v = now().inch ? typed * 25.4 : typed;
-        change([=](Tool& t) { if (ok && r < static_cast<int>(t.mill.drawn.size())) { Point& p = t.mill.drawn[static_cast<std::size_t>(r)]; (c == 0 ? p.z : p.x) = c == 0 ? v : v / 2; } });
+        const auto typed = sumOf(table->item(r, c)->text());
+        const double v = typed.value_or(0) * (now().inch ? 25.4 : 1);
+        change([=](Tool& t) { if (typed && r < static_cast<int>(t.mill.drawn.size())) { Point& p = t.mill.drawn[static_cast<std::size_t>(r)]; (c == 0 ? p.z : p.x) = c == 0 ? v : v / 2; } });
     });
     QObject::connect(add, &QPushButton::clicked, page, [=] {
         change([=](Tool& t) {

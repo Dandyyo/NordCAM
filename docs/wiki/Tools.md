@@ -51,6 +51,22 @@ Press **Milling** at the top of the dialog, and choose the shape:
 
 Milling tools are used in the [milling processes](Milling), and cannot be used in the turning processes.
 
+## Cutting data
+
+Without numbers of your own, the speed and the feed that NordCAM suggests are a cautious estimate for the material. When you have better ones, the tool can keep them for each material:
+
+1. Type the speed and the feed in the process, and press **Keep…** beside **Suggest for**.
+2. Choose whether the numbers are for this process only, or for all processes with the tool. Numbers for all take the place of a row for this process alone. Tick **Tried on the machine** when they are, and write a note if you like, for example the insert you used.
+
+New processes with the same tool in the same material get these numbers. The button in the process is then called **Use the numbers in the tool**. Hold the mouse over it to see where the numbers come from, and if they are tried. Nothing that is made already is changed.
+
+- **Cutting data** in the tool dialog shows all the rows, also those from the manufacturer that you type in yourself. A row can be for one material or all of them, and for one process or all of them. When several rows fit, the one that says the most is used, and the material counts more than the process.
+- The depth and the sideways step of the cut are only kept to remember them. They are not put in the process.
+- A drill gets the same cutting speed and feed in the main spindle as in the milling spindle.
+- A fixed spindle speed in turning has no cutting speed to keep. Turn on constant cutting speed first. When the diameter of a thread comes from the shape, the shape has to be selected.
+- When the tool becomes another kind, such as a mill instead of a drill, the rows are gone. They come back when you go back before the dialog is closed.
+- Save the tool in the library to have the numbers in other parts. When it is there already, its rows are replaced by the new ones. The other way, when the part has the tool already, it only gets the rows it is missing. The rows that are there stay as they are.
+
 ## Two tools with the same number
 
 An operation tells you when two operations use different tools with the same number and suffix. The same tool at two B angles is fine: it goes home between them, and the head turns there.

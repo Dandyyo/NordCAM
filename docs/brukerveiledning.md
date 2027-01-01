@@ -6,7 +6,7 @@ Slik brukes NordCAM. [README](../README.md) har oversikten og hvordan programmet
 
 ## Arbeidsflyt
 
-Vinduet er mørkt eller lyst; velg under **Vis → Farger**. Palettene husker hvor du flytter dem.
+Vinduet er mørkt eller lyst; velg under **Vis → Farger**. Vinduet, listene på sidene og palettene står der du hadde dem sist, med samme størrelse. **Vindu → Sett palettene tilbake** gir dem den første plassen igjen. Er en dialog høyere enn skjermen, får den et rullefelt. Musehjulet ruller den, og endrer bare tallet i feltet du holder på med.
 
 Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til venstre, operasjoner til høyre. **Ballonger** (Ctrl+B) forklarer det musen peker på: knapper, felter, menyer, kolonner og markører. Uten ballonger kommer navnet når musen hviler på noe. **Vis → Navn under ikonene** skriver navnet under hver knapp i palettene.
 
@@ -17,7 +17,7 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
    Du kan også åpne **Bearbeiding** og dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode, Utility) og et verktøy til samme plass. Slipp på streken mellom to fliser for å sette inn en ny.
 5. Velg det som skal dreies: en form, flere former, en hel modell eller flater på modellen. Se [Dreie direkte på en modell](#dreie-direkte-på-en-modell).
    Den blå linjen er det som kjøres. Dra markørene, eller høyreklikk der de skal stå, om bare en del av formen skal kjøres.
-6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
+6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den. Se [Do It og Redo](#do-it-og-redo).
    Nye operasjoner havner sist. Klikk på streken mellom to operasjoner for å legge dem der i stedet, og en gang til for å slå det av.
    Tar utregningen tid, viser et lite vindu hvor langt den er kommet, se [Mens operasjonene regnes](#mens-operasjonene-regnes).
    Bare banene til de valgte operasjonene vises. **Total tid** står nederst i listen, med kutting, ilgang og verktøyskift når musen hviler på den.
@@ -25,12 +25,26 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
    Under **Simuler** velger du alle operasjonene eller bare én, se [Simulere én operasjon, og stoppe underveis](#simulere-én-operasjon-og-stoppe-underveis).
    Holderen vises sammen med skjæret og blir rød der den treffer emnet. Operasjonen blir også merket rød, og posten spør før den skriver programmet.
-8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.
+8. **Post** skriver NC-programmet og viser det. **Åpne i editor** åpner det i editoren som er valgt under Innstillinger. Se [NC-programmet](#nc-programmet).
 9. **Rapport** lager [jobbrapporten](#jobbrapport) til den som står ved maskinen.
 
 **Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
 
 Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
+
+### Do It og Redo
+
+- Den grønne **Do It** lager nye operasjoner. Den oransje **Redo** erstatter de operasjonene som er valgt til høyre.
+- Knappen øverst i prosessdialogen gjør det som står på den: **Do It** når ingen operasjon er valgt, og **Redo 3** når den erstatter operasjon 3. Fjern merkingen av operasjonene for å få Do It.
+- Står det **Endret, trykk Redo** på en operasjon, er prosessen eller markørene endret siden operasjonen ble laget. Operasjonen og NC-programmet har de gamle tallene til du trykker Redo. Det vises når alle operasjonene fra den samme Do It er valgt, og ikke når du har valgt en annen form eller et annet verktøy.
+- Har operasjonen låste data, beholder Redo turtallet, matingen, kjølevæsken og kommentaren. Da sier statuslinjen fra.
+- Lager Do It akkurat de samme operasjonene en gang til, sier statuslinjen fra. Ctrl+Z angrer.
+
+### Tallfelter
+
+- Skriv gjerne et regnestykke: `30-2,5`, `12/3`, `2*(4+1)` eller `1 3/8`. Det regnes ut når du trykker Enter eller går ut av feltet, i enheten feltet viser. Komma og punktum er det samme, også i et tall du limer inn. Det virker også i tabellene, og i felt for hele tall når svaret er et helt tall.
+- Et tegn til slutt blir tatt bort, så `40+` er 40. Er resten ikke ferdig, deler det på 0, eller er svaret utenfor det feltet tillater, kommer tallet som sto der før, tilbake.
+- Hvert tallfelt i prosessene forklarer hva det måler, og om det er i radius eller på diameteren. Hold musen over feltet.
 
 ### Filene til delen
 
@@ -113,9 +127,10 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 
 - **Banene** tegnes der skjæret berører delen, så et slettekutt ligger på geometrien. NC-koden og koordinatene i simuleringen gjelder fortsatt målepunktet på verktøyet, og på buer og skråflater er det et annet sted. Grovstikking tegnes for målepunktet.
 - **Side av formen**: de store sirklene ved formen velger om verktøyet går utenfor, med nesesentrum på formen eller innenfor. Sirkelen lengst fra materialet er den vanlige. På plan skjærer verktøyet neseradien forbi formen når den midterste er valgt, og dobbelt så mye når den innerste er valgt. Du får en melding om det. På en lukket form, som en ring, er utenfor alltid bort fra ringen. Er formen kort på skjermen, står sirklene lenger ut, så markørene ikke dekker dem. En modell og en lukket form har materiale bak flaten, så utvendig og innvendig kan du der velge siden flaten vender mot og på formen.
-- **Boring** inn i den ferdige delen gir ingen alarm. Kontroller selv diameter og dybde på hullet.
+- **Boring** inn i den ferdige delen blir oppdaget når den ferdige delen er en modell, se [Fresing og boring mot den ferdige delen](#fresing-og-boring-mot-den-ferdige-delen). Er den tegnet, må du kontrollere diameter og dybde på hullet selv.
 - **75° holdere for C-skjær**: velg C-skjær og så holder **K** for planing (DCKNR) eller **R** for utvendig langsdreiing (DCRNR). R virker også innvendig. Skjæret snus da til 100°-hjørnet, slik det sitter i holderen. Verktøy som er lagret med 80°-hjørnet fra før, endres først når du velger holderen på nytt.
 - **Målt til** i verktøydialogen sier hva verktøyet er målt til på maskinen. **Neseradien** er det vanlige. **Krysningspunktet** er de ytterste punktene i X og Z, og brukes når verktøyet står i en vinkel der du ikke får målt på nesen. Punktet er merket i bildet. **Velg det samme som på maskinen**, ellers blir målene feil.
+- Har du skrevet en grense der kuttene i **Grov** starter, og det står emne utenfor den, blir det første kuttet dypere enn skjæredybden. Da blir operasjonen rød. Drei bort det utenfor først, eller flytt grensen.
 - Heller skjæret framover (liten innstillingsvinkel), stopper grovkuttene før en skulder der hele eggen ville ha skåret, og du får en melding om det. Det gjelder utvendig, innvendig og på plan.
 
 ### Stikking
@@ -144,6 +159,65 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - En side uten vegg kjøres rett inn og ut. Har et annet verktøy åpnet midten, gjøres den ene siden ferdig før den andre.
 - Der sporet er nesten like smalt som skjæret, stikkes det rett ned.
 - Tallene bygger på det skjærprodusenter oppgir generelt. De er ikke prøvd på maskinen, så start forsiktig og tørrkjør først.
+
+### Kontur i flere kutt og stopp for å måle
+
+Under **Antall kutt** i prosessen **Kontur** kan formen tas i flere kutt:
+
+- **Kutt til ferdig mål** er antallet, og **Mellom kuttene** er hvor mye det er mellom dem, rett ut fra flaten. Med 0,1 mm tar det siste kuttet 0,2 mm på diameteren. Kuttene legges på det som operasjonen skal la stå igjen. Operasjonen før må la stå mer enn dette, ellers går kuttene før det siste i luften. Er det trangt, for eksempel i et spor, blir det færre kutt, og operasjonen sier fra.
+- **Ekstra kutt på ferdig mål** kjører det siste kuttet om igjen, og tar det som er igjen fordi verktøyet eller delen har bøyd seg.
+- **Stopp for å måle før siste kutt** gjør at **Do It** lager to operasjoner: kuttene før det siste, og det siste kuttet. Mellom dem kjører verktøyet hjem, spindelen stopper, og programmet stopper med M0. Programmet skriver hvilke diametere du skal måle, og hvor mye det siste kuttet tar. Flisen viser de samme diameterne når musen står over den. Avviker målet, retter du offsetet til verktøyet på maskinen og kjører videre. Verktøyet kalles opp på nytt etter stoppet, så det nye offsetet blir brukt. Høyreklikk operasjonen og velg **Operasjonsdata…** for å gjøre stoppet valgfritt (M1). Spindelen stopper da også.
+
+Diameterne gjelder rette sylindere som er lengre enn 1 mm. På endeflaten, og på former med bare skråflater og buer, skriver programmet bare hvor mye det siste kuttet tar. En flate der det ikke var noe å skjære før stoppet, er ikke med, og operasjonen får gult merke.
+
+Har du valgt flere former, er det ett stopp for alle. Deaktiverer eller sletter du operasjonen som har stoppet, sier den andre fra at stoppet mangler.
+
+### Bryte skarpe hjørner
+
+**Skarpe hjørner** i **Kontur** og **Grov** gir de skarpe hjørnene på formen en **Fas 45°** eller en **Radius**, uten at du tegner den. **Størrelse** er hvor mye fasen tar langs hver side av hjørnet, eller radien. I **Grov** gjøres det av **Sluttkutt langs formen**.
+
+- Det gjelder hjørner som peker ut av materialet, både utvendig, i hull og på endeflater, og bare mellom rette linjer. Et hjørne mot en bue blir stående.
+- Hjørner som er mindre skarpe enn 110°, blir stående. En fas som alt er tegnet, blir derfor ikke rørt.
+- Der formen går ned igjen bak hjørnet, for eksempel bakerst på en flens, blir det stående skarpt.
+- Hjørnet foran på delen blir brutt også når startmarkøren står på det. Skal det være skarpt, flytter du startmarkøren litt inn på linjen, eller skriver en **Start Z** bak hjørnet.
+- Andre hjørner må ligge mellom markørene, med plass til neseradien foran seg. Operasjonen sier fra når et hjørne ligger for nær starten. Hjørnet der sluttmarkøren står, blir stående skarpt.
+- Ved planing er det kantene på endeflaten som brytes. Ytterkanten tar en utvendig kontur.
+- Fasen tar like mye langs begge sidene, så den er 45° bare når hjørnet er rett.
+- **Grov** bryter ikke hjørner som ligger bak en høyere del av formen, for eksempel i et spor. Bruk **Kontur** til dem.
+- Er det ikke plass til fasen, eller kommer skjæret bare til en del av hjørnet, sier operasjonen fra.
+- Sammenligningen med den ferdige delen regner de brutte hjørnene som riktige, når operasjonen ikke lar det stå igjen sletmonn.
+- Valget finnes ikke for stikkstål. Det er ikke prøvd på maskinen, så tørrkjør den første gangen.
+
+### Lange spon
+
+**Bryt sponen** i **Grov** og **Kontur** får skjæret til å slippe emnet med jevne mellomrom, så sponen ikke blir for lang. Det er avslått fra starten av.
+
+- **Lengste spon** er i meter. Programmet regner ut hvor langt verktøyet kan gå før det slipper, etter matingen og diameteren. På stor diameter slipper det oftere. Linjen under viser hvor ofte det blir på Ø50.
+- **Tilbaketrekk som bryter den** er hvor langt skjæret går tilbake og ut før det mater inn igjen.
+- I **Kontur** kan hvert slipp gi et merke i flaten.
+- Der det ikke er plass til å slippe, for eksempel rett ved en skulder, slipper skjæret litt lenger fram.
+- Stikkstål bryter sponen på sin egen måte i **Spor**, så der vises ikke valget.
+
+NC-koden for flere kutt, stopp for å måle og sponbryting er ikke prøvd på maskinen. Tørrkjør den første gangen.
+
+### Avstikk
+
+Under **Før delen løsner** i prosessen **Avstikk** bestemmer du hva som skjer på slutten:
+
+- **Saktere i de siste** er hvor mye av veien inn som går med lavere mating, i radius. Det regnes fra der delen løsner: sluttdiameteren, eller hullet når delen har et. **Mating der** er hvor mange prosent av matingen som er igjen. Vanlig er 4 mm og 50 %, også når det stikkes i steg.
+- **Største turtall der** hindrer at spindelen går for fort når delen løsner. Turtallet er fast (G97) til verktøyet er ute igjen. Med **Ingen endring** er det som før.
+- **Fas på den ferdige delen** bryter kanten ved den ferdige flaten med 45°. Skjæret stikker litt dypere enn fasen, går ut, kutter fasen med hjørnet og stikker så av delen. En stor fas tas i flere kutt. Sammenligningen med den ferdige delen regner fasen som riktig, også når den ikke er tegnet.
+
+Koden for lavere turtall og fas er ikke prøvd på maskinen. Tørrkjør den først.
+
+### Gjenger i dreiing
+
+- **Innløp** er hvor langt foran gjengen verktøyet starter, så aksen har full fart når skjæret møter emnet. Automatisk er det klaringen, og minst to omdreininger av gjengen. Linjen under viser hvor langt det blir, og matingen i mm/min. Et innløp under én omdreining gjør operasjonen rød.
+- **Minste kutt** og **Brattere enn flanken** gjelder når **Bruk gjengesyklusen i maskinen** er av. Minste kutt hindrer at grovkuttene blir så tynne at skjæret gnir. Sletkuttet er så tykt som **Sletmonn**. Med 0,5 til 1° brattere enn flanken får den bakre eggen også kutte litt.
+
+### Boring i steg
+
+Med et tall i **Sponbryting** velger du under **Mellom hvert steg** om boret går **Helt ut**, som får sponene ut av et dypt hull, eller har **Kort tilbaketrekk**, som bare bryter sponen og er raskere. Stegene skrives ut ett for ett i programmet.
 
 ### Bore videre i et hull
 
@@ -180,10 +254,11 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 **Hull (fres)** borer, senterborer, gjenger, brotsjer, utborer og freser hull med verktøyet i fresespindelen, både på Integrex og på en fres.
 
 1. Legg et bor eller et freseverktøy og **Hull (fres)** på prosesslisten.
-2. Marker hullene: punkter eller sirkler i geometrien, eller hull, kanter eller hele modellen. Trykk **Fra det markerte**. Finnes det flere slags hull, velger du gruppen i listen. Den som passer til verktøyet, står først. Du kan også skrive X, Y og C i tabellen, eller la den stå tom og bare trykke **Do It** med hullene markert.
+2. Marker hullene: punkter eller sirkler i geometrien, eller hull, kanter eller hele modellen. Trykk **Fra det markerte**. Finnes det flere slags hull, velger du gruppen i listen. Den som passer til verktøyet, står først. Du kan også skrive X, Y og C i tabellen, eller la den stå tom og bare trykke **Do It** med hullene markert, se [Flere verktøy i de samme hullene](#flere-verktøy-i-de-samme-hullene).
 3. Retningen er **I fronten (B0)**, **Fra siden (B90)** eller **Skrått**, se [Skrått plan med B-aksen](#skrått-plan-med-b-aksen). Fra siden er X avstanden fra Z0 og innover delen, og Y er avstanden til siden for senterlinjen.
 4. Velg arbeid og dybde. Dybden er til full diameter eller til spissen. For senterbor og fasefres kan du skrive diameteren i overflaten i stedet.
 
+- **Dybden på hullet i modellen** er haket av i nye prosesser. Da får hvert hull den dybden det har i modellen, til full diameter. Hull som går tvers igjennom, får i tillegg det som står i **Forbi et hull som går gjennom**, så hele spissen kommer ut. Skriver du en dybde selv, går haken bort, og tallet gjelder for alle hullene. Et hull som går over i et trangere hull, som under hodet på en skrue, regnes ikke som gjennomgående. Punkter og sirkler har ingen dybde, og bruker alltid tallet. Valget finnes ikke for senterbor, fasefres og gjengetapp.
 - **Rotasjon** gjentar alt i operasjonen på flere vinkler av C-aksen, med C-aksen låst. Oppgi første plass, **antall plasser i alt** og graden mellom dem, eller fordel dem jevnt. Bildet viser plassene sett forfra.
 - **Frese hullet i spiral** går rundt og nedover og tar en runde i bunnen til slutt. Et verktøy som ikke skjærer over senter, må ha et hull å gå ned i, og programmet varsler når det ville stått igjen en kjerne.
 - **Gjenge** bruker stigningen til gjengetappen, så matingen følger turtallet.
@@ -191,6 +266,58 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 - **Fart og kjøling** regner om mellom skjærehastighet og turtall, og mellom mating per tann og mating i minuttet. Forslagene er anslag.
 - Programmet varsler når et hull ligger utenfor emnet, når skaftet eller holderen treffer emnet, når verktøyet treffer chuck eller bakker, og når Y går utenfor vandringen i MDD.
 - Når samme hull lages på flere vinkler, skrives de én gang som underprogram i NC-koden.
+
+#### Flere verktøy i de samme hullene
+
+Legg for eksempel senterbor, bor og gjengetapp på prosesslisten, la stedene stå tomme, marker hullene eller hele modellen, og trykk **Do It**:
+
+- Et bor, en brotsj eller en spiral tar hullene med den diameteren verktøyet lager. En gjengetapp tar hullene som bores for den, ellers hull med diameteren til gjengen eller til kjernehullet. Boret før tappen kan være litt større enn kjernehullet i modellen.
+- Verktøy som ikke passer til noen av hullene, for eksempel senterboret eller et mindre bor, går i alle hullene som de andre verktøyene tar.
+- Hull med ulik dybde eller overflate blir hver sin operasjon. Senterbor og fasefres tar alle hullene i samme overflate i én operasjon, og begynner øverst når hullet har trinn.
+- Dybden til en gjenge må du skrive selv. Se over den når hullene ikke er like dype.
+- Linjen nederst i vinduet sier hvilke hull det ble, for eksempel «4 × ⌀8, dybde 20».
+- Passer ingen av verktøyene, brukes den største gruppen som verktøyet går ned i. Er verktøyet bredere enn alle hullene, sier programmet fra, og ingenting blir laget.
+- Åpner du operasjonene igjen, får hver dybde sin egen prosess på listen. Da lager **Redo** alle sammen på nytt.
+
+**Legg til fra det markerte** lar dybden og overflaten stå. Har de nye hullene en annen dybde, går haken bort, og skjemaet sier fra. Da må du se over tallene, eller lage disse hullene for seg.
+
+Simuleringen gir rød feil når gjengetappen ikke har noe hull å gå ned i, eller når hullet er for trangt eller for kort for spissen av tappen.
+
+#### Hulloppskrift: alle verktøyene på én gang
+
+Hulloppskriften finner verktøyene og regner ut dybdene selv, og viser alt før noe blir laget.
+
+1. Marker modellen, noen av hullene, eller sirkler og punkter i geometrien.
+2. Velg **Hulloppskrift…** i menyen **Bearbeiding**, eller knappen **Hulloppskrift** når du lager en ny prosess. Markerer du noe annet mens vinduet er åpent, trykker du **Fra det markerte**.
+3. Se over listen. Like hull står sammen, og under dem står verktøyene i den rekkefølgen de skal gå. Velg hva hullene skal bli: **Bore**, **Bore og brotsje**, **Bore og gjenge**, **Bore og frese gjenge**, **Frese i spiral** eller **Utelat**. For en gjenge velger du også størrelsen.
+4. Trykk **Do It**, eller **Legg i prosesslisten** når du vil endre noe først. Det som ligger på prosesslisten fra før, blir byttet ut. Operasjonene som er laget, blir stående.
+
+Reglene øverst gjelder alle hullene, og huskes til neste gang:
+
+- **Senterbor først** bruker det bredeste senterboret som ikke setter merke rundt hullet, og går ikke dypere enn hullet.
+- **Fas i munningen, bredere med** er hvor mye bredere fasen er enn hullet eller gjengen, i diameter. 0,5 gir en fas på 0,25. Er fasen tegnet i modellen, blir den som på tegningen, og da må fasefresen ha samme vinkel. Under et annet hull og i en avrundet munning blir det ingen fas. Det blir det heller ikke når spissen av fresen ville gått ned i bunnen.
+- **Forbi et hull som går gjennom** er hvor langt boret går ut på den andre siden, med full diameter.
+- **Plass under gjengetapp eller brotsj** er avstanden fra spissen av tappen til bunnen av det borede hullet. Er hullet for grunt, sier oppskriften fra. I et hull som går gjennom, går boret lenger i stedet.
+- **Sponbryting når dypere enn** er regnet i antall diametre. 0 er aldri.
+
+Oppskriften følger disse reglene:
+
+- Forslaget kommer fra diameteren og verktøyene i delen. **Se over det**, for modellen sier ikke hvilke hull som har gjenge eller pasning:
+  - Har du en brotsj eller et utboringsstål med samme diameter, og et bor før det, blir hullet boret og brotsjet.
+  - Er diameteren den som bores før en gjenge du har tapp til, blir hullet gjenget. 6,8 blir for eksempel M8. Gjengefres blir bare foreslått når hullet er tegnet med diameteren mellom gjengene.
+  - Ellers blir hullet boret. Finnes ikke boret, men en endefres som passer og når ned, blir det frest i spiral.
+- Et bredere hull over et smalere, som for hodet på en skrue, freses i spiral så det blir flatt i bunnen. Er det dypere enn det er bredt, kan det også bli brotsjet eller gjenget. Det smale hullet bores først, fra toppen.
+- Like hull som ligger ulikt i delen, for eksempel med og uten plass til et skruehode, får hver sin linje. Et hull tvers gjennom en aksel bores fra siden der det er bredest.
+- Et spor inne i et smalere hull blir utelatt, for verktøyet kommer ikke til.
+- Finnes det ikke noe bor før en gjenge, kan en endefres ta hullet i spiral.
+- Mangler et verktøy, står det hvilket. Hullet blir da ikke laget, men de andre blir det. Mangler bare senterboret eller fasefresen, lages hullet uten.
+- Hull midt i fronten er utelatt når spindelen kan dreie, for de bores med **Hull** i dreiing.
+- Hull fra sirkler og punkter har ingen dybde, og et punkt har ingen diameter. Da skriver du tallene på linjen.
+- Åpner du vinduet igjen med de samme hullene, står valgene som da du lukket det. Er noe annet markert, hentes de nye hullene.
+- Hull som lages på samme måte, blir én operasjon. Hvert verktøy gjør seg ferdig med alle hullene før det neste begynner: senterbor, bor, endefres, fasefres, og til slutt gjengetapp og brotsj.
+- Fart, mating og kjøling kommer fra verktøyet og fra [dine egne startverdier](#egne-startverdier), som når du lager prosessen selv.
+
+NC-koden er den samme som når prosessene lages hver for seg, men se over dybdene i simuleringen før du kjører.
 
 ### Kontur med fresespindelen
 
@@ -213,6 +340,7 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 - **Utvendige hjørner** kan rulles rundt eller kjøres ut til spissen.
 - **Saktere i innvendige radier** setter ned matingen, så matingen ved skjæret blir den samme som på rett linje.
 - Inngang og utgang er en linje og en bue som tangerer formen. De regnes ut så de får plass, eller du kan skrive dem selv.
+- Skal fresen ned på samme sted flere ganger, går den i ilgang til 0,5 mm over der den har vært før, og mater videre derfra.
 - **Ned langs formen** ramper ned i stedet for å gå rett ned. Verktøy som ikke skjærer over senter, må ha ramp, spiral eller en plass å gå ned, og programmet varsler ellers.
 - **Radiuskorreksjon** skriver G41 eller G42. Se [Senter eller kant av fresen](#senter-eller-kant-av-fresen).
 
@@ -413,6 +541,22 @@ Noen skrivebord på Linux bruker Alt + klikk til å flytte vinduer. Høyreklikk 
 
 Bruker to operasjoner forskjellige verktøy med samme nummer og suffiks, sier operasjonen fra. Samme verktøy i to B-vinkler er i orden: det kjører hjem mellom dem, og hodet dreies der.
 
+### Skjæredata i verktøyet
+
+Uten egne tall er farten og matingen som foreslås, et forsiktig anslag for materialet. Har du bedre tall, kan verktøyet huske dem for hvert materiale:
+
+1. Skriv inn farten og matingen i prosessen, og trykk **Ta vare på…** ved siden av **Foreslå for**.
+2. Velg om tallene bare gjelder denne prosessen, eller alle prosesser med verktøyet. Tall for alle tar plassen til en egen rad for denne prosessen. Hak av for **Prøvd på maskinen** når de er det, og skriv gjerne en merknad, for eksempel skjæret du brukte.
+
+Nye prosesser med det samme verktøyet i det samme materialet får disse tallene. Knappen i prosessen heter da **Bruk tallene i verktøyet**. Hold musa over den for å se hvor tallene kommer fra, og om de er prøvd. Det som er laget fra før, endres ikke.
+
+- **Skjæredata** i verktøydialogen viser alle radene, også de fra leverandøren som du skriver inn selv. En rad kan gjelde ett materiale eller alle, og én prosess eller alle. Passer flere rader, vinner den som sier mest, og materialet teller mer enn prosessen.
+- Dybden og sideforflytningen til kuttet lagres bare for å huskes. De settes ikke inn i prosessen.
+- Et bor får samme skjærehastighet og mating i hovedspindelen som i fresespindelen.
+- Et fast turtall i dreiing har ingen skjærehastighet å ta vare på. Slå på konstant skjærehastighet først. Kommer diameteren på en gjenge fra formen, må formen være valgt.
+- Blir verktøyet en annen type, for eksempel en fres i stedet for et bor, blir radene borte. De kommer igjen når du går tilbake før du lukker dialogen.
+- Lagre verktøyet i biblioteket for å ha tallene i andre deler. Ligger det der fra før, blir radene der byttet med de nye. Den andre veien, når verktøyet finnes i delen fra før, får det bare radene det mangler. Radene som er der, endres ikke.
+
 ### Sammenligne med den ferdige delen
 
 Knappen **Sammenlign med ferdig del** i simuleringen farger emnet: grått er ferdig (innenfor 0,02 mm), blått til lilla er materiale som står igjen, og rødt er kuttet for mye. Under står det mest og hvor det er. Hold musa på kanten av emnet for å lese av tallet der. Gjenger er ikke med, og det bak delen regnes ikke.
@@ -420,6 +564,18 @@ Knappen **Sammenlign med ferdig del** i simuleringen farger emnet: grått er fer
 ### Prosessgrupper
 
 En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosesslisten, dobbeltklikk på en tom plass og velg **Lagre prosesslisten som gruppe…**. Gruppen ligger siden under typene i det samme vinduet, i alle deler. Verktøy som mangler, blir lagt til. Høyreklikk på en gruppe for å erstatte, gi nytt navn eller slette. **Mappe…** velger hvor gruppene ligger.
+
+### Egne startverdier
+
+Bruker du alltid de samme innstillingene i for eksempel grovdreiing, kan nye prosesser starte med dem. Sett opp én prosess slik du vil ha den, høyreklikk på den i prosesslisten, og velg **Bruk disse innstillingene for nye prosesser**. Hver type prosess har sine egne. I dreiing er det også egne for utvendig og innvendig, og for endeflate når det er spor.
+
+- Med er arbeidsmåten: blant annet sletmonn, tilbaketrekk, slettekutt, hakking, fas eller radius på hjørnene, sponbryting, inn- og utgang, kjøling og klaring. I grovdreiing er også kuttdybden med. I gjengefresing følger retningen gjengen, og den er ikke med.
+- Verktøyet, grensene, stedene, hulldybden, farten og matingen er ikke med. De følger delen, verktøyet og materialet. Tallene for fart og mating kan du ta vare på i verktøyet, se [Skjæredata i verktøyet](#skjæredata-i-verktøyet).
+- Er klaringen den samme som i dokumentet, følger nye prosesser klaringen i dokumentet i hver del.
+- Overskriften sier «med dine startverdier» når en ny prosess bruker dem. Prosesser og operasjoner som finnes fra før, endres ikke.
+- **Tilbake til NordCAMs verdier** ligger på det samme stedet i menyen.
+
+Startverdiene ligger i `own-start.ncamstart` i samme mappe som prosessgruppene. Sletter du filen, er NordCAMs verdier tilbake for alle.
 
 ### Bibliotek
 
@@ -438,11 +594,66 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 
 Hold musen over operasjonen for å lese teksten. Har den en verktøybane, står teksten også under glidebryteren i **Simulering**. **Post** viser en liste over alle merkene før du lager programmet, med de røde først, og hva som ikke er kontrollert: verktøy uten holdermål, chuck som er slått av, og egen G-kode.
 
+**Finne stedet:** Den røde teksten under glidebryteren i **Simulering** har **Vis**, som går til bevegelsen der det skjer. Er det flere slike steder i programmet, går **Forrige** og **Neste** fra den ene til den andre. De røde trekantene på glidebryteren er stedene. **Vis problemet i simuleringen** ligger også på høyreklikk på operasjonen. Hver type feil vises der den skjer første gang i operasjonen. Fresing i den ferdige delen vises der den er dypest. En feil som gjelder hele operasjonen, for eksempel for høyt turtall, har ikke noe sted og derfor ikke **Vis**. **Post** har listen over alt.
+
 Programmet merker også tall som ser ut som skrivefeil i dreiing og boring: mating over 0,8 ganger neseradien (aldri over 1,2 mm), over 10 % av diameteren til boret eller over 15 % av bredden på stikkskjæret, og skjæredybde over to tredeler av skjærlengden i Grov. Grensene er anslag.
+
+### Når modellen eller formen er endret
+
+Operasjoner som er laget fra en modell eller fra geometri, følger med når den endres, men ikke alltid helt:
+
+- **Fresing** husker flatene, kantene og hullene som ble valgt på modellen. Er en av dem endret, flyttet eller borte, får operasjonen gult merke. Velg på nytt, og trykk **Redo**. Det gjelder også når modellen er byttet med **Erstatt** eller slettet. Er det bare noe annet på modellen som er endret, skjer det ingenting. Er flere former valgt i samme **Do It**, får alle operasjonene derfra merket når en av dem er endret.
+- **Hull** står i tabellen i prosessen. Åpne operasjonen, marker hullene, trykk **Fra det markerte**, og så **Redo**.
+- **3D (fres)** og grovfresing rett på modellen følger flatene når hele modellen flyttes. Finnes ikke flatene igjen, eller er modellen slettet, blir disse operasjonene røde og får ingen verktøybane før du har valgt på nytt.
+- **Dreiing** får gult merke når start- eller sluttmarkøren ikke lenger ligger på formen. Da starter eller slutter kuttet på det nærmeste stedet. Det gjelder også når formen er borte, eller når modellen er slettet eller flyttet bort fra Z0. Da står den gamle banen. Se hvor markørene står, og trykk **Redo**.
+
+Operasjoner fra eldre filer husker ikke hva de ble laget fra, så fresing i dem får ikke merket før du har valgt formen og trykket **Redo**. For hull må du først ta dem **Fra det markerte**.
+
+### Tall og taster i simuleringen
+
+Under glidebryteren står hvor verktøyet er, med samme fortegn og tall som i NC-programmet: X (diameteren i dreiing), Y, Z og C, matingen, turtallet og koden for bevegelsen. Det er det programmerte punktet, ikke stedet der skjæret berører emnet. Ved fresing er det i planet til operasjonen. Til høyre står hvor mye av tiden som har gått, og hvor lang tid hele programmet tar. Simuleres bare én operasjon, er det tiden for den, uten verktøybyttet. Tiden er et anslag.
+
+Noen tall er ikke som i programmet:
+
+- Syklusene i maskinen, for boring, gjengetapper og gjenging, vises som bevegelsene de gjør. Matingen til en gjengetapp står i mm/min.
+- Når C-aksen dreier i kuttet, er X avstanden fra senterlinjen og C vinkelen fra 0 til 360°. Med G12.1 har programmet X og C i millimeter, og med G7.1 kan C gå forbi 360°.
+- C-aksen på motspindelen heter C her og U i programmet til Mazak.
+
+| Tast | Hva den gjør |
+|---|---|
+| Mellomrom | Spill av og stopp |
+| → og ← | Én bevegelse fram eller tilbake |
+| Page Down og Page Up | Til slutten av denne operasjonen, eller tilbake til starten på den og så til den forrige |
+| Home og End | Til starten eller slutten |
+| + og − | Raskere eller saktere |
+
+Tastene virker når **Simulering** er åpen, men ikke i et felt, i en nedtrekksliste eller i en annen palett med felter. Listene på sidene ruller med Page Up og Page Down.
+
+### Hvor langt verktøyet må stikke ut
+
+For freser og bor regner programmet ut hvor langt verktøyet må stikke ut av holderen i hver operasjon, ut fra emnet slik det er når verktøyet kommer til det. Holderen får 1 mm luft.
+
+- Treffer holderen emnet, sier teksten hvor mye lenger ut verktøyet må stikke.
+- Kan en fres være kortere, sier **Simulering** hvor langt som er nok. Et kortere verktøy er stivere.
+- Jobbrapporten har begge lengdene, for alle operasjonene verktøyet brukes i.
+- Er det skaftet som treffer, hjelper det ikke å la verktøyet stikke lenger ut. Da trengs lengre skjær eller en hals, og det sier teksten.
+
+Lengden på en fres er aldri kortere enn skjærene og halsen. Hvor lange sporene på et bor er, vet ikke programmet, og holderen må ikke gripe på dem, så det må du se på selv. Fresehodet, chucken og bakkene er ikke med, så se på dem før du korter inn et verktøy. Lengden regnes ikke ut for verktøy uten holdermål, eller når en form freses rundt sylinderen mens C-aksen dreier.
+
+### Fresing og boring mot den ferdige delen
+
+Er den ferdige delen en modell, blir en operasjon rød når fresen eller boret tar noe av den, og teksten sier hvor dypt.
+
+- Grensen er 0,1 mm, og 0,15 mm når en form freses rundt sylinderen mens C-aksen dreier. For bor over 14 mm er den 0,7 % av diameteren, for et hull til en gjenge er ofte tegnet litt trangere enn boret til det.
+- Bunnen av et hull er ofte tegnet flat, så spissen på boret og innløpet på brotsjen får gå dypere.
+- En fas, en avrunding eller et senterhull som ikke er tegnet, eller som er tegnet mindre, gir gult merke. Skal operasjonen kutte noe annet som ikke er tegnet, krysser du av for **Det er meningen at den skjærer i den ferdige delen** i **Operasjonsdata…**.
+- Gjenger og gjengetapper kontrolleres ikke, for de er sjelden tegnet slik de blir skåret.
+- Etter en overføring kontrolleres delen mot den samme modellen, så lenge den andre spindelen ikke har eget emne.
+- En grov STL-fil har flater i de runde hullene, og da kan et hull som er riktig, bli meldt. Bruk en STEP-fil eller et finere nett.
 
 ### Jobbrapport
 
-**Rapport** (også **Fil → Jobbrapport…**) har felter for kunde, ordre, tegning, revisjon, antall, dato, oppspenning og merknader. Resten kommer fra delen: emnet med omtrentlig vekt, chuck og bakker for hver spindel med det største turtallet, verktøyene som brukes, operasjonene og tidene. Den kan skrives ut, eller lagres som PDF eller nettside. Det du fyller inn, lagres i delen. **Bilde av arbeidsområdet** tas slik det står, så roter og zoom det først.
+**Rapport** (også **Fil → Jobbrapport…**) har felter for kunde, ordre, tegning, revisjon, antall, dato, oppspenning og merknader. Resten kommer fra delen: emnet med omtrentlig vekt, chuck og bakker for hver spindel med det største turtallet, verktøyene som brukes, operasjonene, tidene, og hvilket NC-program som sist ble laget fra delen. Den kan skrives ut, eller lagres som PDF eller nettside. Det du fyller inn, lagres i delen. **Bilde av arbeidsområdet** tas slik det står, så roter og zoom det først.
 
 ### Millimeter og tommer
 
@@ -560,6 +771,22 @@ MDD er en vanlig fil i mappen `mdd` ved siden av programmet, for eksempel `mdd/m
 - Har du flere maskiner, ta en kopi av filen med et nytt navn og velg den under **Dokument → Maskin (MDD)**. Delen husker hvilken MDD den bruker.
 - Mangler filen når en del åpnes, sier programmet fra og bruker standarden for Integrex i-450H S.
 - Ta med filene dine fra `mdd`, `jaws` og `posts` når du pakker ut en ny versjon.
+
+## NC-programmet
+
+**Post** foreslår filen programmet ble skrevet i forrige gang, eller navnet på delen i mappen til delen.
+
+- **Rettelser for hånd:** NordCAM husker hva den skrev i hver fil. Er filen endret etter det, laget fra en annen del, eller er det en NordCAM ikke kjenner, spør den før den skriver: **Erstatt**, **Nytt navn…** eller **Avbryt**. Det gjelder også kopien i mappen til maskinen.
+- **Tidligere programmer…** har programmet slik det var før hver gang NordCAM skrev noe annet i filen, og kan legge et av dem tilbake. De ti siste beholdes, og det siste fra hver av de ti siste dagene. De som er endret for hånd, og de NordCAM ikke har laget her, er merket og telles for seg. De fra mappen til maskinen er også med. Er bare datoen ny, kommer det ikke et nytt.
+- **Gul prikk på Post:** Delen er endret siden programmet ble laget. Paletten sier hvilke operasjoner det gjelder. Det vises også i jobbrapporten. NordCAM lager programmet på nytt i bakgrunnen for å se etter, så også endringer i posten og verktøyene kommer med. En ny versjon av NordCAM kan også gi et annet program, og da står det.
+- **Valgte operasjoner** får en egen fil, for eksempel `AKSEL-OP3-5.EIA`, og programmet sier øverst at det bare har dem.
+- Kommentaren foran hver operasjon har nummeret fra operasjonslisten.
+- Øverst i programmet står filen til delen, revisjonen fra jobbrapporten, og når og med hvilken versjon av NordCAM det ble laget.
+- Styringen har bare vanlige bokstaver. I kommentarene og i din egen G-kode blir Æ til AE, Ø til OE, Å til AA og ⌀ til D.
+
+Den innebygde editoren leser filen på nytt når programmet lages igjen. Har du skrevet noe der som ikke er lagret, beholdes det, og den spør før den lagrer over det nye.
+
+NordCAM vet bare om programmer den har laget på denne PC-en, og husker dem etter mappen til programmet og delen. Den spør derfor den første gangen du skriver over et program fra før denne versjonen, og når mappen til delen er flyttet.
 
 ## Postprosessor
 

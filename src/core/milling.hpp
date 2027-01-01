@@ -71,6 +71,7 @@ Polyline cutterProfile(const Tool& tool); // half of what cuts, from the tip and
 std::vector<Polyline> holderProfiles(const Tool& tool);
 double tipLength(const Tool& tool);        // from the tip to the full diameter
 double depthForDiameter(const Tool& tool, double diameter); // to the tip, for a countersink of this diameter
+double threadMillTip(const Tool& tool, double pitch); // how far the tip of a thread mill goes below the last whole thread
 double diameterAtDepth(const Tool& tool, double depth);
 
 // The flat list of the moves: a whole number is a place between two of them.
@@ -82,15 +83,18 @@ MillPlaceNow millPlace(const Toolpath& path, double angle, Point3 p);
 // The moves at every place, made fit for the C axis when it turns in the cut.
 void finishMillPath(Toolpath& path, const Operation& op, std::vector<MillMove> moves, const Machine& machine);
 double millMoves(const Toolpath& path);
-MillPlaceNow millPosition(const Toolpath& path, double moves);
+MillPlaceNow millPosition(const Toolpath& path, double moves, bool onEdge = false); // `onEdge`: what the program has with G41 and G42
 double millMinutes(const Toolpath& path, std::size_t move, double rapid = 20); // for one move, rapid in m/min
 std::vector<Point3> millPoints(Point3 from, const MillMove& m, double tolerance = 0.005); // without `from`
+
+// How many of the moves are done when the edges come to a place; 0 when they never do.
+double movesUntil(const Operation& op, const Tool& tool, const Toolpath& path, Point3 place);
 
 // A stock that is fine enough for the threads that are milled in it.
 Solid stockSolid(const Job& job, const std::function<Solid(int rays)>& make);
 struct MillRun {
     std::shared_ptr<const Solid> stock;
-    std::vector<std::string> problems;
+    std::vector<Problem> problems;
     double cuttingTime{0}, rapidTime{0}; // minutes; the first includes the second
     double removed{0};                   // mm3
 };

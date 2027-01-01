@@ -14,6 +14,7 @@
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
+#include <numbers>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
@@ -49,7 +50,9 @@ QDoubleSpinBox* number(double v, double lo = -10000, double hi = 10000, const QS
     b->setAccelerated(true);
     return b;
 }
-QSpinBox* integer(int v, int lo, int hi) { auto* b = new QSpinBox; b->setRange(lo, hi); b->setValue(v); return b; }
+QSpinBox* integer(int v, int lo, int hi) { auto* b = new WholeBox; b->setRange(lo, hi); b->setValue(v); return b; }
+// What a field is for: what it measures, from where, and if it is on the radius or the diameter. It is its balloon and its name on hover.
+template <class Box> Box* tells(Box* b, const QString& text) { b->setToolTip(text); return b; }
 QCheckBox* check(const QString& text, bool on) { auto* c = new QCheckBox(text); c->setChecked(on); return c; }
 QDialogButtonBox* buttons(QDialog* d, const QString& ok = {}) {
     auto* b = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -128,6 +131,12 @@ QString processName(Process p) {
     }
     return {};
 }
+QString operationName(const Operation& o) { return processName(o.process) + (o.part == 1 ? " · " + Text::tr("before measuring") : o.part == 2 ? " · " + Text::tr("last cut") : QString()); }
+QString measuredText(const Toolpath& path) {
+    QStringList sizes;
+    for (const double radius : path.measure) sizes << "Ø" + len(2 * radius);
+    return sizes.isEmpty() ? QString() : Text::tr("To measure before the last cut: %1").arg(sizes.join(", "));
+}
 QString approachName(Approach a) { return a == Approach::Outside ? Text::tr("Outside (OD)") : a == Approach::Inside ? Text::tr("Inside (ID)") : Text::tr("Front face"); }
 Approach approachFor(const Tool& t, Process p, Approach wanted) {
     if (t.facing()) return Approach::Face;
@@ -162,6 +171,9 @@ void suggest(Operation& op, int material) {
     op.cuttingSpeed = op.process == Process::Contour ? m.finish : op.process == Process::Thread ? m.thread : op.process == Process::Drill ? m.drill : op.process == Process::Rough ? m.rough : m.rough * 0.6;
     op.feed = op.process == Process::Contour ? 0.12 : op.process == Process::Rough ? m.feed : op.process == Process::Drill ? 0.12 : 0.1;
 }
+double grooveLayer(GrooveRough r, double width) { return r == GrooveRough::Dynamic ? std::max(0.05, std::round(width * 15) / 100) : std::round(width * 5) / 10; }
+int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter))) + 1e-6); }
+double centreFeed(const Tool& t) { return std::clamp(std::round(t.diameter * 2) / 100, 0.02, 0.12); } // the pilot is thin; an estimate
 void easeFeed(Operation& op, const Tool& tool) {
     if (!tool.centre.empty()) return; // it has a feed of its own
     if (const double most = mostFeed(op, tool); most > 0) op.feed = std::min(op.feed, std::max(0.01, std::round(most * (tool.kind == ToolKind::Drill ? 150 : 600)) / 1000));
@@ -620,6 +632,10 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         auto* result = new QLabel(Text::tr("W is the machine position of the second spindle where the pressing starts. Measure it on the machine; the suggestion only knows the measures in the document and the MDD."));
         result->setWordWrap(true);
         result->setMinimumWidth(380);
+        tells(at.box, Text::tr("The machine position of the second spindle where it goes from rapid to the pressing feed."));
+        tells(press, Text::tr("How far the second spindle goes on from W at most. It stops earlier when its jaws meet the part."));
+        tells(feed, Text::tr("The feed of the second spindle while it presses."));
+        tells(thrust, Text::tr("How hard the second spindle presses, as a part of what it can. 0 leaves it to the machine, and nothing is written in the program."));
         f->addRow(Text::tr("Start of pressing, W"), at.widget());
         f->addRow(best);
         f->addRow(Text::tr("Pressing distance, at most"), press);
@@ -636,6 +652,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         const QString deg = QStringLiteral("°");
         auto* c1 = number(op.mainAngle, -360, 360, deg), *c2 = number(op.secondAngle, -360, 360, deg);
         g->addRow(orient);
+        tells(c1, Text::tr("The angle the main spindle turns to before the other chuck takes the part."));
+        tells(c2, Text::tr("The angle the second spindle turns to before it takes the part. It decides where its jaws meet the part."));
         g->addRow(Text::tr("C of the main spindle"), c1);
         g->addRow(Text::tr("C of the second spindle"), c2);
         for (auto* b : {c1, c2}) { b->setEnabled(op.orient); QObject::connect(orient, &QCheckBox::toggled, b, &QWidget::setEnabled); }
@@ -702,6 +720,22 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* depth = number(op.depthOfCut, 0.01, 100), *stock = number(op.finishStock, 0, 50), *xs = number(op.xStock * 2, 0, 50), *zs = number(op.zStock, 0, 50);
     auto* clr = number(op.clearance, 0.1, 100), *pull = number(op.pullOff, 0, 20), *peck = number(op.peck, 0, 500), *hole = number(op.depth, 0.1, 5000), *cut = takes(number(op.cutOffX * 2, -10, 5000), Takes::Diameter);
     auto* finish = check(Text::tr("Finish pass along the shape"), op.finishPass), *under = check(Text::tr("Rough undercuts"), op.undercuts);
+    finish->setObjectName("finishPass");
+    tells(depth, op.process == Process::Groove ? Text::tr("The most that is taken in each layer, measured into the groove: in radius, or along Z in the face.")
+                                               : Text::tr("The most that is taken in each cut, in radius: 2 mm makes the diameter 4 mm smaller. In facing it is measured along Z. All the cuts are made equal, so they can be a little thinner."));
+    tells(pull, Text::tr("How far the insert goes away from the surface after each cut, before it goes back with rapid. The same in X (radius) and Z."));
+    tells(stock, Text::tr("What is left on the whole shape after this operation, measured straight out from the surface. An outside diameter becomes twice as much larger. The finish pass of the operation leaves it too."));
+    tells(xs, Text::tr("Left only in X, on top of the finish stock. It is measured on the diameter: 0.5 mm makes an outside diameter 0.5 mm larger and a hole 0.5 mm smaller."));
+    tells(zs, Text::tr("Left only in Z, on faces and shoulders, on top of the finish stock."));
+    tells(clr, op.process == Process::Drill ? Text::tr("How far in front of the stock the drill goes from rapid to feed. Down in a hole it is the same distance before the place where the feed starts.")
+             : op.process == Process::CutOff ? Text::tr("How far outside the stock the cut starts, in radius.")
+             : op.process == Process::Thread ? Text::tr("How far from the thread the tool goes back for each cut, in radius. An automatic run-in is never shorter than this.")
+                                             : Text::tr("How far from the stock the tool goes from rapid to feed, and how far over the stock it moves with rapid. In radius and in Z."));
+    tells(peck, op.process == Process::Drill ? Text::tr("How deep each peck goes. 0 drills all of it in one.")
+              : op.process == Process::CutOff ? Text::tr("How far in each peck goes, in radius. Between them the insert goes 0.2 mm back to break the chip. 0 cuts all of it in one.")
+                                              : Text::tr("How deep each peck goes, measured into the groove. 0 goes to the bottom in one."));
+    tells(hole, Text::tr("Measured from the start Z, or from the front of the stock when that is not ticked. A drill is measured to where it has its full diameter, and the point goes deeper. A centre drill is measured to the tip."));
+    tells(cut, Text::tr("Where the cut ends. 0 is the centre line, and a number below 0 goes past it."));
     if (op.process == Process::Rough) { g1->addRow(Text::tr("Depth of cut (radius)"), depth); g1->addRow(Text::tr("Pull off"), pull); }
     if (shaped) { g1->addRow(Text::tr("Finish stock"), stock); g1->addRow(Text::tr("X stock (diameter)"), xs); g1->addRow(Text::tr("Z stock"), zs); }
     auto* on = new QComboBox;
@@ -752,29 +786,127 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         look();
     }
     if (op.process == Process::Drill || op.process == Process::CutOff) g1->addRow(Text::tr("Peck (0 = none)"), peck);
+    auto *peckWay = new QComboBox;
+    auto *retract = number(op.peckRetract, 0.05, 20);
+    peckWay->setObjectName("peckWay"); retract->setObjectName("peckRetract");
+    peckWay->addItems({Text::tr("Short retract"), Text::tr("All the way out")});
+    peckWay->setCurrentIndex(op.process == Process::Drill ? !op.peckShort : op.peckFull);
+    if (op.process == Process::Drill) {
+        peck->setObjectName("peck");
+        peckWay->setToolTip(Text::tr("All the way out gets rid of the chips in a deep hole. The short retract only breaks the chip, and is faster."));
+        tells(retract, Text::tr("How far the drill goes back between two pecks to break the chip."));
+        g1->addRow(Text::tr("Between the pecks"), peckWay);
+        g1->addRow(Text::tr("Retract"), retract);
+        const auto rows = [=] {
+            g1->setRowVisible(peckWay, peck->value() > 0);
+            g1->setRowVisible(retract, peck->value() > 0 && peckWay->currentIndex() == 0);
+        };
+        QObject::connect(peck, &QDoubleSpinBox::valueChanged, w, rows);
+        QObject::connect(peckWay, &QComboBox::currentIndexChanged, w, rows);
+        rows();
+    }
     if (op.process == Process::CutOff) g1->addRow(Text::tr("End diameter"), cut);
     g1->addRow(Text::tr("Clearance"), clr);
+    // The end of a cut-off, where the part comes loose.
+    auto *slow = number(op.slowLast, 0, 500), *slowFeed = number(op.slowFeed, 5, 100, " %", 0), *slowRpm = number(op.slowRpm, 0, 20000, Text::tr(" rpm"), 0), *edge = number(op.edgeBreak, 0, 20);
+    if (op.process == Process::CutOff) {
+        slow->setObjectName("slowLast"); slowFeed->setObjectName("slowFeed"); slowRpm->setObjectName("slowRpm"); edge->setObjectName("edgeBreak");
+        slowRpm->setSpecialValueText(Text::tr("No change"));
+        edge->setSpecialValueText(Text::tr("None"));
+        tells(slow, Text::tr("How much of the way in is slower at the end, in radius. It counts from where the part comes loose: the end diameter, or the hole when there is one. 4 mm makes it slower from Ø8 in a solid bar."));
+        tells(slowFeed, Text::tr("The feed in that part, as a part of the feed under Speed and feed."));
+        tells(slowRpm, Text::tr("The spindle turns no faster than this in that part, so that the piece has less speed when it comes loose. It is a constant speed, and it stays until the tool is out again."));
+        tells(edge, Text::tr("A chamfer of 45° on the edge at the finished face. The insert cuts a little deeper than the chamfer, goes out, breaks the edge with its corner, and then cuts the part off."));
+        auto* box = new QGroupBox(Text::tr("Before the part comes loose"));
+        auto* f = new QFormLayout(box);
+        left->addWidget(box);
+        f->addRow(Text::tr("Slower in the last (radius)"), slow);
+        f->addRow(Text::tr("Feed there"), slowFeed);
+        f->addRow(Text::tr("Largest spindle speed there"), slowRpm);
+        f->addRow(Text::tr("Chamfer on the finished part"), edge);
+        const auto some = [=] { for (QWidget* x : std::initializer_list<QWidget*>{slowFeed, slowRpm}) x->setEnabled(slow->value() > 0); };
+        QObject::connect(slow, &QDoubleSpinBox::valueChanged, w, some);
+        some();
+    }
     if (op.process == Process::Rough) { g1->addRow(finish); g1->addRow(under); }
+    // A contour in several cuts, and a stop where the part can be measured while there still is something left.
+    auto *cuts = integer(op.cuts, 1, 50), *springCuts = integer(op.springCuts, 0, 20);
+    auto* apart = number(op.cutStep, 0.01, 20);
+    auto* measure = check(Text::tr("Stop to measure before the last cut"), op.measure);
+    QGroupBox* several = nullptr;
+    if (op.process == Process::Contour) {
+        cuts->setObjectName("cuts"); springCuts->setObjectName("springCuts"); apart->setObjectName("cutStep"); measure->setObjectName("measure");
+        tells(cuts, Text::tr("How many cuts are made, from the outermost to the finished size. 1 cuts the finished size at once."));
+        tells(apart, Text::tr("How much there is between the cuts, straight out from the surface. The last cut takes this much, so 0.1 mm makes an outside diameter 0.2 mm smaller. The operation before must leave more than this, or the cuts before the last one go through the air."));
+        tells(springCuts, Text::tr("The last cut is made so many times more, at the same size. It takes what is left because the tool or the part has bent."));
+        measure->setToolTip(Text::tr("Do It makes two operations: the cuts before the last one, and the last cut. Between them the tool goes home, and the spindle and the program stop. The program tells which diameters to measure, where the shape is a straight cylinder, and how much the last cut takes. Correct the offset of the tool, and go on."));
+        auto* box = several = new QGroupBox(Text::tr("Number of cuts"));
+        auto* f = new QFormLayout(box);
+        f->addRow(Text::tr("Cuts to the finished size"), cuts);
+        f->addRow(Text::tr("Between the cuts"), apart);
+        f->addRow(Text::tr("Extra cuts at the finished size"), springCuts);
+        f->addRow(measure);
+        const auto rows = [=] {
+            cuts->setMinimum(measure->isChecked() ? 2 : 1);
+            f->setRowVisible(apart, cuts->value() > 1);
+            box->setEnabled(on->currentIndex() != 1); // there is only one line to follow
+        };
+        QObject::connect(cuts, &QSpinBox::valueChanged, w, rows);
+        QObject::connect(measure, &QCheckBox::toggled, w, rows);
+        QObject::connect(on, &QComboBox::currentIndexChanged, w, rows);
+        rows();
+    }
+    // Sharp corners.
+    auto* corners = new QComboBox;
+    auto* cornerSize = number(op.cornerSize, 0.01, 50);
+    corners->addItems({Text::tr("As they are"), Text::tr("Chamfer 45°"), Text::tr("Radius")});
+    corners->setCurrentIndex(static_cast<int>(op.corners));
+    if (op.process == Process::Rough || op.process == Process::Contour) {
+        corners->setObjectName("corners"); cornerSize->setObjectName("cornerSize");
+        corners->setToolTip(Text::tr("Breaks the sharp corners that point out of the material, outside, in holes and on faces, between straight lines. Corners less sharp than 110 degrees, such as on a chamfer that is drawn, stay as they are. So do those where the shape goes down again behind them, and the one where the end marker is. The corner at the front is broken also when the start marker is on it."));
+        tells(cornerSize, Text::tr("How much the chamfer takes along each side of the corner, or the radius. The chamfer is 45 degrees when the corner is square."));
+        g1->addRow(Text::tr("Sharp corners"), corners);
+        g1->addRow(Text::tr("Size"), cornerSize);
+    }
+    // Long chips.
+    auto* chips = check(Text::tr("Break the chips"), op.chipBreak);
+    auto *chipLength = number(op.chipLength, 0.1, 200, " m", 1), *chipBack = number(op.chipRetract, 0.1, 10);
+    auto* everyMm = new QLabel;
+    const bool canBreak = op.process == Process::Rough || op.process == Process::Contour;
+    if (canBreak) {
+        chips->setObjectName("chipBreak"); chipLength->setObjectName("chipLength"); chipBack->setObjectName("chipRetract"); everyMm->setObjectName("chipEvery");
+        setLook(everyMm, "dim");
+        everyMm->setWordWrap(true);
+        chips->setToolTip(op.process == Process::Contour ? Text::tr("The insert lets go of the work so often that the chips stay short. It can leave a mark in the surface for each time.") : Text::tr("The insert lets go of the work so often that the chips stay short. Use it for materials that make long chips, such as stainless steel and aluminium."));
+        tells(chipLength, Text::tr("No chip gets much longer than this. How far the tool goes before it lets go follows from the feed and the diameter."));
+        tells(chipBack, Text::tr("How far the insert goes back and out before it cuts on. The same in X (radius) and Z."));
+        g1->addRow(chips);
+        g1->addRow(Text::tr("Longest chip"), chipLength);
+        g1->addRow(Text::tr("Retract that breaks it"), chipBack);
+        g1->addRow(everyMm);
+    }
 
-    auto *grooveRough = new QComboBox, *grooveFinish = new QComboBox, *begin = new QComboBox, *peckWay = new QComboBox;
-    auto *step = number(op.stepover, 0, 100), *left_ = number(op.grooveStock, 0, 10), *retract = number(op.peckRetract, 0.05, 20), *firstFeed = number(op.firstFeed, 5, 200, " %", 0);
+    auto *grooveRough = new QComboBox, *grooveFinish = new QComboBox, *begin = new QComboBox;
+    auto *step = number(op.stepover, 0, 100), *left_ = number(op.grooveStock, 0, 10), *firstFeed = number(op.firstFeed, 5, 200, " %", 0);
     auto *zigzag = check(Text::tr("Cut both ways"), op.zigzag), *peckFirst = check(Text::tr("Only for cuts into solid material"), op.peckFirst);
     auto* roll = takes(number(op.rollRadius, 0, 100), Takes::Radius);
     auto* thin = check(Text::tr("Faster feed for thin chips"), op.thinChips);
     if (op.process == Process::Groove) {
+        tells(step, Text::tr("How far the insert moves sideways from one plunge to the next. From the insert: 80 % of its width, less when the corners have a large radius, and less in a narrow groove."));
+        tells(left_, Text::tr("What the roughing leaves on the walls and the bottom for the finish pass, straight out from the surface. It is left also when the finish pass is an operation of its own."));
+        tells(retract, Text::tr("How far the insert goes back between two pecks to break the chip."));
+        tells(firstFeed, Text::tr("The feed for the plunges into solid material, as a part of the feed under Speed and feed. In the dynamic strategy it is the feed on the arcs into the cut."));
         roll->setObjectName("rollRadius"); thin->setObjectName("thinChips"); firstFeed->setObjectName("firstFeed");
         roll->setSpecialValueText(Text::tr("From the insert"));
         roll->setToolTip(Text::tr("The layers roll down from one wall and up at the other on an arc with this radius, without touching the walls. The corners are cut afterwards, with smaller and smaller arcs. From the insert: 1.25 times its width. It is made smaller where the groove is narrow."));
         thin->setToolTip(Text::tr("The feed is then the thickness of the chip. A round edge makes a thinner chip in a thin cut, so the tool is fed faster, up to three times. It follows how much of the edge cuts, also on the arcs and in the corners."));
-        grooveRough->setObjectName("grooveRough"); grooveFinish->setObjectName("grooveFinish"); begin->setObjectName("grooveStart"); step->setObjectName("stepover"); peck->setObjectName("peck"); peckWay->setObjectName("peckWay"); depth->setObjectName("layer"); left_->setObjectName("grooveStock");
+        grooveRough->setObjectName("grooveRough"); grooveFinish->setObjectName("grooveFinish"); begin->setObjectName("grooveStart"); step->setObjectName("stepover"); peck->setObjectName("peck"); depth->setObjectName("layer"); left_->setObjectName("grooveStock");
         grooveRough->addItems({Text::tr("Plunge from one side"), Text::tr("Plunge from the middle"), Text::tr("Every other plunge, then the ribs"), Text::tr("Plunge layer by layer"), Text::tr("Plunge and turn sideways"), Text::tr("None, only finish"), Text::tr("Dynamic: open the middle, corners last")});
         grooveRough->setCurrentIndex(static_cast<int>(op.grooveRough));
         grooveFinish->addItems({Text::tr("From both walls to the middle"), Text::tr("All in one cut"), Text::tr("One corner first, then the rest"), Text::tr("None")});
         grooveFinish->setCurrentIndex(op.finishPass || op.grooveRough == GrooveRough::None ? static_cast<int>(op.grooveFinish) : 3);
         begin->addItems({QString(), QString()});
         begin->setCurrentIndex(op.grooveReverse);
-        peckWay->addItems({Text::tr("Short retract"), Text::tr("All the way out")});
-        peckWay->setCurrentIndex(op.peckFull);
         step->setSpecialValueText(Text::tr("From the insert"));
         peck->setSpecialValueText(Text::tr("None"));
         g1->addRow(Text::tr("Start at"), begin);
@@ -815,7 +947,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         };
         QObject::connect(grooveRough, &QComboBox::currentIndexChanged, w, rows);
         QObject::connect(grooveRough, &QComboBox::activated, w, [=](int i) { // the layers have to be thin
-            if (const Tool t = toolNow(); i == static_cast<int>(GrooveRough::Dynamic) && depth->value() > 0.25 * t.width) depth->setValue(std::max(0.05, std::round(t.width * 15) / 100));
+            if (const Tool t = toolNow(); i == static_cast<int>(GrooveRough::Dynamic) && depth->value() > 0.25 * t.width) depth->setValue(grooveLayer(GrooveRough::Dynamic, t.width));
         });
         QObject::connect(grooveFinish, &QComboBox::currentIndexChanged, w, rows);
         QObject::connect(peckWay, &QComboBox::currentIndexChanged, w, rows);
@@ -829,10 +961,14 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* cycle = check(Text::tr("Use the thread cycle of the machine"), op.threadCycle);
     auto* form = new QComboBox, *standard = new QComboBox, *infeed = new QComboBox;
     auto* tpi = number(25.4 / op.pitch, 0.25, 200, Text::tr(" per inch"));
+    tpi->setKeyboardTracking(false); // it writes back what the pitch makes of it
     auto* starts = integer(op.threadStarts, 1, 12);
     auto* runOut = number(op.threadRunOut, 0, 9.9, Text::tr(" × lead"), 1);
     auto* fromShape = check(Text::tr("Diameter from the selected shape"), op.threadFromShape);
+    auto *runIn = number(op.threadRunIn, 0, 200), *least = number(op.smallestCut, 0, 5), *steeper = number(op.flankFree, 0, 5, "°", 1);
+    auto* rpm = number(op.rpm, 1, 20000, Text::tr(" rpm"), 0);
     auto* passes = new QLabel;
+    passes->setWordWrap(true);
     if (op.process == Process::Thread) {
         auto* box = new QGroupBox(Text::tr("Thread")); // on the left, or the window becomes too tall
         auto* t = new QFormLayout(box);
@@ -844,6 +980,15 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         infeed->addItems({Text::tr("Along the flank"), Text::tr("Straight in")});
         infeed->setCurrentIndex(op.flankInfeed ? 0 : 1);
         standard->setMaxVisibleItems(24);
+        tells(major, Text::tr("Outside: the major diameter of the thread. Inside: the diameter of the hole before the thread is cut."));
+        tells(pitch, Text::tr("From one thread to the next. With several starts, the tool moves the pitch times the number of starts for each turn."));
+        tells(tpi, Text::tr("The pitch in another way: how many threads there are in one inch. The two follow each other."));
+        tells(starts, Text::tr("How many threads run beside each other. 1 is an ordinary thread."));
+        tells(tdepth, Text::tr("From the crest to the bottom of the thread, in radius. Calculate finds it from the thread form, the pitch and the nose radius of the insert."));
+        tells(first, Text::tr("How deep the first cut goes, in radius. The cuts after it are thinner and thinner, so that each of them takes about as much material."));
+        tells(allow, Text::tr("What is left for the last cut, in radius. 0 makes no cut of its own for it."));
+        tells(spring, Text::tr("How many cuts are made at the full depth. More than 1 takes what is left because the tool or the part has bent."));
+        tells(runOut, Text::tr("How long before the end the tool starts to go out of the thread at 45°, in leads. 0 goes straight out at the end, and needs a groove there."));
         t->addRow(Text::tr("Thread form"), form);
         t->addRow(Text::tr("Standard thread"), standard);
         t->addRow(Text::tr("Diameter (outside: major, inside: hole)"), major);
@@ -859,16 +1004,35 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         t->addRow(Text::tr("Finishing allowance (radius)"), allow);
         t->addRow(Text::tr("Finishing passes"), spring);
         t->addRow(Text::tr("Infeed"), infeed);
+        runIn->setObjectName("runIn"); least->setObjectName("smallestCut"); steeper->setObjectName("flankFree"); passes->setObjectName("passes"); cycle->setObjectName("threadCycle");
+        runIn->setSpecialValueText(Text::tr("Automatic"));
+        least->setSpecialValueText(Text::tr("None"));
+        tells(runIn, Text::tr("How far in front of the thread the tool starts, so that the axis is up to speed when the insert meets the work. Automatic: the clearance, and at least two leads."));
+        const QString own = Text::tr("The thread cycle of the machine decides this itself. Untick the cycle to use it.");
+        const QString leastText = Text::tr("No cut before the finishing is thinner than this, in radius. A cut that is too thin rubs, and the insert wears. The finishing cut is as thick as the finishing allowance."), steeperText = Text::tr("How much steeper than the flank the insert goes in. With 0 it follows the flank exactly and the back edge rubs. 0.5 to 1° lets it cut a little.");
+        t->addRow(Text::tr("Steeper than the flank"), steeper);
+        t->addRow(Text::tr("Smallest cut (radius)"), least);
+        t->addRow(Text::tr("Run-in"), runIn);
         t->addRow(Text::tr("Run-out"), runOut);
         t->addRow(cycle);
+        const auto byHand = [=] {
+            const bool mine = !cycle->isChecked();
+            least->setEnabled(mine);
+            steeper->setEnabled(mine && infeed->currentIndex() == 0);
+            tells(least, mine ? leastText : leastText + "\n\n" + own);
+            tells(steeper, mine ? steeperText : steeperText + "\n\n" + own);
+        };
+        QObject::connect(cycle, &QCheckBox::toggled, w, byHand);
+        QObject::connect(infeed, &QComboBox::currentIndexChanged, w, byHand);
+        byHand();
         t->addRow(passes);
         const auto formNow = [=] { return static_cast<ThreadForm>(form->currentIndex()); };
         const auto count = [=] {
-            const double rough = std::max(first->value(), tdepth->value() - allow->value());
-            int n = std::max(1, spring->value());
-            for (int k = 1; k < 500 && first->value() * std::sqrt(k) < std::min(rough, tdepth->value()); ++k) ++n;
-            if (allow->value() > 0 && rough < tdepth->value()) ++n;
-            passes->setText(Text::tr("%1 passes").arg(n * starts->value()));
+            Operation n = op;
+            n.firstCut = first->value(); n.threadDepth = tdepth->value(); n.threadAllowance = allow->value(); n.springPasses = spring->value(); n.smallestCut = least->value(); n.threadCycle = cycle->isChecked();
+            n.pitch = pitch->value(); n.threadStarts = starts->value(); n.clearance = clr->value(); n.threadRunIn = runIn->value();
+            const double speed = n.pitch * n.threadStarts * rpm->value() / (inches() ? 25.4 : 1);
+            passes->setText(Text::tr("%1 passes").arg(static_cast<int>(threadCuts(n).size()) * starts->value()) + ". " + Text::tr("Run-in %1, feed %2.").arg(lenUnit(threadRunIn(n)), num(speed, inches() ? 1 : 0) + (inches() ? " in/min" : " mm/min")));
         };
         const auto fill = [=] { // the standard threads of this form
             const QSignalBlocker quiet(standard);
@@ -915,7 +1079,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         QObject::connect(major, &QDoubleSpinBox::valueChanged, w, fill);
         QObject::connect(fromShape, &QCheckBox::toggled, major, &QWidget::setDisabled);
         major->setDisabled(op.threadFromShape);
-        for (auto* f : {tdepth, first, allow}) QObject::connect(f, &QDoubleSpinBox::valueChanged, w, count);
+        for (auto* f : {tdepth, first, allow, least, runIn, clr, rpm}) QObject::connect(f, &QDoubleSpinBox::valueChanged, w, count);
+        QObject::connect(cycle, &QCheckBox::toggled, w, count);
         for (auto* f : {spring, starts}) QObject::connect(f, &QSpinBox::valueChanged, w, count);
         fill();
         count();
@@ -933,6 +1098,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             const Lead& l = out ? op.exit : op.entry;
             const LeadRow r{check(out ? Text::tr("Own exit") : Text::tr("Own entry"), l.on), takes(number(l.radius, 0, 500), Takes::Radius), number(l.angle, 0, 180, "°", 1), number(l.length, 0, 500)};
             const QString name = out ? "exit" : "entry";
+            tells(r.radius, Text::tr("The radius of the arc between the line and the shape. 0 gives only the line."));
+            tells(r.angle, Text::tr("How far the arc turns away from the shape. With 90° the line stands straight out from it."));
+            tells(r.length, Text::tr("The length of the straight line at the other end of the arc."));
             r.on->setObjectName(name); r.radius->setObjectName(name + "Radius"); r.angle->setObjectName(name + "Angle"); r.length->setObjectName(name + "Line");
             const int row = out ? 2 : 1;
             t->addWidget(r.on, row, 0);
@@ -949,6 +1117,20 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     const Limit z0(op.limits.zStart, 1), z1(op.limits.zEnd, 1), x0(op.limits.xMin, 2), x1(op.limits.xMax, 2);
     for (const Limit* l : {&z0, &z1}) takes(l->box, Takes::Z);
     for (const Limit* l : {&x0, &x1}) takes(l->box, Takes::Diameter);
+    tells(z0.box, op.process == Process::Drill ? Text::tr("Where the depth of the hole is measured from. Unticked, it is the front of the stock.")
+                : op.process == Process::Thread ? Text::tr("Where the thread starts. The tool starts further out.") : op.process == Process::Groove ? Text::tr("The cut starts here, and what lies in front of this Z is left alone. Unticked, it follows the markers.")
+                : Text::tr("The cut starts here. The insert comes in from the front, and stock that stands in the way in front of this Z is cut at the feed. Unticked, it follows the markers."));
+    tells(z1.box, op.process == Process::CutOff ? Text::tr("The back face of the part. The insert cuts behind it, so its width comes off the rest of the bar.")
+                : op.process == Process::Thread ? Text::tr("Where the thread ends.") : Text::tr("The cut ends here, and what lies closer to the chuck is left alone. Unticked, it follows the markers."));
+    const auto about = [=, blade = op.process == Process::Groove] { // where the first cut is, and where the last one ends
+        const auto way = static_cast<Approach>(approach->currentIndex());
+        const QString from = Text::tr("The cuts start at this diameter. Stock on the other side of it has to be gone already, or the first cut takes all of it. Unticked, it follows the markers.");
+        const QString last = blade ? Text::tr("The cuts end at this diameter. Unticked, it follows the markers.") : Text::tr("The cuts end at this diameter. It is for the centre of the nose, so the insert can cut up to its nose radius past it. Unticked, it follows the markers.");
+        tells(x0.box, way == Approach::Inside ? from : last);
+        tells(x1.box, way == Approach::Inside ? last : from);
+    };
+    QObject::connect(approach, &QComboBox::currentIndexChanged, w, about);
+    about();
     if (op.process != Process::CutOff) g2->addRow(Text::tr("Start Z"), z0.widget());
     if (op.process != Process::Drill) g2->addRow(op.process == Process::CutOff ? Text::tr("Finished face Z") : Text::tr("End Z"), z1.widget());
     if (shaped) { g2->addRow(Text::tr("Smallest diameter"), x0.widget()); g2->addRow(Text::tr("Largest diameter"), x1.widget()); }
@@ -973,7 +1155,11 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
 
     auto* g3 = group(Text::tr("Speed and feed"));
     auto* css = check(Text::tr("Constant surface speed (G96)"), op.css);
-    auto* speed = number(op.cuttingSpeed, 1, 3000, " m/min", 0), *rpm = number(op.rpm, 1, 20000, Text::tr(" rpm"), 0), *maxRpm = number(op.maxRpm, 1, 20000, Text::tr(" rpm"), 0), *feed = number(op.feed, 0.001, 50, Text::tr(" mm/rev"));
+    auto* speed = number(op.cuttingSpeed, 1, 3000, " m/min", 0), *maxRpm = number(op.maxRpm, 1, 20000, Text::tr(" rpm"), 0), *feed = number(op.feed, 0.001, 50, Text::tr(" mm/rev"));
+    tells(speed, Text::tr("The speed where the insert cuts. The spindle turns faster when the diameter gets smaller, up to the largest spindle speed."));
+    tells(maxRpm, Text::tr("The spindle never turns faster than this, also near the centre line. It is written in the program."));
+    tells(rpm, Text::tr("The spindle turns with this speed all the time, whatever the diameter is."));
+    tells(feed, Text::tr("How far the tool goes for each turn of the spindle."));
     if (op.process == Process::Thread || op.process == Process::Drill) css->setChecked(false);
     if (op.process != Process::Thread && op.process != Process::Drill) g3->addRow(css);
     g3->addRow(Text::tr("Cutting speed"), speed);
@@ -985,6 +1171,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     g3->addRow(limit);
     maxRpm->setObjectName("maxRpm");
     rpm->setObjectName("rpm");
+    css->setObjectName("css");
+    speed->setObjectName("speed");
+    feed->setObjectName("feed");
     const auto limitNow = [=] { return limits ? limits(side->currentIndex() == 1 ? Side::Sub : Side::Main) : RpmLimit{}; };
     const auto showLimit = [=] {
         const RpmLimit now = limitNow();
@@ -995,17 +1184,46 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     for (QDoubleSpinBox* b : {maxRpm, rpm}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, showLimit);
     QObject::connect(side, &QComboBox::currentIndexChanged, w, showLimit);
     if (op.process != Process::Thread) g3->addRow(Text::tr("Feed"), feed);
+    if (canBreak) {
+        const auto rows = [=] {
+            const bool blade = toolNow().groove(), yes = chips->isChecked() && !blade, along = on->currentIndex() == 0 && (op.process != Process::Rough || finish->isChecked());
+            g1->setRowVisible(corners, !blade);
+            g1->setRowVisible(cornerSize, !blade && corners->currentIndex() > 0);
+            corners->setEnabled(along);
+            cornerSize->setEnabled(along);
+            g1->setRowVisible(chips, !blade); // the strategies for grooves break the chips in their own way
+            for (QWidget* r : std::initializer_list<QWidget*>{chipLength, chipBack, everyMm}) g1->setRowVisible(r, yes);
+            const double step = std::max({1.0, 2 * chipBack->value(), chipLength->value() * 1000 * feed->value() / (std::numbers::pi * 50)});
+            everyMm->setText(Text::tr("At Ø%1 it lets go every %2.").arg(len(50), lenUnit(std::round(step * 10) / 10)));
+        };
+        for (QDoubleSpinBox* b : {chipLength, chipBack, feed}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, rows);
+        for (QCheckBox* b : {chips, finish}) QObject::connect(b, &QCheckBox::toggled, w, rows);
+        for (QComboBox* b : {corners, on}) QObject::connect(b, &QComboBox::currentIndexChanged, w, rows);
+        QObject::connect(tool, &QComboBox::currentIndexChanged, w, rows);
+        rows();
+    }
     const auto coolants = coolantRows(group(Text::tr("Coolant")), machine, op);
-    auto* fromMaterial = new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name));
-    g3->addRow(fromMaterial);
+    if (several) right->addWidget(several); // the left side is the higher one
+    auto* fromMaterial = new QPushButton;
+    fromMaterial->setObjectName("suggestTurn");
+    g3->addRow(dataButtons(fromMaterial, mill.kept));
+    const auto source = [=] { // the numbers in the tool can change while this is open
+        const Tool t = mill.kept.of(toolNow());
+        fromMaterial->setText(dataOffer(t, material, op.process));
+        fromMaterial->setToolTip(dataSource(t, material, op.process));
+    };
+    source();
+    QObject::connect(tool, &QComboBox::currentIndexChanged, w, source);
     QObject::connect(fromMaterial, &QPushButton::clicked, w, [=] {
         Operation n = op;
-        const Tool t = toolNow();
+        const Tool t = mill.kept.of(toolNow());
         suggest(n, material);
+        if (op.process == Process::Drill && !t.centre.empty()) n.feed = centreFeed(t);
         easeFeed(n, t);
+        useToolData(n, t, material);
         speed->setValue(n.cuttingSpeed);
         feed->setValue(n.feed);
-        const double d = op.process == Process::Thread ? major->value() : t.kind == ToolKind::Drill ? t.diameter : 0;
+        const double d = op.process == Process::Thread ? major->value() : t.kind != ToolKind::Drill ? 0 : t.centre.empty() ? t.diameter : centreMouthOf(t);
         if (d > 0) rpm->setValue(limitNow().held(std::min(4000.0, n.cuttingSpeed * 1000 / (std::numbers::pi * d))));
         maxRpm->setValue(limitNow().held(maxRpm->value()));
     });
@@ -1026,7 +1244,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.limits = {z0.value(), z1.value(), x0.value(), x1.value()};
         n.depthOfCut = depth->value(); n.finishStock = stock->value(); n.xStock = xs->value() / 2; n.zStock = zs->value();
         n.clearance = clr->value(); n.pullOff = pull->value(); n.peck = peck->value(); n.depth = hole->value(); n.cutOffX = cut->value() / 2;
-        if (op.process == Process::Drill) feedStart.read(n);
+        if (op.process == Process::Drill) { feedStart.read(n); n.peckShort = peckWay->currentIndex() == 0; n.peckRetract = retract->value(); }
+        if (op.process == Process::CutOff) { n.slowLast = slow->value(); n.slowFeed = slowFeed->value(); n.slowRpm = slowRpm->value(); n.edgeBreak = edge->value(); }
         n.onLine = shaped ? on->currentIndex() == 1 : op.onLine;
         n.within = shaped ? on->currentIndex() == 2 : op.within;
         if (const bool back = turn->currentIndex() == 1; op.process != Process::Groove && back != op.reverse) n.reverse = n.grooveReverse = back;
@@ -1039,11 +1258,15 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         }
         n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
+        if (op.process == Process::Contour) { n.cuts = cuts->value(); n.cutStep = apart->value(); n.springCuts = springCuts->value(); n.measure = measure->isChecked(); }
+        if (canBreak) { n.corners = static_cast<Corners>(corners->currentIndex()); n.cornerSize = cornerSize->value(); }
+        if (canBreak) { n.chipBreak = chips->isChecked(); n.chipLength = chipLength->value(); n.chipRetract = chipBack->value(); }
         n.coolants = coolants();
         n.threadDiameter = major->value(); n.pitch = pitch->value(); n.threadDepth = tdepth->value(); n.firstCut = first->value();
         n.threadAllowance = allow->value(); n.springPasses = spring->value(); n.threadCycle = cycle->isChecked();
         if (op.process == Process::Thread) {
             n.threadForm = static_cast<ThreadForm>(form->currentIndex()); n.threadStarts = starts->value(); n.threadRunOut = runOut->value();
+            n.threadRunIn = runIn->value(); n.smallestCut = least->value(); n.flankFree = steeper->value();
             n.flankInfeed = infeed->currentIndex() == 0; n.threadFromShape = fromShape->isChecked();
         }
         return n;
@@ -1052,7 +1275,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     right->addStretch(1);
     // A form that is only opened gives back the same numbers, also those with more decimals than it shows.
     Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
-    sheet.again = showLimit; // the machine or the chuck can change while this is open
+    sheet.again = [=] { showLimit(); source(); }; // the machine, the chuck or the tool can change while this is open
     return sheet;
 }
 
@@ -1137,7 +1360,8 @@ Sheet<Machine> machineEditor(const Machine& m) {
         chucks->insertRow(r);
         const auto put = [&](int c, const QString& s) { auto* i = new QTableWidgetItem(s); chucks->setItem(r, c, i); return i; };
         put(0, QString::fromStdString(t.name))->setData(Qt::UserRole, QString::fromStdString(t.id));
-        put(1, len(t.diameter)); put(2, len(t.height)); put(3, len(t.bore));
+        // The measure itself is kept beside the text, so that one nobody touches is not rounded.
+        for (const auto& [c, v] : {std::pair{1, t.diameter}, {2, t.height}, {3, t.bore}}) put(c, len(v))->setData(Qt::UserRole, v);
         for (const auto& [c, on] : {std::pair{4, t.main}, {5, t.second}}) {
             auto* i = put(c, QString());
             i->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
@@ -1146,6 +1370,18 @@ Sheet<Machine> machineEditor(const Machine& m) {
         put(6, t.maxRpm > 0 ? num(t.maxRpm, 0) : QString())->setToolTip(Text::tr("Read it on the chuck. Empty means that it is not known, and then it is not checked."));
     };
     for (const ChuckType& t : m.chucks) addChuck(t);
+    QObject::connect(chucks, &QTableWidget::cellChanged, w, [chucks](int r, int c) { // a sum becomes its number, and what cannot be read is the old one again
+        if (c < 1 || c > 3) return;
+        auto* i = chucks->item(r, c);
+        const QString t = i->text().trimmed();
+        const double was = i->data(Qt::UserRole).toDouble();
+        if (t == len(was)) return;
+        const auto typed = t.isEmpty() ? std::optional(0.0) : sumOf(t);
+        const QSignalBlocker quiet(chucks);
+        const double v = typed && *typed >= 0 && typedLength(*typed) <= 5000 ? typedLength(*typed) : was;
+        i->setData(Qt::UserRole, v);
+        i->setText(len(v));
+    });
     chuckAll->addWidget(chucks);
     auto* chuckNote = new QLabel(Text::tr("Tick the spindles each chuck can be mounted on. Only those can be chosen in the document, and the first one is chosen for a new part. The measures are typical ones; correct them after your own chucks."));
     chuckNote->setWordWrap(true);
@@ -1277,10 +1513,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
         n.spindleDistance = between->value();
         n.toolChange = change->value();
         for (int r = 0; r < chucks->rowCount(); ++r) {
-            const std::string id = chucks->item(r, 0)->data(Qt::UserRole).toString().toStdString();
-            const auto old = std::ranges::find(m.chucks, id, &ChuckType::id); // an untouched number is not rounded
-            const ChuckType before = old == m.chucks.end() ? ChuckType{} : *old;
-            const auto value = [&](int c) { const double was = c == 1 ? before.diameter : c == 2 ? before.height : before.bore; const QString t = chucks->item(r, c)->text().trimmed().replace(',', '.'); return t == len(was) ? was : std::clamp(typedLength(t.toDouble()), 0.0, 5000.0); };
+            const auto value = [&](int c) { return chucks->item(r, c)->data(Qt::UserRole).toDouble(); };
             const auto ticked = [&](int c) { return chucks->item(r, c)->checkState() == Qt::Checked; };
             n.chucks.push_back({chucks->item(r, 0)->data(Qt::UserRole).toString().toStdString(), chucks->item(r, 0)->text().trimmed().toStdString(), value(1), value(2), value(3), ticked(4), ticked(5), chucks->item(r, 6)->text().toDouble()});
         }

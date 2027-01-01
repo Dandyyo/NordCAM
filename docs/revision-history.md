@@ -6,6 +6,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [59](#rev-59) | 2027-01-01 | Hole recipe: all the tools for the holes at once | No | PR 49 |
+| [58](#rev-58) | 2027-01-01 | Your own start values for new processes | No | PR 49 |
+| [57](#rev-57) | 2027-01-01 | Tools keep cutting data for each material | Yes | PR 49 |
+| [56](#rev-56) | 2027-01-01 | Holes as deep as in the model, a sign when the model was changed afterwards, and quicker down in contour milling | Yes | PR 49 |
+| [55](#rev-55) | 2027-01-01 | Sharp corners get a chamfer or a radius in contours and roughing | Yes | PR 49 |
+| [54](#rev-54) | 2027-01-01 | Contours in several cuts with a stop to measure, and turning that breaks long chips | Yes | PR 49 |
+| [53](#rev-53) | 2027-01-01 | Cut-off with lower speed and a chamfer, short pecks in drilling, and run-in and smallest cut for threads | Yes | PR 49 |
+| [52](#rev-52) | 2027-01-01 | Sums in number fields, and Do It and Redo that say what they do | No | PR 49 |
+| [51](#rev-51) | 2027-01-01 | Position, feed, speed and time in the simulation, keys for it, and how far a tool has to reach out of the holder | No | PR 49 |
+| [50](#rev-50) | 2027-01-01 | Milling and drilling are checked against the finished part, and a problem leads to its place in the simulation | No | PR 49 |
+| [49](#rev-49) | 2027-01-01 | Programs changed by hand are not written over, and a program that is older than the part is marked | Yes | PR 49 |
 | [48](#rev-48) | 2027-01-01 | Unsaved work comes back after a crash, earlier versions and recent parts | No | PR 48 |
 | [47](#rev-47) | 2027-01-01 | Yellow warnings, and the largest speed of the spindle, the chuck and the clamping | No | PR 47 |
 | [46](#rev-46) | 2027-01-01 | A drill can start to feed down in a hole that is already drilled | Yes | PR 46 |
@@ -54,6 +65,115 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 59
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** **Hole recipe** makes all the operations for the holes at once. Select the model, and each group of holes gets a centre drill, a drill, a chamfer, and a tap, a thread mill or a reamer, with depths from the model and from a few rules. The list shows every tool before anything is made, and names the ones that are missing.
+- **Added:** The recipe suggests what each hole is for from its diameter and the tools in the part. Check the suggestion, because a model does not tell which holes have a thread.
+
+## Rev. 58
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** New processes can start with your own values. Right-click a process, and choose **Use these settings for new processes**. Stock for finishing, pecks, corners, coolant and other ways of working are kept for each kind of process. The tool, the limits, the depth of holes, the speed and the feed are not.
+- **Changed:** When a process with dynamic milling gets another tool, it keeps your choice for thin chips.
+
+## Rev. 57
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** A tool can keep the cutting speed and the feed for each material and process, with a note and whether they are tried on the machine. **Keep…** in a process puts its numbers in the tool, and **Cutting data** in the tool dialog shows all of them. New processes use them. Nothing that is made already is changed.
+- **Changed:** The suggested speed of a centre drill in turning is worked out from the diameter at the surface, as in new processes.
+- **Fixed:** When the diameter of a thread comes from the shape, the suggested spindle speed was worked out for 30 mm. **Do It** now works it out for the diameter of the shape. A speed that you type stays.
+
+## Rev. 56
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** **Holes (mill)** takes the depth from the holes in the model, and goes a little further in those that go through. It is ticked in new processes, and a depth that you type comes before it.
+- **Changed:** With several tools in the process list and the holes selected, the centre drill, the smaller drills and the taps go in the holes that the other tools take. Holes of the same diameter with other depths are no longer left out. They become operations of their own, and come back as processes of their own when they are opened.
+- **Added:** The simulation gives a red error when a tap has no hole to go down in, or when the hole is too narrow or too short for it.
+- **Changed:** **Add from the selection** leaves the depth and the surface of the holes that are there, and tells when the new ones have another.
+- **Added:** Milling that was made from a model gets a yellow sign when the faces, edges or holes it was made from are changed, moved or gone. Turning gets one when a marker is no longer on the shape, or the shape is gone. 3D milling and roughing on faces that are not found again turn red, and have no toolpath until you select again.
+- **Changed:** In **Contour (mill)**, the cutter moves with rapid to 0.5 mm above where it has been before, when it goes down at the same place again. Before, it fed all the way from above the surface for each depth.
+- **Note:** The quicker way down changes the NC code of contours with more than one depth, and of those with null cuts on an open shape. It has not been tried on the machine. Dry-run the first one.
+
+## Rev. 55
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** **Sharp corners** in Contour, and in the finish cut of Rough: a chamfer of 45° or a radius on the sharp corners that point out of the material, outside, in holes and on faces, without drawing it. It is for corners between straight lines that are sharper than 110°. The comparison with the finished part takes the broken corners as right.
+- **Note:** It is off from the start, so parts you already have are as before. It has not been tried on the machine. Dry-run the first program that uses it.
+
+**Files saved with this revision cannot be opened in revision 54 or older.** They answer that the file was made with a newer version. Older files open as before.
+
+## Rev. 54
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** A contour can be taken in several cuts, with a distance between them that you choose, and with extra cuts at the finished size.
+- **Added:** A stop to measure before the last cut. Do It makes two operations, and the program writes the diameters to measure and how much the last cut takes. A diameter where there was nothing to cut is left out.
+- **Added:** Roughing and contours can break the chips. You choose the longest chip, and the insert lets go that often.
+- **Fixed:** When **Redo** makes more or fewer operations than before, for instance with another number of shapes, each operation keeps what belongs to it. Before, the next one in the list could take over that it was deactivated or locked, its own lines or its stop.
+- **Added:** The job report and the lists say which operation is before the measuring and which is the last cut.
+- **Fixed:** A contour or finish pass that runs backwards goes straight in where it starts. Before, it went in from the front and cut the first 2 mm of the shape the wrong way.
+- **Note:** The cuts, the stop and the broken chips are off from the start, so parts you already have are as before, apart from contours and finish passes that run backwards. Nothing of it has been tried on the machine. Dry-run the first program that uses it.
+
+**Files saved with this revision cannot be opened in revision 53 or older.** They answer that the file was made with a newer version. Older files open as before.
+
+## Rev. 53
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** In a cut-off: how much of the end goes slower, with what feed, and the largest spindle speed there. The lower speed is written as `G97S…` in the middle of the cut.
+- **Added:** A chamfer on the finished part, made by the cut-off insert before the part comes loose.
+- **Changed:** A cut-off with pecks has half the feed in the last 4 mm, as it always had without pecks. Before, only the last peck had it.
+- **Added:** A short retract between the pecks of a drill, which only breaks the chip. The usual is still all the way out.
+- **Added:** Threads show their run-in and the feed per minute, and the run-in can be typed. Without the cycle of the machine there is also a smallest cut, and an angle that is a little steeper than the flank.
+- **Changed:** In a cut-off of a part with a hole, the slow part counts from the hole, where the part comes loose. Before, it counted from the end diameter, so with an end diameter of 0 the part came loose at full feed.
+- **Added:** Rough turns red when there is stock outside the limit where the cuts start, because the first cut is then deeper than the depth of cut. Operations in parts you already have can get this sign. The cuts are the same.
+- **Note:** Nothing of this has been tried on the machine. Dry-run the first cut-off. A post of your own needs the new block `spindle_speed` for the lower spindle speed.
+
+**Files saved with this revision cannot be opened in revision 52 or older.** They answer that the file was made with a newer version. Update all the computers that share a folder at the same time. Older files open as before.
+
+## Rev. 52
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** Sums in all number fields and tables, such as `30-2.5`, `12/3` or `1 3/8`. What cannot be worked out, or is outside the limits, gives back the number that was there before.
+- **Added:** An explanation of every number field in the processes: what it measures, from where, and whether it is in radius or on the diameter.
+- **Changed:** The button at the top of the process dialog says what it does: a green **Do It** when it makes new operations, and an orange **Redo 3** when it replaces operation 3. What it does is the same as before.
+- **Added:** **Changed, press Redo** on an operation when the process it came from has been changed since. When **Do It** makes the same operations once more, the status bar says so.
+- **Added:** The window, the widths of the lists, and the sizes of the palettes are remembered. A palette stays on the screen it was on. **Window → Put the palettes back** gives everything its first place.
+- **Fixed:** Dialogs that are higher than the screen had fields that could not be reached. They get a scroll bar now, and stay inside the screen. The wheel of the mouse scrolls there, and does not change the numbers it passes.
+- **Fixed:** A number with a comma that was pasted in a field could become ten or a thousand times too large. 11.5 could not be typed as the threads per inch in the turning dialog.
+
+## Rev. 51
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** The simulation shows where the tool is, with the signs of the NC program: X, Y, Z and C, the feed, the speed and G0, G1, G2 or G3. Beside it is the time that has passed, and the time of the whole program. Cycles of the machine are shown as the moves they make.
+- **Added:** Keys for the simulation: **Space** plays and stops, **←** and **→** go one move, **Page Up** and **Page Down** to where an operation starts and ends, **Home** and **End** to the start and the end, and **+** and **−** change the speed.
+- **Added:** How far milling tools and drills have to reach out of the holder. When the holder hits the workpiece, the message says how much further out the tool has to reach. When a milling tool can be shorter, the simulation says what is enough. The job report has both lengths in the tool table.
+- **Changed:** When the shank of a milling tool hits the workpiece, the message says that, and no longer "the shank or the holder".
+- **Note:** The length is for the holder against the workpiece, with 1 mm of air. The milling head, the chuck, the jaws and the flutes of a drill are not included in it. It is not worked out for shapes milled around the cylinder with the C axis turning.
+
+## Rev. 50
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+- **Added:** Milling and drilling are checked against the finished part when that is a model. The operation turns red, and says how deep the tool goes into it. The limit is 0.1 mm, 0.15 mm around the cylinder with the C axis turning, and 0.7 % of the diameter for drills wider than 14 mm. Until now only turning was checked.
+- **Added:** **It is meant to cut into the finished part** in **Operation data…**, for what is not drawn in the model. A chamfer, a rounding or a centre hole that is not drawn only gives a yellow sign.
+- **Added:** **Show** beside a red message in the simulation goes to the move where it happens, and **Previous** and **Next** go to the other places in the program. They are also red triangles on the slider. **Show the problem in the simulation** is in the menu of the operation.
+- **Note:** Threads and taps are not checked against the model. The holder is checked against the stock and the chuck, but not against the finished part.
+
+## Rev. 49
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+Only the comments in the program are new. The moves and the codes are as before.
+
+- **Added:** NordCAM remembers what it wrote in each program file. When the file has been changed after that, was made from another part, or is one that NordCAM does not know, it asks: **Replace**, **New name…** or **Cancel**. It asks in the same way for the folder of the machine. Until now, a change by hand was written over without a word.
+- **Added:** **Earlier programs…** in **Post** has the program as it was before each time NordCAM wrote something else in the file, and can put one back. Those that were changed by hand are marked, also the ones from the folder of the machine.
+- **Added:** A yellow dot on **Post** when the part has been changed since the program was made. The palette says which operations. The job report names the program, and says when the part has been changed since.
+- **Added:** The program starts with the name of the part file, the revision from the job report, and the time and the version of NordCAM it was made with. Own post processors can use `file`, `revision`, `date`, `version` and `excerpt`.
+- **Changed:** **Selected operations** suggests a file name of its own, such as `SHAFT-OP3-5.EIA`, and the program says that it only has those. Until now it got the same name as the whole program.
+- **Changed:** **Post** suggests the file the program was written in the last time.
+- **Changed:** The comment before each operation has the number from the operation list. Until now the operations were counted from 1, also when some of them were deactivated or not selected. Own post processors can use `operation`.
+- **Changed:** Letters that the control does not have are rewritten in the comments and in your own G-code: Æ becomes AE, Ø becomes OE, Å becomes AA and ⌀ becomes D.
+- **Changed:** The built-in editor reads the file again when it has been changed by something else, and asks before it saves over such a change.
+- **Fixed:** Text that was not saved in the built-in editor was lost without a question when NordCAM was closed, or when the language or the colours were changed.
 
 ## Rev. 48
 2027-01-01 · [PR 48](https://github.com/Dandyyo/NordCam/pull/48)

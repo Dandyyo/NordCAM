@@ -285,6 +285,29 @@ TEST(Milling, Tapping) {
     j.operations[0].toolId = 0;
     EXPECT_EQ(calculate(j)[0].error, "Choose a tap for tapping.");
 }
+TEST(Milling, ATapNeedsItsHole) {
+    Job j = job();
+    Tool tap = endMill(8);
+    tap.setMillForm(MillForm::Tap);
+    tap.pitchMax = tap.pitchMin = 1.25;
+    Tool drill = j.tools[0];
+    drill.kind = ToolKind::Drill; drill.diameter = 6.8; drill.pointAngle = 140; drill.edgeLength = 60;
+    j.tools = {drill, tap};
+    Operation o = holes({{20, 0}}, 20), t = holes({{20, 0}}, 12);
+    t.toolId = 1;
+    t.rpm = 500;
+    t.mill.work = HoleWork::Tap;
+    const auto told = [&] { const auto r = calculate(j); return std::ranges::any_of(r.back().problems, [](const std::string& p) { return p.starts_with("The hole for the thread is missing"); }); };
+    j.operations = {o, t};
+    EXPECT_FALSE(told());
+    j.operations[0].depth = 11;
+    EXPECT_TRUE(told()); // the tip goes into the bottom
+    j.operations = {t};
+    EXPECT_TRUE(told());
+    j.operations = {o, t};
+    j.operations[1].mill.holes = {{20, 0}, {-20, 0}};
+    EXPECT_TRUE(told()); // one of them
+}
 TEST(Milling, WarnsAboutWhatGoesWrong) {
     Job j = job();
     // Straight down with a tool that does not cut over its centre.
@@ -300,7 +323,7 @@ TEST(Milling, WarnsAboutWhatGoesWrong) {
     j.operations[0].depth = j.tools[1].edgeLength + 3;
     r = calculate(j);
     ASSERT_FALSE(r[0].problems.empty());
-    EXPECT_EQ(r[0].problems[0], "The shank or the holder hits the workpiece.");
+    EXPECT_EQ(r[0].problems[0], "The holder hits the workpiece. The tool has to reach at least %1 further out.");
     // From the side, right beside the jaws.
     j.chucking[0].on = true;
     j.chucking[0].chuck = j.machine.standardChuck(0)->id;
@@ -448,7 +471,7 @@ TEST(MillStart, AtTheSurfaceWhenItIsGone) {
     EXPECT_NEAR(r[2].path.retract, 7, 0.01); // the stock on the walls stands all the way up
     ASSERT_FALSE(r[1].problems.empty());
     EXPECT_NE(r[1].problems[0].find("nothing left"), std::string::npos);
-    EXPECT_EQ(r[2].problems, std::vector<std::string>{});
+    EXPECT_TRUE(r[2].problems.empty());
     ASSERT_EQ(r[3].error, "");
     ASSERT_FALSE(r[3].problems.empty());
     EXPECT_NE(r[3].problems[0].find("hole for the thread is missing"), std::string::npos);
@@ -471,7 +494,7 @@ TEST(MillStart, AHigherWallBesideTheCutDoesNotCount) {
         job.operations = {o};
         const auto r = calculate(job);
         ASSERT_EQ(r[0].error, "");
-        EXPECT_EQ(r[0].problems, std::vector<std::string>{}) << static_cast<int>(p);
+        EXPECT_TRUE(r[0].problems.empty()) << static_cast<int>(p);
         EXPECT_NEAR(r[0].path.retract, -18, 1e-9) << static_cast<int>(p);
     }
 }

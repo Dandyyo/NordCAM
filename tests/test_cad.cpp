@@ -5,11 +5,16 @@
 #include "cad/shapes.hpp"
 #include "core/turning.hpp"
 #include "core/simulate.hpp"
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
 #include <gtest/gtest.h>
 #include <iostream>
 
@@ -123,6 +128,52 @@ TEST(Cad, FindsTheRoundHoles) {
     EXPECT_NEAR(side.mouth.Z(), -25, 1e-6);
     // The outside of a shaft is round, and it is no hole.
     EXPECT_TRUE(cad::roundHoles(BRepPrimAPI_MakeCylinder(10, 20).Shape(), {}).empty());
+}
+TEST(Cad, AHoleKnowsTheChamferOverIt) {
+    TopoDS_Shape s = BRepPrimAPI_MakeBox(gp_Pnt(-20, -20, -40), 140, 40, 40).Shape();
+    const auto drill = [](double x, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, 0, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+    for (const TopoDS_Shape& c : {drill(0, 6.8, 20), BRepPrimAPI_MakeCone(gp_Ax2({0, 0, 0}, gp_Dir(0, 0, -1)), 4.2, 3.4, 0.8).Shape(), drill(40, 9, 60), drill(80, 12, 15)}) s = BRepAlgoAPI_Cut(s, c).Shape();
+    // A rounding of 1 on the edge of the last one.
+    BRepFilletAPI_MakeFillet fillet(s);
+    for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+        const BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+        if (c.GetType() == GeomAbs_Circle && std::abs(c.Circle().Radius() - 6) < 1e-6 && std::abs(c.Circle().Location().Z()) < 1e-6) { fillet.Add(1, TopoDS::Edge(e.Current())); break; }
+    }
+    s = fillet.Shape();
+    for (const cad::RoundHole& h : cad::roundHoles(s)) {
+        if (std::abs(h.diameter - 6.8) < 1e-6) { EXPECT_NEAR(h.mouth.Z(), -0.8, 1e-6); EXPECT_NEAR(h.rim, 0.8, 1e-6); EXPECT_NEAR(h.rimDiameter, 8.4, 1e-6); EXPECT_FALSE(h.rounded); }
+        else if (std::abs(h.diameter - 9) < 1e-6) { EXPECT_EQ(h.rim, 0); EXPECT_EQ(h.rimDiameter, 0); }
+        else { EXPECT_NEAR(h.diameter, 12, 1e-6); EXPECT_NEAR(h.rim, 1, 1e-6); EXPECT_NEAR(h.rimDiameter, 14, 1e-6); EXPECT_TRUE(h.rounded); }
+    }
+    EXPECT_EQ(cad::roundHoles(s).size(), 3u);
+}
+TEST(Cad, AHoleWithStepsComesOutOnce) {
+    const auto drill = [](double x, double z, double way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, 0, z}, gp_Dir(0, 0, way)), d / 2, l).Shape(); };
+    const auto cone = [](double x, double z, double r, double l) { return BRepPrimAPI_MakeCone(gp_Ax2({x, 0, z}, gp_Dir(0, 0, -1)), r, 0, l).Shape(); };
+    TopoDS_Shape s = BRepPrimAPI_MakeBox(gp_Pnt(-10, -20, -40), 200, 40, 40).Shape();
+    for (const TopoDS_Shape& c : {drill(0, 1, -1, 8, 50), drill(0, 1, -1, 14, 9),     // a screw with its head in the front
+                                  drill(30, 1, -1, 7, 50), drill(30, -41, 1, 13, 9),  // and one with its head at the back
+                                  drill(60, 1, -1, 6, 31), drill(60, 1, -1, 10, 16),  // steps in a blind hole
+                                  drill(90, 1, -1, 9, 21), cone(90, -20, 4.5, 2.7),   // the point of a drill
+                                  drill(120, 1, -1, 12, 21), cone(120, -20, 6, 6),    // a point of 90 degrees
+                                  drill(150, 1, -1, 11, 50)})
+        s = BRepAlgoAPI_Cut(s, c).Shape();
+    const auto holes = cad::roundHoles(s, {});
+    ASSERT_EQ(holes.size(), 9u);
+    const auto check = [&](double d, double depth, bool through, double mouth, double way) {
+        const auto i = std::ranges::find_if(holes, [&](const cad::RoundHole& h) { return std::abs(h.diameter - d) < 1e-6; });
+        ASSERT_NE(i, holes.end()) << d;
+        EXPECT_NEAR(i->depth, depth, 1e-6) << d;
+        EXPECT_EQ(i->through, through) << d;
+        EXPECT_NEAR(i->mouth.Z(), mouth, 1e-6) << d;
+        EXPECT_NEAR(i->out.Z(), way, 1e-9) << d;
+    };
+    check(14, 8, false, 0, 1); check(8, 32, true, -8, 1);
+    check(13, 8, false, -40, -1); check(7, 32, true, 0, 1);
+    check(10, 15, false, 0, 1); check(6, 15, false, -15, 1);
+    check(9, 20, false, 0, 1);
+    check(12, 20, false, 0, 1);
+    check(11, 40, true, 0, 1);
 }
 
 TEST(Extract, SectionInAnyPlane) {

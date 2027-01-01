@@ -27,16 +27,22 @@ QString ending(Library::Kind k) { return k == Library::Tools ? QStringLiteral(".
 QString kindFolder(Library::Kind k) { return Library::folder() + (k == Library::Tools ? "/tools" : "/operations"); }
 QString filter(Library::Kind k) { return k == Library::Tools ? Library::tr("NordCAM tools (*.ncamtools)") : Library::tr("NordCAM operations (*.ncamops)"); }
 std::vector<int> toolTiles(const State& s) { std::vector<int> out; for (const Tool& t : s.tools) out.push_back(t.tile); return out; }
-Tool plain(Tool t) { t.tile = t.number = t.suffix = 0; t.comment.clear(); return t; }
+Tool plain(Tool t) { t.tile = t.number = t.suffix = 0; t.comment.clear(); t.data.clear(); return t; }
 QString toolLine(const Tool& t) { return QStringLiteral("T%1  %2").arg(t.number).arg(QString::fromStdString(t.name)); }
 } // namespace
 
-int adoptTool(State& s, const Tool& given) {
+int adoptTool(State& s, const Tool& given, bool newest) {
     Tool t = given;
     auto same = std::ranges::find(s.tools, t);
     if (same == s.tools.end()) same = std::ranges::find_if(s.tools, [&](const Tool& k) { return plain(k) == plain(t); });
     const int index = static_cast<int>(same - s.tools.begin());
-    if (same != s.tools.end()) return index;
+    if (same != s.tools.end()) { // what it knows about other materials comes along; the numbers that are here stay
+        for (const CutData& d : given.data) {
+            const auto here = std::ranges::find_if(same->data, [&](const CutData& k) { return k.material == d.material && k.process == d.process; });
+            if (here == same->data.end()) same->data.push_back(d); else if (newest) *here = d;
+        }
+        return index;
+    }
     int highest = 0;
     for (const Tool& k : s.tools) highest = std::max(highest, k.number);
     if (const auto used = toolTiles(s); t.tile < 1 || std::ranges::find(used, t.tile) != used.end()) t.tile = s.freeTile(used);
@@ -83,13 +89,18 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
         for (const ProcessTile& p : s.processes) last = std::max(last, p.tile);
         std::set<std::pair<int, int>> done; // a process that made several operations comes once
         for (const Operation& o : from.operations) {
-            if (o.step > 0 && !done.insert({o.link, o.step}).second) continue;
+            if (o.step > 0 && !atPlaces(o.process) && !done.insert({o.link, o.step}).second) continue;
             if (last >= 99) break;
             ProcessTile p{++last, true, usesTool(o.process), o};
             p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear(); p.op.line.clear();
+            p.op.mill.from.clear();
+            p.op.mill.faces.clear();
+            p.op.mill.faceCount = 0;
+            p.op.mill.modelChanged = p.op.offShape = false;
             p.op.model = p.op.step = p.op.link = 0;
+            asOneCut(p.op);
             p.op.beyondA = p.op.beyondB = 0;
-            p.op.off = false;
+            p.op.off = p.op.mayCutPart = false;
             if (!o.features.empty() || o.model || !o.shape.empty()) p.op.limits = {}; // they came from the shape it was made on
             p.op.toolId = p.hasTool && o.toolId >= 0 && o.toolId < static_cast<int>(from.tools.size()) ? adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]) : 0;
             out.insert(p.tile);
@@ -136,6 +147,10 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
         if (n.link) n.link += link;
         for (int& f : n.features) f += ids;
         n.model = n.model && model.contains(n.model) ? model[n.model] : 0;
+        // Only the models that are milled directly come along.
+        if (atPlaces(n.process)) n.mill.from.clear();
+        std::erase_if(n.mill.from, [&](const ModelPart& p) { return !model.contains(p.model); });
+        for (ModelPart& p : n.mill.from) p.model = model[p.model];
         if (usesTool(o.process)) n.toolId = o.toolId >= 0 && o.toolId < static_cast<int>(from.tools.size()) ? adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]) : 0;
         out.insert(n.tile);
         s.operations.push_back(std::move(n));
@@ -169,7 +184,7 @@ QString Library::saveTools(const QString& name, const std::set<int>& tiles) {
     State s;
     if (QFile::exists(file(Tools, name))) { Document d; if (const QString e = d.load(file(Tools, name)); !e.isEmpty()) return e; s.tools = d.state().tools; }
     int n = 0;
-    for (const Tool& t : doc_.state().tools) if (tiles.contains(t.tile)) { adoptTool(s, t); ++n; }
+    for (const Tool& t : doc_.state().tools) if (tiles.contains(t.tile)) { adoptTool(s, t, true); ++n; }
     if (!n) return tr("Select the tools in the tool list first.");
     if (const QString e = write(file(Tools, name), s); !e.isEmpty()) return e;
     fill(Tools, name);
@@ -315,7 +330,7 @@ void Library::showList(Kind k) {
         }
     } else for (const Operation& o : s.operations) {
         const bool tool = usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size());
-        add(processIcon(o.process), processName(o.process) + (tool ? "   " + toolLine(s.tools[static_cast<std::size_t>(o.toolId)]) : QString()) + (o.comment.empty() ? QString() : "   " + QString::fromStdString(o.comment)), {}, o.tile);
+        add(processIcon(o.process), operationName(o) + (tool ? "   " + toolLine(s.tools[static_cast<std::size_t>(o.toolId)]) : QString()) + (o.comment.empty() ? QString() : "   " + QString::fromStdString(o.comment)), {}, o.tile);
     }
 }
 QString Library::askName(const QString& title, const QString& now) {

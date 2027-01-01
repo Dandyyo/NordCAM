@@ -124,6 +124,15 @@ Region Tool::holderShape() const {
     return out;
 }
 
+const CutData* Tool::dataFor(int of, int process) const {
+    const CutData* best = nullptr;
+    int most = -1;
+    for (const CutData& d : data) {
+        if (d.speed <= 0 || (d.material >= 0 && d.material != of) || (d.process >= 0 && d.process != process)) continue;
+        if (const int says = 2 * (d.material >= 0) + (d.process >= 0); says > most) { best = &d; most = says; }
+    }
+    return best;
+}
 double Tool::smallestHole() const {
     if (!inside()) return 0;
     if (minHole > 0) return minHole;

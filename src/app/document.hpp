@@ -5,6 +5,7 @@
 #include "core/milling.hpp"
 #include "core/simulate.hpp"
 #include "core/sketch.hpp"
+#include "posted.hpp"
 #include <QByteArray>
 #include <QJsonObject>
 #include <QObject>
@@ -14,6 +15,7 @@
 
 // Id of a model; stays the same when the model is moved or changed.
 using Uid = int;
+namespace nc::cad { struct RoundHole; }
 struct Body {
     Uid uid{0};
     QString name;
@@ -88,7 +90,7 @@ struct Setup {                  // the "document control" values
     friend bool operator==(const Setup&, const Setup&) = default;
 };
 // One tile in the process list: a process, a tool, or both.
-struct ProcessTile { int tile{1}; bool hasProcess{false}, hasTool{false}; nc::Operation op; };
+struct ProcessTile { int tile{1}; bool hasProcess{false}, hasTool{false}; nc::Operation op; friend bool operator==(const ProcessTile&, const ProcessTile&) = default; };
 enum class DimKind { Text, Aligned, Horizontal, Vertical, FromOriginH, FromOriginV, Point, Angle, Radius, Diameter, AngleToH, AngleToV };
 struct Dimension {
     int id{0};
@@ -138,6 +140,9 @@ struct State : Work {           // the work on the main spindle, and everything 
     std::string refreshStock(bool second = false);
     void followLength(bool second);    // of the finished part
     std::string refreshModel(Uid uid); // the model was changed
+    [[nodiscard]] std::vector<nc::ModelPart> partsOf(const std::vector<TopoDS_Shape>& picked) const; // faces, edges and corners of the models
+    [[nodiscard]] nc::ModelPart holePart(const Body& b, const nc::cad::RoundHole& h) const;
+    void checkModels(const State& before); // marks the milling whose faces, edges or holes are not there any more
     [[nodiscard]] Work& work(bool atSecond) { return atSecond ? second : *this; }
     [[nodiscard]] const Work& work(bool atSecond) const { return atSecond ? second : *this; }
     // Seen from the second spindle, a point in the workspace is at Z = -(z + this). Things at the main spindle are seen as they are after a transfer.
@@ -168,6 +173,7 @@ public:
         auto next = std::make_shared<State>(state());
         change(*next);
         next->machine = machine_;
+        next->checkModels(state());
         next->refresh();
         push(what, std::move(next));
     }
@@ -193,6 +199,7 @@ public:
     [[nodiscard]] QByteArray onDisk() const { return onDisk_; } // a sum of what the file held then
     QString path; // with the whole folder
     QString savedWith; // the version of NordCAM that saved the file
+    std::vector<Posted> posted; // programs that were made from this part before it was saved
     int opened{0}; // counts the parts that have been opened or started
     int saves{0};  // and how many times one has been saved
 
@@ -225,6 +232,7 @@ bool turnedModelReady(const TopoDS_Shape& shape);
 // A model in triangles, for milling directly on it, seen from the spindle. The last ones are remembered.
 std::shared_ptr<const nc::ModelMesh> milledModel(const State& s, const Body& b, nc::Side side);
 bool milledModelReady(const State& s, const Body& b, nc::Side side);
+std::shared_ptr<const nc::FinishedModel> finishedModel(const State& s, const Body& b, nc::Side side);
 // The outline of a model seen from the spindle it stands at.
 nc::cad::Result<nc::Workpiece> seatedModel(const State& s, const Body& b);
 // The line on a model that a tool follows, seen from one spindle.
@@ -282,6 +290,16 @@ std::optional<Measure> measure(const State& s, const Dimension& d);
 QString num(double v, int decimals = 3); // without trailing zeros
 std::vector<nc::Profile> closedToAxis(std::vector<nc::Profile> loops);
 
+// ---- Operations that are made again (replace.cpp) ----
+void keepData(nc::Operation& to, const nc::Operation& from); // speed, feed, coolant and comment, which a locked one keeps
+void asOneCut(nc::Operation& o); // a half of a contour that stops to be measured, as the process that made it
+// Divides the contours from `first` on: the cuts before the last one, one stop to measure, and the last cut of each.
+void stopToMeasure(std::vector<nc::Operation>& made, std::size_t first);
+std::set<int> duplicateOperations(State& s, const std::set<int>& tiles);
+// Puts new operations where the others were. Each takes over what belongs to the operation itself: that it is deactivated or
+// locked, its own lines and its stop. The places of those that keep other numbers than were asked for, because they are locked.
+std::vector<int> replaceOperations(State& s, const std::set<int>& tiles, std::vector<nc::Operation>& made);
+
 // The machine definitions (MDD) are plain files in the folder mdd next to the program, like the
 // post processors, so they can be copied to another computer.
 QString& machineDir();
@@ -301,3 +319,5 @@ QStringList jawFiles();
 std::optional<nc::JawShape> loadJaw(const QString& name); // nothing when it is missing or cannot be used
 QString saveJaw(const QString& name, const nc::JawShape& j); // an error text or nothing
 QString coreText(const std::string& s); // translated message from the core
+inline QString coreText(const char* s) { return coreText(std::string(s)); }
+QString coreText(const nc::Problem& p); // with the length in it

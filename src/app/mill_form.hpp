@@ -30,7 +30,7 @@ StartRows drillStartRows(QFormLayout* f, const nc::Operation& op);
 struct FormPage { QWidget* widget{nullptr}; std::function<void(nc::Operation&)> read; };
 FormPage rotationPage(const nc::Operation& op, const nc::Machine& machine);
 struct SpeedPage : FormPage { std::function<void()> follow, suggest; }; // after another tool or another work
-SpeedPage speedPage(const nc::Operation& op, const ToolNow& toolNow, const nc::Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge);
+SpeedPage speedPage(const nc::Operation& op, const ToolNow& toolNow, const nc::Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge, const ToolData& kept);
 // The table of places, and the button that takes them from the workspace.
 struct PlacesPage {
     QWidget* widget{nullptr};
@@ -44,7 +44,7 @@ struct PlacesFor {
     std::function<nc::MillPlane()> plane;
     std::function<double()> tilt;
     std::function<double(const HoleGroup&)> misfit;   // the group with the smallest one is chosen
-    std::function<void(const HoleGroup&)> chosen;     // sets the rest of the dialog
+    std::function<QString(const HoleGroup&, bool)> chosen; // sets the rest of the dialog, or leaves it when they are added to others; what there is to say about it
     std::function<nc::Operation()> now;               // with the plane it is locked to
     [[nodiscard]] std::optional<nc::MillLock> lock() const { return lockOf(now()); }
     [[nodiscard]] double angle() const { const nc::Milling m = now().mill; return m.ownAim && m.aimPlane != nc::MillPlane::Front ? m.aimAngle : 0; } // of a place that is typed
@@ -61,5 +61,6 @@ std::array<LeadRow, 2> leadRows(QBoxLayout* to, const nc::Operation& op, const Q
 QComboBox* borderChoice(const nc::Milling& m);
 QCheckBox* leftChoice(const nc::Milling& m);
 QDoubleSpinBox* aboveRow(QFormLayout* f, const nc::Milling& m); // how far over the surface the first cut starts
+void explainNumbers(QWidget* form, nc::Process p);   // what each number measures, for those that do not say so themselves
 std::vector<double> typedDepths(const QString& text); // with a semicolon or a space between them
 void suggestMillOperation(nc::Operation& o, const nc::Tool& tool, const nc::Machine& machine, int material); // speed and feed

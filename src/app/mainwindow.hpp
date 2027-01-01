@@ -6,10 +6,12 @@
 #include "dialogs.hpp"
 #include "geometry_ui.hpp"
 #include "panels.hpp"
+#include "part_files.hpp"
 #include "pick_ui.hpp"
 #include "report.hpp"
 #include "viewer.hpp"
 #include "playback.hpp"
+#include "posted.hpp"
 #include "progress_ui.hpp"
 #include <QElapsedTimer>
 #include <QFutureWatcher>
@@ -25,6 +27,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSlider;
+class QSplitter;
 class QToolBar;
 
 // A palette with a form that is saved by itself when it is left.
@@ -57,6 +60,9 @@ public:
     void waitForPaths();
     void calculateAgain() { recalculate(true); }
     void setPlayback(int position);
+    struct ProblemPlace { std::size_t operation{0}; double move{0}; auto operator<=>(const ProblemPlace&) const = default; }; // it can be inside a move
+    void showProblem(ProblemPlace p);
+    [[nodiscard]] std::vector<ProblemPlace> problemPlaces() const;
     void simulateOnly(int tile);          // one operation, on the part as it is when it starts; 0 = all of them
     void simulateTo(int tile);            // to where the operation starts
     void stopBefore(const std::set<int>& tiles, bool on); // optional stops of the simulation
@@ -65,7 +71,10 @@ public:
     [[nodiscard]] int playbackLength() const;
     [[nodiscard]] const nc::Region& shownStock() const { return shownStock_; }
     [[nodiscard]] bool pictureIsShown() const { return !cutting_; } // the simulation has no picture on its way
-    bool post(const QString& file, bool selectedOnly = false);
+    bool post(const QString& file, bool selectedOnly = false); // false when the program is not written everywhere it should be
+    void earlierPrograms();                // asks which one to put back
+    bool putBack(const QString& file, const QString& earlier);
+    [[nodiscard]] std::optional<ProgramChanges> changesSincePosting() const { return stale_ || !checked_ ? std::nullopt : std::optional(checked_->changes); }
     [[nodiscard]] const std::vector<nc::OperationResult>& results() const { return results_; }
     [[nodiscard]] Viewer* viewer() const { return viewer_; }
     void selectBody(Uid uid) { viewer_->selectBodies({uid}); }
@@ -88,9 +97,13 @@ public:
     QString saveGroup(const QString& name, bool replace = false);
     QString insertGroup(const QString& name, int processTile);
     bool doIt(bool redo = false);
+    void keepLayout() const;             // where the window and the palettes are, for the next time
+    void palettesBack();                 // the palettes and the lists, to how they were at first
     void clearProcesses();
     void openOperation(int tile);         // the operation and its companions, back as processes
     void openTool(int tile);
+    void keepNumbers();
+    void startLike(int tile);
     void openProcess(int tile);
     void openSetup();
     void openMachine();
@@ -107,6 +120,7 @@ public:
     [[nodiscard]] BodyBag* bag() const { return bag_; }
     [[nodiscard]] ModelProperties* modelProperties() const { return model_; }
     [[nodiscard]] Library* library() const { return library_; }
+    [[nodiscard]] class HoleRecipeUi* recipe() const { return recipe_; }
     [[nodiscard]] ReportPalette* report() const { return report_; }
     [[nodiscard]] QString totalText() const { return total_->text(); }
     [[nodiscard]] SolidsUi* solids() const { return solids_; }
@@ -161,11 +175,18 @@ private:
     void readModels(const std::vector<Uid>& turning, const std::vector<std::pair<Uid, nc::Side>>& milling = {});
     void showResults();
     struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
-    [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
+    // Nothing while the toolpaths are being calculated. With a number it is until that operation begins, with its tool change.
+    [[nodiscard]] std::optional<Times> times(std::optional<std::size_t> until = {}) const;
     void showPlayback();                 // the picture is there when it returns
     void playOn();                       // it comes when it is made, and the window goes on meanwhile
     void settlePlayback();               // waits for the picture that is on its way, and leaves it
     void showPicture(std::size_t i, double n, PlayPicture picture);
+    [[nodiscard]] static QString reachText(const nc::Tool& tool, double least); // empty when it cannot be much shorter
+    QHBoxLayout* numbersRow();
+    void showNumbers(std::size_t i, double n);
+    void step(int by);                    // one move, without waiting for the picture
+    void toOperation(bool next);
+    bool simKey(const QWidget* at, const QKeyEvent* k); // true when the simulation has used it
     void showRange();                     // the operations that can be chosen, and how far the slider goes
     void fillStops();
     [[nodiscard]] int startOf(std::size_t operation) const; // moves
@@ -178,6 +199,8 @@ private:
     void copyToOther(const std::vector<Uid>& bodies);
     void updateMarkers();
     void updateButtons();
+    void showChanged();                          // marks the operations that their processes have been changed after
+    [[nodiscard]] std::set<int> changedSince() const;
     void workspaceMenu(QPoint at);
     void toolMenu(int tile, QPoint at);
     void processMenu(int tile, QPoint at);
@@ -200,7 +223,21 @@ private:
     void print();
     void operationToGeometry(int tile);
     void applyState(const QString& what, State next, const std::string& e);
-    std::optional<nc::PostResult> program(bool selectedOnly);
+    [[nodiscard]] nc::Job programJob() const;
+    std::optional<std::pair<nc::PostResult, Posted>> program(bool selectedOnly);
+    QString writeProgram(QString file, const std::string& text, Posted made, bool copy = false);
+    QString askProgram(const QString& now, bool copy);
+    [[nodiscard]] std::pair<std::vector<int>, bool> toPost(bool selectedOnly) const; // the operations, and whether those are all of them
+    void chooseProgram(const std::optional<QString>& file);
+    [[nodiscard]] QString suggestedProgram() const;
+    [[nodiscard]] std::vector<PartVersion> programVersions(const QString& file) const;
+    void showProgram();
+    void checkProgram();
+    void checkAgain();                  // something that the program is made of has changed
+    void edit(const QString& file);     // in the editor that was chosen
+    void fileChanged();                 // the program or the post, perhaps
+    [[nodiscard]] std::optional<Posted> lastProgram() const; // from this part, with all the operations
+    [[nodiscard]] bool fromAnotherPart(const std::optional<Posted>& p) const;
     std::pair<Source, int> source() const;
     std::optional<nc::Box> limitsFromSelection(nc::Side side) const;
     std::vector<nc::Point> profileFromSelection() const; // for a milling tool of one's own
@@ -234,13 +271,14 @@ private:
     void askMarker(bool end);
     [[nodiscard]] const ProcessTile* markerProcess() const;
     void chooseTool(nc::Process p, int processTile);
+    [[nodiscard]] nc::Operation freshProcess(const State& s, nc::Process kind, int toolId, bool hasTool, nc::Side side, bool* own = nullptr, QString* trouble = nullptr) const;
     void makeToolFor(nc::Process p, int processTile);
     void groupMenu(const QString& name, int processTile, QPoint at);
     QString writeProcesses(const QString& file);
     static void addProcess(State& s, const State& from, ProcessTile p);
     [[nodiscard]] QString postDir() const;
     [[nodiscard]] QString defaultsFile() const;
-    QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {});
+    QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {}, const QString& in = {}, bool remember = true); // `in`: another folder than the last one
 
     Document& doc_;
     Viewer* viewer_;
@@ -252,12 +290,18 @@ private:
     ModelProperties* model_;
     Library* library_;
     ReportPalette* report_;
+    class HoleRecipeUi* recipe_;
+    QAction* recipeAction_;
     TileList *tools_, *processes_, *operations_;
     Palette *view_, *cam_, *sim_, *post_, *doItBox_, *data_, *new_;
     QWidget* choices_{nullptr};         // the step shown in new_
     Manager *groupManager_, *toolManager_, *processManager_, *operationManager_;
     Open<nc::Tool> tool_;
     Open<nc::Operation> process_;
+    int processMaterial_{0};            // that its form was made for
+    bool otherMaterial();               // and then it is made again
+    void ownTitle(int tile);            // it started with the user's own values
+    int own_{0};                        // the last new process, when it did
     Open<Setup> setup_;
     Open<nc::Machine> machineForm_;
     nc::Machine machine_;               // the MDD chosen in the document
@@ -266,18 +310,31 @@ private:
     std::function<void()> saveData_;    // the operation data form
     QToolBar* bar_;
     PickBar* picks_;
+    QSplitter *columns_, *left_;
     PartList* partList_;
     void followProcess();               // a click on a model takes what the process that waits can use
     std::vector<QAction*> levelTwo_;
     QAction *undo_, *redo_, *paths_;
-    QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
-    QLabel *cursor_, *info_, *hint_, *simText_, *total_, *postOff_;
+    QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_, *formDoIt_;
+    QLabel *cursor_, *info_, *hint_, *simText_, *simNumbers_, *simTime_, *total_, *postOff_;
     ScrolledText* postNotes_;
     QComboBox *postChoice_, *postWhich_;
     QSlider* speed_;
     QLabel* speedText_;
     double played_{0};                  // moves, with a part of the one that is running
+    std::vector<double> moveTimes_;     // of the operation that was shown last
+    int timesOf_{-1};
     QLineEdit* postFile_;
+    std::optional<QString> postAll_, postSome_; // the program file that was chosen for all the operations, and for some of them
+    QString partPath_;                   // where the part was the last time
+    QLabel* postState_;
+    QPushButton* postEarlier_;
+    QAction* postAction_;
+    QTimer checkLater_;
+    struct Checked { Posted then; ProgramChanges changes; }; // the part as it is now against a program from before
+    std::optional<Checked> checked_;
+    bool stale_{false};                  // that was before the last change
+    QFutureWatcher<Checked> checker_;
     QCheckBox* postSend_;
     QPlainTextEdit* postText_;
     QLabel* difference_;                 // what the comparison says
@@ -293,6 +350,15 @@ private:
 
     // The markers of each approach, in the frame of their spindle; facing has its own, so that turning does not move them.
     std::array<std::optional<Marked>, 5> marked_; // for each approach, then grooves in the front face, and milling
+    // The processes as they were when they made an operation, or came back from it. `before`: what was there until then.
+    struct MadeFrom { int link{0}, tile{0}; std::vector<ProcessTile> processes, before; std::vector<nc::Tool> tools; std::array<std::optional<Marked>, 5> marked; std::vector<int> geometry; std::vector<Uid> bodies; std::vector<TopoDS_Shape> faces; };
+    [[nodiscard]] bool madeThese(const nc::Operation& o) const { return madeFrom_ && (madeFrom_->link ? o.link == madeFrom_->link : o.tile == madeFrom_->tile); }
+    [[nodiscard]] bool differs(bool locked) const; // would Redo make something else than what is there?
+    bool markersMoved_{false}; // since then, by the user
+    QTimer layout_;            // until the places of the window and the palettes are written down
+    void remember(int link, int tile, std::vector<ProcessTile> before);
+    std::optional<MadeFrom> madeFrom_;
+    std::set<int> changed_; // the tiles that say so
     std::size_t shownSlot_{0};
     bool shownReverse_{false};
     std::optional<nc::Approach> shown_; // the markers in the workspace

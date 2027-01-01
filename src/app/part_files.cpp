@@ -1,10 +1,14 @@
 #include "part_files.hpp"
 #include "units.hpp"
 #include <QCryptographicHash>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QGridLayout>
 #include <QJsonObject>
+#include <QLabel>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -12,6 +16,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
+#include <array>
 #include <chrono>
 #include <set>
 
@@ -19,6 +24,7 @@ namespace {
 constexpr auto kKeepAfter = std::chrono::minutes(2), kTryAgain = std::chrono::minutes(1);
 constexpr int kLast = 10, kDays = 10, kRecent = 10;
 const QString kStamp = QStringLiteral("yyyyMMdd-HHmmss");
+const std::array kKinds{QString(), QStringLiteral("-changed"), QStringLiteral("-unknown")};
 
 QString folder(const QString& name) { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/" + name; }
 QString lockOf(const QString& file) { return file + ".lock"; }
@@ -139,12 +145,13 @@ std::vector<bool> worthKeeping(const std::vector<QDateTime>& newestFirst) {
 std::vector<PartVersion> versionsOf(const QString& part) {
     std::vector<PartVersion> out;
     if (part.isEmpty()) return out;
-    for (const QFileInfo& i : QDir(versionFolder(part)).entryInfoList({"*.ncam"}, QDir::Files))
-        if (const QDateTime t = QDateTime::fromString(i.completeBaseName(), kStamp); t.isValid()) out.push_back({i.filePath(), t});
+    for (const QFileInfo& i : QDir(versionFolder(part)).entryInfoList(QDir::Files))
+        for (std::size_t k = 0; k < kKinds.size(); ++k) if (const QString name = i.completeBaseName(); name.mid(kStamp.size()) == kKinds[k])
+            if (const auto t = QDateTime::fromString(name.first(std::min(name.size(), kStamp.size())), kStamp); t.isValid()) out.push_back({i.filePath(), part, t, static_cast<PartVersion::Kind>(k)});
     std::ranges::sort(out, std::greater{}, &PartVersion::saved);
     return out;
 }
-bool keepVersion(const QString& part) {
+bool keepVersion(const QString& part, PartVersion::Kind kind) {
     const QFileInfo now(part);
     if (!now.exists()) return true;
     const auto before = versionsOf(part);
@@ -152,14 +159,46 @@ bool keepVersion(const QString& part) {
     // They are in the order they were kept, also when an old file has been put back or the clock has been set.
     QDateTime at = now.lastModified();
     if (!before.empty() && at < before.front().saved.addSecs(1)) at = before.front().saved.addSecs(1);
-    const QString to = versionFolder(part), file = to + "/" + at.toString(kStamp) + ".ncam";
+    const QString to = versionFolder(part), file = to + "/" + at.toString(kStamp) + kKinds[static_cast<std::size_t>(kind)] + (now.suffix().isEmpty() ? QString() : "." + now.suffix());
     if (!QDir().mkpath(to) || !QFile::copy(part, file)) return false;
-    const auto all = versionsOf(part);
-    std::vector<QDateTime> times;
-    for (const PartVersion& v : all) times.push_back(v.saved);
-    const auto keep = worthKeeping(times);
-    for (std::size_t i = 0; i < all.size(); ++i) if (!keep[i]) QFile::remove(all[i].file);
+    for (const auto which : {PartVersion::Ours, PartVersion::Changed, PartVersion::Unknown}) {
+        auto all = versionsOf(part);
+        std::erase_if(all, [which](const PartVersion& v) { return v.kind != which; });
+        std::vector<QDateTime> times;
+        for (const PartVersion& v : all) times.push_back(v.saved);
+        const auto keep = worthKeeping(times);
+        for (std::size_t i = 0; i < all.size(); ++i) if (!keep[i]) QFile::remove(all[i].file);
+    }
     return true;
+}
+
+std::optional<PartVersion> chooseVersion(QWidget* parent, const QString& title, const QString& about, const std::vector<PartVersion>& all, QWidget* beside, const std::function<void(const QString&)>& show, const QString& yes) {
+    QDialog d(parent);
+    d.setWindowTitle(title);
+    auto* list = new QListWidget;
+    list->setObjectName("versions");
+    list->setAccessibleName(Recovery::tr("Earlier versions"));
+    for (const PartVersion& v : all) list->addItem(QLocale().toString(v.saved, "dd.MM.yyyy  HH:mm:ss") + (v.note.isEmpty() ? QString() : "\n" + v.note));
+    list->setMinimumWidth(list->sizeHintForColumn(0) + 2 * list->frameWidth() + 24); // there is room for a scroll bar too
+    QObject::connect(list, &QListWidget::currentRowChanged, &d, [&](int r) { if (r >= 0) show(all[static_cast<std::size_t>(r)].file); });
+    auto* text = new QLabel(about);
+    text->setWordWrap(true);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(yes);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    QObject::connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
+    auto* grid = new QGridLayout(&d);
+    grid->addWidget(text, 0, 0, 1, 2);
+    grid->addWidget(list, 1, 0);
+    grid->addWidget(beside, 1, 1);
+    grid->addWidget(buttons, 2, 0, 1, 2);
+    grid->setColumnMinimumWidth(0, 200);
+    grid->setRowStretch(1, 1);
+    d.resize(d.sizeHint().expandedTo({560, 420}));
+    list->setCurrentRow(0);
+    if (all.empty() || d.exec() != QDialog::Accepted || list->currentRow() < 0) return {};
+    return all[static_cast<std::size_t>(list->currentRow())];
 }
 
 // ---- The last parts -----------------------------------------------------------------
@@ -178,4 +217,8 @@ void forgetPart(const QString& part) {
     QSettings().setValue("recentParts", all);
 }
 
+bool samePath(const QString& a, const QString& b) { return !a.isEmpty() && !b.isEmpty() && fullName(a).compare(fullName(b), kNames) == 0; }
+bool sameFile(const QString& a, const QString& b) { return samePath(a, b) || (QFileInfo::exists(a) && QFileInfo(a) == QFileInfo(b)); }
+
+QString fileName(QString name) { return name.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-"); }
 QString whenText(const QDateTime& t) { return t.toString(t.date() == QDate::currentDate() ? "HH:mm" : "dd.MM.yyyy HH:mm"); }

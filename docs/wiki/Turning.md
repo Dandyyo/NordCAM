@@ -3,7 +3,7 @@
 | Process | What it does |
 |---|---|
 | **Rough** | Removes the stock outside the shape in many cuts, along the part or on the face |
-| **Contour** | Follows the shape in one cut |
+| **Contour** | Follows the shape in one cut, or in several, see [Several cuts](#several-cuts-and-a-stop-to-measure) |
 | **Groove** | See [Grooving](Grooving) |
 | **Thread** | Outside and inside, tapered and with several starts, with the thread cycle of the machine (G276) or written out |
 | **Holes** | Drills along the centre line, also with a centre drill |
@@ -53,6 +53,7 @@ The blue line between the markers is what will be cut. **White is the start, bla
 - Limits you type in **Start Z** and **End Z** go before the markers. **End Z** is where the tip of the insert stops.
 - A contour stops at the end marker. If the marker is in the corner at a shoulder, the shoulder is not cut. Move the marker up to include it.
 - Facing without a limit stops at the front face.
+- When there is stock outside a limit where the cuts of **Rough** start, the first cut is deeper than the depth of cut, and the operation turns red. Turn it off first, or move the limit.
 
 The insert must be able to cut in the direction you choose. Otherwise material is left standing.
 
@@ -80,9 +81,63 @@ Choose the thread form and a standard thread, or type your own measures. The dia
 
 The thread cycle returns to the X where it started, so the start must be clear of the stock. Left-hand turned threads are not supported.
 
+- **Run-in** is how far in front of the thread the tool starts, so that the axis is up to speed when the insert meets the work. Automatic is the clearance, and at least two turns of the thread. The line below shows how long it gets, and the feed per minute. A run-in of less than one turn turns the operation red.
+- **Smallest cut** and **Steeper than the flank** are for threads that are written out, without the cycle of the machine. The smallest cut keeps the roughing cuts from being so thin that the insert rubs. The finishing cut is as thick as the finishing allowance. With 0.5 to 1° steeper than the flank, the back edge cuts a little too.
+
+## Several cuts and a stop to measure
+
+**Number of cuts** in **Contour** takes the shape in several cuts:
+
+- **Cuts to the finished size** is how many, and **Between the cuts** is how much there is between them, straight out from the surface. With 0.1 mm the last cut takes 0.2 mm on the diameter. The cuts come on top of what the operation leaves. The operation before must leave more than this, or the cuts before the last one go through the air. Where there is no room for all of them, such as in a groove, there are fewer, and the operation says so.
+- **Extra cuts at the finished size** makes the last cut again. It takes what is left because the tool or the part has bent.
+- **Stop to measure before the last cut** makes **Do It** give two operations: the cuts before the last one, and the last cut. Between them the tool goes home, the spindle stops, and the program stops with M0. The program writes which diameters to measure and how much the last cut takes, and the tile shows the same diameters when the mouse is over it. If the size is wrong, correct the offset of the tool at the machine and go on. The tool is called again after the stop, so the new offset is used. To make the stop optional (M1), right-click the operation and choose **Operation data…**. The spindle stops then too.
+
+The diameters are those of straight cylinders longer than 1 mm. On the face, and on shapes with only tapers and arcs, the program only writes how much the last cut takes. A surface where there was nothing to cut before the stop is left out, and the operation gets a yellow sign.
+
+With several shapes there is one stop for all of them. If you deactivate or delete the operation that has the stop, the other one tells that it is missing.
+
+## Sharp corners
+
+**Sharp corners** in **Contour** and **Rough** gives the sharp corners of the shape a **Chamfer 45°** or a **Radius**, without drawing it. **Size** is how much the chamfer takes along each side of the corner, or the radius. In **Rough** it is done by the **Finish pass along the shape**.
+
+- It is for corners that point out of the material, outside, in holes and on faces, and only between straight lines. A corner at an arc stays as it is.
+- Corners less sharp than 110° stay as they are. A chamfer that is already drawn is therefore left alone.
+- Where the shape goes down again behind the corner, such as at the back of a flange, it stays sharp.
+- The corner at the front of the part is broken also when the start marker is on it. To keep it sharp, move the start marker a little in along the line, or type a **Start Z** behind it.
+- Other corners have to be between the markers, with room for the nose radius in front of them. The operation tells when a corner is too close to the start. The corner where the end marker is stays sharp.
+- In facing it is the edges on the face that are broken. The one at the outside belongs to an outside contour.
+- The chamfer takes the same along both sides, so it is 45° only when the corner is square.
+- **Rough** does not break corners behind a higher part of the shape, such as in a groove. Use **Contour** for those.
+- When there is no room for the chamfer, or the insert only gets to a part of the corner, the operation says so.
+- The comparison with the finished part takes the broken corners as right when the operation leaves no finish stock.
+- Grooving inserts don't have the choice. It has not been tried on the machine, so dry-run it the first time.
+
+## Long chips
+
+**Break the chips** in **Rough** and **Contour** makes the insert let go of the work so often that the chips stay short. It is off from the start.
+
+- **Longest chip** is in metres. How far the tool goes before it lets go follows from the feed and the diameter, so it is more often on a large diameter. The line below shows how often it is at Ø50.
+- **Retract that breaks it** is how far the insert goes back and out before it feeds in again.
+- In **Contour** it can leave a mark in the surface for each time.
+- Grooving inserts break the chips in their own way in [Groove](Grooving), so they don't have the choice.
+
+The code for several cuts, the stop and the broken chips has not been tried on the machine, so dry-run it the first time.
+
+## Cut-off
+
+**Before the part comes loose** decides what happens at the end of the cut:
+
+- **Slower in the last** is how much of the way in has a lower feed, in radius. It counts from where the part comes loose: the end diameter, or the hole when there is one. **Feed there** is how many per cent of the feed is left. The usual is 4 mm and 50 %, also with pecks.
+- **Largest spindle speed there** keeps the spindle from turning too fast when the part comes loose. The speed is constant (G97) until the tool is out again.
+- **Chamfer on the finished part** breaks the edge at the finished face at 45°. The insert cuts a little deeper than the chamfer, goes out, cuts the chamfer with its corner, and then cuts the part off. A large chamfer is taken in several cuts. The comparison with the finished part takes the chamfer as right, also when it is not drawn.
+
+The code for the lower speed and the chamfer has not been tried on the machine, so dry-run it the first time.
+
 ## Holes
 
-Type **Depth to the tip** or **Diameter at the front** for a centre drill, and the other number is worked out. **Peck** breaks the chips.
+Type **Depth to the tip** or **Diameter at the front** for a centre drill, and the other number is worked out.
+
+With **Peck** you choose what the drill does between the pecks. **All the way out** gets rid of the chips in a deep hole, and **Short retract** only breaks the chip and is faster. The pecks are written out one by one in the program.
 
 ### A drill in a hole that is already drilled
 
@@ -97,4 +152,4 @@ Type **Depth to the tip** or **Diameter at the front** for a centre drill, and t
 The rapid stops the **Clearance** before that depth. In **Holes**, only holes made by turning operations count, so a hole made with the milling spindle on the centre line is not seen. On a large part a thin drill cannot be followed in the simulation, and the operation says so. With pecks that go all the way out, the drill still leaves the hole for every peck. The code has not been tried on the machine, so dry-run it the first time.
 
 > [!NOTE]
-> Drilling into the finished part gives no alarm. Check the diameter and depth of the hole yourself.
+> Drilling into the finished part is found when the finished part is a model. When it is drawn, check the diameter and depth of the hole yourself.

@@ -649,6 +649,71 @@ TEST(Post, FunctionsAndErrors) {
     EXPECT_FALSE(runPost("local s = 'x' while true do s = s .. s end", "t", j, r));
     EXPECT_FALSE(runPost("os.execute('true') return {}", "t", j, r));
 }
+// The comments at the top say where the program comes from, and only the plain letters are written.
+TEST(Post, SaysWhereTheProgramComesFrom) {
+    Job j = shaftJob();
+    const auto r = calculate(j);
+    const std::string post = read("posts/mazak-integrex-i450hs.lua");
+    const auto head = [&] { const auto out = runPost(post, "mazak", j, r); EXPECT_TRUE(out); return out ? out->text.substr(0, out->text.find("G21")) : std::string(); };
+    j.name = "SHAFT"; j.programNumber = 7;
+    EXPECT_EQ(head(), "O7( SHAFT )\r\n");
+    j.name = "Spindelhylse (\u00e6\u00f8\u00e5) \u230050 \u00d7 2\u00b0 \u2192";
+    j.file = "hylse.ncam"; j.revision = "B"; j.date = "2027-01-01 14:32"; j.version = "1.2.3"; j.excerpt = "1-2";
+    EXPECT_EQ(head(), "O7( SPINDELHYLSE  AEOEAA  D50 X 2 DEG )\r\n( FILE HYLSE.NCAM )\r\n( REVISION B )\r\n( MADE 2027-01-01 14:32 WITH NORDCAM 1.2.3 )\r\n( ONLY OPERATION 1-2 )\r\n");
+    // A number must not become another one.
+    j = shaftJob();
+    for (const auto& [typed, written] : {std::pair{"1\u00bd BSP", "1 1/2 BSP"}, {"\u00bd\u2033", "1/2\""}, {"\u00d850 \u00b10,02", "D50 +-0,02"}, {"\u00f8 30", "D 30"}, {"\u22645", "MAX 5"}, {"B\u00f8r 2", "BOER 2"}}) {
+        j.name = typed;
+        EXPECT_EQ(head(), "O1( " + std::string(written) + " )\r\n");
+    }
+    // Lines of one's own are left alone, but for the letters.
+    j.operations[0].textBefore = "(M\u00e5l \u00d850)";
+    EXPECT_NE(runPost(post, "mazak", j, r)->text.find("(MAAl D50)"), std::string::npos);
+}
+// The parts are the whole program, one for each operation, so that it can be seen which one has changed.
+TEST(Post, ThePartsAreTheWholeProgram) {
+    Job j = shaftJob();
+    ASSERT_GE(j.operations.size(), 2u);
+    j.operations[0].stop = 2;
+    for (const char* name : {"mazak-integrex-i450hs.lua", "fanuc-3-axis.lua"}) {
+        const std::string post = read(std::string("posts/") + name);
+        Job k = j;
+        if (std::string(name).starts_with("fanuc")) for (Operation& o : k.operations) { o.process = Process::Code; o.code = "M8"; o.stop = 0; }
+        const auto r = calculate(k);
+        const auto whole = runPost(post, name, k, r);
+        ASSERT_TRUE(whole) << whole.error();
+        ASSERT_EQ(whole->parts.size(), k.operations.size() + 2);
+        std::string joined;
+        for (const std::string& p : whole->parts) if (!p.empty()) joined += p + "\n";
+        std::string text = whole->text;
+        EXPECT_EQ(text.find_first_of("\1\2"), std::string::npos);
+        std::erase_if(text, [](char c) { return c == '\r' || (c >= '0' && c <= '9'); });
+        std::erase_if(joined, [](char c) { return c >= '0' && c <= '9'; });
+        EXPECT_EQ(joined, text); // without the numbers that follow from the other operations
+        k.operations[0].off = true;
+        const auto less = runPost(post, name, k, r);
+        ASSERT_TRUE(less) << less.error();
+        ASSERT_EQ(less->parts.size(), whole->parts.size());
+        EXPECT_TRUE(less->parts[1].empty());
+        EXPECT_EQ(less->parts[2], whole->parts[2]); // it is the same as before, with another number
+        EXPECT_EQ(less->parts.front(), whole->parts.front());
+        // The date is in the program, and not in what is compared. Around the subprograms there is something too.
+        k = j;
+        k.date = "2027-01-01 14:32";
+        k.version = "1";
+        std::string own = post;
+        const std::string change = "\n  tool_change = [[";
+        if (const auto at = own.find(change); at != std::string::npos) own.insert(at + change.size(), "\n( {job.date} )\n");
+        const auto first = runPost(own, name, k, r);
+        k.date = "2028";
+        k.version = "2";
+        const auto second = runPost(own, name, k, r);
+        ASSERT_TRUE(first && second);
+        EXPECT_NE(first->text, second->text);
+        EXPECT_EQ(first->parts, second->parts);
+        EXPECT_EQ(first->frame, second->frame);
+    }
+}
 // No rapid move goes through what is still there, also not with an edge that leans over the stock in front of the nose.
 TEST(Turning, RapidMovesKeepClearOfTheStock) {
     const std::vector<Profile> steps{{line(0, 0, 0, 30), line(0, 30, -12, 30), line(-12, 30, -12, 44), line(-12, 44, -20, 36), line(-20, 36, -34, 36), line(-34, 36, -34, 60), line(-34, 60, -60, 60), line(-60, 60, -60, 0), line(-60, 0, 0, 0)}};
@@ -1133,7 +1198,7 @@ TEST(Approach, AStopSendsTheToolHome) {
 // ---- Holders ---------------------------------------------------------------------------
 namespace {
 const std::string kHolderHit = "The tool holder hits the workpiece.";
-bool holderReported(const std::vector<OperationResult>& r) { return std::ranges::any_of(r, [](const auto& o) { return std::ranges::find(o.problems, kHolderHit) != o.problems.end(); }); }
+bool holderReported(const std::vector<OperationResult>& r) { return std::ranges::any_of(r, [](const auto& o) { return std::ranges::any_of(o.problems, [](const std::string& p) { return p == kHolderHit || p == "The holder hits the workpiece. The tool has to reach at least %1 further out."; }); }); }
 Region holderAt(const Tool& t) { // relative to the tip
     Region r = t.holderShape();
     for (auto& p : r) for (Point& q : p) q = q - t.tipOffset();
@@ -1392,4 +1457,14 @@ TEST(Turning, SideOfTheShape) {
             before = front;
         }
     }
+}
+
+TEST(Tools, TheRowThatSaysTheMostIsUsed) {
+    Tool t;
+    EXPECT_EQ(t.dataFor(1, 0), nullptr);
+    t.data = {{-1, -1, 100}, {-1, 0, 110}, {1, -1, 120}, {1, 0, 130}, {2, 0, 0}};
+    EXPECT_EQ(t.dataFor(1, 0)->speed, 130);
+    EXPECT_EQ(t.dataFor(1, 1)->speed, 120);
+    EXPECT_EQ(t.dataFor(2, 0)->speed, 110); // a row without a speed does not count
+    EXPECT_EQ(t.dataFor(2, 1)->speed, 100);
 }

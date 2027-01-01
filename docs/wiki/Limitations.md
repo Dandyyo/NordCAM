@@ -18,12 +18,13 @@
 - The milling head
 - The moves to and from tool changes and home. For turning tools, only the straight way out from the first and the last point is checked against the stock, the chuck and the jaws.
 - Tools without holder measures
-- Drilling into the finished part
+- The milling head, the chuck and the jaws, in the length a tool has to [reach out of the holder](Simulation-and-checks#how-far-the-tool-has-to-reach-out)
+- Milling and drilling into the finished part, when it is drawn and not a model. Threads and taps are not checked against a model either.
 
 ## Numbers to replace with your own
 
 - Measures filled in for holders, chucks, jaws and thread inserts are typical values. Segment jaws are estimated.
-- Suggested speeds and feeds are estimates.
+- Suggested speeds and feeds are estimates, apart from those that you have [kept in the tool](Tools#cutting-data).
 - The total time uses estimates for tool change and rapid speed.
 
 ## Not made yet

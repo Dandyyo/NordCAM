@@ -62,6 +62,16 @@ enum class RoughWay { Rings, Inwards, Rows, OneWay }; // from the middle and out
 enum class RoughEntry { Auto, Spiral, Ramp, Straight, Hole };
 enum class SurfaceWork { Both, Pattern, Levels };     // levels where it is steep and a pattern on the rest, or one of them all over
 enum class BorderAt { Inside, On, Past };             // the tool stays inside the shape, or its centre does, or it goes past it
+// Something on a model that a shape or a place was taken from, so that it shows when the model is changed.
+struct ModelPart {
+    enum Kind { Face, Edge, Corner, Hole };
+    int model{0};
+    Kind kind{Face};
+    double size{0}, depth{0};   // area, length or diameter
+    Point3 at{};                // the middle of it, or the mouth of a hole
+    bool through{false};        // a hole that comes out on the other side
+    friend bool operator==(const ModelPart&, const ModelPart&) = default;
+};
 struct Milling {
     MillPlane plane{MillPlane::Front};
     double tilt{45};            // the B axis when it is tilted, from the front: more than 0 and less than 90
@@ -83,6 +93,8 @@ struct Milling {
     HoleWork work{HoleWork::Drill};
     std::vector<Hole> holes;
     double holeDiameter{0};     // for the spiral
+    bool depthOfHole{false};    // the depth is that of the hole in the model when it is taken from there
+    double pastHole{1};         // and this much more when the hole goes through
     bool toTip{false};          // the depth is to the tip, otherwise to the full diameter
     double plungeFeed{100};     // mm/min, straight down
     // Along a shape. `line` of the operation is what is cut, in the plane; closed shapes run against the clock.
@@ -121,6 +133,8 @@ struct Milling {
     // were picked. Empty = all of it. The shapes above are then the border around the work.
     std::vector<int> faces;
     int faceCount{0};
+    std::vector<ModelPart> from; // what the shape, the faces or the places were taken from; one for each place, without a model when it was typed or drawn
+    bool modelChanged{false};   // and that is no longer on the model
     // Over the surfaces: `way` is the pattern, with `sideStep` between the lines, and the levels are `depthOfCut` apart.
     // On the steep parts and the others they go over each other by `overlap`.
     SurfaceWork surface{SurfaceWork::Both};
@@ -147,6 +161,10 @@ struct Milling {
     friend bool operator==(const Milling&, const Milling&) = default;
 };
 
+// What is done with the sharp corners of the shape.
+enum class Corners { Sharp, Chamfer, Round };
+inline constexpr int kCorners = 3;
+
 struct Operation {
     int id{0};
     Process process{Process::Rough};
@@ -163,6 +181,17 @@ struct Operation {
     double pullOff{0.5};
     bool finishPass{true};
     bool undercuts{false};
+    bool chipBreak{false};      // rough and contour: the insert lets go of the work so often that no chip gets longer than ..
+    double chipLength{5.0};     // .. this, in metres
+    double chipRetract{0.5};
+    // Contour in several cuts
+    int cuts{1};                // from the outermost to the finished size
+    double cutStep{0.1};        // how far apart they are, measured straight out from the surface
+    int springCuts{0};          // the last one once more
+    bool measure{false};        // stop before the last one; Do It makes two operations of it
+    int part{0};                // 1: the cuts before that stop, 2: the last one
+    Corners corners{Corners::Sharp}; // contour, and the finish cut of roughing: the sharp corners of the shape are broken
+    double cornerSize{0.3};     // the sides of the chamfer, or the radius
     bool css{true};
     double cuttingSpeed{200.0}; // m/min
     double rpm{1000.0};
@@ -182,12 +211,20 @@ struct Operation {
     bool flankInfeed{true};     // in along the back flank, otherwise straight in
     int threadStarts{1};
     double threadRunOut{0};     // length of the run-out, as a part of the lead
+    double threadRunIn{0};      // how far in front of the thread it starts; 0 = the clearance, and at least two leads
+    double smallestCut{0};      // without the cycle of the machine: no roughing cut is thinner than this
+    double flankFree{0};        // the same: the way in is this many degrees steeper than the back flank
     // Drill / cut-off
     double depth{30.0};
     double peck{0.0};
+    bool peckShort{false};      // drill: only peckRetract back between the pecks, to break the chip
     DrillStart drillStart{DrillStart::Surface};
     double startDepth{0};       // of the tip, from the surface; the feed starts `clearance` over it
     double cutOffX{0.0};
+    double slowLast{4.0};       // cut-off: the last part of the way in, in radius, goes with slowFeed percent of the feed ..
+    double slowFeed{50};
+    double slowRpm{0};          // .. and no faster than this; 0 = as before
+    double edgeBreak{0};        // cut-off: a chamfer on the edge of the finished part, before it comes loose
     // Groove; depthOfCut is the height of a layer
     GrooveRough grooveRough{GrooveRough::Side};
     GrooveFinish grooveFinish{GrooveFinish::BothWalls};
@@ -227,6 +264,7 @@ struct Operation {
     bool reverse{false};        // the cut runs from the end of the shape to its start; a grooving insert has grooveReverse
     Profile line;               // that line, in the frame of the spindle
     bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
+    bool offShape{false};       // the shape was changed, so that a marker no longer is on it
     // List and output
     int tile{0};
     int link{0};                // operations made by the same Do It
@@ -234,6 +272,7 @@ struct Operation {
     bool off{false};            // deactivated: it stays in the list, and nothing else sees it
     bool simulationStop{false}; // the simulation waits before this one; the program is not changed
     bool lockData{false};       // Redo keeps speed, feed, coolant and comment
+    bool mayCutPart{false};     // milling and drilling: what it takes of the finished part is meant
     int stop{0};                // 0 none, 1 optional stop, 2 program stop, after the operation
     std::string textBefore, textAfter;
     friend bool operator==(const Operation&, const Operation&) = default;
@@ -247,6 +286,7 @@ struct Move {
     std::optional<Point> center;
     bool ccw{};
     double feed{};
+    double rpm{};               // the spindle turns with this speed from here on; 0 = as the operation says
 };
 struct MillMove {               // in the plane of the operation
     MoveKind kind{MoveKind::Rapid};
@@ -268,6 +308,9 @@ struct Toolpath {
     std::vector<Move> moves;
     std::vector<std::string> warnings;
     std::vector<std::string> notes;   // good to know, but nothing is wrong
+    Region broken{};                  // what it takes of the finished part on purpose, where an edge is broken
+    std::vector<double> measure{};    // the cut before a stop: the radii that are there then ..
+    double lastCut{0};                // .. and how much the last cut takes, straight out from the surface
     std::vector<Polyline> shown{};    // one line for each move, where the insert touches the work; empty = draw the programmed point
     std::vector<MillStation> stations{}; // milling, instead of `moves`
     double safe{0};                   // milling: a height over everything, where the C axis can turn
@@ -334,11 +377,16 @@ struct Home {
     friend bool operator==(const Home&, const Home&) = default;
 };
 
+class FinishedModel;
+
 struct Job {
     std::string name{"PART"};
     std::string comment;
     bool comments{true};        // write operation comments
     int programNumber{1};
+    // Where the program comes from, for the comments at its top. What is empty is not written.
+    std::string file, revision, date, version;
+    std::string excerpt;        // the operations that are in it, when it is not all of them
     bool inch{false};           // the program is written in inches; everything here is in millimetres
     double partLength{100.0};
     Machine machine;
@@ -353,6 +401,7 @@ struct Job {
     std::vector<Tool> tools;
     std::vector<Operation> operations;
     std::vector<ModelAt> models; // the ones that the operations mill directly
+    std::array<std::shared_ptr<const FinishedModel>, 2> finished; // the finished part when it is a model, seen from each spindle
     friend bool operator==(const Job&, const Job&) = default;
 };
 

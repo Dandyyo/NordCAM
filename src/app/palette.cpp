@@ -1,6 +1,7 @@
 #include "palette.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include "units.hpp"
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDrag>
@@ -23,7 +24,7 @@
 #include <QMenuBar>
 #include <QRadioButton>
 #include <QRegularExpression>
-#include <QScrollBar>
+#include <QSlider>
 #include <QTabBar>
 #include <algorithm>
 
@@ -59,13 +60,54 @@ void setCaption(QToolButton* b, bool on) {
     b->setText(on ? b->property("caption").toString() : QString());
     b->setToolButtonStyle(on ? Qt::ToolButtonTextUnderIcon : Qt::ToolButtonIconOnly);
 }
+// As high as what is in it, and with a bar when the screen is too low for that. The bar is decided here: QScrollArea
+// would do it before the palette has got its new height, and then a bar that nobody needs could stay.
+class Tall : public QScrollArea {
+public:
+    explicit Tall(QWidget* content) {
+        setFrameShape(QFrame::NoFrame);
+        setFocusPolicy(Qt::NoFocus);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setWidgetResizable(true);
+        setWidget(content);
+        viewport()->setAutoFillBackground(false);
+        content->setAutoFillBackground(false);
+    }
+    int most{10000};
+    // At once, so that the palette is never seen with its old height round a new form.
+    void fit() {
+        if (fitting_) return;
+        fitting_ = true;
+        widget()->layout()->activate();
+        setVerticalScrollBarPolicy(needed().height() > most ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff);
+        updateGeometry();
+        if (QLayout* l = window()->layout()) l->activate();
+        fitting_ = false;
+    }
+    [[nodiscard]] QSize sizeHint() const override {
+        const QSize all = needed();
+        return all.height() <= most ? all : QSize(all.width() + verticalScrollBar()->sizeHint().width(), most);
+    }
+    [[nodiscard]] QSize minimumSizeHint() const override { return sizeHint(); }
+protected:
+    bool event(QEvent* e) override {
+        if (e->type() == QEvent::LayoutRequest) fit();
+        return QScrollArea::event(e);
+    }
+private:
+    // With the lines that a text is broken into at this width.
+    [[nodiscard]] QSize needed() const { const QLayout* l = widget()->layout(); return l->totalSizeHint().expandedTo(l->totalMinimumSize()); }
+    bool fitting_{false};
+};
 } // namespace
 
-Palette::Palette(const QString& title, QWidget* owner, bool resizable) : QWidget(owner, Qt::Tool | Qt::FramelessWindowHint), owner_(owner) {
+Palette::Palette(const QString& title, QWidget* owner, bool resizable) : QWidget(owner, Qt::Tool | Qt::FramelessWindowHint), owner_(owner), resizable_(resizable) {
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_AlwaysShowToolTips); // it is never the active window, and Qt gives no names in the others
     setObjectName("palette");
     key_ = "palettes/" + title;
+    sizeKey_ = "paletteSizes/" + title;
     rounded_ = roundedWindows();
     if (rounded_) setAttribute(Qt::WA_TranslucentBackground);
     auto* all = new QVBoxLayout(this);
@@ -92,7 +134,7 @@ Palette::Palette(const QString& title, QWidget* owner, bool resizable) : QWidget
         connect(b, &QToolButton::clicked, this, f);
         top_->addWidget(b);
     };
-    button("fold", tr("Fold in or out"), tr("Leaves only the title, so that more of the workspace is seen. Press again to get it back. Drag the title to move the palette."), [this] { content_->setVisible(!content_->isVisible()); QTimer::singleShot(0, this, [this] { adjustSize(); }); });
+    button("fold", tr("Fold in or out"), tr("Leaves only the title, so that more of the workspace is seen. Press again to get it back. Drag the title to move the palette."), [this] { fold(); });
     button("close", tr("Close"), tr("Closes the palette. It opens again in the same place."), [this] { close(); });
     all->addWidget(header_);
     content_ = new QWidget;
@@ -100,13 +142,86 @@ Palette::Palette(const QString& title, QWidget* owner, bool resizable) : QWidget
     body_ = new QVBoxLayout(content_);
     body_->setContentsMargins(10, 8, 10, 10);
     body_->setSpacing(6);
-    all->addWidget(content_, 1);
-    if (resizable) all->addWidget(new QSizeGrip(this), 0, Qt::AlignRight);
-    else all->setSizeConstraint(QLayout::SetFixedSize);
+    if (resizable) {
+        all->addWidget(content_, 1);
+        auto* grip = new QSizeGrip(this);
+        grip->installEventFilter(this);
+        all->addWidget(grip, 0, Qt::AlignRight);
+    } else {
+        all->addWidget(tall_ = new Tall(content_), 1);
+        all->setSizeConstraint(QLayout::SetFixedSize);
+    }
     setWindowTitle(title);
 }
 void Palette::addHeader(QWidget* w) { top_->insertWidget(top_->count() - 2, w); }
-void Palette::place(QPoint offset) { offset_ = QSettings().value(key_, offset).toPoint(); placed_ = false; }
+void Palette::place(QPoint offset) { first_ = offset; offset_ = QSettings().value(key_, offset).toPoint(); placed_ = false; }
+void Palette::putBack() {
+    QSettings().remove(key_);
+    QSettings().remove(sizeKey_);
+    offset_ = first_;
+    placed_ = sized_ = false;
+    if (isVisible()) open();
+}
+void Palette::fold() {
+    QWidget* inner = tall_ ? tall_ : content_;
+    const bool folds = inner->isVisible();
+    if (folds) unfolded_ = size();
+    inner->setVisible(!folds);
+    QTimer::singleShot(0, this, [this, folds] { if (resizable_ && !folds && unfolded_.isValid()) resize(unfolded_); else adjustSize(); });
+}
+void Palette::keep() {
+    if (sized_ && resizable_) QSettings().setValue(sizeKey_, content_->isHidden() ? unfolded_ : size());
+}
+// A palette can stand on another screen than the main window.
+QRect Palette::room() const {
+    const QScreen* s = QGuiApplication::screenAt(wanted_ + QPoint(width() / 2, 12));
+    if (!s) s = owner_->screen();
+    if (!s) return {0, 0, 100000, 100000};
+    const QRect r = s->availableGeometry(), w = owner_->frameGeometry();
+    // With more than one screen, X11 does not say where the panels of the desktop are. A maximized window shows it.
+    return owner_->isMaximized() && owner_->screen() == s && w.width() > 0.8 * r.width() && w.height() > 0.8 * r.height() ? r & w : r;
+}
+// As high as the screen it stands on has room for.
+void Palette::fit() {
+    if (!tall_) return;
+    auto* t = static_cast<Tall*>(tall_);
+    t->most = room().height() - header_->sizeHint().height() - 2;
+    t->fit();
+}
+void Palette::stay() {
+    const QRect r = room();
+    put_ = QPoint(std::clamp(wanted_.x(), r.left(), std::max(r.left(), r.right() + 1 - width())), std::clamp(wanted_.y(), r.top(), std::max(r.top(), r.bottom() + 1 - height())));
+    move(put_);
+}
+void Palette::follow() {
+    if (!placed_) return;
+    wanted_ = owner_->mapToGlobal(offset_);
+    if (!isVisible()) return;
+    fit();
+    stay();
+}
+void Palette::toTop() { if (tall_) static_cast<Tall*>(tall_)->verticalScrollBar()->setValue(0); }
+bool Palette::eventFilter(QObject* o, QEvent* e) {
+    if (e->type() == QEvent::MouseButtonPress) sized_ = true; // on the grip
+    return QWidget::eventFilter(o, e);
+}
+void Palette::moveEvent(QMoveEvent* e) {
+    QWidget::moveEvent(e);
+    if (!placed_ || (!moving_ && pos() == put_)) return; // what it does itself is told later too, when it is opened
+    wanted_ = pos();
+    offset_ = owner_->mapFromGlobal(wanted_);
+}
+// What does not go on the screen moves up, and down again when there is room.
+void Palette::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    if (isVisible()) keep();
+    if (!tall_ || !placed_ || moving_ || !isVisible()) return;
+    const QRect r = room();
+    const QPoint to(wanted_.x(), std::min(wanted_.y(), std::max(r.top(), r.bottom() + 1 - height())));
+    if (to == pos() || (to.y() < pos().y() && e->size().height() <= e->oldSize().height())) return;
+    put_ = to;
+    move(to);
+}
 void Palette::paintEvent(QPaintEvent*) {
     const Theme& t = theme();
     QPainter p(this);
@@ -123,20 +238,25 @@ void Palette::paintEvent(QPaintEvent*) {
     p.drawRoundedRect(r, round, round);
     p.restore();
     p.setPen(t.line);
-    if (content_->isVisible()) p.drawLine(QPointF(1, y), QPointF(width() - 1, y));
+    if ((tall_ ? tall_ : content_)->isVisible()) p.drawLine(QPointF(1, y), QPointF(width() - 1, y));
     p.setBrush(Qt::NoBrush);
     p.drawRoundedRect(r, round, round);
 }
+void Palette::grow() {
+    QTimer::singleShot(0, this, [this] { if (const int need = layout()->totalMinimumHeightForWidth(width()); isVisible() && height() < need) resize(width(), need); });
+}
 void Palette::open() {
     if (!placed_) {
+        if (!QSettings().contains(key_)) if (const auto* m = qobject_cast<QMainWindow*>(owner_); m && m->centralWidget()) offset_.setY(std::max(offset_.y(), m->centralWidget()->y() + 8)); // not over the buttons
+        wanted_ = owner_->mapToGlobal(offset_);
+    }
+    fit();
+    if (!placed_) {
         adjustSize();
-        QPoint from = offset_;
-        if (!QSettings().contains(key_)) if (const auto* m = qobject_cast<QMainWindow*>(owner_); m && m->centralWidget()) from.setY(std::max(from.y(), m->centralWidget()->y() + 8)); // not over the buttons
-        QPoint p = owner_->mapToGlobal(from);
-        if (const QScreen* s = owner_->screen()) { const QRect r = s->availableGeometry(); p = {std::clamp(p.x(), r.left(), std::max(r.left(), r.right() - width())), std::clamp(p.y(), r.top(), std::max(r.top(), r.bottom() - height()))}; }
-        move(p);
+        if (const QSize own = resizable_ ? QSettings().value(sizeKey_).toSize() : QSize(); own.isValid()) resize(own.expandedTo(minimumSizeHint()).boundedTo(room().size()));
         placed_ = true;
     }
+    stay();
     show();
     raise();
 }
@@ -145,15 +265,41 @@ void Palette::mousePressEvent(QMouseEvent* e) {
 }
 void Palette::mouseMoveEvent(QMouseEvent* e) { if (moving_) move(e->globalPosition().toPoint() - grab_); }
 void Palette::mouseReleaseEvent(QMouseEvent*) {
-    if (moving_) QSettings().setValue(key_, pos() - owner_->mapToGlobal(QPoint())); // where the user wants it, next time too
+    if (!moving_) return;
     moving_ = false;
+    QSettings().setValue(key_, offset_); // where the user wants it, next time too
+    fit(); // it can stand on another screen now
 }
 void Palette::keyPressEvent(QKeyEvent* e) { if (e->key() == Qt::Key_Escape) emit escaped(); else QWidget::keyPressEvent(e); }
 void Palette::closeEvent(QCloseEvent* e) { if (onClose && !onClose()) { e->ignore(); return; } QWidget::closeEvent(e); emit closed(); }
 void Palette::showEvent(QShowEvent* e) { QWidget::showEvent(e); emit visibilityChanged(true); }
-void Palette::hideEvent(QHideEvent* e) { QWidget::hideEvent(e); emit visibilityChanged(false); }
+void Palette::hideEvent(QHideEvent* e) { QWidget::hideEvent(e); keep(); emit visibilityChanged(false); }
 
+bool scrollsInstead(QObject* under, QEvent* wheel) {
+    static QPoint last;             // where the mouse was when the form was scrolled
+    static const QWidget* form = nullptr;
+    auto* w = qobject_cast<QWidget*>(under);
+    if (!w || qobject_cast<QAbstractSpinBox*>(w->parentWidget())) return false; // the text in a number field comes before the field itself
+    const QScrollArea* a = nullptr;
+    for (const QWidget* p = w->parentWidget(); p && !p->isWindow() && !a; p = p->parentWidget()) a = qobject_cast<const QScrollArea*>(p);
+    if (!a || !a->verticalScrollBar()->isVisible()) return false;
+    const bool number = qobject_cast<QAbstractSpinBox*>(w), choice = qobject_cast<QComboBox*>(w) || qobject_cast<QTabBar*>(w) || qobject_cast<QSlider*>(w);
+    const QPoint at = static_cast<QWheelEvent*>(wheel)->globalPosition().toPoint();
+    const bool underWay = form == a && at == last;
+    if (number && w->hasFocus() && !underWay) return false; // the field that is being used, and not one that passes under the mouse
+    form = a;
+    last = at;
+    if (!number && !choice) return false; // it scrolls by itself
+    QCoreApplication::sendEvent(a->verticalScrollBar(), wheel);
+    wheel->accept(); // also at the end of it
+    return true;
+}
 void setBalloon(QWidget* w, const QString& text) { w->setWhatsThis(text); }
+void withKey(QWidget* w, const QString& key) {
+    const auto with = [&](QString t) { return t.contains("</b>") ? t.replace(t.indexOf("</b>"), 4, " (" + key + ")</b>") : t; };
+    w->setToolTip(with(w->toolTip()));
+    w->setWhatsThis(with(w->whatsThis()));
+}
 QToolButton* iconButton(const QIcon& icon, const QString& name, const QString& balloon, int size) {
     auto* b = new QToolButton;
     b->setIcon(icon);
@@ -504,6 +650,7 @@ QString helpFor(QWidget* w, QPoint at, bool full) {
         if (full && field && !qobject_cast<QScrollBar*>(w)) {
             QString how;
             if (!w->isEnabled()) how = Palette::tr("Not in use with the choices that are made now.");
+            else if (qobject_cast<QDoubleSpinBox*>(w) || dynamic_cast<WholeBox*>(w)) how = Palette::tr("Type a number or a sum, such as 30-2.5 or 12/3, or change it with the arrow keys or the mouse wheel.");
             else if (qobject_cast<QAbstractSpinBox*>(w)) how = Palette::tr("Type a number, or change it with the arrow keys or the mouse wheel.");
             else if (qobject_cast<QComboBox*>(w)) how = Palette::tr("Click to choose from the list.");
             else if (qobject_cast<QLineEdit*>(w)) how = Palette::tr("Type a text.");

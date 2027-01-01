@@ -3,6 +3,7 @@
 #include "core/milling.hpp"
 #include "icons.hpp"
 #include "theme.hpp"
+#include <QAbstractSpinBox>
 #include <QRegularExpression>
 #include <QCheckBox>
 #include <QComboBox>
@@ -160,21 +161,27 @@ QDoubleSpinBox* aboveRow(QFormLayout* f, const Milling& m) {
 }
 std::vector<double> typedDepths(const QString& text) {
     std::vector<double> out;
-    for (const QString& s : text.split(QRegularExpression(QStringLiteral("[;\\s]+")), Qt::SkipEmptyParts)) { bool ok = false; const double v = QString(s).replace(',', '.').toDouble(&ok); if (ok) out.push_back(typedLength(v)); }
+    for (const QString& s : text.split(';', Qt::SkipEmptyParts)) {
+        if (const auto v = sumOf(s)) { out.push_back(typedLength(*v)); continue; }
+        for (const QString& one : s.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts)) if (const auto v = sumOf(one)) out.push_back(typedLength(*v));
+    }
     return out;
 }
 void suggestMillOperation(Operation& o, const Tool& tool, const Machine& machine, int material) {
     Tool t = tool;
+    const CutData* own = tool.dataFor(material, static_cast<int>(o.process));
     if (t.milling()) {
         if (t.mill.speed <= 0) suggestMilling(t, material);
+        if (own) { t.mill.speed = own->speed; if (own->feed > 0) t.mill.feed = own->feed; }
         o.rpm = std::max(1.0, t.millRpm(machine.millRpm));
         o.mill.feed = std::max(1.0, std::round(t.millFeed(machine.millRpm)));
         o.mill.plungeFeed = std::max(1.0, std::round(o.mill.feed / 3));
         return;
     }
-    const double d = t.centre.empty() ? t.diameter : t.centreMouth(t.centreDepth(1e9) / 2), n = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].drill * 1000 / (std::numbers::pi * std::max(0.5, d));
+    // Numbers that were kept are measured as in the main spindle, where a centre drill is as wide as the hole that it makes.
+    const double speed = own ? own->speed : materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].drill, n = speed * 1000 / (std::numbers::pi * (own && !t.centre.empty() ? centreMouthOf(t) : drillSpeedDiameter(t)));
     o.rpm = std::max(1.0, std::round(machine.millRpm > 0 ? std::min(n, machine.millRpm) : std::min(n, 12000.0)));
-    o.mill.feed = std::max(1.0, std::round(o.rpm * std::clamp(0.015 * t.diameter, 0.01, 0.3)));
+    o.mill.feed = std::max(1.0, std::round(o.rpm * (own && own->feed > 0 ? own->feed : std::clamp(0.015 * t.diameter, 0.01, 0.3))));
 }
 
 HeadRows headRows(QWidget* owner, QFormLayout* f, const Operation& op, const std::vector<Tool>& tools, const Machine& machine, const MillAt& at) {
@@ -197,6 +204,58 @@ HeadRows headRows(QWidget* owner, QFormLayout* f, const Operation& op, const std
             [=](Operation& n) { n.toolId = tool->currentData().toInt(); n.side = static_cast<Side>(std::max(0, side->currentIndex())); n.comment = comment->text().toStdString(); n.css = false; aim.read(n); }};
 }
 
+void explainNumbers(QWidget* form, Process p) {
+    const bool holes = p == Process::Holes, contour = p == Process::MillContour, thread = p == Process::MillThread, model = p == Process::Mill3D, dynamic = p == Process::MillDynamic;
+    const std::vector<std::pair<const char*, QString>> all{
+        {"millSpeed", Text::tr("The speed of the edge at the largest diameter of the tool. It follows the spindle speed, and the spindle speed follows it.")},
+        {"millRpm", Text::tr("How fast the tool turns. This is what is written in the program.")},
+        {"toothFeed", Text::tr("How far the tool goes for each tooth, or for each turn when it is a drill. The feed follows it, and it follows the feed.")},
+        {"millFeed", dynamic ? Text::tr("The feed in an ordinary cut, half as wide as the tool or more. With faster feed for thin chips the program gets a higher number, and it is shown in the form.")
+                  : contour || thread ? Text::tr("The feed along a straight wall. In hollow radii and in inside threads the program gets a lower one, when the tick for that is on.") : Text::tr("How fast the tool goes in the cut. This is what is written in the program.")},
+        {"plungeFeed", Text::tr("The feed when the tool goes straight down into the material.")},
+        {"aimAngle", Text::tr("The angle of the C axis where the tool comes from, seen from the front and against the clock.")},
+        {"startAngle", Text::tr("How far C is turned from where the shape or the hole was selected. 0 is right there. The other places follow from the first one.")},
+        {"count", Text::tr("How many times the work is done around the part. 1 does it only in the first place.")},
+        {"stepAngle", Text::tr("How far C turns from one place to the next. A number below 0 goes the other way.")},
+        {"centreX", Text::tr("The places are turned around this point. X is measured from the zero point.")},
+        {"centreY", Text::tr("The places are turned around this point. Y is measured from the zero point.")},
+        {"top", Text::tr("Where the cut starts, and where the depth is measured from.")},
+        {"topDiameter", Text::tr("The diameter where the tool meets the part from the side. The depth is measured from there.")},
+        {"holeDiameter", Text::tr("The finished diameter that the tool makes when it goes round and down. It has to be larger than the tool.")},
+        {"holeDepth", thread ? Text::tr("How long the thread is, measured from the surface.") : Text::tr("How deep the hole is, measured from the surface. A drill is measured to where it has its full diameter, unless it says to the tip.")},
+        {"millDepth", model ? Text::tr("How far down the tool may go, measured from the highest place.") : Text::tr("How deep the cut is, measured from the surface.")},
+        {"depthOfCut", holes ? Text::tr("How far down the tool goes for each turn around the hole.") : model ? Text::tr("How far down it is from one level to the next on the steep places.") : Text::tr("The most that is taken in each layer. All of the depth is shared evenly, so the layers can be a little thinner.")},
+        {"peck", Text::tr("How deep each peck goes. Between them the tool goes up to get rid of the chips.")},
+        {"dwell", Text::tr("How long the tool waits at the bottom before it goes out. 0 does not wait.")},
+        {"clearance", Text::tr("How far over the surface the tool goes from rapid to feed. On its way to the next place it goes this far over the workpiece.")},
+        {"floorStock", Text::tr("What is left at the bottom for a later operation. The cut stops this much higher. Your own depths are cut exactly as they are typed.")},
+        {"wallStock", model ? Text::tr("What is left on all the surfaces for a later operation, straight out from them.") : Text::tr("What is left on the walls for a later operation, straight out from them.")},
+        {"chamfer", Text::tr("How wide the chamfer is, straight out from the wall. 0 follows the shape without making a chamfer.")},
+        {"sideCuts", thread ? Text::tr("How many rounds the depth of the thread is shared between.") : Text::tr("How many rounds are made from the outside and in to the finished measure.")},
+        {"sideStep", contour ? Text::tr("How much each of the rounds takes sideways.") : dynamic ? Text::tr("How thin the cut is sideways. Dynamic milling takes little to the side, and much in depth.") : model ? Text::tr("How far it is from one line to the next. A smaller distance gives lower ridges.") : Text::tr("How far it is sideways from one round or row to the next.")},
+        {"overlap", Text::tr("How far the tool goes on past the start of a closed shape, so that there is no mark.")},
+        {"rampAngle", Text::tr("How steeply the tool goes down, from level. What the tool can take is in its dialog.")},
+        {"rowAngle", Text::tr("Which way the rows go. 0 is along X, and the angle is against the clock.")},
+        {"linkFeed", Text::tr("The feed when the tool is lifted and goes back to the next cut.")},
+        {"holeX", Text::tr("Where the middle of the hole that the tool goes down in is, in the plane of the cut.")},
+        {"holeY", Text::tr("Where the middle of the hole that the tool goes down in is, in the plane of the cut.")},
+        {"before", Text::tr("The diameter of the tool that cleared the area first. Only what it could not reach is cut.")},
+        {"beforeStock", Text::tr("What that tool left on the walls. It is taken now.")},
+        {"leftOver", Text::tr("Places where less than this stands over the finished surface are not milled.")},
+        {"slopeFrom", Text::tr("Only surfaces that lean at least this much are milled. 0 is level, and 90 is a wall.")},
+        {"slopeTo", Text::tr("Only surfaces that lean at most this much are milled. 0 is level, and 90 is a wall.")},
+        {"threadDiameter", Text::tr("The major diameter of an outside thread, or the hole before an inside thread is cut.")},
+        {"pitch", Text::tr("From one thread to the next. With several starts, the tool goes the pitch times the number of starts in each round.")},
+        {"tpi", Text::tr("The pitch in another way: how many threads there are in one inch. The two follow each other.")},
+        {"threadStarts", Text::tr("How many threads run beside each other. 1 is an ordinary thread.")},
+        {"threadDepth", Text::tr("From the crest to the bottom of the thread, in radius. Calculate finds it from the pitch and the tool.")}};
+    for (const auto& [name, text] : all) for (auto* b : form->findChildren<QAbstractSpinBox*>(name)) if (b->toolTip().isEmpty()) b->setToolTip(text);
+    for (auto* b : form->findChildren<QAbstractSpinBox*>()) if (b->toolTip().isEmpty()) {
+        if (b->objectName().endsWith("Radius")) b->setToolTip(Text::tr("The radius of the arc between the line and the shape. 0 gives only the line."));
+        else if (b->objectName().endsWith("Angle")) b->setToolTip(Text::tr("How far the arc turns away from the shape. With 90° the line stands straight out from it."));
+        else if (b->objectName().endsWith("Line")) b->setToolTip(Text::tr("The length of the straight line at the other end of the arc."));
+    }
+}
 FormPage rotationPage(const Operation& op, const Machine& machine) {
     const Milling& m = op.mill;
     auto* turning = new QWidget;
@@ -211,13 +270,13 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     turns->setCurrentIndex(m.turning ? 1 : 0);
     if (m.onCylinder) turns->setEnabled(false); // it can only be milled that way
     auto* start = named(takes(number(m.angle, -360, 360, kDeg, 4), Takes::Angle), "startAngle");
-    auto* count = named(new QSpinBox, "count");
+    auto* count = named(new WholeBox, "count");
     count->setRange(1, 360);
     count->setValue(m.count);
     auto* even = named(new QCheckBox(Text::tr("Evenly over a full turn")), "even");
     even->setChecked(m.even);
     auto* step = named(number(m.stepAngle(), -360, 360, kDeg, 4), "stepAngle");
-    auto *cx = number(m.centreX, -5000, 5000), *cy = number(m.centreY, -5000, 5000);
+    auto *cx = named(number(m.centreX, -5000, 5000), "centreX"), *cy = named(number(m.centreY, -5000, 5000), "centreY");
     auto* angles = new QLabel;
     angles->setWordWrap(true);
     angles->setMinimumWidth(230);
@@ -261,7 +320,7 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     }};
 }
 
-SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge) {
+SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge, const ToolData& kept) {
     const Milling& m = op.mill;
     auto* data = new QWidget;
     auto* dl = new QVBoxLayout(data);
@@ -269,14 +328,14 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     dl->addLayout(g3);
     const double limit = machine.millRpm > 0 ? machine.millRpm : 60000;
     auto *vc = named(number(0, 0, 3000, " m/min", 1), "millSpeed"), *rpm = named(number(op.rpm, 1, limit, Text::tr(" rpm"), 0), "millRpm"), *each = named(number(0, 0, 20, Text::tr(" mm/tooth"), 4), "toothFeed"), *feed = named(number(m.feed, 0.1, 50000, Text::tr(" mm/min"), 1), "millFeed"), *down = named(number(m.plungeFeed, 0.1, 50000, Text::tr(" mm/min"), 1), "plungeFeed");
-    auto* suggestion = named(new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name)), "suggestMill");
+    auto* suggestion = named(new QPushButton, "suggestMill");
     g3->addRow(Text::tr("Cutting speed"), vc);
     g3->addRow(Text::tr("Spindle speed"), rpm);
     g3->addRow(Text::tr("Feed for each tooth"), each);
     g3->addRow(Text::tr("Feed"), feed);
     g3->addRow(Text::tr("Feed straight down"), down);
     g3->setRowVisible(down, plunge);
-    g3->addRow(suggestion);
+    g3->addRow(dataButtons(suggestion, kept));
     if (machine.millRpm > 0) { auto* l = new QLabel(Text::tr("The milling spindle turns %1 rpm at most (MDD).").arg(num(machine.millRpm, 0))); l->setWordWrap(true); g3->addRow(l); }
     auto* cool = new QGroupBox(Text::tr("Coolant"));
     const auto coolants = coolantRows(new QFormLayout(cool));
@@ -293,6 +352,9 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
         static_cast<LengthBox*>(each)->setPer((t.milling() ? Text::tr(" mm/tooth") : Text::tr(" mm/rev")).mid(3));
         g3->setRowVisible(each, !tapping());
         feed->setEnabled(!tapping());
+        const Tool own = kept.of(t);
+        suggestion->setText(dataOffer(own, material, op.process));
+        suggestion->setToolTip(dataSource(own, material, op.process));
     };
     QObject::connect(vc, &QDoubleSpinBox::valueChanged, data, [=](double v) { // the chip keeps its thickness
         const double keep = each->value(), d = std::max(0.01, toolNow().largest());
@@ -310,7 +372,7 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     QObject::connect(feed, &QDoubleSpinBox::valueChanged, data, follow);
     const auto suggested = [=] {
         Operation n = op;
-        suggestMillOperation(n, toolNow(), machine, material);
+        suggestMillOperation(n, kept.of(toolNow()), machine, material);
         { const QSignalBlocker a(rpm), b(feed); rpm->setValue(n.rpm); feed->setValue(n.mill.feed); down->setValue(n.mill.plungeFeed); }
         follow();
     };

@@ -1,13 +1,23 @@
 // Drives the real window: import, workgroups, stock, moving, simulation, posting.
 // Needs a display; run it with xvfb-run to keep it off the desktop.
 #include "editor.hpp"
+#include "posted.hpp"
 #include "graphics_card.hpp"
+#include "hole_recipe_ui.hpp"
 #include "mainwindow.hpp"
+#include "mill_form.hpp"
+#include "own_start.hpp"
 #include "part_files.hpp"
 #include "theme.hpp"
 #include "units.hpp"
+#include "cad/triangles.hpp"
 #include "core/offset.hpp"
 #include "core/turning.hpp"
+#include <QClipboard>
+#include <QSizeGrip>
+#include <QSplitter>
+#include <QScreen>
+#include <QWheelEvent>
 #include <QTreeWidget>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -15,12 +25,16 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QSaveFile>
+#include <QStatusBar>
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRep_Builder.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -29,7 +43,12 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <QMenuBar>
 #include <QScrollBar>
 #include <QMessageBox>
@@ -105,13 +124,16 @@ class AppTest : public QObject {
         connect(t, &QTimer::timeout, this, [this, seen] {
             if (auto* b = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
                 *seen << b->text();
-                if (auto* yes = b->button(answer)) yes->click(); else b->reject();
+                QAbstractButton* yes = b->button(answer);
+                if (!press.isEmpty()) for (auto* one : b->buttons()) if (one->text() == press) yes = one;
+                if (yes) yes->click(); else b->reject();
             }
         });
         t->start(50);
     }
     QStringList boxes;
     QMessageBox::StandardButton answer{QMessageBox::NoButton}; // what the boxes are answered with; else with escape
+    QString press; // ... or the text of the button
     static Segment line(double z0, double d0, double z1, double d1) { return {{z0, d0 / 2}, {z1, d1 / 2}, {}, false}; }
     void draw(const Profile& p) { doc.edit("draw", [&](State& n) { n.pen().shape(p); }); }
 
@@ -142,6 +164,7 @@ private slots:
         QVERIFY(nb.load(NORDCAM_QM));
         if (qgetenv("NORDCAM_LANG") != "en") qApp->installTranslator(&nb); // English for pictures to the wiki
         applyTheme(*qApp, qEnvironmentVariable("NORDCAM_THEME", "dark"));
+        QSettings().remove("window"); // the pictures have the same size every time
         for (const char* old : {"/recovery", "/versions"}) QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + old).removeRecursively(); // from a run that was stopped
         // The tests change the MDD, so they have a folder of their own.
         machineDir() = dir.filePath("mdd");
@@ -172,6 +195,7 @@ private slots:
         }
         boxes.clear();
         answer = QMessageBox::NoButton;
+        press.clear();
     }
     void cleanup() { QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; "))); }
 
@@ -200,9 +224,9 @@ private slots:
         QCOMPARE(bounds(doc.state().job().work.stock)->zMax, 3.0);
 
         doc.edit("ops", [](State& s) {
-            Operation face; face.approach = Approach::Face; face.finishStock = 0; face.limits.zEnd = 0; face.comment = "PLAN";
-            Operation od; od.finishStock = 0.2; od.limits.zEnd = -60; od.comment = "GROV";
-            Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -60; fin.comment = "SLETT";
+            Operation face; face.approach = Approach::Face; face.finishStock = 0; face.limits.zEnd = 0; face.comment = "FACE";
+            Operation od; od.finishStock = 0.2; od.limits.zEnd = -60; od.comment = "ROUGH";
+            Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -60; fin.comment = "FINISH";
             s.operations = {face, od, fin};
             int n = 0;
             for (Operation& o : s.operations) { o.tile = ++n; o.coolants = {{"high", "10 bar"}}; }
@@ -212,7 +236,8 @@ private slots:
         for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str()); }
         shot("baner");
         w->setPlayback(w->playbackLength() / 2);
-        shot("simulering");
+        w->viewer()->clearSelection();
+        shot("simulering"); // in English it is the picture in the wiki
 
         // The simulated stock becomes a model, which can be stock for the next setup.
         w->setPlayback(w->playbackLength());
@@ -253,7 +278,7 @@ private slots:
         QVERIFY(w->post(dir.filePath("again.EIA")));
         QFile g(dir.filePath("again.EIA"));
         QVERIFY(g.open(QIODevice::ReadOnly));
-        QCOMPARE(g.readAll(), text);
+        QCOMPARE(withoutOrigin(g.readAll()), withoutOrigin(text));
     }
 
     void moveModelsAndGeometryInEveryAxis() {
@@ -841,9 +866,9 @@ private slots:
         v->fitAll();
         QTest::qWait(200);
         const QPoint at = v->onScreen(gp_Pnt(20, 0, -15));
-        QTest::mouseMove(v, at + QPoint(2, 0));
-        QTest::mouseMove(v, at);
-        QVERIFY(v->hovered() && v->hovered()->elsewhere);
+        // The first picture can be late when the computer has much to do, so the mouse moves until it is there.
+        const auto over = [&] { QTest::mouseMove(v, at + QPoint(2, 0)); QTest::mouseMove(v, at); return v->hovered() && v->hovered()->elsewhere; };
+        QTRY_VERIFY(over());
         shot("valg_annen_gruppe");
         QTest::mouseClick(v, Qt::LeftButton, {}, at);
         QTest::qWait(50);
@@ -1996,7 +2021,7 @@ private slots:
         QCOMPARE(w->playbackLength(), one + two + three);
         QVERIFY(off->isHidden());
         QVERIFY(w->post(file));
-        QCOMPARE(read(file), read(all));
+        QCOMPARE(withoutOrigin(read(file)), withoutOrigin(read(all)));
 
         // The tool of an operation that is off is not changed to, so the simulation does not stop there.
         doc.edit("same tool", [](State& n) { n.operations[2].toolId = 0; });
@@ -2133,6 +2158,114 @@ private slots:
         w->simPalette()->close();
         w->viewer()->fitAll();
         shot("bakker_3d");
+    }
+    // New processes start with the settings that the user wants, and not with what belongs to the part, the tool and the material.
+    void ownStartValues() {
+        const QString folder = dir.filePath("startverdier");
+        QSettings().setValue("processGroups", folder);
+        doc.edit("tools", [](State& s) {
+            s.setup.clearance = 3;
+            Tool bar; bar.number = 40; bar.tile = 40; bar.kind = ToolKind::Inside; bar.name = "BAR"; bar.fitHolder();
+            Tool centre; centre.number = 41; centre.tile = 41; centre.kind = ToolKind::Drill; centre.name = "CENTRE"; centre.centre = "A"; centre.diameter = 4; centre.pilotLength = 5; centre.bodyDiameter = 10; centre.fitHolder();
+            Tool drill; drill.number = 42; drill.tile = 42; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            Tool end; end.number = 43; end.tile = 43; end.kind = ToolKind::Mill; end.diameter = 10; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10"; end.fitMill(); end.fitHolder();
+            for (const Tool& t : {bar, centre, drill, end}) s.tools.push_back(t);
+        });
+        const auto at = [&](int tile) { for (const ProcessTile& p : doc.state().processes) if (p.tile == tile) return p.op; return Operation{}; };
+        const auto place = [&](Process p, int tile, int tool) { w->placeProcess(p, tile, tool); const QString title = w->processPalette()->windowTitle(); w->processPalette()->close(); return title; };
+        const auto change = [&](int tile, const std::function<void(Operation&)>& what) { doc.edit("change", [&](State& s) { what(std::ranges::find(s.processes, tile, &ProcessTile::tile)->op); }); };
+        const QString usual = place(Process::Rough, 1, 1);
+        const Operation first = at(1);
+        QCOMPARE(first.clearance, 3.0);
+        change(1, [](Operation& o) { o.finishStock = 0.3; o.depthOfCut = 1.25; o.pullOff = 1; o.undercuts = true; o.corners = Corners::Chamfer; o.cuttingSpeed = 77; o.feed = 0.05; o.css = false; o.maxRpm = 500; o.limits.zEnd = -12; o.comment = "FIRST"; o.coolants.clear(); });
+        w->startLike(1);
+        QVERIFY(w->statusBar()->currentMessage().contains(processName(Process::Rough)));
+        // In another part, with another clearance.
+        doc.edit("clearance", [](State& s) { s.setup.clearance = 5; });
+        const QString title = place(Process::Rough, 2, 1);
+        QVERIFY(title != QString(usual).replace("1", "2"));
+        Operation want = first;
+        want.finishStock = 0.3; want.depthOfCut = 1.25; want.pullOff = 1; want.undercuts = true; want.corners = Corners::Chamfer; want.coolants.clear(); want.clearance = 5;
+        QVERIFY(at(2) == want);
+        w->openProcess(2);
+        QCOMPARE(w->processPalette()->windowTitle(), QString(usual).replace("1", "2")); // it is told when the process is new
+        shot("startverdier_prosess");
+        w->processPalette()->close();
+        // Inside is for itself, and so is a contour.
+        place(Process::Rough, 3, 40);
+        QVERIFY(at(3).approach == Approach::Inside && at(3).finishStock == first.finishStock && !at(3).undercuts && !at(3).coolants.empty());
+        place(Process::Contour, 4, 1);
+        QVERIFY(!at(4).undercuts && at(4).corners == Corners::Sharp);
+        // What follows from the tool comes after them.
+        place(Process::Drill, 5, 42);
+        change(5, [](Operation& o) { o.peck = 4; o.peckShort = true; o.depth = 99; });
+        w->startLike(5);
+        place(Process::Drill, 6, 42);
+        QVERIFY(at(6).peck == 4 && at(6).peckShort && at(6).depth != 99);
+        place(Process::Drill, 7, 41);
+        QCOMPARE(at(7).peck, 0.0);
+        // Milling.
+        place(Process::Holes, 8, 42);
+        change(8, [](Operation& o) { o.mill.work = HoleWork::Peck; o.peck = 2; o.mill.pastHole = 2; o.mill.holes = {{10, 0}}; o.depth = 44; o.clearance = 8; });
+        w->startLike(8);
+        place(Process::Holes, 9, 42);
+        QVERIFY(at(9).mill.work == HoleWork::Peck && at(9).peck == 2 && at(9).mill.pastHole == 2 && at(9).mill.holes.empty() && at(9).depth == 10 && at(9).clearance == 8);
+        place(Process::MillDynamic, 10, 43);
+        change(10, [](Operation& o) { o.thinChips = false; o.mill.climb = false; o.mill.floorStock = 0.2; });
+        const Operation dynamic = at(10);
+        w->startLike(10);
+        place(Process::MillDynamic, 11, 43);
+        QVERIFY(at(11) == dynamic);
+        // What follows from the tool or the part is not taken along.
+        doc.edit("more tools", [](State& s) {
+            const auto mill = [&](int n, MillForm form, double d) { Tool t; t.number = n; t.tile = n; t.kind = ToolKind::Mill; t.diameter = d; t.setMillForm(form); t.diameter = d; t.name = "M" + std::to_string(n); t.fitMill(); t.fitHolder(); s.tools.push_back(t); };
+            mill(44, MillForm::Chamfer, 16); mill(45, MillForm::End, 6); mill(46, MillForm::Face, 50); mill(47, MillForm::Ball, 10);
+        });
+        place(Process::Groove, 13, 12);
+        change(13, [](Operation& o) { o.grooveRough = GrooveRough::Dynamic; o.depthOfCut = 0.45; });
+        w->startLike(13);
+        place(Process::Groove, 14, 12);
+        QVERIFY(at(14).grooveRough == GrooveRough::Dynamic && std::abs(at(14).depthOfCut - 0.45) < 1e-9);
+        place(Process::MillContour, 15, 43);
+        change(15, [](Operation& o) { o.finishStock = 0.3; o.mill.floorStock = 0.2; o.mill.sideCuts = 3; o.mill.sideStep = 8; });
+        w->startLike(15);
+        place(Process::MillContour, 16, 44);
+        QVERIFY(at(16).finishStock == 0 && at(16).mill.floorStock == 0 && at(16).mill.sideCuts == 1);
+        place(Process::MillContour, 17, 45);
+        QVERIFY(at(17).finishStock == 0.3 && at(17).mill.sideCuts == 3 && at(17).mill.sideStep == 3);
+        place(Process::MillRough, 18, 46);
+        change(18, [](Operation& o) { o.mill.way = RoughWay::OneWay; o.mill.entry = RoughEntry::Hole; o.mill.holeX = 25; o.entry = {true, 3, 90, 0}; });
+        w->startLike(18);
+        place(Process::MillRough, 19, 46);
+        QVERIFY(at(19).mill.way == RoughWay::OneWay && at(19).mill.entry == RoughEntry::Auto && at(19).entry.on && at(19).entry.radius == 3);
+        place(Process::Mill3D, 20, 47);
+        change(20, [](Operation& o) { o.entry.radius = o.exit.radius = 3; });
+        w->startLike(20);
+        place(Process::Mill3D, 21, 47);
+        QVERIFY(at(21).entry.radius == 3 && at(21).exit.radius == 3);
+        change(8, [](Operation& o) { o.mill.work = HoleWork::Spiral; });
+        place(Process::Holes, 22, 41); // a centre drill does not peck
+        QVERIFY(at(22).mill.work == HoleWork::Drill);
+        w->startLike(8);
+        place(Process::Holes, 23, 43);
+        QVERIFY(at(23).mill.work == HoleWork::Spiral);
+        // They are in a file, and can be taken back.
+        QVERIFY(QFileInfo::exists(folder + "/own-start.ncamstart"));
+        QVERIFY(MainWindow::processGroups().isEmpty()); // it is no group
+        QCOMPARE(forgetStart(folder, Process::Rough, Approach::Inside), QString());
+        QVERIFY(ownStart(folder, Process::Rough, Approach::Outside).value().has_value());
+        QCOMPARE(forgetStart(folder, Process::Rough, Approach::Outside), QString());
+        QCOMPARE(place(Process::Rough, 12, 1), QString(usual).replace("1:", "12:"));
+        want = first;
+        want.clearance = 5;
+        QVERIFY(at(12) == want);
+        QVERIFY(ownStart(folder, Process::Holes, Approach::Outside).value().has_value());
+        // A file that cannot be read is told about, and not written over.
+        { QFile f(folder + "/own-start.ncamstart"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("no"); }
+        place(Process::Holes, 13, 42);
+        QVERIFY(at(13).mill.work == HoleWork::Drill && !w->statusBar()->currentMessage().isEmpty());
+        QVERIFY(!keepStart(folder, at(13), 2).isEmpty());
+        QSettings().remove("processGroups");
     }
     void processGroupsInTheChoice() {
         QSettings().setValue("processGroups", dir.filePath("grupper"));
@@ -2761,6 +2894,415 @@ private slots:
             w->processPalette()->close();
         }
     }
+    // The depth of each hole comes from the model, and the tools that follow each other go in the same holes.
+    void holesAsDeepAsInTheModel() {
+        const auto bore = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        for (int i = 0; i < 4; ++i) { const double a = i * std::numbers::pi / 2; part = BRepAlgoAPI_Cut(part, bore({28 * std::cos(a), 28 * std::sin(a), 1}, {0, 0, -1}, 8, 21)).Shape(); }
+        for (int i = 0; i < 2; ++i) { const double a = (i + 0.25) * std::numbers::pi; part = BRepAlgoAPI_Cut(part, bore({28 * std::cos(a), 28 * std::sin(a), 1}, {0, 0, -1}, 8, 60)).Shape(); }
+        part = BRepAlgoAPI_Cut(part, bore({10, 0, 1}, {0, 0, -1}, 12, 16)).Shape();
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Flange", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool centre; centre.number = 40; centre.tile = 40; centre.kind = ToolKind::Drill; centre.name = "CENTRE"; centre.centre = "A"; centre.diameter = 4; centre.pilotLength = 5; centre.bodyDiameter = 10; centre.fitHolder();
+            Tool drill; drill.number = 41; drill.tile = 41; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            s.tools.push_back(centre); s.tools.push_back(drill);
+        });
+        QWidget* form = w->processPalette();
+        const auto depth = [&] { return form->findChild<QDoubleSpinBox*>("holeDepth"); };
+        const auto follows = [&] { return form->findChild<QCheckBox*>("depthOfHole"); };
+        w->placeProcess(Process::Holes, 1, 40);
+        QVERIFY(!follows()->isVisibleTo(form)); // it goes as deep as its diameter tells
+        form->close();
+        w->placeProcess(Process::Holes, 2, 41);
+        QVERIFY(follows()->isVisibleTo(form) && follows()->isChecked());
+        QCOMPARE(form->findChild<QDoubleSpinBox*>("pastHole")->value(), 1.0);
+        shot("hull_dybde_fra_modellen");
+        form->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto all = [&] { QStringList out; for (const Operation& o : doc.state().operations) out << QString("%1: %2 x %3").arg(o.toolId).arg(o.mill.holes.size()).arg(o.depth); return out.join(", "); };
+        const int centre = static_cast<int>(doc.state().tools.size()) - 2, drill = centre + 1;
+        const QString deep = QString::number(doc.state().processes[0].op.depth);
+        QCOMPARE(all(), QString("%1: 6 x %2, %3: 4 x 20, %3: 2 x 41").arg(centre).arg(deep).arg(drill));
+        QVERIFY2(w->statusBar()->currentMessage().contains("4 × ⌀8") && w->statusBar()->currentMessage().contains("2 × ⌀8") && !w->statusBar()->currentMessage().contains("⌀12"), qPrintable(w->statusBar()->currentMessage()));
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty() && r.problems.empty(), r.problems.empty() ? r.error.c_str() : r.problems[0].c_str());
+        // A number that is typed counts for all of them.
+        w->openProcess(2);
+        depth()->setValue(12);
+        QVERIFY(!follows()->isChecked() && !form->findChild<QDoubleSpinBox*>("pastHole")->isVisibleTo(form));
+        form->close();
+        QVERIFY(w->doIt(true));
+        QCOMPARE(all(), QString("%1: 6 x %2, %3: 6 x 12").arg(centre).arg(deep).arg(drill));
+        // The places are in the form, with the depth of the hole that is chosen there.
+        w->openProcess(2);
+        follows()->setChecked(true);
+        form->findChild<QPushButton*>("pickHoles")->click();
+        auto* found = form->findChild<QComboBox*>("foundHoles");
+        QCOMPARE(found->count(), 3);
+        for (int i = 0; i < 3; ++i) if (found->itemText(i).startsWith("2 ")) found->setCurrentIndex(i);
+        QCOMPARE(depth()->value(), 41.0);
+        form->findChild<QDoubleSpinBox*>("pastHole")->setValue(2.5);
+        QCOMPARE(depth()->value(), 42.5);
+        QVERIFY(follows()->isChecked());
+        form->close();
+        const QString file = dir.filePath("hulldybde.ncam");
+        const auto before = doc.state().processes;
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(doc.state().processes[1].op == before[1].op && doc.state().processes[1].op.mill.depthOfHole);
+    }
+    // All the tools for the holes at once: what is suggested for each, the order, the depths, and what is missing.
+    void holeRecipe() {
+        const auto bore = [](double x, double y, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        const auto cut = [&](double r, double a, double d, double l) { part = BRepAlgoAPI_Cut(part, bore(r * std::cos(a * std::numbers::pi / 180), r * std::sin(a * std::numbers::pi / 180), d, l)).Shape(); };
+        for (const int a : {0, 90, 180, 270}) cut(28, a, 6.647, 18);      // M8
+        for (const int a : {45, 225}) cut(28, a, 6.647, 41);              // and all the way through
+        for (const int a : {135, 315}) { cut(28, a, 6.6, 41); cut(28, a, 11, 6.5); } // for a screw with a round head
+        cut(16, 20, 10, 15);                                              // for a pin
+        cut(0, 0, 12, 41);                                                // turned
+        QSettings().remove("holeRecipe");
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Flange", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            s.tools.clear();
+            const auto add = [&](ToolKind kind, double d, const char* name, MillForm form = MillForm::End) -> Tool& {
+                Tool t; t.kind = kind; t.diameter = d; t.pointAngle = 140; t.edgeLength = 50;
+                if (kind == ToolKind::Mill) { t.setMillForm(form); t.diameter = d; }
+                t.name = name; t.number = t.tile = static_cast<int>(s.tools.size()) + 1;
+                s.tools.push_back(t);
+                return s.tools.back();
+            };
+            { Tool& t = add(ToolKind::Drill, 4, "CENTRE"); t.centre = "A"; t.pilotLength = 5; t.bodyDiameter = 10; }
+            add(ToolKind::Drill, 6.6, "D6.6"); add(ToolKind::Drill, 6.8, "D6.8"); add(ToolKind::Drill, 9.8, "D9.8");
+            { Tool& t = add(ToolKind::Mill, 8, "M8", MillForm::Tap); t.pitchMin = t.pitchMax = 1.25; }
+            add(ToolKind::Mill, 10, "R10", MillForm::Reamer);
+            { Tool& t = add(ToolKind::Mill, 16, "CHAMFER", MillForm::Chamfer); t.mill.tip = 2; }
+            add(ToolKind::Mill, 8, "D8 END", MillForm::End);
+            for (Tool& t : s.tools) { if (t.milling()) { t.fitMill(); t.edgeLength = std::max(t.edgeLength, 45.0); } t.fitHolder(); }
+        });
+        HoleRecipeUi* r = w->recipe();
+        r->open();
+        QVERIFY(r->wishes().empty() && !r->findChild<QPushButton*>("recipeDoIt")->isEnabled());
+        r->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        r->open();
+        const auto kinds = [&] { QStringList out; for (const HoleWish& h : r->wishes()) out << QString("%1 x %2 %3: %4%5").arg(h.holes.holes.size()).arg(h.holes.diameter).arg(h.holes.through ? "through" : "blind").arg(static_cast<int>(h.kind)).arg(h.kind == HoleKind::Tap ? " " + QString::fromStdString(threadSizes()[static_cast<std::size_t>(h.thread)].name) : QString()); out.sort(); return out.join(", "); };
+        QCOMPARE(kinds(), QString("1 x 10 blind: 2, 1 x 12 through: 0, 2 x 11 blind: 5, 2 x 6.6 through: 1, 2 x 6.647 through: 3 M8, 4 x 6.647 blind: 3 M8"));
+        shot("hulloppskrift");
+        r->findChild<QPushButton*>("recipeDoIt")->click();
+        QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; ")));
+        QVERIFY(!r->isVisible());
+        const auto all = [&] { QStringList out; for (const Operation& o : doc.state().operations) out << QString("%1 %2 x %3 from %4").arg(QString::fromStdString(doc.state().tools[static_cast<std::size_t>(o.toolId)].name)).arg(o.mill.holes.size()).arg(o.depth).arg(o.mill.top); return out.join(", "); };
+        QCOMPARE(all().split(", "), (QStringList{"CENTRE 9 x 5.09 from 0", "D6.8 4 x 18 from 0", "D6.8 2 x 43.5 from 0", "D6.6 2 x 41 from 0", "D9.8 1 x 15 from 0", "D8 END 2 x 6.5 from 0", "CHAMFER 6 x 3.25 from 0", "CHAMFER 2 x 4.75 from 0", "CHAMFER 1 x 4.25 from 0", "M8 4 x 14.5 from 0", "M8 2 x 40 from 0", "R10 1 x 13.5 from 0"}));
+        w->waitForPaths();
+        for (const auto& k : w->results()) QVERIFY2(k.error.empty() && k.problems.empty(), k.problems.empty() ? k.error.c_str() : k.problems[0].c_str());
+    }
+    // The rules behind it, for holes that lie over and under each other, and for diameters that can be several things.
+    void holeRecipeRules() {
+        std::vector<Tool> tools;
+        const auto add = [&](ToolKind kind, double d, MillForm form = MillForm::End) -> Tool& {
+            Tool t; t.kind = kind; t.diameter = d; t.pointAngle = 140; t.edgeLength = 60;
+            if (kind == ToolKind::Mill) { t.setMillForm(form); t.diameter = d; }
+            t.name = (kind == ToolKind::Drill ? "D" : form == MillForm::Tap ? "TAP" : form == MillForm::Chamfer ? "CHAMFER" : form == MillForm::ThreadSingle ? "THREAD" : form == MillForm::Reamer ? "REAMER" : "END") + std::to_string(std::lround(10 * d));
+            t.number = t.tile = static_cast<int>(tools.size()) + 1;
+            tools.push_back(t);
+            return tools.back();
+        };
+        const auto tap = [&](double d, double pitch) -> Tool& { Tool& t = add(ToolKind::Mill, d, MillForm::Tap); t.pitchMin = t.pitchMax = pitch; return t; };
+        const auto group = [](double d, double top, double depth, bool through, std::vector<Hole> at = {{20, 0, 0}}, MillPlane plane = MillPlane::Front) { HoleGroup g; g.plane = plane; g.diameter = d; g.top = top; g.depth = depth; g.through = through; g.from.resize(at.size()); g.holes = std::move(at); return g; };
+        const auto wishes = [&](std::vector<HoleGroup> holes, std::vector<HoleGroup> others = {}) { return wishesFor({std::move(holes), std::move(others)}, tools, true); };
+        const auto kind = [&](double d, double depth = 15) {
+            const HoleWish h = wishes({group(d, 0, depth, false)})[0];
+            return QString::number(static_cast<int>(h.kind)) + (h.kind == HoleKind::Tap || h.kind == HoleKind::MillThread ? " " + QString::fromStdString(threadSizes()[static_cast<std::size_t>(h.thread)].name) : QString());
+        };
+        const HoleRules rules;
+        const auto steps = [&](const std::vector<HoleWish>& h) { // tool, top and depth
+            QStringList out;
+            for (const auto& of : holeSteps(h, rules, tools, [&](Process p, int tool) { return w->recipe()->fresh(p, tool, Side::Main); })) {
+                QStringList line;
+                for (const HoleStep& s : of) line << (s.tool < 0 ? QString(s.needed ? "MISSING" : "without") : QString("%1 %2 %3").arg(QString::fromStdString(tools[static_cast<std::size_t>(s.tool)].name)).arg(s.op.mill.top).arg(s.op.depth));
+                out << line.join(", ");
+            }
+            return out.join(" | ");
+        };
+        doc.edit("tools", [&](State& s) { s.tools.clear(); });
+        const auto use = [&] { for (Tool& t : tools) { if (t.milling()) { const double reach = t.edgeLength; t.fitMill(); t.edgeLength = std::max(t.edgeLength, reach); } t.fitHolder(); } doc.edit("tools", [&](State& s) { s.tools = tools; }); };
+        // The diameter tells what it is for only when it is just as the tables say, and there is a tap for it.
+        add(ToolKind::Drill, 6.8); add(ToolKind::Drill, 9); tap(8, 1.25); tap(12, 1.75);
+        { Tool& t = add(ToolKind::Mill, 6, MillForm::ThreadSingle); t.pitchMin = 0.625; t.pitchMax = 1.25; }
+        use();
+        QCOMPARE(kind(6.8), QString("3 M8"));
+        QCOMPARE(kind(6.647), QString("3 M8"));
+        QCOMPARE(kind(6.6), QString("1")); // for an M6 screw, and the drill is missing
+        QCOMPARE(kind(10), QString("1"));
+        QCOMPARE(kind(9), QString("1"));   // and not M10 x 1, which the thread mill can make
+        QCOMPARE(kind(8.917), QString("4 M10x1"));
+        tools[2].rotation = Rotation::Ccw;
+        use();
+        QCOMPARE(kind(6.8), QString("1")); // the only tap is left-handed
+        tools[2].rotation = Rotation::Cw;
+        // A reamer needs a drill before it, or the hole is as good as drilled.
+        add(ToolKind::Mill, 9, MillForm::Reamer); use();
+        QCOMPARE(kind(9), QString("1"));
+        add(ToolKind::Drill, 8.8); use();
+        QCOMPARE(kind(9), QString("2"));
+        // The head of a screw, and a wide hole that is deeper than wide.
+        { const auto h = wishes({group(9, 0, 30, false), group(5, -30, 10, true), group(18, 0, 2, false, {{-20, 0, 0}}), group(9, -2, 38, true, {{-20, 0, 0}})});
+          QCOMPARE(h.size(), 4u);
+          QVERIFY(h[0].kind == HoleKind::Ream && h[2].kind == HoleKind::Round && h[2].inner == 9 && h[3].under == 18 && h[3].above == std::vector<int>{2}); }
+        // The chamfer does not go through the seat under a shallow head, and there is none under it, also when the head is left out.
+        tools.clear();
+        add(ToolKind::Drill, 9); add(ToolKind::Mill, 12); { Tool& t = add(ToolKind::Mill, 20, MillForm::Chamfer); t.mill.tip = 4; } { Tool& t = add(ToolKind::Drill, 4); t.centre = "A"; t.pilotLength = 5; t.bodyDiameter = 10; t.name = "CENTRE"; }
+        use();
+        auto screw = wishes({group(18, 0, 2, false), group(9, -2, 38, true)});
+        QCOMPARE(steps(screw), QString("END120 0 2, without | CENTRE 0 5.09, D90 0 41"));
+        screw[0].kind = HoleKind::Skip;
+        QCOMPARE(steps(screw), QString(" | D90 -2 39"));
+        QCOMPARE(steps(wishes({group(9, -2, 38, true)}, {group(18, 0, 2, false), group(9, -2, 38, true)})), QString("D90 -2 39")); // and when it was not selected
+        screw = wishes({group(18, 0, 8, false), group(9, -8, 32, true)});
+        QCOMPARE(steps(screw), QString("END120 0 8, CHAMFER200 0 7.25 | CENTRE 0 5.09, D90 0 41")); // room for the tip in the hole under it
+        // The same hole through two flanges: all of it from the first one.
+        QCOMPARE(steps(wishes({group(9, 0, 10, true), group(9, -18, 10, true)})), QString("CENTRE 0 5.09, D90 0 11, CHAMFER200 0 2.75 | CENTRE 0 5.09, D90 0 29"));
+        // A groove in a hole.
+        { const auto h = wishes({group(20, 0, 5, true), group(21, -5, 1.1, true), group(20, -6.1, 20, true)});
+          QVERIFY(h[1].behind && h[1].kind == HoleKind::Skip && !h[0].behind && !h[2].behind);
+          QVERIFY(steps(h).contains("| without |")); }
+        // Holes that are alike, but lie in different ways.
+        { const auto h = wishes({group(9, -2, 38, true, {{20, 0, 0}, {-20, 0, 0}, {0, 0, 0}}), group(18, 0, 2, false)});
+          QCOMPARE(h.size(), 4u);
+          QVERIFY(h[0].under == 18 && h[0].above == std::vector<int>{3} && h[1].under == 0 && h[1].kind == HoleKind::Drill && h[2].middle && h[2].kind == HoleKind::Skip); }
+        // Through a shaft: from the side with the head.
+        { const auto h = wishes({group(9, 20, 34, true, {{15, 2, 180}}, MillPlane::Around), group(18, 20, 6, false, {{15, -2, 0}}, MillPlane::Around)});
+          QVERIFY(h[0].holes.holes[0] == (Hole{15, -2, 0}) && h[0].holes.top == 14 && h[0].under == 18 && h[1].kind == HoleKind::Round); }
+        // A chamfer that is drawn is made as it is drawn, with a tool that has its angle.
+        { HoleGroup g = group(9, -1, 20, false);
+          g.rim = 1; g.rimDiameter = 11;
+          QCOMPARE(steps(wishes({g})), QString("CENTRE 0 5.09, D90 -1 20, CHAMFER200 0 3.5"));
+          g.rimDiameter = 12;
+          QCOMPARE(steps(wishes({g})), QString("CENTRE 0 5.09, D90 -1 20, without"));
+          g.rounded = true;
+          QCOMPARE(steps(wishes({g})), QString("CENTRE 0 5.09, D90 -1 20, without")); }
+        // A centre drill is not deeper than the hole, and a thread mill has room for its tip.
+        QVERIFY(steps(wishes({group(9, 0, 3, false)})).startsWith("CENTRE 0 3, "));
+        { Tool& t = add(ToolKind::Mill, 16, MillForm::ThreadSingle); t.pitchMin = 0.75; t.pitchMax = 3; }
+        use();
+        { auto h = wishes({group(17.294, 0, 40, false)});
+          QVERIFY(h[0].kind == HoleKind::MillThread && threadSizes()[static_cast<std::size_t>(h[0].thread)].name == std::string("M20"));
+          const Tool& t = tools.back();
+          const auto all = holeSteps(h, rules, tools, [&](Process p, int tool) { return w->recipe()->fresh(p, tool, Side::Main); });
+          const Operation& o = all[0].back().op;
+          QVERIFY2(o.depth + threadMillTip(t, 2.5) <= 39.001 && o.depth > 37 && o.mill.sideCuts == 3, qPrintable(QString("%1 %2").arg(o.depth).arg(o.mill.sideCuts))); }
+    }
+    void holesOfTwoDepthsAreOpenedAgain() {
+        const auto bore = [](double x, double y, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        for (const Point p : {Point{28, 0}, Point{0, 28}, Point{-28, 0}, Point{0, -28}}) part = BRepAlgoAPI_Cut(part, bore(p.z, p.x, 8, 20)).Shape();
+        for (const Point p : {Point{20, 20}, Point{-20, -20}}) part = BRepAlgoAPI_Cut(part, bore(p.z, p.x, 8, 60)).Shape();
+        part = BRepAlgoAPI_Cut(part, bore(20, 20, 14, 8)).Shape(); // the head of a screw in one of them
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Flange", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool centre; centre.number = 40; centre.tile = 40; centre.kind = ToolKind::Drill; centre.name = "CENTRE"; centre.centre = "A"; centre.diameter = 4; centre.pilotLength = 5; centre.bodyDiameter = 10; centre.fitHolder();
+            Tool drill; drill.number = 41; drill.tile = 41; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            Tool wide = drill; wide.number = 42; wide.tile = 42; wide.name = "D20"; wide.diameter = 20;
+            s.tools.push_back(centre); s.tools.push_back(drill); s.tools.push_back(wide);
+        });
+        QWidget* form = w->processPalette();
+        const auto depth = [&] { return form->findChild<QDoubleSpinBox*>("holeDepth"); };
+        const auto past = [&] { return form->findChild<QDoubleSpinBox*>("pastHole"); };
+        const auto follows = [&] { return form->findChild<QCheckBox*>("depthOfHole"); };
+        const auto all = [&] { QStringList out; for (const Operation& o : doc.state().operations) out << QString("%1 x %2 from %3").arg(o.mill.holes.size()).arg(o.depth).arg(o.mill.top); return out.join(", "); };
+        w->placeProcess(Process::Holes, 1, 40);
+        form->close();
+        w->placeProcess(Process::Holes, 2, 41);
+        form->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        // The centre drill starts where the stock is, and the drill where its own hole does.
+        const QString wanted = QString("6 x %1 from 0, 4 x 20 from 0, 1 x 41 from 0, 1 x 33 from -8").arg(doc.state().operations[0].depth);
+        QCOMPARE(all(), wanted);
+        for (const Operation& o : doc.state().operations) QCOMPARE(o.mill.from.size(), o.mill.holes.size());
+        // Each depth has its own process when they are opened again, so that Redo makes all of them.
+        const auto made = doc.state().operations;
+        w->openOperation(made[2].tile);
+        QCOMPARE(doc.state().processes.size(), 4u);
+        form->close();
+        QVERIFY(w->doIt(true));
+        QCOMPARE(all(), wanted);
+        for (std::size_t i = 0; i < made.size(); ++i) { QCOMPARE(doc.state().operations[i].mill, made[i].mill); QCOMPARE(doc.state().operations[i].tile, made[i].tile); }
+        // And the depth is still the one of the holes.
+        w->openProcess(3);
+        QVERIFY(follows()->isVisibleTo(form) && follows()->isChecked());
+        past()->setValue(3);
+        QCOMPARE(depth()->value(), 43.0);
+        past()->setValue(1);
+        QCOMPARE(depth()->value(), 41.0);
+        // Holes with another depth are added, and the depth stays as it was.
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        form->findChild<QPushButton*>("addHoles")->click();
+        QCOMPARE(depth()->value(), 41.0);
+        QCOMPARE(form->findChild<QTableWidget*>("holes")->rowCount(), 6); // five holes and an empty row
+        QVERIFY(!follows()->isChecked());
+        QVERIFY(std::ranges::any_of(form->findChildren<QLabel*>(), [](QLabel* l) { return l->text().startsWith("One depth and one surface") || l->text().startsWith("Dybden og overflaten"); }));
+        shot("hull_lagt_til");
+        form->close();
+        // None of the holes has room for this one.
+        doc.edit("next", [](State& s) { s.processes.clear(); });
+        w->placeProcess(Process::Holes, 1, 42);
+        form->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        QVERIFY(!w->doIt());
+        QVERIFY(boxes.size() == 1 && boxes[0].contains("D20"));
+        boxes.clear();
+        QCOMPARE(all(), wanted);
+    }
+    void theHolesThatEachToolTakes() {
+        std::vector<Tool> tools;
+        const auto add = [&](ToolKind kind, double d) -> Tool& { Tool t; t.kind = kind; t.diameter = d; if (kind == ToolKind::Drill) t.pointAngle = 140; tools.push_back(t); return tools.back(); };
+        { Tool& t = add(ToolKind::Drill, 4); t.centre = "A"; t.pilotLength = 5; t.bodyDiameter = 10; }
+        add(ToolKind::Drill, 6.8);
+        { Tool& t = add(ToolKind::Mill, 8); t.setMillForm(MillForm::Tap); t.diameter = 8; t.pitchMin = t.pitchMax = 1.25; t.fitMill(); }
+        add(ToolKind::Drill, 8);
+        add(ToolKind::Drill, 20);
+        { Tool& t = add(ToolKind::Mill, 5); t.setMillForm(MillForm::End); t.diameter = 5; t.fitMill(); }
+        const auto op = [](int tool) { Operation o; o.process = Process::Holes; o.toolId = tool; o.mill.depthOfHole = true; if (tool == 2) o.mill.work = HoleWork::Tap; return o; };
+        Operation thread = op(5);
+        thread.process = Process::MillThread; thread.pitch = 1.25; thread.threadDiameter = 6.647;
+        const auto group = [](double d, double top, double depth, bool through, std::vector<Hole> at) { HoleGroup g; g.diameter = d; g.top = top; g.depth = depth; g.through = through; g.from.resize(at.size()); g.holes = std::move(at); return g; };
+        const auto takes = [&](const Operation& o, const std::vector<Operation>& work, const std::vector<HoleGroup>& all) {
+            QStringList out;
+            for (const HoleGroup& g : holesOf(o, work, all, tools)) { if (g.from.size() != g.holes.size()) return QString("from"); out << QString("%1 x %2, %3 / %4").arg(g.holes.size()).arg(g.diameter).arg(g.top).arg(g.depth); }
+            return out.join("; ");
+        };
+        // Threads drawn to the teeth, as deep as they are, beside a hole for a screw.
+        const std::vector<HoleGroup> threads{group(8, 0, 40, true, {{0, 30}}), group(6.647, 0, 15, false, {{10, 0}, {20, 0}}), group(6.647, 0, 25, false, {{30, 0}}), group(20, 0, 40, true, {{-20, 0}})};
+        const std::vector<Operation> three{op(0), op(1), op(2)};
+        QCOMPARE(takes(op(1), three, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(2), three, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(0), three, threads), QString("3 x 6.647, 0 / 15")); // the mouths are alike
+        QCOMPARE(takes(thread, {op(0), op(1), thread}, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(1), {op(0), op(1), thread}, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(4), {op(4)}, threads), QString("1 x 20, 0 / 40"));
+        Operation typed = op(1);
+        typed.mill.depthOfHole = false;
+        QCOMPARE(takes(typed, {op(0), typed, op(2)}, threads), QString("3 x 6.647, 0 / 15"));
+        // Drawn with the outside of the thread, the drill before it goes in there too.
+        const std::vector<HoleGroup> nominal{group(8, 0, 15, false, {{10, 0}}), group(5, 0, 15, false, {{20, 0}})};
+        for (const int tool : {0, 1, 2}) QCOMPARE(takes(op(tool), three, nominal), QString("1 x 8, 0 / 15"));
+        // A hole with a step is one hole for the centre drill, and it starts at the top of it.
+        const std::vector<HoleGroup> steps{group(8, -8, 32, true, {{10, 0}, {20, 0}}), group(14, 0, 8, false, {{10, 0}, {20, 0}})};
+        QCOMPARE(takes(op(0), {op(0), op(3)}, steps), QString("2 x 14, 0 / 8"));
+        QCOMPARE(takes(op(3), {op(0), op(3)}, steps), QString("2 x 8, -8 / 32"));
+        // A drill does not go in a hole that is narrower, apart from the little that a thread can be drawn with.
+        QCOMPARE(takes(op(4), {op(4)}, steps), QString());
+        QCOMPARE(takes(op(1), {op(1)}, {group(6.647, 0, 15, false, {{10, 0}})}), QString("1 x 6.647, 0 / 15"));
+        QCOMPARE(takes(op(1), {op(1)}, {group(0, 0, 0, false, {{10, 0}})}), QString("1 x 0, 0 / 0")); // a point
+    }
+    // The faces, the edges and the holes that something was made from are looked for when the model is changed.
+    void theModelWasChangedAfterwards() {
+        const auto box = [](double x, double y, double z, double dx, double dy, double dz) { return BRepPrimAPI_MakeBox(gp_Pnt(x, y, z), dx, dy, dz).Shape(); };
+        const auto bore = [](double x, double y, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+        const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        const auto pocket = [&](double l) { return BRepAlgoAPI_Cut(BRepAlgoAPI_Cut(bar, box(-10, -15, -5, 20, l, 6)).Shape(), bore(25, 0, 8, 12)).Shape(); };
+        const TopoDS_Shape part = pocket(30);
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Part", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool drill; drill.number = 40; drill.tile = 40; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 45; drill.fitHolder();
+            Tool end; end.number = 41; end.tile = 41; end.kind = ToolKind::Mill; end.diameter = 8; end.setMillForm(MillForm::End); end.diameter = 8; end.name = "D8 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(drill); s.tools.push_back(end);
+        });
+        const Uid uid = doc.state().bodies[0].uid;
+        auto* v = w->viewer();
+        const auto floor = [&] { // of the pocket
+            std::vector<TopoDS_Shape> out;
+            const auto& shape = doc.state().bodies[0].shape;
+            for (TopExp_Explorer e(shape, TopAbs_FACE); e.More(); e.Next()) { GProp_GProps g; BRepGProp::SurfaceProperties(e.Current(), g); if (std::abs(g.CentreOfMass().Z() + 5) < 1e-6 && std::abs(g.Mass() - 600) < 1e-3) out.push_back(e.Current()); }
+            return out;
+        };
+        QCOMPARE(floor().size(), 1u);
+        const auto make = [&](Process p, int tool) {
+            doc.edit("next", [](State& s) { s.processes.clear(); });
+            w->placeProcess(p, 1, tool);
+            w->processPalette()->close();
+            if (p == Process::Holes) v->selectBodies({uid}); else v->choose({Target{uid, floor()}}, Choose::Replace);
+            return w->doIt();
+        };
+        QVERIFY(make(Process::MillContour, 41) && make(Process::MillRough, 41) && make(Process::Mill3D, 41) && make(Process::Holes, 40));
+        const auto yellow = [&] {
+            w->waitForPaths();
+            QString out;
+            for (const auto& r : w->results()) out += r.error.starts_with("The model has changed") ? "!" : !r.error.empty() ? "?" : std::ranges::any_of(r.path.notes, [](const std::string& n) { return n.starts_with("The model was changed"); }) ? "x" : "-";
+            return out;
+        };
+        QCOMPARE(doc.state().operations.size(), 4u);
+        for (const Operation& o : doc.state().operations) QVERIFY(!o.mill.from.empty());
+        QCOMPARE(yellow(), QString("----"));
+        const auto change = [&](const TopoDS_Shape& to) { doc.edit("change", [&](State& s) { s.bodies[0].shape = to; s.refreshModel(uid); }); };
+        // Something else on the model: nothing that was picked is different, but the faces may have other numbers.
+        const auto cut = [](const TopoDS_Shape& a, const TopoDS_Shape& b) { return BRepAlgoAPI_Cut(a, b).Shape(); };
+        change(cut(part, bore(-25, 0, 10, 8)));
+        QCOMPARE(yellow(), QString("----"));
+        const Operation& on = doc.state().operations[2];
+        QCOMPARE(on.mill.faces.size(), 1u);
+        QVERIFY(cad::facesOf(doc.state().bodies[0].shape, on.mill.faces)[0].IsSame(floor()[0]));
+        // The hole gets deeper.
+        change(cut(part, bore(25, 0, 8, 20)));
+        QCOMPARE(yellow(), QString("---x"));
+        doc.undo();
+        QCOMPARE(yellow(), QString("----"));
+        // The pocket becomes longer, also after the part is saved and opened.
+        change(pocket(32));
+        QCOMPARE(yellow(), QString("xx!-")); // the number of the face can be another face now
+        const QString file = dir.filePath("endret.ncam");
+        const auto before = doc.state().operations;
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, before);
+        QCOMPARE(yellow(), QString("xx!-"));
+        shot("modell_endret");
+        // The work on the faces goes with a model that is moved, and the shapes do not.
+        change(part);
+        QCOMPARE(yellow(), QString("----"));
+        gp_Trsf t;
+        t.SetTranslation(gp_Vec(3, 0, 0));
+        change(BRepBuilderAPI_Transform(part, t, true).Shape());
+        QCOMPARE(yellow(), QString("xx-x"));
+        // Without the model there is nothing to compare with.
+        change(part);
+        doc.edit("gone", [&](State& s) { s.removeBody(uid); });
+        QVERIFY2(yellow().startsWith("xx") && yellow().endsWith("x"), qPrintable(yellow()));
+        // The same part is read again, and what was picked is there.
+        doc.edit("again", [&](State& s) { s.addBody("Again", part); });
+        QVERIFY2(yellow().startsWith("--") && yellow().endsWith("-"), qPrintable(yellow()));
+    }
+    // A line that is drawn again, so that the marker at its end hangs in the air.
+    void theMarkerIsNoLongerOnTheShape() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 40; });
+        w->viewer()->select(doc.state().sketch.connected(doc.state().sketch.items.front().id).features);
+        w->placeProcess(Process::Contour, 1, 1);
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        const auto says = [&] { w->waitForPaths(); return std::ranges::any_of(w->results()[0].path.notes, [](const std::string& n) { return n.starts_with("The shape was changed"); }); };
+        QVERIFY(!says());
+        doc.edit("longer", [](State& s) { for (Element& e : s.sketch.items) if (e.kind == Kind::Point && std::abs(e.p.z + 30) < 1e-6) e.p.z = -35; }); // the shoulder, with both its points
+        QVERIFY(!says());
+        doc.edit("wider", [](State& s) { for (Element& e : s.sketch.items) if (e.kind == Kind::Point && std::abs(e.p.x - 30) < 1e-6) e.p.x = 31; });
+        QVERIFY(says());
+        const QString file = dir.filePath("merke.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(says());
+        doc.edit("back", [](State& s) { for (Element& e : s.sketch.items) if (e.kind == Kind::Point && std::abs(e.p.x - 31) < 1e-6) e.p.x = 30; });
+        QVERIFY(!says());
+        doc.edit("gone", [](State& s) { s.sketch.items.clear(); });
+        QVERIFY(says());
+    }
     void holesWithTheMillingSpindle() {
         // A shaft with four holes in the front and three from the side.
         const auto bore = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };
@@ -3177,7 +3719,7 @@ private slots:
         hub();
         doc.edit("tools", [](State& s) {
             const auto add = [&](int tile, ToolKind kind, double d, const char* name) -> Tool& { Tool t; t.number = t.tile = tile; t.kind = kind; t.diameter = d; t.name = name; s.tools.push_back(t); return s.tools.back(); };
-            add(42, ToolKind::Drill, 5, "D5").edgeLength = 40;
+            add(42, ToolKind::Drill, 4.2, "D4.2").edgeLength = 40;
             Tool& tap = add(43, ToolKind::Mill, 5, "M5"); tap.setMillForm(MillForm::Tap); tap.pitchMin = tap.pitchMax = 0.8; tap.fitMill(); tap.edgeLength = 45; tap.fitHolder();
             Tool& thread = add(44, ToolKind::Mill, 10, "THREAD"); thread.setMillForm(MillForm::ThreadSingle); thread.pitchMin = 1; thread.pitchMax = 2; thread.fitThreadMill(); thread.fitMill(); thread.edgeLength = 45; thread.fitHolder();
             Cs side; // the flat, seen from outside
@@ -3223,7 +3765,7 @@ private slots:
             whole();
             form->findChild<QPushButton*>("pickHoles")->click();
             for (int i = 0; i < list("foundHoles")->count(); ++i) if (thread || work == HoleWork::Spiral ? list("foundHoles")->itemText(i).contains("18") : list("foundHoles")->itemText(i).startsWith("4 ")) list("foundHoles")->setCurrentIndex(i);
-            box("holeDepth")->setValue(thread ? 5 : 8);
+            box("holeDepth")->setValue(thread ? 5 : work == HoleWork::Peck ? 12 : 8);
             form->close();
             QVERIFY2(w->doIt(), which);
             QVERIFY2(fine().isEmpty(), qPrintable(which + ": " + fine()));
@@ -3233,7 +3775,7 @@ private slots:
             const OperationResult& r = w->results().back();
             QVERIFY2(r.path.stations.size() == 1 && std::abs(r.path.stations[0].angle - 180) < 1e-6, which);
             if (work == HoleWork::Peck) shot("laas_boring");
-            if (work != HoleWork::Spiral) doc.edit("away", [](State& s) { s.operations.resize(1); }); // the thread needs that hole
+            if (work != HoleWork::Spiral && work != HoleWork::Peck) doc.edit("away", [](State& s) { s.operations.resize(1); }); // the threads need those holes
         }
 
         // Places in another plane are left out when it is locked, and come back.
@@ -3356,6 +3898,291 @@ private slots:
         w->setPlayback(w->playbackLength());
         shot("fresflate_ferdig");
         w->simPalette()->close();
+    }
+    // Milling and drilling into the model: how deep, where it happens, and when it is meant.
+    void problemsLeadToTheirPlace() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 50; s.setup.faceAllowance = 0;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool drill; drill.number = drill.tile = 42; drill.kind = ToolKind::Drill; drill.diameter = 8; drill.edgeLength = 60; drill.name = "D8 DRILL";
+            s.tools = {end, drill};
+            const auto cut = [](const TopoDS_Shape& from, const TopoDS_Shape& what) { return BRepAlgoAPI_Cut(from, what).Shape(); };
+            TopoDS_Shape b = cut(BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 45, 50).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(-20, -15, -10), gp_Pnt(20, 15, 5)).Shape());
+            s.addBody("Lokk", cut(b, BRepPrimAPI_MakeCylinder(gp_Ax2({0, 32, -20}, gp_Dir(0, 0, 1)), 4, 30).Shape()));
+        });
+        w->selectBody(doc.state().bodies.back().uid);
+        QVERIFY(w->usePart());
+        const auto pocket = [](double depth) {
+            Operation o;
+            o.process = Process::MillRough; o.depth = depth; o.depthOfCut = 5; o.finishStock = 0; o.rpm = 3000;
+            o.mill.feed = 600; o.mill.sideStep = 5;
+            const std::array<Point, 5> c{{{-20, -15}, {20, -15}, {20, 15}, {-20, 15}, {-20, -15}}};
+            Profile box;
+            for (std::size_t i = 1; i < c.size(); ++i) box.push_back({c[i - 1], c[i], {}, false});
+            o.mill.shapes = {box};
+            return o;
+        };
+        Operation holes;
+        holes.process = Process::Holes; holes.toolId = 1; holes.depth = 20; holes.rpm = 2000; holes.mill.feed = 200; holes.mill.holes = {{0, 32}};
+        const auto use = [&](std::vector<Operation> all) {
+            doc.edit("operations", [&](State& s) { s.operations.clear(); for (int i = 1; Operation o : all) { o.tile = i++; s.operations.push_back(o); } });
+            w->waitForPaths();
+        };
+        const auto said = [&](std::size_t i) { const OperationResult& r = w->results()[i]; QStringList t{coreText(r.error)}; for (const Problem& p : r.problems) t << coreText(p); return t.join("\n").trimmed(); };
+        use({pocket(10), holes});
+        QCOMPARE(said(0), QString());
+        QCOMPARE(said(1), QString());
+        QVERIFY(w->problemPlaces().empty());
+        // Too deep, and beside the hole.
+        Operation beside = holes;
+        beside.mill.holes = {{2, 32}};
+        use({pocket(11.5), beside});
+        QVERIFY2(said(0).contains("1,5 mm inn i den ferdige delen") || said(0).contains("1.5 mm inn i den ferdige delen"), qPrintable(said(0)));
+        QVERIFY2(said(1).contains("2 mm inn i den ferdige delen"), qPrintable(said(1)));
+        const auto places = w->problemPlaces();
+        QCOMPARE(places.size(), 2u);
+        const auto sliderAt = [&](MainWindow::ProblemPlace p) { double n = p.move; for (std::size_t i = 0; i < p.operation; ++i) n += millMoves(w->results()[i].path); return n; };
+        auto* v = w->viewer();
+        v->clearSelection();
+        v->setView(gp_Dir(0.6, -0.5, 1), gp_Dir(1, 0, 0));
+        v->fitAll();
+        auto* text = w->simPalette()->findChild<QLabel*>("simText");
+        w->setPlayback(0);
+        QVERIFY(text->text().contains("2 steder med problemer:") && text->text().contains(">Neste<") && !text->text().contains(">Forrige<"));
+        // What the link does.
+        const auto follow = [&](const QString& name) {
+            const auto m = QRegularExpression("<a href='([^']*)'[^>]*>" + name + "</a>").match(text->text());
+            if (!m.hasMatch()) return false;
+            emit text->linkActivated(m.captured(1));
+            return true;
+        };
+        QVERIFY(follow("Neste"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[0])) < 1e-3);
+        QVERIFY2(text->text().contains("inn i den ferdige delen") && text->text().contains(">Vis<"), qPrintable(text->text()));
+        shot("problem_vises");
+        QVERIFY(follow("Neste"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[1])) < 1e-3);
+        QVERIFY(!text->text().contains(">Neste<"));
+        QVERIFY(follow("Forrige"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[0])) < 1e-3);
+        // From the menu of the operation, also while only another one is simulated.
+        w->simulateOnly(1);
+        const auto menu = [&](const QString& name, int tile) {
+            bool found = false;
+            QTimer::singleShot(200, this, [&] {
+                auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!m) return;
+                for (QAction* a : m->actions()) if (a->text().section('\t', 0, 0) == name) { found = true; a->trigger(); break; }
+                m->close();
+            });
+            QTest::mouseClick(w->operationList()->canvas(), Qt::RightButton, {}, w->operationList()->centre(tile));
+            return found;
+        };
+        QVERIFY(menu("Vis problemet i simuleringen", 2));
+        QVERIFY(std::abs(w->played() - sliderAt(places[1])) < 1e-3);
+        // While only one is simulated the slider has its own problems, and the way to the other one goes out of it.
+        w->simulateOnly(2);
+        QVERIFY(follow("Forrige"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[0])) < 1e-3);
+        // The post says how deep too.
+        w->postPalette()->open();
+        auto* notes = w->postPalette()->findChild<ScrolledText*>("postNotes");
+        QVERIFY(notes && notes->text().contains("inn i den ferdige delen") && !notes->text().contains("%1"));
+        w->postPalette()->close();
+        // It is meant.
+        QVERIFY(menu("Operasjonsdata…", 1));
+        QCheckBox* meant = nullptr;
+        for (auto* c : w->findChildren<QCheckBox*>("mayCutPart")) if (c->isVisible()) meant = c;
+        QVERIFY(meant && !meant->isChecked());
+        shot("operasjonsdata_meningen");
+        meant->setChecked(true);
+        w->commitForms();
+        w->waitForPaths();
+        QVERIFY(doc.state().operations[0].mayCutPart);
+        QCOMPARE(said(0), QString());
+        QCOMPARE(w->problemPlaces().size(), 1u);
+        // It is for that operation, and not for new ones that are made from it.
+        w->openOperation(1);
+        QVERIFY(!doc.state().processes.empty() && !doc.state().processes[0].op.mayCutPart);
+        doc.undo();
+        const QString file = dir.filePath("meningen.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(doc.state().operations[0].mayCutPart && !doc.state().operations[1].mayCutPart);
+        w->simPalette()->close();
+        for (Palette* q : w->findChildren<Palette*>()) q->close();
+    }
+    void numbersAndKeysInTheSimulation() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.edgeLength = 50; end.holderWidth = 40; end.holderLength = 60;
+            s.tools = testTools();
+            s.tools.push_back(end);
+            s.part = {{{0, 0}, {0, 40}, {-30, 40}, {-30, 45}, {-60, 45}, {-60, 0}}};
+            Operation turn; turn.process = Process::Contour; turn.tile = 1; turn.limits.zEnd = -40; turn.cuttingSpeed = 200; turn.maxRpm = 2000; turn.feed = 0.25;
+            Operation pocket;
+            pocket.process = Process::MillRough; pocket.tile = 2; pocket.toolId = static_cast<int>(s.tools.size()) - 1; pocket.depth = 12; pocket.depthOfCut = 6; pocket.finishStock = 0; pocket.rpm = 3000;
+            pocket.mill.feed = 600; pocket.mill.sideStep = 5; pocket.mill.angle = 30;
+            const std::array<Point, 5> c{{{-20, -15}, {20, -15}, {20, 15}, {-20, 15}, {-20, -15}}};
+            Profile box;
+            for (std::size_t i = 1; i < c.size(); ++i) box.push_back({c[i - 1], c[i], {}, false});
+            pocket.mill.shapes = {box};
+            s.operations = {turn, pocket};
+        });
+        w->waitForPaths();
+        for (const OperationResult& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        auto* numbers = w->simPalette()->findChild<QLabel*>("simNumbers");
+        auto* time = w->simPalette()->findChild<QLabel*>("simTime");
+        auto* slider = w->simPalette()->findChild<QSlider*>("simWhere");
+        QVERIFY(numbers && time && slider);
+        // Turning: the diameter, the feed for each turn and the speed that follows the diameter, as in the program.
+        const Toolpath& path = w->results()[0].path;
+        const auto cut = static_cast<int>(std::ranges::find(path.moves, MoveKind::Feed, &Move::kind) - path.moves.begin());
+        w->setPlayback(cut + 1);
+        const Point at = path.moves[static_cast<std::size_t>(cut)].to;
+        const auto shown = [&](const QString& name) { return QRegularExpression(QRegularExpression::escape(name) + " *(-?[0-9.]+)").match(numbers->text()).captured(1).toDouble(); };
+        QVERIFY2(std::abs(shown("X⌀") - 2 * at.x) < 6e-4 && std::abs(shown("Z") - at.z) < 6e-4, qPrintable(numbers->text()));
+        QCOMPARE(shown("F"), 0.25);
+        QVERIFY(std::abs(shown("S") - std::min(2000.0, 200'000 / (2 * std::numbers::pi * at.x))) < 1);
+        QVERIFY(numbers->text().contains("G1") && !numbers->text().contains("C"));
+        // The time goes from nothing to what is under the list of operations.
+        w->setPlayback(0);
+        QVERIFY2(time->text().startsWith("0:10 / "), qPrintable(time->text())); // the first tool change
+        w->setPlayback(w->playbackLength());
+        QCOMPARE(time->text().section(" / ", 0, 0), time->text().section(" / ", 1));
+        const auto seconds = time->text().section(":", 0, 0).toInt() * 60 + time->text().section(" / ", 1).section(":", 1).toInt();
+        double all = 20; // two tool changes
+        for (const OperationResult& r : w->results()) all += 60 * r.cuttingTime;
+        QCOMPARE(seconds, static_cast<int>(std::lround(all))); // the same as Total time
+        // Milling: in the plane, with the C axis.
+        const auto start = static_cast<int>(path.moves.size());
+        w->setPlayback(w->playbackLength() - 2);
+        QVERIFY2(numbers->text().contains("Y") && numbers->text().contains("C30°") && numbers->text().contains("S3000"), qPrintable(numbers->text()));
+        auto* text = w->simPalette()->findChild<QLabel*>("simText");
+        QVERIFY2(text->text().contains("Verktøyet stikker 50 mm ut av holderen, og 22 mm er nok til å gå klar av emnet her."), qPrintable(text->text()));
+        w->viewer()->fitAll();
+        shot("simulering_tall");
+        w->report()->open();
+        QTRY_VERIFY2(w->report()->html().contains("50 mm ut av holderen, minst 22 mm"), qPrintable(w->report()->html().left(20000)));
+        shot("rapport_utstikk");
+        w->report()->close();
+        // The keys work from the picture and from the palette itself.
+        auto* v = w->viewer();
+        QTest::keyClick(v, Qt::Key_Home);
+        QCOMPARE(slider->value(), 0);
+        QTest::keyClick(v, Qt::Key_Right);
+        QCOMPARE(w->simPalette()->focusWidget(), static_cast<QWidget*>(slider));
+        QTest::keyClick(slider, Qt::Key_Right);
+        QCOMPARE(slider->value(), 2);
+        QTest::keyClick(v, Qt::Key_Left);
+        QCOMPARE(slider->value(), 1);
+        QTest::keyClick(v, Qt::Key_PageDown);
+        QCOMPARE(slider->value(), start);
+        QTest::keyClick(v, Qt::Key_End);
+        QCOMPARE(slider->value(), slider->maximum());
+        QTest::keyClick(v, Qt::Key_PageUp);
+        QCOMPARE(slider->value(), start);
+        auto* speed = w->simPalette()->findChild<QSlider*>("speed");
+        const int fast = speed->value();
+        QTest::keyClick(v, Qt::Key_Plus);
+        QVERIFY(speed->value() > fast);
+        QTest::keyClick(v, Qt::Key_Minus);
+        QCOMPARE(speed->value(), fast);
+        auto* play = w->simPalette()->findChild<QToolButton*>("play");
+        QTest::keyClick(v, Qt::Key_Space);
+        QVERIFY(play->isChecked());
+        QTest::keyClick(v, Qt::Key_Space);
+        QVERIFY(!play->isChecked());
+        // Backwards from inside a move it goes to where the move starts.
+        w->showProblem({1, 2.5});
+        QTest::keyClick(v, Qt::Key_Left);
+        QCOMPARE(w->played(), start + 2.0);
+        // A palette with only buttons gives the keys on, and the lists keep those they scroll with.
+        Palette* view = nullptr;
+        for (Palette* p : w->findChildren<Palette*>()) if (p->windowTitle() == nb.translate("MainWindow", "View")) view = p;
+        QVERIFY(view);
+        view->open();
+        QVERIFY(!view->focusWidget());
+        QTest::keyClick(view, Qt::Key_Home);
+        QCOMPARE(slider->value(), 0);
+        view->close();
+        auto* list = w->findChild<TileList*>();
+        QTest::keyClick(list, Qt::Key_PageDown);
+        QCOMPARE(slider->value(), 0);
+        QTest::keyClick(list, Qt::Key_Right);
+        QCOMPARE(slider->value(), 1);
+        // A field keeps its keys, and nothing happens when the simulation is closed.
+        QLineEdit typed(w.get());
+        typed.show();
+        QTest::keyClick(&typed, Qt::Key_Space);
+        QCOMPARE(typed.text(), QString(" "));
+        QVERIFY(!play->isChecked());
+        w->simPalette()->close();
+        const int before = slider->value();
+        QTest::keyClick(v, Qt::Key_Right);
+        QCOMPARE(slider->value(), before);
+    }
+    // The model stands at the main spindle, and the work goes on at the second one.
+    void theFinishedPartAfterATransfer() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 50; s.setup.faceAllowance = 0;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool drill; drill.number = drill.tile = 42; drill.kind = ToolKind::Drill; drill.diameter = 8; drill.edgeLength = 60; drill.name = "D8 DRILL";
+            s.tools = {end, drill};
+            const auto round = [](double x, double y, double z, double r, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, z}, gp_Dir(0, 0, 1)), r, l).Shape(); };
+            // The pocket is in the back, 10 deep, and there is a hole of 20 beside it that goes through.
+            TopoDS_Shape b = BRepAlgoAPI_Cut(round(0, 0, -50, 45, 50), BRepPrimAPI_MakeBox(gp_Pnt(-20, -15, -60), gp_Pnt(20, 15, -40)).Shape()).Shape();
+            b = BRepAlgoAPI_Cut(b, round(0, 30, -60, 10, 80)).Shape();
+            // A thread that is drawn as a loose surface around the hole is not a part of it.
+            TopoDS_Compound all;
+            BRep_Builder make;
+            make.MakeCompound(all);
+            make.Add(all, b);
+            const TopoDS_Shape thread = round(0, 30, -50, 12, 50);
+            for (TopExp_Explorer e(thread, TopAbs_FACE); e.More(); e.Next()) if (BRepAdaptor_Surface(TopoDS::Face(e.Current())).GetType() == GeomAbs_Cylinder) make.Add(all, e.Current());
+            s.addBody("Bakside", all);
+        });
+        w->selectBody(doc.state().bodies.back().uid);
+        QVERIFY(w->usePart());
+        const auto run = [&](double depth, double x) {
+            Operation pocket;
+            pocket.process = Process::MillRough; pocket.depth = depth; pocket.depthOfCut = 5; pocket.finishStock = 0; pocket.rpm = 3000; pocket.side = Side::Sub;
+            pocket.mill.feed = 600; pocket.mill.sideStep = 5;
+            const std::array<Point, 5> c{{{-20, -15}, {20, -15}, {20, 15}, {-20, 15}, {-20, -15}}};
+            Profile box;
+            for (std::size_t i = 1; i < c.size(); ++i) box.push_back({c[i - 1], c[i], {}, false});
+            pocket.mill.shapes = {box};
+            Operation hole;
+            hole.process = Process::Holes; hole.toolId = 1; hole.depth = 20; hole.rpm = 2000; hole.mill.feed = 200; hole.mill.holes = {{x, -30}}; hole.side = Side::Sub;
+            Operation over;
+            over.process = Process::Transfer; over.transferW = -500;
+            doc.edit("operations", [&](State& s) { s.operations = {over, pocket, hole}; for (int i = 1; Operation& o : s.operations) o.tile = i++; });
+            w->waitForPaths();
+        };
+        const auto said = [&](std::size_t i) { const OperationResult& r = w->results()[i]; QStringList t{coreText(r.error)}; for (const Problem& p : r.problems) if (p.contains("into the finished part")) t << coreText(p); return t.join("\n").trimmed(); };
+        run(10, 0);
+        QCOMPARE(said(0), QString());
+        QCOMPARE(said(1), QString());
+        QCOMPARE(said(2), QString());
+        run(11.5, 7);
+        QVERIFY2(said(1).contains("1.5 mm inn i den ferdige delen"), qPrintable(said(1)));
+        QVERIFY2(said(2).contains("1 mm inn i den ferdige delen"), qPrintable(said(2)));
+        // Both spindles have work to check against the same model, and nothing is new when only the picture of them changes.
+        doc.edit("main", [&](State& s) { Operation o = s.operations[2]; o.side = Side::Main; o.tile = 4; o.mill.holes = {{0, 30}}; s.operations.insert(s.operations.begin(), o); });
+        w->waitForPaths();
+        QCOMPARE(said(0), QString());
+        const Job job = doc.state().job();
+        QVERIFY(job.finished[0] && job.finished[1] && job.finished[0] != job.finished[1]);
+        doc.setClose(true);
+        QVERIFY(doc.state().job() == job);
+        doc.setClose(false);
+        QVERIFY(doc.state().job() == job);
+        // A stock of its own on the second spindle is another part.
+        doc.edit("own", [](State& s) { s.setup.second.on = true; });
+        QVERIFY(!doc.state().job().finished[1]);
+        // A model that stands at the second spindle follows it.
+        doc.edit("second", [](State& s) { s.work(true).partFrom = Source::Model; s.work(true).partId = s.bodies.back().uid; s.bodies.back().second = true; (void)s.refreshPart(true); });
+        doc.edit("operations", [](State& s) { s.operations.clear(); });
     }
     void clearingOnTheModel() {
         // The front of a bar: a block with a pocket in it, and a slope down on one side of it.
@@ -3930,6 +4757,18 @@ private slots:
         const auto fine = [&] { const OperationResult& r = w->results().back(); return QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0])); };
         QCOMPARE(fine(), QString());
         shot("skraa_flate");
+        // Another face on the same model is the next operation under way.
+        const auto says = [&](int tile) { const Tile* t = w->operationList()->tile(tile); return t && t->detail == nb.translate("MainWindow", "Changed, press Redo"); };
+        const auto face = v->selection().shapes;
+        const Uid part = doc.state().bodies[0].uid;
+        doc.edit("feed", [](State& s) { s.processes[0].op.mill.feed += 1; });
+        QVERIFY(says(flat.tile));
+        int other = 0;
+        while (cad::facesOf(doc.state().bodies[0].shape, {other})[0].IsSame(face[0])) ++other;
+        v->choose({Target{part, cad::facesOf(doc.state().bodies[0].shape, {other})}}, Choose::Replace);
+        QVERIFY(!says(flat.tile));
+        v->choose({Target{part, face}}, Choose::Replace);
+        QVERIFY(says(flat.tile));
         // The hole is found in the model, with its angle and its place in the plane.
         doc.edit("next", [](State& s) { s.processes.clear(); });
         v->clearSelection();
@@ -3949,6 +4788,15 @@ private slots:
         QCOMPARE(hole.mill.holes.size(), 1u);
         QVERIFY(std::abs(hole.mill.holes[0].x - 30) < 1e-3 && std::abs(hole.mill.holes[0].y) < 1e-3 && std::abs(hole.mill.top - (top - 9)) < 1e-3);
         QCOMPARE(fine(), QString());
+        // The places are in the process, so it is the same operation whatever is selected in the meantime.
+        w->openOperation(hole.tile);
+        w->processPalette()->close();
+        v->selectBodies({part});
+        QVERIFY(!says(hole.tile));
+        doc.edit("depth", [](State& s) { s.processes[0].op.depth += 1; });
+        QVERIFY(says(hole.tile));
+        doc.undo();
+        QVERIFY(!says(hole.tile));
         w->setPlayback(w->playbackLength() * 6 / 10);
         shot("skraa_underveis");
         w->setPlayback(w->playbackLength());
@@ -4443,7 +5291,9 @@ private slots:
         QCOMPARE(s.post, QString("fanuc-3-axis.lua"));
         QVERIFY(s.block.on && !s.diameters);
         QCOMPARE(doc.state().activePlane, 1);
-        doc.edit("part", [](State& n) { n.addBody("Plate", BRepPrimAPI_MakeBox(gp_Pnt(-40, -20, -25), gp_Pnt(40, 20, 0)).Shape()); n.partFrom = Source::Model; n.partId = n.bodies[0].uid; n.refreshPart(); });
+        TopoDS_Shape plate = BRepPrimAPI_MakeBox(gp_Pnt(-40, -20, -25), gp_Pnt(40, 20, 0)).Shape();
+        for (const double x : {-30.0, 30.0}) for (const double y : {12.0, -12.0}) plate = BRepAlgoAPI_Cut(plate, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, -30), gp_Dir(0, 0, 1)), 5, 40).Shape()).Shape();
+        doc.edit("part", [&](State& n) { n.addBody("Plate", plate); n.partFrom = Source::Model; n.partId = n.bodies[0].uid; n.refreshPart(); });
         QCoreApplication::processEvents(); // the document is opened again after a change of machine
         w->openSetup();
         const auto box = [&](const char* n) { return w->setupPalette()->findChild<QDoubleSpinBox*>(n); };
@@ -4477,7 +5327,11 @@ private slots:
 
         // Four holes, and the plate stays a plate in the simulation.
         const int drill = 25;
-        doc.edit("tool", [&](State& n) { Tool t; t.number = t.tile = drill; t.kind = ToolKind::Drill; t.name = "D10"; t.diameter = 10; t.pointAngle = 140; t.edgeLength = 50; t.fitHolder(); n.tools.push_back(t); });
+        doc.edit("tool", [&](State& n) {
+            Tool t; t.number = t.tile = drill; t.kind = ToolKind::Drill; t.name = "D10"; t.diameter = 10; t.pointAngle = 140; t.edgeLength = 50; t.fitHolder(); n.tools.push_back(t);
+            gp_Trsf toCorner; toCorner.SetTranslation(gp_Vec(42, -22, 25)); // where the stock is now
+            n.bodies[0].shape = plate.Moved(toCorner);
+        });
         w->placeProcess(Process::Holes, 1, drill);
         QVERIFY(!w->processPalette()->findChild<QComboBox*>("plane")->isVisible());
         doc.edit("holes", [](State& n) { Operation& o = n.processes[0].op; o.depth = 27; for (const double x : {12.0, 72.0}) for (const double y : {-10.0, -34.0}) o.mill.holes.push_back({x, y, 0}); o.mill.top = 26; });
@@ -4489,6 +5343,10 @@ private slots:
         shot("fres_simulering");
         QVERIFY(w->viewer()->solidBlocks() > 0);
         w->simPalette()->close();
+        // The same holes 2 mm beside those of the model are told.
+        doc.edit("beside", [](State& n) { for (auto& h : n.operations[0].mill.holes) h.x += 2; });
+        w->waitForPaths();
+        QVERIFY(w->results()[0].problems.size() == 1 && std::abs(w->results()[0].problems[0].length - 2) < 0.15);
         doc.edit("again", [](State& n) { n.operations.clear(); n.processes.clear(); });
 
         // Turning is not offered, and an operation that is there says why it cannot be used.
@@ -5345,6 +6203,346 @@ private slots:
         close->setChecked(false);
         QCOMPARE(doc.state().secondZ, real);
     }
+    // The end of a cut-off, what a drill does between the pecks, and the start of a thread.
+    void sharpCornersAreBroken() {
+        draw({line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60), line(-60, 60, -60, 0), line(-60, 0, 0, 0)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 40; s.part = {{{0, 0}, {0, 20}, {-30, 20}, {-30, 30}, {-60, 30}, {-60, 0}}}; });
+        auto* form = w->processPalette();
+        const auto good = [&] { w->waitForPaths(); for (const auto& r : w->results()) { if (!r.error.empty()) return QString::fromStdString(r.error); for (const auto& p : r.problems) return QString::fromStdString(p); for (const auto& n : r.path.notes) return QString::fromStdString(n); } return QString(); };
+        w->viewer()->select(doc.state().sketch.connected(doc.state().sketch.items.front().id).features);
+        w->placeProcess(Process::Rough, 1, 1);
+        form->close();
+        w->placeProcess(Process::Contour, 2, 1);
+        auto* corners = form->findChild<QComboBox*>("corners");
+        auto* size = form->findChild<QDoubleSpinBox*>("cornerSize");
+        QVERIFY(corners && size && !size->isVisibleTo(form));
+        QCOMPARE(corners->currentIndex(), 0);
+        corners->setCurrentIndex(1);
+        QVERIFY(size->isVisibleTo(form));
+        size->setValue(1);
+        shot("hjorner_prosess");
+        form->close();
+        QVERIFY(w->doIt());
+        const QString says = good();
+        QCOMPARE(says, QString());
+        QVERIFY(w->results()[0].path.broken.empty() && !w->results()[1].path.broken.empty());
+        w->simPalette()->open();
+        w->setPlayback(w->playbackLength());
+        w->viewer()->fitAll();
+        shot("hjorner_simulering");
+        w->simPalette()->close();
+        // It is in the file, and comes back when the operation is opened.
+        const QString file = dir.filePath("hjorner.ncam");
+        QCOMPARE(doc.save(file), QString());
+        const auto before = doc.state().operations;
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, before);
+        QVERIFY(doc.state().operations[1].corners == Corners::Chamfer && doc.state().operations[1].cornerSize == 1);
+        QCOMPARE(good(), QString());
+        w->openOperation(2);
+        QCOMPARE(form->findChild<QComboBox*>("corners")->currentIndex(), 1);
+        QCOMPARE(form->findChild<QDoubleSpinBox*>("cornerSize")->value(), 1.0);
+        QVERIFY(form->findChild<QComboBox*>("corners")->isEnabled());
+        // Only beside the shape, and for roughing only with its finish cut.
+        const auto side = [&] { return form->findChild<QComboBox*>("noseSide"); };
+        QVERIFY(side());
+        side()->setCurrentIndex(1);
+        QVERIFY(!form->findChild<QComboBox*>("corners")->isEnabled() && !form->findChild<QDoubleSpinBox*>("cornerSize")->isEnabled());
+        side()->setCurrentIndex(0);
+        QVERIFY(form->findChild<QComboBox*>("corners")->isEnabled());
+        form->close();
+        w->openOperation(1);
+        auto* finish = form->findChild<QCheckBox*>("finishPass");
+        QVERIFY(finish);
+        finish->setChecked(false);
+        QVERIFY(!form->findChild<QComboBox*>("corners")->isEnabled());
+        finish->setChecked(true);
+        QVERIFY(form->findChild<QComboBox*>("corners")->isEnabled());
+        form->close();
+    }
+    // The front corner of a line that is drawn open, with the start marker on it, past it and behind it.
+    void sharpCornersAndTheMarkers() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 40; });
+        w->viewer()->select(doc.state().sketch.connected(doc.state().sketch.items.front().id).features);
+        w->placeProcess(Process::Contour, 1, 1);
+        auto* form = w->processPalette();
+        form->findChild<QComboBox*>("corners")->setCurrentIndex(1);
+        form->findChild<QDoubleSpinBox*>("cornerSize")->setValue(1);
+        form->close();
+        const auto broken = [&] { // how many, and the Z of the first
+            w->waitForPaths();
+            const auto& r = w->results().back();
+            const auto b = bounds(r.path.broken);
+            return QString("%1 %2 %3").arg(std::round(area(r.path.broken) / 0.5)).arg(b ? std::round(b->zMax * 10) / 10 : -99).arg(QString::fromStdString(r.error));
+        };
+        QVERIFY(w->doIt());
+        QCOMPARE(broken(), QString("2 0 "));
+        QCOMPARE(w->moveMarker(false, 2), QString()); // past the end: still the corner that is drawn
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations[0].beyondA, 2.0);
+        QCOMPARE(broken(), QString("2 0 "));
+        QCOMPARE(w->moveMarker(false, -5), QString());
+        QVERIFY(w->doIt(true));
+        QCOMPARE(broken(), QString("1 -30 "));
+    }
+    void severalCutsAndAStopToMeasure() {
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 80; s.setup.stockDiameter = 62; s.setup.faceAllowance = 0; s.setup.backAllowance = 40;
+            s.part = unite(rectangle({-30, 0, 0, 20}), rectangle({-80, -30, 0, 30}));
+            s.stock = unite(rectangle({-29, 0, 0, 21}), rectangle({-120, -29, 0, 31}));
+        });
+        auto* form = w->processPalette();
+        const auto box = [&](const char* name) { auto* b = form->findChild<QDoubleSpinBox*>(name); if (!b) qFatal("no field %s", name); return b; };
+        const auto good = [&] { w->waitForPaths(); for (const auto& r : w->results()) { if (!r.error.empty()) return QString::fromStdString(r.error); for (const auto& p : r.problems) return QString::fromStdString(p); } return QString(); };
+        const auto all = [&]() -> const std::vector<Operation>& { return doc.state().operations; };
+        w->placeProcess(Process::Contour, 1);
+        auto* cuts = form->findChild<QSpinBox*>("cuts");
+        auto* measure = form->findChild<QCheckBox*>("measure");
+        QVERIFY(cuts && measure);
+        QCOMPARE(cuts->value(), 1);
+        QVERIFY(!box("cutStep")->isVisibleTo(form) && !box("chipLength")->isVisibleTo(form));
+        measure->setChecked(true); // there must be a cut to measure
+        QCOMPARE(cuts->value(), 2);
+        QVERIFY(box("cutStep")->isVisibleTo(form));
+        box("cutStep")->setValue(0.3);
+        auto* chips = form->findChild<QCheckBox*>("chipBreak");
+        chips->setChecked(true);
+        QVERIFY(box("chipLength")->isVisibleTo(form));
+        const QString often = form->findChild<QLabel*>("chipEvery")->text();
+        box("chipLength")->setValue(6);
+        QVERIFY(form->findChild<QLabel*>("chipEvery")->text() != often);
+        shot("kontur_flere_kutt");
+        form->close();
+        doc.edit("limits", [](State& s) { s.processes[0].op.limits.zEnd = -70; });
+        QVERIFY(w->doIt());
+        QCOMPARE(good(), QString());
+        QCOMPARE(all().size(), 2u);
+        QVERIFY(all()[0].part == 1 && all()[0].stop == 2 && all()[1].part == 2 && all()[1].stop == 0);
+        QVERIFY(all()[0].step == all()[1].step && all()[0].link == all()[1].link);
+        QCOMPARE(w->results()[0].path.measure.size(), 2u);
+        const auto tile = [&](int n) { return *w->operationList()->tile(n); };
+        QVERIFY2(tile(1).tip.contains("40.6") && tile(1).tip.contains("60.6"), qPrintable(tile(1).tip));
+        QVERIFY(tile(1).title != tile(2).title && !tile(2).tip.contains("40.6"));
+        shot("kontur_maaling");
+        const QString nc = dir.filePath("maaling.EIA");
+        QVERIFY(w->post(nc));
+        QFile f(nc);
+        QVERIFY(f.open(QIODevice::ReadOnly) && QString::fromUtf8(f.readAll()).remove('\r').contains("( MEASURE D40.6 D60.6 )\n( THE LAST CUT TAKES .6 ON THE DIAMETER )\nM0\n"));
+        // The process comes back as it was, from both of them, and is not changed.
+        for (const int n : {1, 2}) {
+            w->openOperation(n);
+            QCOMPARE(doc.state().processes.size(), 1u);
+            QVERIFY(doc.state().processes[0].op.part == 0 && doc.state().processes[0].op.stop == 0);
+            QVERIFY(form->findChild<QCheckBox*>("measure")->isChecked());
+            QCOMPARE(form->findChild<QSpinBox*>("cuts")->value(), 2);
+            form->close();
+            QVERIFY(tile(1).detail != nb.translate("MainWindow", "Changed, press Redo"));
+        }
+        // Without the stop there is one operation, and the program stop goes with it. With it there are two again.
+        doc.edit("no stop", [](State& s) { s.processes[0].op.measure = false; });
+        QCOMPARE(tile(1).detail, nb.translate("MainWindow", "Changed, press Redo"));
+        QVERIFY(w->doIt(true));
+        QCOMPARE(good(), QString());
+        QCOMPARE(all().size(), 1u);
+        QVERIFY(all()[0].part == 0 && all()[0].stop == 0);
+        QVERIFY(w->results()[0].path.measure.empty());
+        doc.edit("stop", [](State& s) { s.processes[0].op.measure = true; s.processes[0].op.cuts = 3; });
+        QVERIFY(w->doIt(true));
+        QCOMPARE(good(), QString());
+        QCOMPARE(all().size(), 2u);
+        QVERIFY(all()[0].part == 1 && all()[0].stop == 2 && all()[1].part == 2 && all()[1].stop == 0);
+        // What the user chose for the stop stays.
+        doc.edit("optional", [](State& s) { s.operations[0].stop = 1; });
+        doc.edit("feed", [](State& s) { s.processes[0].op.feed *= 0.9; });
+        QVERIFY(w->doIt(true));
+        QCOMPARE(good(), QString());
+        QVERIFY(all()[0].stop == 1 && all()[1].stop == 0);
+        const auto before = all();
+        const QString file = dir.filePath("maaling.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(all(), before);
+
+        // Roughing has the chips, and a grooving insert has neither.
+        w->clearProcesses();
+        w->placeProcess(Process::Rough, 1);
+        auto* rough = form->findChild<QCheckBox*>("chipBreak");
+        QVERIFY(rough->isVisibleTo(form) && !form->findChild<QSpinBox*>("cuts"));
+        auto* tool = form->findChild<QComboBox*>("tool");
+        for (int i = 0; tool && i < tool->count(); ++i) if (doc.state().tools[static_cast<std::size_t>(tool->itemData(i).toInt())].groove()) { tool->setCurrentIndex(i); emit tool->activated(i); break; }
+        QVERIFY(tool && !rough->isVisibleTo(form));
+        form->close();
+    }
+    // Two shapes have one stop to measure, whatever is selected when Redo is pressed.
+    void oneStopForSeveralShapes() {
+        draw({line(0, 40, -20, 40)});
+        const std::vector<int> one = doc.state().sketch.connected(1).features;
+        draw({line(-30, 60, -50, 60)});
+        std::vector<int> both = one;
+        for (const Element& e : doc.state().sketch.items) if (e.kind == Kind::Line && std::ranges::find(both, e.id) == both.end()) both.push_back(e.id);
+        QCOMPARE(both.size(), 2u);
+        doc.edit("processes", [](State& s) {
+            s.setup.stockDiameter = 62; s.setup.partLength = 60;
+            ProcessTile p{1, true, true, {}};
+            p.op.process = Process::Contour; p.op.measure = true; p.op.cuts = 2; p.op.cutStep = 0.25;
+            s.processes = {p};
+        });
+        const auto parts = [&] { QString t; for (const Operation& o : doc.state().operations) t += QStringLiteral("%1/%2 ").arg(o.part).arg(o.stop); return t; };
+        const auto redo = [&](const std::vector<int>& shapes) { w->viewer()->select(shapes); std::set<int> all; for (const Operation& o : doc.state().operations) all.insert(o.tile); w->operationList()->select(all); return w->doIt(true); };
+        w->viewer()->select(both);
+        QVERIFY(w->doIt());
+        QCOMPARE(parts(), QString("1/0 1/2 2/0 2/0 "));
+        doc.edit("optional", [](State& s) { s.operations[1].stop = 1; s.operations[2].off = true; });
+        QVERIFY(redo({both.back()}));
+        QCOMPARE(parts(), QString("1/1 2/0 "));
+        QVERIFY(!doc.state().operations[0].off && !doc.state().operations[1].off); // it was the other one
+        QVERIFY(redo(both));
+        QCOMPARE(parts(), QString("1/0 1/1 2/0 2/0 "));
+        w->waitForPaths();
+        // Without the one that has the stop, the other says that it is missing.
+        doc.edit("off", [](State& s) { s.operations[1].off = s.operations[3].off = true; });
+        w->waitForPaths();
+        QVERIFY(w->operationList()->tile(1)->note);
+        QVERIFY2(w->operationList()->tile(1)->tip.contains(nb.translate("Core", "There is no program stop before the last cut, so it cannot be measured. Give this operation a stop in Operation data.")), qPrintable(w->operationList()->tile(1)->tip));
+        // A copy of one half is a copy of both, and they are still together.
+        doc.edit("copy", [](State& s) { duplicateOperations(s, {1}); });
+        QCOMPARE(parts(), QString("1/0 1/1 2/0 2/0 1/0 1/1 2/0 2/0 "));
+        QVERIFY(doc.state().operations[4].link == doc.state().operations[7].link && doc.state().operations[4].link != doc.state().operations[0].link);
+    }
+    void whatRedoTakesOver() {
+        Operation contour;
+        contour.process = Process::Contour; contour.link = 1; contour.step = 1; contour.features = {1};
+        Operation thread = contour, last;
+        thread.process = Process::Thread; thread.step = 2; thread.toolId = 1;
+        last.process = Process::Code;
+        const auto with = [](std::vector<Operation> ops) { State s; s.operations = std::move(ops); int n = 0; for (Operation& o : s.operations) o.tile = ++n; return s; };
+        const auto halves = [](const Operation& o) { std::vector<Operation> two{o}; stopToMeasure(two, 0); return two; };
+        const auto redo = [](State& s, const std::set<int>& tiles, std::vector<Operation> made) {
+            const auto kept = replaceOperations(s, tiles, made);
+            for (Operation& o : made) { o.link = 9; s.operations.push_back(std::move(o)); }
+            s.sortOperations();
+            return kept;
+        };
+        const auto tiles = [](const State& s) { QString t; for (const Operation& o : s.operations) t += QString::number(o.tile) + (o.off ? "- " : " "); return t; };
+        // The contour gets a stop: the thread after it is still the one that is deactivated and locked, and what comes after moves.
+        contour.textBefore = "M8"; contour.textAfter = "M98P1"; contour.stop = 1; contour.feed = 0.2;
+        Operation locked = thread;
+        locked.off = locked.lockData = true; locked.rpm = 777;
+        State s = with({contour, locked, last});
+        Operation plain = contour;
+        plain.textBefore = plain.textAfter = "x"; plain.stop = 0; // what the process has of it is not used
+        auto made = halves(plain);
+        made.push_back(thread);
+        QCOMPARE(redo(s, {1, 2}, made), std::vector<int>{3});
+        QCOMPARE(tiles(s), QString("1 2 3- 4 "));
+        const auto& o = s.operations;
+        QVERIFY(o[0].part == 1 && o[0].stop == 2 && o[0].textBefore == "M8" && o[0].textAfter.empty());
+        QVERIFY(o[1].part == 2 && o[1].stop == 1 && o[1].textBefore.empty() && o[1].textAfter == "M98P1" && !o[1].lockData);
+        QVERIFY(o[2].process == Process::Thread && o[2].lockData && o[2].rpm == 777 && o[3].process == Process::Code);
+        // And back to one cut.
+        QCOMPARE(redo(s, {1, 2, 3}, {plain, thread}), std::vector<int>{3});
+        QCOMPARE(tiles(s), QString("1 3- 4 "));
+        QVERIFY(s.operations[0].part == 0 && s.operations[0].stop == 1 && s.operations[0].textBefore == "M8" && s.operations[0].textAfter == "M98P1");
+        // One that is deactivated stays so in both halves.
+        contour.off = true;
+        s = with({contour});
+        redo(s, {1}, halves(plain));
+        QCOMPARE(tiles(s), QString("1- 2- "));
+        // Another shape in between: each keeps its own.
+        Operation a = contour, b = contour;
+        a.off = false; b.features = {2};
+        s = with({a, b});
+        Operation c = a;
+        c.features = {3}; c.off = false; b.off = false;
+        redo(s, {1, 2}, {c, b});
+        QCOMPARE(tiles(s), QString("1 2- "));
+    }
+    void partingPecksAndRunIn() {
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 50; s.setup.stockDiameter = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 60;
+            s.part = rectangle({-50, 0, 0, 30});
+            Tool blade; blade.kind = ToolKind::Groove; blade.width = 3; blade.noseRadius = 0.2; blade.edgeLength = 35; blade.number = 40; blade.tile = 40; blade.name = "Blad";
+            Tool drill; drill.kind = ToolKind::Drill; drill.diameter = 20; drill.edgeLength = 80; drill.number = 41; drill.tile = 41; drill.name = "Bor";
+            s.tools.push_back(blade);
+            s.tools.push_back(drill);
+        });
+        auto* form = w->processPalette();
+        const auto box = [&](const char* name) { auto* b = form->findChild<QDoubleSpinBox*>(name); if (!b) qFatal("no field %s", name); return b; };
+        const auto good = [&] { w->waitForPaths(); for (const auto& r : w->results()) { if (!r.error.empty()) return QString::fromStdString(r.error); for (const auto& p : r.problems) return QString::fromStdString(p); } return QString(); };
+        w->placeProcess(Process::Drill, 1, 41);
+        auto* way = form->findChild<QComboBox*>("peckWay");
+        QVERIFY(way && !way->isVisibleTo(form)); // without pecks there is nothing between them
+        box("peck")->setValue(8);
+        QVERIFY(way->isVisibleTo(form) && !box("peckRetract")->isVisibleTo(form));
+        QCOMPARE(way->currentIndex(), 1);
+        way->setCurrentIndex(0);
+        QVERIFY(box("peckRetract")->isVisibleTo(form));
+        box("peckRetract")->setValue(0.5);
+        box("holeDepth")->setValue(40);
+        shot("boring_steg");
+        form->close();
+        QVERIFY(w->doIt());
+        QCOMPARE(good(), QString());
+        QVERIFY(doc.state().operations[0].peckShort && doc.state().operations[0].peckRetract == 0.5);
+
+        w->clearProcesses();
+        w->placeProcess(Process::CutOff, 1, 40);
+        QCOMPARE(box("slowLast")->value(), 4.0);
+        box("slowLast")->setValue(0);
+        QVERIFY(!box("slowFeed")->isEnabled() && !box("slowRpm")->isEnabled());
+        box("slowLast")->setValue(6);
+        QVERIFY(box("slowFeed")->isEnabled());
+        box("slowFeed")->setValue(40);
+        box("slowRpm")->setValue(600);
+        box("edgeBreak")->setValue(1);
+        shot("avstikk_slutt");
+        form->close();
+        doc.edit("limits", [](State& s) { Operation& o = s.processes[0].op; o.limits.zEnd = -50; o.cutOffX = 10; o.limits.zStart.reset(); });
+        QVERIFY(w->doIt());
+        QCOMPARE(good(), QString());
+        const QString nc = dir.filePath("avstikk_slutt.EIA");
+        QVERIFY(w->post(nc));
+        QFile f(nc);
+        QVERIFY(f.open(QIODevice::ReadOnly) && f.readAll().contains("G97S600"));
+        w->simPalette()->open();
+        w->setPlayback(w->playbackLength());
+        w->viewer()->fitAll();
+        shot("avstikk_fas");
+        w->simPalette()->close();
+        // They are in the file, and come back with the operation.
+        const auto before = doc.state().operations;
+        const QString file = dir.filePath("avstikk.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, before);
+        w->openOperation(2);
+        QCOMPARE(box("edgeBreak")->value(), 1.0);
+        QCOMPARE(box("slowRpm")->value(), 600.0);
+        form->close();
+
+        w->clearProcesses();
+        w->placeProcess(Process::Thread, 1);
+        auto* cycle = form->findChild<QCheckBox*>("threadCycle");
+        auto* passes = form->findChild<QLabel*>("passes");
+        QVERIFY(cycle && passes);
+        cycle->setChecked(true);
+        QVERIFY(!box("smallestCut")->isEnabled() && !box("flankFree")->isEnabled() && box("runIn")->isEnabled());
+        const QString automatic = passes->text();
+        box("runIn")->setValue(12);
+        QVERIFY(passes->text() != automatic && passes->text().contains("12"));
+        cycle->setChecked(false);
+        QVERIFY(box("smallestCut")->isEnabled() && box("flankFree")->isEnabled());
+        const QString many = passes->text();
+        box("smallestCut")->setValue(0.3);
+        QVERIFY(passes->text() != many); // fewer of them
+        box("flankFree")->setValue(0.5);
+        shot("gjenge_innlop");
+        w->commitForms();
+        const Operation o = doc.state().processes[0].op;
+        QVERIFY(o.threadRunIn == 12 && o.smallestCut == 0.3 && o.flankFree == 0.5 && !o.threadCycle);
+        form->close();
+    }
     // Colours for what is left, and how long an edge lasts.
     void comparisonAndToolLife() {
         doc.edit("part", [](State& s) {
@@ -5513,6 +6711,10 @@ private slots:
         QTest::keyClicks(&box, "0.5");
         box.interpretText();
         QCOMPARE(box.value(), 12.7);
+        box.lineEditForTests()->selectAll();
+        QTest::keyClicks(&box, "1 3/8");
+        box.interpretText();
+        QVERIFY(std::abs(box.value() - 34.925) < 1e-5);
         // A tool in inches beside the ones in millimetres.
         w->openTool(200);
         QVERIFY(doc.state().tools.back().inch && !doc.state().tools.front().inch);
@@ -5527,6 +6729,321 @@ private slots:
         doc.undo(); // the new tool
         doc.edit("mm", [](State& s) { s.setup.inch = false; });
         QVERIFY(!inches());
+    }
+    // A sum can be typed in the number fields, and becomes a number when the field is left.
+    void sumsInNumberFields() {
+        for (const auto& [text, want] : std::initializer_list<std::pair<const char*, std::optional<double>>>{{"30-2.5", 27.5}, {"12/3", 4}, {"2*(4+1)", 10}, {"1 3/8", 1.375}, {"-5+2", -3}, {"3,5*2", 7}, {"1+2*3", 7}, {"8/2/2", 2}, {"10-3-2", 5}, {" 4 ", 4}, {".5+.5", 1}, {"-(2+1)", -3},
+                                                                                     {"2*-3", -6}, {"", {}}, {"30-", {}}, {"1/0", {}}, {"(2+1", {}}, {"2)", {}}, {"1 3", {}}, {"a", {}}, {"1e3", {}}, {"1..2", {}}, {"+", {}}, {"--40", {}}, {"30--5", 35}}) {
+            const auto got = sumOf(text);
+            QVERIFY2(got.has_value() == want.has_value() && (!want || std::abs(*got - *want) < 1e-12), text);
+        }
+        w->placeProcess(Process::Rough, 1);
+        auto* form = w->processPalette();
+        QDoubleSpinBox *depth = nullptr, *feed = nullptr;
+        for (auto* b : form->findChildren<QDoubleSpinBox*>()) { if (b->value() == 2.0 && !depth) depth = b; if (b->suffix().startsWith(" mm/")) feed = b; }
+        QVERIFY(depth && feed);
+        const auto type = [](QDoubleSpinBox* b, const char* text) { b->setFocus(); b->selectAll(); QTest::keyClicks(b, text); };
+        type(depth, "3-0,5");
+        QCOMPARE(depth->value(), 3.0); // not before it is finished
+        QTest::keyClick(depth, Qt::Key_Return);
+        QCOMPARE(depth->value(), 2.5);
+        QCOMPARE(depth->text(), QString("2.5 mm").replace("2.5", depth->textFromValue(2.5)));
+        type(feed, "1/4"); // and Do It is pressed while the field has the focus
+        w->commitForms();
+        QCOMPARE(doc.state().processes[0].op.feed, 0.25);
+        QCOMPARE(doc.state().processes[0].op.depthOfCut, 2.5);
+        // A sign at the end is left out. Anything else that is not finished, or that the field cannot have, changes nothing.
+        const auto gives = [&](QAbstractSpinBox* b, const char* text) { b->setFocus(); b->selectAll(); QTest::keyClicks(b, text); QTest::keyClick(b, Qt::Key_Return); };
+        gives(depth, "3*");
+        QCOMPARE(depth->value(), 3.0);
+        for (const char* bad : {"2*(4+1", "1/0", "-1", "1-5", "9999999", "--2", "-", ""}) { gives(depth, bad); QVERIFY2(depth->value() == 3.0, bad); }
+        gives(depth, "1 3/8");
+        QCOMPARE(depth->value(), 1.375);
+        gives(depth, "0.3125*25.4"); // more decimals than the field has
+        QCOMPARE(depth->value(), 7.938);
+        gives(depth, "-5+7,5");
+        QCOMPARE(depth->value(), 2.5);
+        QGuiApplication::clipboard()->setText("2,25");
+        depth->selectAll();
+        QTest::keyClick(depth, Qt::Key_V, Qt::ControlModifier);
+        QTest::keyClick(depth, Qt::Key_Return);
+        QCOMPARE(depth->value(), 2.25);
+        w->processPalette()->close();
+        doc.edit("clear", [](State& s) { s.processes.clear(); });
+
+        // Fields that are not updated before the number is finished, limits of their own, and whole numbers.
+        SumBox angle;
+        angle.setRange(0, 89.999);
+        angle.setDecimals(3);
+        angle.setValue(10);
+        angle.show();
+        for (const bool at_once : {true, false}) {
+            angle.setKeyboardTracking(at_once);
+            gives(&angle, "90/2"); QCOMPARE(angle.value(), 45.0);
+            gives(&angle, "40+"); QCOMPARE(angle.value(), 40.0);
+            gives(&angle, "360"); QCOMPARE(angle.value(), 40.0);
+            gives(&angle, "360/8"); QCOMPARE(angle.value(), 45.0);
+        }
+        WholeBox many;
+        many.setRange(1, 360);
+        many.setSuffix(" x");
+        many.show();
+        gives(&many, "24/2"); QCOMPARE(many.value(), 12);
+        gives(&many, "12-3"); QCOMPARE(many.value(), 9);
+        gives(&many, "7/2"); QCOMPARE(many.value(), 9);
+        gives(&many, "720/4"); QCOMPARE(many.value(), 180);
+        gives(&many, "5"); QCOMPARE(many.text(), QString("5 x"));
+
+        // Threads per inch sets the pitch, and the pitch sets it back.
+        w->placeProcess(Process::Thread, 1);
+        QDoubleSpinBox* tpi = nullptr;
+        for (auto* b : form->findChildren<QDoubleSpinBox*>()) if (std::abs(b->value() - 25.4 / 1.5) < 0.01) tpi = b;
+        QVERIFY(tpi);
+        gives(tpi, "11.5");
+        QCOMPARE(tpi->value(), 11.5);
+        gives(tpi, "11 1/2");
+        QCOMPARE(tpi->value(), 11.5);
+        gives(tpi, "25.4/2");
+        QCOMPARE(tpi->value(), 12.7);
+        w->commitForms();
+        QVERIFY(std::abs(doc.state().processes[0].op.pitch - 2) < 1e-3);
+        w->processPalette()->close();
+        doc.edit("clear", [](State& s) { s.processes.clear(); });
+
+        using Depths = std::vector<double>;
+        QCOMPARE(typedDepths("5; 9; 24/2"), (Depths{5, 9, 12}));
+        QCOMPARE(typedDepths("5; 10 + 2.5"), (Depths{5, 12.5}));
+        QCOMPARE(typedDepths("5 9 12"), (Depths{5, 9, 12}));
+    }
+    void theButtonSaysWhatItReplaces() {
+        draw({line(0, 30, -40, 30), line(-40, 30, -40, 45)});
+        const int first = doc.state().sketch.items.front().id;
+        w->geometry()->selectShape(first);
+        w->placeProcess(Process::Rough, 1);
+        w->placeTool(1, 1);
+        w->placeProcess(Process::Contour, 2);
+        w->placeTool(2, 2);
+        auto* go = w->findChild<QPushButton*>("formDoIt");
+        const auto redo = [this](const QString& tiles) { return nb.translate("MainWindow", "Redo %1", "operations").arg(tiles); };
+        const QString changed = nb.translate("MainWindow", "Changed, press Redo");
+        const auto marked = [&] { std::set<int> t; for (int i = 1; i < 9; ++i) if (const Tile* a = w->operationList()->tile(i); a && a->detail == changed) t.insert(i); return t; };
+        using Set = std::set<int>;
+        QCOMPARE(go->text(), nb.translate("MainWindow", "Do It"));
+        QVERIFY(w->doIt());
+        QCOMPARE(go->text(), redo("1, 2"));
+        QCOMPARE(go->property("look").toString(), "again");
+        QCOMPARE(marked(), Set{});
+        // A number that is not in the operations yet.
+        doc.edit("depth", [](State& s) { s.processes[0].op.depthOfCut = 1.5; });
+        QCOMPARE(marked(), (Set{1, 2}));
+        w->openProcess(1);
+        w->waitForPaths();
+        QTest::qWait(50);
+        shot("endret_trykk_redo");
+        w->processPalette()->close();
+        w->operationList()->select({});
+        QCOMPARE(go->text(), nb.translate("MainWindow", "Do It"));
+        QCOMPARE(marked(), Set{}); // Do It makes new ones now
+        w->operationList()->select({1, 2});
+        QCOMPARE(marked(), (Set{1, 2}));
+        QVERIFY(w->doIt(true));
+        QCOMPARE(marked(), Set{});
+        doc.edit("depth", [](State& s) { s.processes[0].op.depthOfCut = 2; });
+        QCOMPARE(marked(), (Set{1, 2}));
+        doc.undo();
+        QCOMPARE(marked(), Set{});
+        // The same once more is told, for it is seldom what was meant.
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.size(), 4u);
+        QVERIFY(w->statusBar()->currentMessage().contains("3, 4"));
+        QCOMPARE(go->text(), redo("3, 4"));
+        doc.undo();
+        // Back from an operation nothing has been changed, also when its form is closed.
+        w->clearProcesses();
+        w->statusBar()->clearMessage();
+        w->openOperation(1);
+        QCOMPARE(go->text(), redo("1, 2"));
+        w->processPalette()->close();
+        QCOMPARE(marked(), Set{});
+        // A marker that is moved counts, and so does another process beside it.
+        QVERIFY(w->markers());
+        w->placeMarker(true, {-20, 30});
+        QCOMPARE(marked(), (Set{1, 2}));
+        QVERIFY(w->doIt(true));
+        QCOMPARE(marked(), Set{});
+        // Another tool, or another shape, is the next operation under way.
+        w->placeTool(7, 1);
+        QCOMPARE(marked(), Set{});
+        w->placeTool(1, 1);
+        doc.edit("depth", [](State& s) { s.processes[0].op.depthOfCut = 3; });
+        QCOMPARE(marked(), (Set{1, 2}));
+        draw({line(-60, 50, -80, 50)});
+        w->geometry()->selectShape(doc.state().sketch.items.back().id);
+        QCOMPARE(marked(), Set{});
+        w->viewer()->select({first + 1, first}); // the same shape, clicked the other way round
+        QCOMPARE(marked(), (Set{1, 2}));
+        // Redo makes both of them, so it is not asked for when only one would be replaced.
+        w->operationList()->select({1});
+        QCOMPARE(marked(), Set{});
+        w->operationList()->select({1, 2});
+        // The name, the comment and the place of a tool change nothing.
+        const auto tools = doc.state().tools;
+        doc.edit("tool", [](State& s) { Tool& t = s.tools[static_cast<std::size_t>(s.processes[0].op.toolId)]; t.comment = "SPARE EDGE"; t.life = 12; t.tile = 40; });
+        QCOMPARE(marked(), (Set{1, 2}));
+        doc.edit("tool", [&](State& s) { s.tools = tools; });
+        // Opened again the change is forgotten, and made once more it is a change again.
+        w->openOperation(1);
+        QCOMPARE(marked(), Set{});
+        doc.edit("depth", [](State& s) { s.processes[0].op.depthOfCut = 3; });
+        QCOMPARE(marked(), (Set{1, 2}));
+        QVERIFY(w->doIt(true));
+        // The operations and the markers follow the shape when it is changed.
+        QVERIFY(w->markers());
+        doc.edit("shape", [](State& s) { for (Element& i : s.sketch.items) i.p.x -= 2; });
+        QCOMPARE(marked(), Set{});
+        w->resetMarkers();
+        QCOMPARE(marked(), (Set{1, 2})); // they were moved
+        QVERIFY(w->doIt(true));
+        QCOMPARE(marked(), Set{});
+        // Locked data is kept by Redo, and a change of it is not asked for.
+        doc.edit("lock", [](State& s) { for (Operation& o : s.operations) o.lockData = true; });
+        doc.edit("feed", [](State& s) { s.processes[0].op.feed = 0.123; });
+        QCOMPARE(marked(), Set{});
+        QVERIFY(w->doIt(true));
+        QVERIFY(std::abs(doc.state().operations[0].feed - 0.123) > 1e-6);
+        QVERIFY2(w->statusBar()->currentMessage().endsWith(": 1"), qPrintable(w->statusBar()->currentMessage()));
+        w->clearProcesses();
+    }
+    void palettesRememberAndFit() {
+        const auto room = QGuiApplication::primaryScreen()->availableGeometry();
+        // More than the screen has room for gets a bar, and the title stays.
+        Palette low("LOW", w.get());
+        low.place({40, 300});
+        auto* many = new QWidget;
+        auto* rows = new QFormLayout(many);
+        std::vector<QDoubleSpinBox*> fields;
+        for (int i = 0; i < 60; ++i) { fields.push_back(new QDoubleSpinBox); rows->addRow(QString::number(i), fields.back()); if (i >= 5) rows->setRowVisible(i, false); }
+        low.body()->addWidget(many);
+        low.open();
+        QTRY_VERIFY(low.height() < 400);
+        const QPoint at = low.pos();
+        auto* bar = low.findChild<QScrollArea*>()->verticalScrollBar();
+        QVERIFY(!bar->isVisible());
+        const auto wheel = [](QWidget* on) { QWheelEvent e(QPointF(5, 5), on->mapToGlobal(QPointF(5, 5)), {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false); QApplication::sendEvent(on, &e); };
+        fields[1]->setValue(50);
+        wheel(fields[1]);
+        QCOMPARE(fields[1]->value(), 49.0);
+        for (int i = 5; i < 60; ++i) rows->setRowVisible(i, true);
+        QTRY_VERIFY(bar->isVisible());
+        QTRY_VERIFY(room.contains(low.geometry()));
+        QTRY_VERIFY(low.height() > room.height() - 40);
+        QTest::qWait(50);
+        w->setFocus();
+        wheel(fields[1]); // it scrolls, and the number stays
+        QCOMPARE(fields[1]->value(), 49.0);
+        QVERIFY2(bar->value() > 0, qPrintable(QStringLiteral("%1 of %2, step %3, focus %4").arg(bar->value()).arg(bar->maximum()).arg(bar->singleStep()).arg(fields[1]->hasFocus())));
+        QCOMPARE(fields[1]->focusPolicy(), Qt::StrongFocus);
+        for (int i = 5; i < 60; ++i) rows->setRowVisible(i, false);
+        QTRY_VERIFY(low.height() < 400);
+        QTRY_COMPARE(low.pos(), at); // and back to where the user had it
+        // While there is room it has no bar, and it gets its height before anything else is drawn.
+        const int small = low.height();
+        rows->setRowVisible(5, true);
+        QCoreApplication::sendPostedEvents();
+        QVERIFY(low.height() > small);
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(low.findChild<QScrollArea*>()->viewport()->height(), many->parentWidget()->height());
+        // Opened with more in it than the last time, it is still inside the screen.
+        low.move(room.left() + 50, room.bottom() - low.height() - 10);
+        const QPoint lowest = low.pos();
+        low.close();
+        for (int i = 5; i < 14; ++i) rows->setRowVisible(i, true);
+        low.open();
+        QTest::qWait(20);
+        QVERIFY(!bar->isVisible());
+        QVERIFY(low.height() > small + 100);
+        QVERIFY2(room.contains(low.geometry()), qPrintable(QStringLiteral("%1 + %2 of %3").arg(low.y()).arg(low.height()).arg(room.height())));
+        for (int i = 5; i < 14; ++i) rows->setRowVisible(i, false);
+        low.close();
+        low.open();
+        QTRY_COMPARE(low.pos(), lowest);
+        // It goes along with the main window, and comes back with it, also when the screen was too small on the way.
+        const QPoint home = w->pos();
+        w->move(home + QPoint(20, 400));
+        QTRY_VERIFY(low.pos() != lowest);
+        QVERIFY(room.contains(low.geometry()));
+        w->move(home);
+        QTRY_COMPARE(low.pos(), lowest);
+        // The field that is being used follows the wheel, but not when it only comes under the mouse on the way.
+        for (int i = 5; i < 60; ++i) rows->setRowVisible(i, true);
+        QTRY_VERIFY(bar->isVisible());
+        bar->setValue(0);
+        low.activateWindow();
+        fields[2]->setFocus();
+        if (fields[2]->hasFocus()) {
+            fields[2]->setValue(50);
+            const QPointF mouse = fields[1]->mapToGlobal(QPointF(5, 5));
+            const auto turn = [&](QWidget* on, QPointF where) { QWheelEvent e(QPointF(5, 5), where, {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false); QApplication::sendEvent(on, &e); };
+            turn(fields[1], mouse);
+            QVERIFY(bar->value() > 0);
+            const int now = bar->value();
+            turn(fields[2], mouse);
+            QCOMPARE(fields[2]->value(), 50.0);
+            QVERIFY(bar->value() > now);
+            turn(fields[2], mouse + QPointF(0, 30));
+            QCOMPARE(fields[2]->value(), 49.0);
+        } else qWarning("no focus on the hidden screen");
+        low.close();
+        // Another tool starts at the top of its form.
+        w->openTool(1);
+        auto* tools = w->toolPalette()->findChild<QScrollArea*>()->verticalScrollBar();
+        QTest::qWait(20);
+        if (tools->isVisible()) {
+            tools->setValue(tools->maximum());
+            w->openTool(2);
+            QCOMPARE(tools->value(), 0);
+        } else qWarning("the tool form has no bar on this screen");
+        w->toolPalette()->close();
+
+        // A palette that can be resized has the same size the next time.
+        const QString size = "paletteSizes/WIDE";
+        QSettings().remove(size);
+        {
+            Palette wide("WIDE", w.get(), true);
+            wide.open();
+            QTest::mousePress(wide.findChild<QSizeGrip*>(), Qt::LeftButton);
+            QTest::mouseRelease(wide.findChild<QSizeGrip*>(), Qt::LeftButton);
+            wide.resize(431, 287);
+            wide.close();
+        }
+        QCOMPARE(QSettings().value(size).toSize(), QSize(431, 287));
+        {
+            Palette wide("WIDE", w.get(), true);
+            wide.open();
+            QCOMPARE(wide.size(), QSize(431, 287));
+            wide.putBack();
+            QVERIFY(wide.size() != QSize(431, 287) && !QSettings().contains(size));
+            wide.close();
+        }
+
+        // The lists at the sides.
+        auto* columns = w->findChild<QSplitter*>("columns");
+        const auto first = columns->sizes();
+        columns->setSizes({260, first[1] - 88, first[2]});
+        const auto wider = columns->sizes();
+        QVERIFY(wider[0] > first[0] + 50);
+        w->keepLayout();
+        Document empty;
+        MainWindow again(empty);
+        again.resize(w->size());
+        again.show();
+        QTRY_VERIFY(std::abs(again.findChild<QSplitter*>("columns")->sizes()[0] - wider[0]) < 12);
+        again.palettesBack();
+        QTRY_VERIFY(std::abs(again.findChild<QSplitter*>("columns")->sizes()[0] - 172) < 12);
+        QVERIFY(!QSettings().contains("window/place"));
+        again.close();
+        QSettings().remove("window");
+        columns->setSizes(first);
     }
     // The eye is the user's own: going into a workgroup and out of it again does not change it.
     void eyesStayAsTheyAreSet() {
@@ -5736,6 +7253,8 @@ private slots:
                 }
             }
         };
+        // A number in a process says what it measures, also the ones that are hidden now.
+        const auto told = [&](QWidget* top, const QString& where) { for (QAbstractSpinBox* c : top->findChildren<QAbstractSpinBox*>()) if (c->toolTip().isEmpty() && c->whatsThis().isEmpty()) bad << where + ": " + c->objectName() + " " + helpFor(c, {}, true).section("<br>", 0, 0) + " is not explained"; };
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 70)});
         for (Palette* p : w->findChildren<Palette*>()) if (!p->onClose) { p->open(); look(p, p->windowTitle()); p->close(); } // the forms come below
         look(w.get(), "window");
@@ -5744,12 +7263,29 @@ private slots:
         look(w->geometry()->expert(), "expert"); w->geometry()->expert()->close();
         w->openSetup(); look(w->setupPalette(), "document"); w->setupPalette()->close();
         w->openMachine(); look(w->machinePalette(), "machine"); w->machinePalette()->close();
+        w->recipe()->open(); look(w->recipe(), "hole recipe"); told(w->recipe(), "hole recipe"); w->recipe()->close();
         for (const Tool& t : testTools()) { w->openTool(t.tile); look(w->toolPalette(), "tool " + QString::fromStdString(t.name)); w->toolPalette()->close(); }
-        for (int k = 0; k < 8; ++k) {
+        doc.edit("mills", [](State& s) { // every process has a tool
+            for (const MillForm form : {MillForm::End, MillForm::ThreadSingle}) {
+                Tool t;
+                t.tile = s.freeTile([&] { std::vector<int> used; for (const Tool& o : s.tools) used.push_back(o.tile); return used; }());
+                t.number = t.tile;
+                t.name = "MILL";
+                t.kind = ToolKind::Mill;
+                t.diameter = 12;
+                t.setMillForm(form);
+                if (t.threadMill()) t.fitThreadMill();
+                t.fitHolder();
+                s.tools.push_back(t);
+            }
+        });
+        for (int k = 0; k < kProcesses; ++k) {
             w->clearProcesses();
             w->newProcess(1); look(w->newPalette(), "new process"); w->newPalette()->close();
             w->placeProcess(static_cast<Process>(k), 1);
+            QVERIFY2(w->processPalette()->isVisible(), qPrintable(QString::number(k)));
             look(w->processPalette(), "process " + QString::number(k));
+            told(w->processPalette(), "process " + QString::number(k));
             w->processPalette()->close();
         }
         w->clearProcesses();
@@ -5773,6 +7309,223 @@ private slots:
         shot("overskrifter");
         bad.removeDuplicates();
         QVERIFY2(bad.isEmpty(), qPrintable("\n" + bad.join("\n")));
+    }
+
+    // Numbers that worked are kept in the tool, for that material.
+    void cuttingDataInTheTool() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        doc.edit("milling", [](State& s) {
+            s.setup.material = 1;
+            Tool end; end.number = 41; end.tile = 41; end.kind = ToolKind::Mill; end.diameter = 10; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool drill; drill.number = 42; drill.tile = 42; drill.kind = ToolKind::Drill; drill.name = "D12"; drill.diameter = 12; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            s.tools.push_back(end); s.tools.push_back(drill);
+        });
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto button = [&](const char* n) { return form->findChild<QPushButton*>(n); };
+        const auto kept = [&](int tile) { for (const Tool& t : doc.state().tools) if (t.tile == tile) return t.data; return std::vector<CutData>{}; };
+        const auto at = [&](int tile) { for (const ProcessTile& p : doc.state().processes) if (p.tile == tile) return p.op; return Operation{}; };
+        const auto keep = [&](bool all, bool tried, const QString& note) {
+            button("keepData")->click();
+            QTRY_VERIFY(w->geometry()->form()->isVisible());
+            w->geometry()->form()->set("for", all);
+            w->geometry()->form()->set("tried", tried);
+            w->geometry()->form()->setText("note", note);
+            shot("skjaeredata_behold");
+            QVERIFY(w->geometry()->form()->apply(false));
+        };
+        // Turning.
+        w->placeProcess(Process::Rough, 1, 1);
+        const Operation guess = at(1);
+        const QString estimate = button("suggestTurn")->text();
+        box("speed")->setValue(245);
+        box("feed")->setValue(0.31);
+        keep(false, true, "WNMG 432, 6 bar");
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(kept(1).size(), 1u);
+        QVERIFY(kept(1)[0] == (CutData{1, static_cast<int>(Process::Rough), 245, 0.31, guess.depthOfCut, 0, true, "WNMG 432, 6 bar"}));
+        QVERIFY(form->isVisible() && button("suggestTurn")->text() != estimate); // the form knows it at once
+        QVERIFY(button("suggestTurn")->toolTip().contains("245") && button("suggestTurn")->toolTip().contains("WNMG 432"));
+        box("speed")->setValue(100);
+        button("suggestTurn")->click();
+        QCOMPARE(box("speed")->value(), 245.0);
+        shot("skjaeredata_prosess");
+        form->close();
+        w->placeProcess(Process::Rough, 2, 1);
+        QVERIFY(at(2).cuttingSpeed == 245 && at(2).feed == 0.31);
+        form->close();
+        w->placeProcess(Process::Contour, 3, 1); // the numbers were for roughing
+        QVERIFY(at(3).cuttingSpeed != 245 && button("suggestTurn")->text() == estimate);
+        form->close();
+        w->placeProcess(Process::Rough, 4, 1);
+        form->close();
+        doc.edit("another material", [](State& s) { s.setup.material = 5; });
+        w->placeProcess(Process::Rough, 5, 1);
+        QVERIFY(at(5).cuttingSpeed != 245 && at(2).cuttingSpeed == 245); // and what is made already stays
+        form->close();
+        doc.edit("steel", [](State& s) { s.setup.material = 1; });
+        // A speed that does not follow the diameter says nothing about the cut.
+        w->openProcess(1);
+        form->findChild<QCheckBox*>("css")->setChecked(false);
+        boxes.clear();
+        button("keepData")->click();
+        QTRY_COMPARE(boxes.size(), 1);
+        boxes.clear();
+        form->close();
+        // A drill has the same numbers in the spindle and in the milling head.
+        w->placeProcess(Process::Drill, 6, 42);
+        box("rpm")->setValue(2000);
+        box("feed")->setValue(0.22);
+        keep(true, false, {});
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(kept(42).size() == 1 && kept(42)[0].process == -1 && std::abs(kept(42)[0].speed - 2000 * std::numbers::pi * 12 / 1000) < 1e-9);
+        form->close();
+        w->placeProcess(Process::Holes, 7, 42);
+        QVERIFY2(at(7).rpm == 2000 && at(7).mill.feed == 440, qPrintable(QString("%1 %2").arg(at(7).rpm).arg(at(7).mill.feed)));
+        form->close();
+        w->placeProcess(Process::Drill, 8, 42);
+        QCOMPARE(at(8).rpm, 2000.0);
+        QCOMPARE(at(8).feed, 0.22);
+        form->close();
+        // For all processes, they come before a row for this process alone.
+        doc.edit("a row", [](State& s) { for (Tool& t : s.tools) if (t.tile == 42) t.data.push_back({1, static_cast<int>(Process::Drill), 33, 0.1, 0, 0, true, "old"}); });
+        w->openProcess(6);
+        button("suggestTurn")->click();
+        QCOMPARE(box("feed")->value(), 0.1);
+        box("rpm")->setValue(1500);
+        keep(true, false, {});
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(kept(42).size() == 1 && kept(42)[0].process == -1 && kept(42)[0].feed == 0.1);
+        box("rpm")->setValue(2000);
+        box("feed")->setValue(0.22);
+        keep(true, false, {});
+        if (QTest::currentTestFailed()) return;
+        form->close();
+        // Another drill does not get the numbers of the one that was there. What is typed stays.
+        doc.edit("D4", [](State& s) { Tool d = s.tools.back(); d.number = d.tile = 43; d.diameter = 4; d.name = "D4"; d.data.clear(); d.fitHolder(); s.tools.push_back(d); });
+        w->placeTool(43, 8);
+        QVERIFY2(at(8).feed < 0.1 && at(8).cuttingSpeed == materials()[1].drill, qPrintable(QString("%1 %2").arg(at(8).feed).arg(at(8).cuttingSpeed)));
+        doc.edit("typed", [](State& s) { for (ProcessTile& p : s.processes) if (p.tile == 8) { p.op.toolId = static_cast<int>(s.tools.size()) - 2; p.op.feed = 0.05; } });
+        w->placeTool(43, 8);
+        QCOMPARE(at(8).feed, 0.05);
+        // Milling: the feed for each tooth is what is kept. The other operations with the tool stay as they are.
+        w->placeProcess(Process::MillRough, 9, 41);
+        form->close();
+        const Operation before = at(9);
+        w->placeProcess(Process::MillRough, 10, 41);
+        box("millRpm")->setValue(5000);
+        box("millFeed")->setValue(1200);
+        keep(false, true, "side 3 mm");
+        if (QTest::currentTestFailed()) return;
+        const Tool end = [&] { for (const Tool& t : doc.state().tools) if (t.tile == 41) return t; return Tool{}; }();
+        QVERIFY(end.data.size() == 1 && std::abs(end.data[0].feed - 1200.0 / 5000 / end.mill.teeth) < 1e-9 && end.data[0].side == before.mill.sideStep);
+        form->close();
+        QVERIFY(at(9) == before);
+        w->placeProcess(Process::MillRough, 11, 41);
+        QVERIFY(at(11).rpm == 5000 && at(11).mill.feed == 1200);
+        form->findChild<QTabWidget*>()->setCurrentIndex(form->findChild<QTabWidget*>()->count() - 1);
+        form->close();
+        // The window in the tool dialog.
+        w->openTool(41);
+        QString trouble;
+        QTimer::singleShot(300, w.get(), [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || d->objectName() != "cutData") { trouble = "no window"; if (d) d->reject(); return; }
+            auto* rows = d->findChild<QTableWidget*>("cutDataRows");
+            if (rows->rowCount() != 1 || std::abs(d->findChild<QDoubleSpinBox*>("dataSpeed")->value() - 157.1) > 0.05) trouble = "the row that is there";
+            d->findChild<QPushButton*>("addData")->click();
+            if (rows->rowCount() != 2 || rows->currentRow() != 1) trouble = "a new row";
+            auto* use = d->findChild<QComboBox*>("dataProcess"); // two alike are not taken
+            use->setCurrentIndex(use->findData(static_cast<int>(Process::MillRough)));
+            emit use->activated(use->currentIndex());
+            d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            use->setCurrentIndex(0);
+            emit use->activated(0);
+            auto* of = d->findChild<QComboBox*>("dataMaterial");
+            of->setCurrentIndex(of->findData(5));
+            emit of->activated(of->currentIndex());
+            d->findChild<QDoubleSpinBox*>("dataSpeed")->setValue(400);
+            d->findChild<QDoubleSpinBox*>("dataFeed")->setValue(0.08);
+            d->findChild<QCheckBox*>("dataTried")->setChecked(true);
+            rows->setCurrentCell(0, 0);
+            if (d->findChild<QLineEdit*>("dataNote")->text() != "side 3 mm") trouble = "the note";
+            rows->setCurrentCell(1, 0);
+            QTest::qWait(60);
+            if (const QString folder = qEnvironmentVariable("NORDCAM_SHOTS"); !folder.isEmpty()) d->grab().save(folder + "/skjaeredata_vindu.png");
+            d->accept();
+        });
+        w->toolPalette()->findChild<QPushButton*>("editData")->click();
+        QCOMPARE(trouble, QString());
+        shot("skjaeredata_verktoy");
+        w->toolPalette()->close();
+        QVERIFY(kept(41).size() == 2 && kept(41)[1] == (CutData{5, -1, 400, 0.08, 0, 0, true, {}}));
+        QVERIFY(at(9) == before && at(11).rpm == 5000); // also when nobody had changed the suggestion
+        // In files, and together with a tool that is here already.
+        const QString file = dir.filePath("skjaeredata.ncam");
+        const auto tools = doc.state().tools;
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(doc.state().tools == tools);
+        // The tool still follows when it is changed, also what was made before it had numbers.
+        const double feed = at(9).mill.feed, kept11 = at(11).mill.feed;
+        w->openTool(41);
+        w->toolPalette()->findChild<QSpinBox*>("millTeeth")->setValue(2);
+        w->toolPalette()->close();
+        QVERIFY2(std::abs(at(9).mill.feed - feed * 2 / end.mill.teeth) < 2 && std::abs(at(11).mill.feed - kept11 * 2 / end.mill.teeth) < 2, qPrintable(QString("%1 %2, %3 %4").arg(feed).arg(at(9).mill.feed).arg(kept11).arg(at(11).mill.feed)));
+        doc.edit("from the library", [&](State& s) {
+            Tool same = s.tools[static_cast<std::size_t>(std::ranges::find(s.tools, 41, &Tool::tile) - s.tools.begin())];
+            same.data = {{1, static_cast<int>(Process::MillRough), 90, 0.01, 0, 0, false, {}}, {3, -1, 75, 0.03, 0, 0, false, {}}};
+            const std::size_t count = s.tools.size();
+            const int k = adoptTool(s, same);
+            QCOMPARE(s.tools.size(), count);
+            QCOMPARE(s.tools[static_cast<std::size_t>(k)].data.size(), 3u);
+            QVERIFY(s.tools[static_cast<std::size_t>(k)].data[0].speed > 150 && s.tools[static_cast<std::size_t>(k)].data[2].material == 3);
+            adoptTool(s, same, true); // the other way, to the library, the newest come first
+            QVERIFY(s.tools[static_cast<std::size_t>(k)].data[0].speed == 90 && s.tools[static_cast<std::size_t>(k)].data.size() == 3);
+        });
+        // Another kind of tool has no use for them, but they come back when that was a mistake.
+        w->openTool(41);
+        w->toolPalette()->findChild<QAbstractButton*>(QString("kind_%1").arg(static_cast<int>(ToolKind::Drill)))->click();
+        QVERIFY(!w->toolPalette()->findChild<QPushButton*>("editData")->text().contains("3"));
+        w->toolPalette()->findChild<QAbstractButton*>("kind_mill")->click();
+        w->toolPalette()->close();
+        QCOMPARE(kept(41).size(), 3u);
+    }
+
+    // The diameter of a thread is known when the shape is, and so are its speed and what is kept of it.
+    void theSpeedOfAThreadFollowsTheShape() {
+        draw({line(0, 40, -30, 40)});
+        const auto shape = [&] { std::vector<int> ids; for (const Element& e : doc.state().sketch.items) if (e.feature()) ids.push_back(e.id); return ids; };
+        int tile = 0, tool = -1;
+        for (int i = 0; i < static_cast<int>(doc.state().tools.size()); ++i) if (const Tool& t = doc.state().tools[static_cast<std::size_t>(i)]; t.threading() && !t.inside()) { tile = t.tile; tool = i; }
+        QVERIFY(tile);
+        w->viewer()->select(shape());
+        w->placeProcess(Process::Thread, 1, tile);
+        const double speed = doc.state().processes[0].op.cuttingSpeed;
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().threadDiameter, 40.0);
+        QCOMPARE(doc.state().operations.back().rpm, static_cast<double>(clearRpm(speed, 40)));
+        w->openProcess(1);
+        w->processPalette()->findChild<QDoubleSpinBox*>("rpm")->setValue(400);
+        w->viewer()->clearSelection();
+        w->processPalette()->findChild<QPushButton*>("keepData")->click();
+        QTRY_COMPARE(boxes.size(), 1); // nothing tells how fast that is
+        boxes.clear();
+        w->viewer()->select(shape());
+        w->processPalette()->findChild<QPushButton*>("keepData")->click();
+        QTRY_VERIFY(w->geometry()->form()->isVisible());
+        QVERIFY(w->geometry()->form()->apply(false));
+        w->processPalette()->close();
+        const std::vector<CutData> kept = doc.state().tools[static_cast<std::size_t>(tool)].data;
+        QVERIFY(kept.size() == 1 && std::abs(kept[0].speed - 400 * std::numbers::pi * 40 / 1000) < 1e-9);
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().rpm, 400.0); // typed
+        w->placeProcess(Process::Thread, 2, tile);
+        w->processPalette()->close();
+        doc.edit("only that", [](State& s) { s.processes.erase(s.processes.begin()); });
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().rpm, static_cast<double>(clearRpm(kept[0].speed, 40)));
     }
 
     // ---- Files ----
@@ -6048,6 +7801,396 @@ private slots:
         QCOMPARE(other.load(part), QString());
         QCOMPARE(other.state().setup.partLength, 33.0);
     }
+    static QByteArray contentsOf(const QString& file) { QFile f(file); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }
+    static bool put(const QString& file, const QByteArray& text) { QFile f(file); return f.open(QIODevice::WriteOnly) && f.write(text) == text.size(); }
+    static bool replaceFile(const QString& file, const QByteArray& text) { QSaveFile f(file); return f.open(QIODevice::WriteOnly) && f.write(text) == text.size() && f.commit(); }
+    // The lines that say from which part the program was made, and when.
+    static QByteArray withoutOrigin(const QByteArray& program) {
+        QByteArray out;
+        for (const QByteArray& l : program.split('\n')) if (!l.startsWith("( FILE ") && !l.startsWith("( MADE ")) out += l + '\n';
+        return out;
+    }
+    void codeOperations(int count) {
+        doc.edit("op", [&](State& s) {
+            s.setup.name = "AKSEL";
+            s.operations.clear();
+            for (int i = 1; i <= count; ++i) { Operation o; o.process = Process::Code; o.tile = i; o.code = "M" + std::to_string(50 + i); s.operations.push_back(o); }
+        });
+    }
+    // What somebody has changed in a program is not lost when it is made again.
+    void programsAreNotWrittenOver() {
+        const QString part = dir.filePath("post.ncam"), nc = dir.filePath("AKSEL.EIA");
+        codeOperations(4);
+        doc.edit("revision", [](State& s) { s.setup.info.revision = "C"; });
+        QVERIFY(w->write(part));
+        QVERIFY(w->post(nc));
+        QVERIFY(contentsOf(nc).contains("( FILE POST.NCAM )") && contentsOf(nc).contains("( REVISION C )") && contentsOf(nc).contains("( MADE 20") && !contentsOf(nc).contains("ONLY OPERATION"));
+        QCOMPARE(programFile(nc), ProgramFile::Same);
+        QVERIFY(w->post(nc)); // it is as NordCAM made it, so there is nothing to ask about
+        QVERIFY(put(nc, "RETTET FOR HAND"));
+        QCOMPARE(programFile(nc), ProgramFile::Changed);
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        QCOMPARE(contentsOf(nc), QByteArray("RETTET FOR HAND"));
+        press = "Erstatt";
+        QVERIFY(w->post(nc));
+        QCOMPARE(boxes.size(), 2);
+        QVERIFY(contentsOf(nc).contains("M51"));
+        // The one that was changed is among the earlier programs, and can be put back.
+        const auto earlier = versionsOf(nc);
+        QVERIFY(!earlier.empty());
+        QCOMPARE(contentsOf(earlier.front().file), QByteArray("RETTET FOR HAND"));
+        w->postPalette()->open();
+        auto* name = w->findChild<QLineEdit*>("postFile");
+        QCOMPARE(QFileInfo(name->text()), QFileInfo(nc)); // where it was written the last time
+        QTimer::singleShot(300, this, [this] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || !d->findChild<QListWidget*>("versions")) return;
+            shot("tidligere_programmer");
+            d->accept();
+        });
+        QVERIFY(w->findChild<QPushButton*>("earlierPrograms")->isEnabled());
+        w->earlierPrograms();
+        QCOMPARE(contentsOf(nc), QByteArray("RETTET FOR HAND"));
+        auto* state = w->findChild<QLabel*>("postState");
+        QVERIFY2(state->text().contains("endret etter det"), qPrintable(state->text()));
+        QVERIFY(w->post(nc));
+        boxes.clear();
+        // A file from somewhere else, and one that was made from another part.
+        const QString other = dir.filePath("ANNEN.EIA");
+        QVERIFY(put(other, "FRA MASKINEN"));
+        press.clear();
+        QVERIFY(!w->post(other));
+        QCOMPARE(contentsOf(other), QByteArray("FRA MASKINEN"));
+        QVERIFY(w->write(dir.filePath("post2.ncam")));
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 2);
+        QVERIFY2(boxes[1].contains("post.ncam"), qPrintable(boxes[1]));
+        boxes.clear();
+        // Some of the operations get a file of their own, and it says so.
+        doc.load(part);
+        w->waitForPaths();
+        w->operationList()->select({2, 3, 4});
+        w->findChild<QComboBox*>("postWhich")->setCurrentIndex(1);
+        QCOMPARE(QFileInfo(name->text()).fileName(), QString("AKSEL-OP2-4.EIA"));
+        QVERIFY(w->post(name->text(), true));
+        QVERIFY(contentsOf(name->text()).contains("( ONLY OPERATION 2-4 )"));
+        QVERIFY(contentsOf(nc).contains("M51"));
+        w->findChild<QComboBox*>("postWhich")->setCurrentIndex(0);
+        QCOMPARE(QFileInfo(name->text()), QFileInfo(nc));
+        QCOMPARE(excerptName("/a.b/DEL 12.5.EIA", {7, 1, 2, 3, 5}), QString("/a.b/DEL 12.5-OP1-3_5_7.EIA"));
+        QCOMPARE(excerptName("O1234", {2}), QString("O1234-OP2"));
+        const QString many = excerptName("O1234", {1, 3, 5, 7, 9, 11, 13, 15, 17, 19});
+        QVERIFY2(many.startsWith("O1234-OP1-19x10") && many.size() == 18, qPrintable(many));
+        QVERIFY(many != excerptName("O1234", {1, 4, 5, 7, 9, 11, 13, 15, 17, 19}));
+        // The folder of the machine: what the operator has changed there is asked about too.
+        const QString machine = dir.filePath("maskin");
+        QVERIFY(QDir().mkpath(machine));
+        QSettings().setValue("sendFolder", machine);
+        w->postPalette()->close();
+        w->postPalette()->open();
+        auto* send = w->postPalette()->findChild<QCheckBox*>("postSend");
+        QVERIFY(send && send->isEnabled());
+        send->setChecked(true);
+        QVERIFY(w->post(nc));
+        QVERIFY(w->post(nc));
+        QCOMPARE(contentsOf(machine + "/AKSEL.EIA"), contentsOf(nc));
+        QVERIFY(put(machine + "/AKSEL.EIA", "MATING NED"));
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QCOMPARE(contentsOf(machine + "/AKSEL.EIA"), QByteArray("MATING NED"));
+        send->setChecked(false);
+        QSettings().remove("sendFolder");
+        w->postPalette()->close();
+    }
+    // Where the program goes when nobody has chosen, and where a name that was typed belongs.
+    void theNameOfTheProgram() {
+        const QString place = dir.filePath("navn"), part = place + "/navn.ncam", machine = place + "/maskin";
+        QVERIFY(QDir().mkpath(machine));
+        const auto same = [](const QString& a, const QString& b) { return QFileInfo(a) == QFileInfo(b); };
+        QSettings().setValue("folder", place);
+        codeOperations(3);
+        w->postPalette()->open();
+        auto* name = w->findChild<QLineEdit*>("postFile");
+        auto* which = w->findChild<QComboBox*>("postWhich");
+        auto* state = w->findChild<QLabel*>("postState");
+        QCOMPARE(name->text(), place + "/AKSEL.EIA");
+        doc.edit("name", [](State& s) { s.setup.name = "BOLT 1:2"; });
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        // It can be emptied to write another one. Left empty, it is the one that is suggested.
+        name->setFocus();
+        name->selectAll();
+        QTest::keyClick(name, Qt::Key_Delete);
+        QCOMPARE(name->text(), QString());
+        QTest::keyClicks(name, "x");
+        QCOMPARE(name->text(), QString("x"));
+        QTest::keyClick(name, Qt::Key_Backspace);
+        QTest::keyClick(name, Qt::Key_Return);
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        // All of them selected is all of them.
+        w->operationList()->select({1, 2, 3});
+        which->setCurrentIndex(1);
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        w->operationList()->select({1, 2});
+        QCOMPARE(name->text(), place + "/BOLT 1-2-OP1-2.EIA");
+        // A name that is typed is for the ones that are selected then.
+        name->selectAll();
+        QTest::keyClicks(name, "egen.EIA");
+        QCOMPARE(name->text(), QString("egen.EIA"));
+        w->operationList()->select({3});
+        QCOMPARE(name->text(), place + "/BOLT 1-2-OP3.EIA");
+        which->setCurrentIndex(0);
+        // A part that has not been saved is known by what was posted from it here.
+        const QString nc = place + "/ny.EIA";
+        QVERIFY(w->post(nc));
+        QVERIFY(w->post(nc));
+        QVERIFY(same(name->text(), nc));
+        QVERIFY(contentsOf(nc).contains("( MADE ") && !contentsOf(nc).contains("( FILE "));
+        QVERIFY2(state->text().contains("Ingenting er endret") && !state->text().contains("annen del"), qPrintable(state->text()));
+        QVERIFY(w->write(part));
+        QTRY_VERIFY(w->changesSincePosting());
+        QVERIFY(!w->changesSincePosting()->any()); // the name of the file is not the part
+        QVERIFY(same(name->text(), nc));
+        QVERIFY(w->post(nc));
+        QVERIFY(contentsOf(nc).contains("( FILE NAVN.NCAM )"));
+        // The same file in the folder of the machine is written once.
+        QSettings().setValue("sendFolder", place);
+        w->postPalette()->close();
+        w->postPalette()->open();
+        auto* send = w->postPalette()->findChild<QCheckBox*>("postSend");
+        send->setChecked(true);
+        QVERIFY(w->post(nc));
+        QVERIFY(!postedTo(nc)->copy);
+        QSettings().setValue("sendFolder", machine);
+        QVERIFY(w->post(nc));
+        QVERIFY(postedTo(machine + "/ny.EIA")->copy);
+        QVERIFY(same(name->text(), nc));
+        // What the operator has changed there can be had back, to where it was.
+        QVERIFY(put(machine + "/ny.EIA", "MATING NED"));
+        press = "Erstatt";
+        QVERIFY(w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        press.clear();
+        QTimer::singleShot(300, this, [this] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto* list = d ? d->findChild<QListWidget*>("versions") : nullptr;
+            if (!list) return;
+            for (int i = 0; i < list->count(); ++i) if (list->item(i)->text().contains("endret for hånd, i mappen til maskinen")) list->setCurrentRow(i);
+            QTest::qWait(50);
+            shot("tidligere_programmer_maskinen");
+            d->accept();
+        });
+        w->earlierPrograms();
+        QCOMPARE(contentsOf(machine + "/ny.EIA"), QByteArray("MATING NED"));
+        QVERIFY(contentsOf(nc).contains("M51"));
+        send->setChecked(false);
+        QSettings().remove("sendFolder");
+        // Saved as another part, it gets a program of its own.
+        QVERIFY(w->write(place + "/navn 2.ncam"));
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        QVERIFY(!w->changesSincePosting());
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        QVERIFY2(boxes[0].contains("navn.ncam"), qPrintable(boxes[0]));
+        boxes.clear();
+        // Another part that has not been saved does not get it either.
+        doc.reset();
+        codeOperations(2);
+        QVERIFY(w->post(place + "/uten.EIA"));
+        doc.reset();
+        codeOperations(2);
+        QVERIFY(!w->post(place + "/uten.EIA"));
+        QCOMPARE(boxes.size(), 1);
+        QVERIFY2(boxes[0].contains("ikke var lagret"), qPrintable(boxes[0]));
+        boxes.clear();
+        QSettings().remove("folder");
+        w->postPalette()->close();
+    }
+    // Only what is worth it is kept, and what somebody has written by hand is not pushed out.
+    void earlierProgramsAreWorthKeeping() {
+        const QString nc = dir.filePath("verdt.EIA");
+        codeOperations(1);
+        QVERIFY(w->write(dir.filePath("verdt.ncam")));
+        QVERIFY(w->post(nc));
+        QVERIFY(w->post(nc));
+        QVERIFY(versionsOf(nc).empty()); // nothing but the date was another
+        press = "Erstatt";
+        QVERIFY(put(nc, "RETTET"));
+        QVERIFY(w->post(nc));
+        for (int i = 0; i < 13; ++i) {
+            doc.edit("code", [i](State& s) { s.operations[0].code = "M" + std::to_string(60 + i); });
+            QVERIFY(w->post(nc));
+        }
+        const auto all = versionsOf(nc);
+        QCOMPARE(std::ranges::count(all, PartVersion::Ours, &PartVersion::kind), 10);
+        QCOMPARE(std::ranges::count(all, PartVersion::Changed, &PartVersion::kind), 1);
+        QCOMPARE(contentsOf(all.back().file), QByteArray("RETTET"));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        press.clear();
+        // One that was put back is known, and the part is compared with it.
+        const auto older = std::ranges::find(all, PartVersion::Ours, &PartVersion::kind);
+        const auto changed = [&] {
+            QElapsedTimer t;
+            for (t.start(); !w->changesSincePosting() && t.elapsed() < 10000;) QTest::qWait(20);
+            return w->changesSincePosting().value_or(ProgramChanges{}).changed;
+        };
+        const QByteArray newest = contentsOf(nc);
+        QCOMPARE(changed(), std::vector<int>{});
+        QVERIFY(w->putBack(nc, older->file));
+        QCOMPARE(programFile(nc), ProgramFile::Same);
+        QCOMPARE(changed(), std::vector<int>{1});
+        doc.undo();
+        QTRY_VERIFY(w->changesSincePosting() && !w->changesSincePosting()->any());
+        doc.redo();
+        QVERIFY(w->post(nc)); // nobody has changed it, so there is no question
+        QCOMPARE(withoutOrigin(contentsOf(nc)), withoutOrigin(newest));
+        QCOMPARE(changed(), std::vector<int>{});
+        // One from somewhere else is not said to be changed by hand.
+        const QString other = dir.filePath("fremmed.EIA");
+        QVERIFY(put(other, "FRA EN ANNEN PC"));
+        press = "Erstatt";
+        QVERIFY(w->post(other));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QCOMPARE(versionsOf(other).front().kind, PartVersion::Unknown);
+        QVERIFY(w->post(nc)); // the last one again
+        // Moved to another folder it is known by what is in it.
+        const QString moved = dir.filePath("flyttet");
+        QVERIFY(QDir().mkpath(moved) && QFile::copy(nc, moved + "/verdt.EIA") && QFile::copy(nc, moved + "/annet.EIA"));
+        QCOMPARE(programFile(moved + "/verdt.EIA"), ProgramFile::Same);
+        QCOMPARE(programFile(moved + "/annet.EIA"), ProgramFile::Unknown);
+        // So is one that is changed in the editor here.
+        QSettings().setValue("editor", "builtin");
+        QCOMPARE(openInEditor(nc, w.get()), QString());
+        auto* e = w->findChild<Editor*>();
+        QVERIFY(e);
+        const QByteArray before = contentsOf(nc);
+        e->text()->insertPlainText("M8\n");
+        QVERIFY(e->save());
+        QCOMPARE(programFile(nc), ProgramFile::Changed);
+        QCOMPARE(contentsOf(versionsOf(nc).front().file), before);
+        QVERIFY(e->close());
+        QSettings().remove("editor");
+    }
+    void whatHasChangedInTheProgram() {
+        const auto p = [](const QByteArray& start, std::vector<std::pair<int, QByteArray>> operations) {
+            Posted out;
+            out.start = start;
+            out.sum = start;
+            for (const auto& [n, o] : operations) out.sum += QByteArray::number(n) + o;
+            out.operations = std::move(operations);
+            return out;
+        };
+        const auto test = [&](const Posted& then, const Posted& now, std::vector<int> changed, std::vector<int> gone, bool rest = false, bool numbers = false) {
+            const auto c = changesSince(then, now);
+            return c.changed == changed && c.gone == gone && c.rest == rest && c.numbers == numbers && !c.broken;
+        };
+        const Posted one = p("S", {{1, "a"}, {2, "b"}, {3, "c"}, {4, "d"}});
+        QVERIFY(test(one, one, {}, {}));
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "x"}, {3, "c"}, {4, "d"}}), {2}, {}));
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "c"}, {3, "d"}}), {}, {2})); // those after it got other numbers
+        QVERIFY(test(one, p("S", {{1, "a"}, {3, "c"}, {4, "d"}}), {}, {2})); // turned off
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "n"}, {3, "b"}, {4, "c"}, {5, "d"}}), {2}, {})); // a new one between them
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "c"}, {3, "b"}, {4, "d"}}), {3}, {}) || test(one, p("S", {{1, "a"}, {2, "c"}, {3, "b"}, {4, "d"}}), {2}, {})); // one of them was moved
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "b"}, {3, "c"}, {6, "d"}}), {}, {}, false, true)); // to an empty place
+        QVERIFY(test(one, p("T", {{1, "a"}, {2, "b"}, {3, "c"}, {4, "d"}}), {}, {}, true));
+        QVERIFY(test(p("S", {}), one, {1, 2, 3, 4}, {}));
+        QVERIFY(test(one, p("S", {}), {}, {1, 2, 3, 4}));
+    }
+    // The part was changed, and nobody made the program again.
+    void programOlderThanThePart() {
+        const QString place = dir.filePath("eldre"), part = place + "/eldre.ncam", nc = place + "/ELDRE.EIA";
+        QVERIFY(QDir().mkpath(place));
+        codeOperations(5);
+        QVERIFY(w->write(part));
+        w->postPalette()->open();
+        auto* state = w->findChild<QLabel*>("postState");
+        QVERIFY(!state->isVisible());
+        QVERIFY(w->post(nc));
+        QVERIFY(w->changesSincePosting() && !w->changesSincePosting()->any()); // there is nothing to wait for
+        QCOMPARE(QFileInfo(w->findChild<QLineEdit*>("postFile")->text()), QFileInfo(nc));
+        doc.load(part);
+        QVERIFY2(state->text().contains("Sjekker om delen er endret"), qPrintable(state->text()));
+        QTRY_VERIFY(state->text().contains("Ingenting er endret"));
+        shot("post_uendret");
+        const auto changes = [&] {
+            QElapsedTimer t;
+            for (t.start(); !w->changesSincePosting() && t.elapsed() < 10000;) QTest::qWait(20);
+            return w->changesSincePosting().value_or(ProgramChanges{});
+        };
+        doc.edit("change", [](State& s) { s.operations[1].code = "M99"; s.operations[3].comment = "NY"; s.operations.erase(s.operations.begin() + 4); });
+        QVERIFY(!w->changesSincePosting()); // it has not been looked at yet
+        QCOMPARE(changes().changed, (std::vector<int>{2, 4}));
+        QCOMPARE(changes().gone, (std::vector<int>{5}));
+        QVERIFY(!changes().rest);
+        QVERIFY2(state->text().contains("operasjon 2, 4") && state->text().contains("operasjon 5 er borte"), qPrintable(state->text()));
+        shot("post_eldre_enn_delen");
+        w->report()->open();
+        QTRY_VERIFY(w->report()->html().contains("ELDRE.EIA") && w->report()->html().contains("endret siden programmet"));
+        w->report()->close();
+        // Undone, so the program is right again.
+        doc.undo();
+        QVERIFY(!changes().any());
+        QTRY_VERIFY(state->text().contains("Ingenting er endret"));
+        // One that is turned off or moved does not make the others look changed.
+        w->activate({2}, false);
+        QCOMPARE(changes().gone, (std::vector<int>{2}));
+        QVERIFY(changes().changed.empty() && !changes().rest);
+        doc.undo();
+        doc.edit("move", [](State& s) { s.operations[4].tile = 7; });
+        QVERIFY(changes().numbers && changes().changed.empty() && changes().gone.empty() && !changes().rest);
+        doc.undo();
+        doc.edit("name", [](State& s) { s.setup.name = "ANNET"; });
+        QVERIFY(changes().rest && changes().changed.empty());
+        // Nothing can be made from it.
+        doc.edit("error", [](State& s) { Operation o; o.process = Process::Rough; o.tile = 6; o.toolId = -1; s.operations.push_back(o); });
+        QVERIFY(changes().broken);
+        QCOMPARE(changes().changed, (std::vector<int>{6}));
+        QVERIFY2(state->text().contains("kan ikke lages") && state->text().contains("operasjon 6"), qPrintable(state->text()));
+        doc.undo();
+        QVERIFY(w->post(nc));
+        QVERIFY(!changes().any());
+        doc.reset();
+        QVERIFY(!w->changesSincePosting());
+        w->postPalette()->close();
+    }
+    void editorFollowsTheFile() {
+        const QString nc = dir.filePath("redigert.nc");
+        QVERIFY(put(nc, "G0\r\nG1\r\n"));
+        QSettings().setValue("editor", "builtin");
+        QCOMPARE(openInEditor(nc, w.get()), QString());
+        QPointer<Editor> e = w->findChild<Editor*>();
+        QVERIFY(e && e->text()->toPlainText() == "G0\nG1\n");
+        // Made again by NordCAM, twice: a new file takes the place of the old one each time.
+        for (const char* made : {"G0\nG7\n", "G0\nG2\n"}) {
+            QVERIFY(replaceFile(nc, QByteArray(made).replace("\n", "\r\n")));
+            QTRY_COMPARE(e->text()->toPlainText(), QString(made));
+        }
+        e->text()->insertPlainText("M8\n");
+        QVERIFY(replaceFile(nc, "G0\r\nG3\r\n"));
+        QTRY_VERIFY(e->statusBar()->currentMessage().contains("ikke lagret"));
+        QVERIFY(e->text()->toPlainText().contains("M8")); // what is written here stays
+        QVERIFY(!e->save());
+        QCOMPARE(contentsOf(nc), QByteArray("G0\r\nG3\r\n"));
+        press = "Lagre over den";
+        QVERIFY(e->save());
+        QCOMPARE(contentsOf(nc), QByteArray("M8\r\nG0\r\nG2\r\n"));
+        QCOMPARE(boxes.size(), 2);
+        // The main window goes: first the question.
+        e->text()->insertPlainText("M9\n");
+        press.clear();
+        QVERIFY(!closeEditors(w.get()));
+        QVERIFY(e && e->isVisible());
+        answer = QMessageBox::Save;
+        QVERIFY(closeEditors(w.get()));
+        QVERIFY(contentsOf(nc).contains("M9"));
+        QCOMPARE(boxes.size(), 4);
+        boxes.clear();
+        QSettings().remove("editor");
+    }
     // A program that does not know what is in the file must not guess.
     void filesFromANewerProgram() {
         doc.edit("op", [](State& s) { Operation o; o.process = Process::Code; o.tile = 1; o.code = "M0"; s.operations = {o}; });
@@ -6062,9 +8205,11 @@ private slots:
             Document d;
             return d.load(f.fileName());
         };
-        QVERIFY(good.contains("\"version\":3"));
-        QCOMPARE(with("\"version\":3", "\"version\":2"), QString());
-        QVERIFY(with("\"version\":3", "\"version\":4").contains("nyere"));
+        const int version = QJsonDocument::fromJson(good).object()["version"].toInt();
+        const auto named = [](int v) { return QByteArray("\"version\":") + QByteArray::number(v); };
+        QVERIFY(version >= 4);
+        QCOMPARE(with(named(version), named(version - 1)), QString());
+        QVERIFY(with(named(version), named(version + 1)).contains("nyere"));
         QVERIFY(good.contains("\"process\":6"));
         QVERIFY(with("\"process\":6", "\"process\":99").contains("kjenner"));
     }

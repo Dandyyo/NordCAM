@@ -38,6 +38,10 @@ local function lookup(ctx, path)
   return v
 end
 
+-- What follows from the other operations, and when and where the program was made. It is marked, so that it can be left out when
+-- one program is compared with another.
+local counted = { index = true, operation = true, sequence = true, next_tool = true, sub_number = true, date = true, version = true, file = true }
+
 local function tag(ctx, name)
   local cond, text = name:match("^([%w_%.]+)%?(.*)$")
   if cond then return lookup(ctx, cond) and text or "" end
@@ -47,12 +51,11 @@ local function tag(ctx, name)
   local key, pad = name:match("^([%w_%.]+):(%d+)$")
   local v = lookup(ctx, key or name)
   if v == nil then error("unknown name {" .. name .. "} in the post processor", 0) end
-  if pad then return string.format("%0" .. pad .. "d", math.tointeger(v) or 0) end
-  if type(v) == "number" then
-    if math.type(v) == "integer" then return tostring(v) end
-    return M.number(v)
-  end
-  return tostring(v)
+  local s
+  if pad then s = string.format("%0" .. pad .. "d", math.tointeger(v) or 0)
+  elseif type(v) == "number" and math.type(v) ~= "integer" then s = M.number(v)
+  else s = tostring(v) end
+  return counted[(key or name):match("([^%.]*)$")] and "\1" .. s .. "\2" or s
 end
 
 function M.render(template, ctx)
@@ -76,9 +79,17 @@ function M.render(template, ctx)
   return table.concat(out, "\n")
 end
 
-local function clean(text)             -- comments must stay inside ( )
-  return (tostring(text or ""):gsub("[%(%)\r\n]", " "):gsub("^%s+", ""):gsub("%s+$", ""):upper())
+-- Comments must stay inside ( ), and the control has only the plain letters.
+local plain = { ["\u{E6}"] = "AE", ["\u{C6}"] = "AE", ["\u{E4}"] = "AE", ["\u{C4}"] = "AE", ["\u{F8}"] = "OE", ["\u{D8}"] = "OE", ["\u{F6}"] = "OE", ["\u{D6}"] = "OE",
+  ["\u{E5}"] = "AA", ["\u{C5}"] = "AA", ["\u{FC}"] = "UE", ["\u{DC}"] = "UE", ["\u{E9}"] = "E", ["\u{C9}"] = "E", ["\u{D7}"] = "X", ["\u{2300}"] = "D", ["\u{2205}"] = "D",
+  ["\u{B0}"] = " DEG", ["\u{2013}"] = "-", ["\u{2014}"] = "-", ["\u{2212}"] = "-", ["\u{BD}"] = "1/2", ["\u{BC}"] = "1/4", ["\u{BE}"] = "3/4", ["\u{B5}"] = "U", ["\u{3BC}"] = "U",
+  ["\u{B1}"] = "+-", ["\u{2264}"] = "MAX ", ["\u{2265}"] = "MIN ", ["\u{B2}"] = "2", ["\u{B3}"] = "3", ["\u{2033}"] = '"', ["\u{201C}"] = '"', ["\u{201D}"] = '"',
+  ["\u{2032}"] = "'", ["\u{2018}"] = "'", ["\u{2019}"] = "'", ["\u{2026}"] = "..." }
+local function letters(text) -- an O with a line through it is a diameter in front of a number, and 1 and a half is not 11/2
+  return (tostring(text or ""):gsub("\xC3[\x98\xB8](%s*%d)", "D%1"):gsub("(%d)(\xC2[\xBC-\xBE])", "%1 %2")
+    :gsub("[\xC2-\xF4][\x80-\xBF]+", function(c) return plain[c] or " " end))
 end
+local function clean(text) return (letters(text):gsub("[%(%)\r\n]", " "):gsub("^%s+", ""):gsub("%s+$", ""):upper()) end
 
 local function emit(name, ctx)
   local t = state.post[name]
@@ -152,6 +163,9 @@ local function polar_points(s)
   end
 end
 
+)LUA"
+// In two pieces: a compiler for Windows takes no more than 16380 characters in one.
+R"LUA(
 -- What is written for one angle of the C axis. The tool is over the first place, at the safe height.
 local function station_body(op, s)
   local post, m, kept = state.post, op.mill, state.out
@@ -230,6 +244,7 @@ return function(post, job)
   post.api = M
   local ops = job.operations
   job.title = clean(job.name)
+  for _, k in ipairs({ "file", "revision", "date", "version", "excerpt" }) do job[k] = clean(job[k]) end
   local lines = {}
   for line in (tostring(job.part_comment or "") .. "\n"):gmatch("(.-)\n") do
     if line:match("%S") then lines[#lines + 1] = "( " .. clean(line) .. " )" end
@@ -252,6 +267,7 @@ return function(post, job)
     op.job = job
     op.home = home
     op.comment = clean(op.comment)
+    op.code, op.text_before, op.text_after = letters(op.code), letters(op.text_before), letters(op.text_after)
     op.tool_name = clean(op.tool_name)
     op.spindle = post.spindles and post.spindles[op.sub and 2 or 1] or {}
     op.turn = op.ccw and op.spindle.ccw or op.spindle.cw
@@ -293,14 +309,17 @@ return function(post, job)
     end
     local after = real[i + 1]
     op.last_of_tool = not (after and after.same_tool)
-    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn and op.stop ~= 2) or op.sync
+    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn and not (op.stop == 2 or op.measured and (op.stop or 0) > 0)) or op.sync
   end
 
   emit("program_start", job)
+  local parts = { table.concat(state.out, "\n") }
   local function raw(text)
     if text and text ~= "" then state.out[#state.out + 1] = (text:gsub("\r", ""):gsub("\n$", "")) state.last = {} end
   end
+  local to_measure, last_cuts = {}, {}
   for _, op in ipairs(ops) do
+    local first = #state.out + 1
     raw(op.text_before)
     if toolless[op.process] then
       emit(op.process, op)
@@ -331,15 +350,36 @@ return function(post, job)
         if entry then raw("G0Z" .. M.number(entry)) end
         state.last = {}
       else
+        local speed = op.rpm
         for i = skip + 1, #op.moves do
           local m = op.moves[i]
+          if m.rpm and m.rpm ~= op.rpm_now then -- from here on the spindle turns with this speed
+            if post.spindle_speed == nil then error("the post processor has no spindle_speed block, which a lower speed in the last part of a cut needs", 0) end
+            op.rpm, op.rpm_now = m.rpm, m.rpm
+            emit("spindle_speed", op)
+          end
           local text = (post.move or default_move)(m, M)
           if text and text ~= "" then state.out[#state.out + 1] = text end
         end
+        op.rpm = speed
       end
       if op.last_of_tool then emit("tool_end", op) end
     end
     raw(op.text_after)
+    -- What the one at the machine needs to know when it stops to be measured. Several operations can have one stop.
+    local function once(list, text)
+      for _, known in ipairs(list) do if known == text then return end end
+      list[#list + 1] = text
+    end
+    if op.measure then
+      for _, d in ipairs(op.measure) do once(to_measure, "D" .. M.number(d)) end
+      once(last_cuts, "( THE LAST CUT TAKES " .. M.number(op.last_cut) .. (op.approach == "face" and " IN Z )" or " ON THE DIAMETER )"))
+    end
+    local function sizes()
+      for k = 1, #to_measure, 4 do raw("( MEASURE " .. table.concat(to_measure, " ", k, math.min(k + 3, #to_measure)) .. " )") end
+      for _, text in ipairs(last_cuts) do raw(text) end
+      to_measure, last_cuts = {}, {}
+    end
     if op.stop and op.stop > 0 then
       -- A tool change ends with an optional stop of its own. One is enough.
       local optional, n = post.optional_stop or "M1", #state.out
@@ -347,14 +387,24 @@ return function(post, job)
         state.out[n] = state.out[n]:sub(1, -#optional - 1):gsub("\n$", "")
         if state.out[n] == "" then state.out[n] = nil end
       end
+      sizes()
       raw(op.stop == 2 and (post.program_stop or "M0") or optional)
+    elseif not (ops[op.index + 1] and ops[op.index + 1].measured) then
+      sizes()
     end
+    parts[#parts + 1] = table.concat(state.out, "\n", first) .. (op.sub_number and "\n" .. state.subs[#state.subs].body or "")
   end
+  local first = #state.out + 1
   emit("program_end", job)
+  parts[#parts + 1] = table.concat(state.out, "\n", first)
   for _, sub in ipairs(state.subs) do emit("subprogram", sub) end
   local eol = post.line_ending or "\n"
-  local text = table.concat(state.out, "\n") .. "\n"
+  local text = (table.concat(state.out, "\n") .. "\n"):gsub("[\1\2]", "")
+  for i, part in ipairs(parts) do parts[i] = part:gsub("\1[^\2]*\2", "") end
   if eol ~= "\n" then text = text:gsub("\n", eol) end
-  return text, post.extension or "nc"
+  -- What else decides how it is written. The subprograms themselves belong to the operations.
+  local frame = eol
+  if #state.subs > 0 then frame = frame .. (type(post.subprogram) == "string" and post.subprogram or "") .. tostring(post.sub_first) end
+  return text, post.extension or "nc", parts, frame
 end
 )LUA"

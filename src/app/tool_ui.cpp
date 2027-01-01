@@ -21,6 +21,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <tuple>
 
@@ -458,7 +459,7 @@ Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
     right->addWidget(problem);
     auto* common = new QFormLayout;
     right->addLayout(common);
-    auto* no = new QSpinBox, *suffix = new QSpinBox;
+    auto* no = new WholeBox, *suffix = new WholeBox;
     no->setRange(1, 999);
     suffix->setRange(1, 99);
     no->setValue(first.number);
@@ -502,6 +503,10 @@ Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
     common->addRow(fit, holderHint);
     common->addRow(Text::tr("Tool material"), material);
     common->addRow(Text::tr("Life of an edge"), life);
+    auto* data = new QPushButton;
+    data->setObjectName("editData");
+    data->setToolTip(Text::tr("Speed and feed for each material, as the maker gives them or as you have used them. The suggestions in the processes use them."));
+    common->addRow(Text::tr("Cutting data"), data);
     common->addRow(Text::tr("Comment"), comment);
 
     // ---- From the tool to the fields
@@ -528,7 +533,12 @@ Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
         centreSize->setCurrentIndex(now < 0 ? centreSize->count() - 1 : now);
         bodyWide->setValue(t.bodyDiameter); pilot->setValue(t.pilotLength); chamfer->setValue(t.chamferDiameter); flare->setValue(t.flareRadius);
     };
+    // Cutting data are for one kind of tool. They come back when a wrong kind was pressed.
+    using Kind = std::tuple<int, bool, int>;
+    const auto kindOf = [](const Tool& t) { return Kind{family(t), t.centre.empty(), t.milling() ? static_cast<int>(t.mill.form) : 0}; };
+    const auto rows = std::make_shared<std::pair<Kind, std::map<Kind, std::vector<CutData>>>>(kindOf(*cur), std::map<Kind, std::vector<CutData>>{});
     const auto show = [=] {
+        if (const Kind now = kindOf(*cur); now != rows->first) { rows->second[rows->first] = cur->data; cur->data = rows->second[now]; rows->first = now; }
         const Tool& t = *cur;
         showCentre(t);
         if (t.milling()) milling.show(t);
@@ -598,6 +608,7 @@ Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
         hole->setSpecialValueText(own.smallestHole() > 0 ? Text::tr("%1 (worked out)").arg(len(own.smallestHole(), t.inch) + (t.inch ? " in" : " mm")) : Text::tr("Not known"));
         hole->setValue(t.minHole);
         life->setValue(t.life);
+        data->setText(t.data.empty() ? Text::tr("None for single materials…") : Text::tr("%n rows…", nullptr, static_cast<int>(t.data.size())));
         shankOffset->setEnabled(!t.onAxis());
         common->setRowVisible(b->parentWidget(), !t.milling()); // the process decides that for a milling tool
         turn->setItemText(0, t.milling() ? Text::tr("Right-hand (M3)") : Text::tr("Forward (M203 / M303)"));
@@ -748,6 +759,7 @@ Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
     edit(length, [](Tool& t, double v) { t.edgeLength = v; });
     edit(shank, [](Tool& t, double v) { t.holderWidth = v; });
     edit(life, [](Tool& t, double v) { t.life = v; });
+    QObject::connect(data, &QPushButton::clicked, w, [=] { if (const auto d = editData(w->window(), *cur, place.material)) change([&](Tool& t) { t.data = *d; }); });
     edit(hole, [](Tool& t, double v) { t.minHole = v; });
     edit(shankOffset, [](Tool& t, double v) { t.holderOffset = v; });
     edit(shankLength, [](Tool& t, double v) { t.holderLength = v; });

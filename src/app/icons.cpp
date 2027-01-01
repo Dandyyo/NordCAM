@@ -248,6 +248,15 @@ static QIcon iconFile(const QString& name, const QColor& usual, const QColor& li
     return QIcon(new Picture([off = in(usual), on = in(lit)](QPainter& p, bool chosen) { (chosen ? on : off)->render(&p, QRectF(0, 0, 24, 24)); }, {24, 24}));
 }
 QIcon uiIcon(const QString& name, const QColor& colour) { return iconFile(name, colour, colour); }
+QIcon markedIcon(const QString& name) {
+    const QColor mark = theme().warn;
+    return QIcon(new Picture([icon = uiIcon(name), mark](QPainter& p, bool chosen) {
+        icon.paint(&p, QRect(0, 0, 24, 24), Qt::AlignCenter, QIcon::Normal, chosen ? QIcon::On : QIcon::Off);
+        p.setPen(Qt::NoPen);
+        p.setBrush(mark);
+        p.drawEllipse(QPointF(20, 4), 3.6, 3.6);
+    }, {24, 24}));
+}
 
 // A tiny drawing language on a 32 x 32 grid. Upper case is the feature that is made,
 // lower case is what it is made from:

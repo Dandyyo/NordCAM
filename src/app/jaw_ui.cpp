@@ -172,11 +172,9 @@ public:
         middle->addWidget(table_, 1);
         connect(table_, &QTableWidget::cellChanged, this, [this](int r, int c) {
             if (busy_) return;
-            QString t = table_->item(r, c)->text().trimmed();
-            t.replace(',', '.');
-            bool ok = false;
-            const double v = t.toDouble(&ok);
-            if (ok && std::abs(v) <= 5000) { JawStep& s = shape_.steps[static_cast<std::size_t>(r)]; (c == 0 ? s.depth : c == 1 ? s.diameter : c == 2 ? s.angle : s.radius) = c == 2 ? v : typedLength(v); }
+            const auto typed = sumOf(table_->item(r, c)->text());
+            const double v = typed.value_or(0);
+            if (typed && std::abs(v) <= 5000) { JawStep& s = shape_.steps[static_cast<std::size_t>(r)]; (c == 0 ? s.depth : c == 1 ? s.diameter : c == 2 ? s.angle : s.radius) = c == 2 ? v : typedLength(v); }
             QMetaObject::invokeMethod(this, [this] { fill(); }, Qt::QueuedConnection);
         });
         connect(table_, &QTableWidget::itemSelectionChanged, this, [this] { if (busy_ || table_->currentRow() < 0) return; step_ = table_->currentRow(); look(); });

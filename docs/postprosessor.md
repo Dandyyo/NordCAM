@@ -97,6 +97,7 @@ Hver spindel i `spindles` har:
 | `tool_change` | Når operasjonen har et annet verktøy, en annen B-vinkel, en annen spindel eller en annen dreieretning enn den forrige. Også når samme verktøy må hjem først: når noe står i veien, og etter et stopp. |
 | `same_tool` | Når operasjonen fortsetter med samme verktøy rett etter den forrige, og veien dit er fri |
 | `move` | For hver bevegelse. Uten denne blokken skriver NordCAM G0, G1, G2, G3 og G32 selv. Må være en funksjon, se under. |
+| `spindle_speed` | Inne i et avstikk, der turtallet går ned før delen løsner. `rpm` er det nye turtallet, og det gjelder til neste `same_tool` eller `tool_end`. |
 | `thread_cycle` | Én gang for hver inngang når gjengesyklusen er valgt. Uten blokken skrives gjengen med G32. |
 | `tool_end` | Etter siste operasjon med verktøyet |
 | `transfer` | For en overføring mellom spindlene (Utility) |
@@ -120,7 +121,7 @@ Rekkefølgen for en operasjon er: tekst før operasjonen, `tool_change` eller `s
 
 Fortsetter det samme verktøyet, kontrollerer NordCAM veien fra siste punkt i den ene operasjonen til første punkt i den neste, først i Z og så i X. Står emnet, chucken eller bakkene i veien, kjører verktøyet hjem i mellom, og `tool_end` og `tool_change` brukes i stedet for `same_tool`.
 
-Etter et stopp (`stop`) begynner neste operasjon alltid med `tool_change`, så verktøyet er hjemme mens maskinen står, og spindelen startes på nytt. Ved programstopp stoppes spindelen også. Slutter `tool_end` med det valgfrie stoppet, skrives ikke to stopp etter hverandre.
+Etter et stopp (`stop`) begynner neste operasjon alltid med `tool_change`, så verktøyet er hjemme mens maskinen står, og spindelen startes på nytt. Ved programstopp, og ved stopp for å måle, stoppes spindelen også. Slutter `tool_end` med det valgfrie stoppet, skrives ikke to stopp etter hverandre.
 
 Etter `code`, `transfer` og egen tekst skrives alle modale verdier på nytt, for posten vet ikke hva som er endret.
 
@@ -133,8 +134,13 @@ Brukes slik i `program_start` og `program_end`. I de andre blokkene står `job.`
 | Navn | Betydning |
 |---|---|
 | `name` | Navnet på delen, slik det er skrevet |
-| `title` | Navnet i store bokstaver, uten parenteser |
+| `title` | Navnet i store bokstaver, uten parenteser. Tegn styringen ikke har, skrives om: Æ blir AE, Ø blir OE, Å blir AA, og ⌀ blir D. Ø foran et tall blir også D. Det gjelder alle tekstene du skriver i delen og i verktøyene, også din egen G-kode. Det som står i selve posten, skrives som det er. |
 | `number` | Programnummer |
+| `file` | Navnet på filen til delen. Tomt før delen er lagret. |
+| `revision` | Revisjonen fra jobbrapporten |
+| `date` | Når programmet ble laget, for eksempel `2027-01-01 14:32` |
+| `version` | Versjonen av NordCAM. Skriv `{date}`, `{version}`, `{file}` og numrene på operasjonene i malene, ikke i egne funksjoner. Da vet NordCAM at de ikke er en endring i delen. |
+| `excerpt` | Operasjonene i programmet når bare noen er valgt, for eksempel `3-5`. Ellers tomt. |
 | `part_comment` | Kommentaren fra dokumentet, én linje i parentes for hver linje |
 | `length` | Lengden på delen |
 | `inch` | Dokumentet er i tommer |
@@ -169,7 +175,8 @@ Finnes i alle blokkene.
 
 | Navn | Betydning |
 |---|---|
-| `index` | Nummer på operasjonen i programmet |
+| `operation` | Nummeret på operasjonen i operasjonslisten |
+| `index` | Nummer på operasjonen i programmet, fra 1 uten hull |
 | `sequence` | Løpenummer for verktøyskift, brukes etter N |
 | `process` | `rough`, `contour`, `groove`, `thread`, `drill`, `cutoff`, `code`, `transfer`, `holes`, `mill_contour`, `mill_rough`, `mill_thread`, `mill_dynamic` eller `mill_3d` |
 | `title` | Navnet på prosessen fra `titles` |
@@ -178,6 +185,8 @@ Finnes i alle blokkene.
 | `code` | Teksten i «Legg til G-kode» |
 | `text_before` `text_after` | Egne linjer før og etter operasjonen. NordCAM skriver dem selv. |
 | `stop` | 0 ingen, 1 valgfri stopp, 2 programstopp. NordCAM skriver koden selv. |
+| `measure` `last_cut` | Finnes når operasjonen har kuttene før en måling: diameterne som skal måles, og hvor mye det siste kuttet tar (på diameteren, eller i Z på plan). NordCAM skriver dem foran stoppet, sammen for alle operasjonene som deler det. |
+| `measured` | Operasjonen har kuttene før en måling. Stoppet etter den stopper også spindelen, selv om det er valgfritt. |
 | `sub` | Operasjonen er på andre spindel |
 | `spindle` | Kodene for spindelen til operasjonen, se tabellen over |
 | `turn` | Startkoden for riktig dreieretning, `spindle.cw` eller `spindle.ccw` |
@@ -204,7 +213,7 @@ Finnes i alle blokkene.
 | `same_tool` | Verktøyet går rett videre fra operasjonen rett før |
 | `from_home` | Verktøyet er det samme som i operasjonen rett før, men noe står i veien, så det kjører hjem først |
 | `last_of_tool` | Dette er siste operasjon før verktøyskift |
-| `stop_spindle` | Spindelen skal stoppes, fordi neste operasjon ikke bruker den samme veien, eller fordi det kommer et programstopp |
+| `stop_spindle` | Spindelen skal stoppes, fordi neste operasjon ikke bruker den samme veien, eller fordi det kommer et programstopp eller et stopp for å måle |
 
 ### Kjøling
 
@@ -321,6 +330,7 @@ En funksjon kan gå gjennom `moves`. Hver bevegelse har:
 | `move.kind` | `rapid`, `feed`, `arc` eller `thread` |
 | `move.x` `move.z` | Sluttpunktet. X er diameter. |
 | `move.f` | Mating |
+| `move.rpm` | Fast turtall fra og med denne bevegelsen. Finnes bare der turtallet er satt ned i et avstikk. |
 | `move.r` | Radius på buen |
 | `move.ccw` | Buen går mot klokken (G3) |
 | `move.i` `move.k` | Fra start av buen til sentrum, som radius |
@@ -621,6 +631,7 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konture
 | Melding | Hva du gjør |
 |---|---|
 | `unknown name {…}` | En mal bruker et navn som ikke finnes. Sammenlign med tabellene over. |
+| `the post processor has no spindle_speed block …` | Posten er eldre enn valget av turtall i slutten av et avstikk. Kopier blokken `spindle_speed` fra Mazak-posten, eller sett **Største turtall der** til **Ingen endring**. |
 | `the post processor has no transfer block` | Posten er eldre enn Utility. Kopier blokken `transfer`, og `open` og `close` for spindlene, fra Mazak-posten. |
 | `the codes that open and close the chuck are missing for …` | Fyll inn `open` og `close` for spindelen i `spindles` |
 | `the codes that run the spindles together are missing for …` | Fyll inn `sync` og `sync_off` for spindelen i `spindles`, og kopier blokkene `transfer`, `tool_change` og `tool_end` fra Mazak-posten |

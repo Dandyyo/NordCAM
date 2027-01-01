@@ -30,6 +30,7 @@ QString milledThreadName(const Operation& o) {
         return QString::fromStdString(z.name) + (o.mill.threadLeft ? " " + Text::tr("left-hand") : QString());
     return "⌀" + lenUnit(o.threadDiameter) + " × " + lenUnit(o.pitch) + (o.mill.threadLeft ? " " + Text::tr("left-hand") : QString());
 }
+int threadCuts(double pitch) { return pitch <= 1 ? 1 : pitch <= 2 ? 2 : 3; }
 void fitMillThread(Operation& o, const Tool& t) {
     if (!t.threadMill()) return;
     Milling& m = o.mill;
@@ -48,7 +49,7 @@ void fitMillThread(Operation& o, const Tool& t) {
         else if (!fits(o.threadDiameter)) o.threadDiameter = std::ceil(1.4 * t.diameter);
     }
     o.threadDepth = std::round(millThreadDepth(o.threadForm, o.pitch, !m.threadOutside, t) * 1000) / 1000;
-    m.sideCuts = o.pitch <= 1 ? 1 : o.pitch <= 2 ? 2 : 3;
+    m.sideCuts = threadCuts(o.pitch);
 }
 
 Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const MillAt& at, const CoolantRows& coolantRows) {
@@ -60,7 +61,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     const Milling& m = op.mill;
     const auto tick = [](const QString& text, bool on, const char* name) { auto* b = named(new QCheckBox(text), name); b->setChecked(on); return b; };
     const auto choice = [](const QStringList& items, int now, const char* name) { auto* b = named(new QComboBox, name); b->addItems(items); b->setCurrentIndex(now); return b; };
-    const auto whole = [](int v, int lo, int hi, const char* name) { auto* b = named(new QSpinBox, name); b->setRange(lo, hi); b->setValue(v); return b; };
+    const auto whole = [](int v, int lo, int hi, const char* name) { auto* b = named(new WholeBox, name); b->setRange(lo, hi); b->setValue(v); return b; };
 
     // The thread
     auto* first = new QWidget;
@@ -78,7 +79,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     form->setIconSize({44, 26});
     form->setCurrentIndex(static_cast<int>(op.threadForm));
     standard->setMaxVisibleItems(24);
-    auto *major = named(takes(number(op.threadDiameter, 0.1, 5000), Takes::Diameter), "threadDiameter"), *pitch = named(number(op.pitch, 0.05, 100, QStringLiteral(" mm"), 4), "pitch"), *tpi = number(25.4 / op.pitch, 0.25, 600, Text::tr(" per inch")), *deep = named(number(op.threadDepth, 0.001, 50), "threadDepth");
+    auto *major = named(takes(number(op.threadDiameter, 0.1, 5000), Takes::Diameter), "threadDiameter"), *pitch = named(number(op.pitch, 0.05, 100, QStringLiteral(" mm"), 4), "pitch"), *tpi = named(number(25.4 / op.pitch, 0.25, 600, Text::tr(" per inch")), "tpi"), *deep = named(number(op.threadDepth, 0.001, 50), "threadDepth");
     auto* starts = whole(op.threadStarts, 1, 12, "threadStarts");
     if (machine.turns()) { f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else for (QWidget* b : std::initializer_list<QWidget*>{plane, tilt}) { b->setParent(w); b->hide(); }
     f->addRow(Text::tr("The thread is"), kind);
@@ -149,14 +150,17 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     const PlacesPage places = placesPage(op, machine, at, {
         [=] { Operation n = op; head.read(n); return n.side; }, [=] { return static_cast<MillPlane>(plane->currentIndex()); }, [=] { return tilt->value(); },
         [=](const HoleGroup& g) { return std::abs(g.diameter - major->value()); },
-        [=](const HoleGroup& g) {
-            plane->setCurrentIndex(static_cast<int>(g.plane));
-            if (g.plane == MillPlane::Tilted) tilt->setValue(g.tilt);
+        [=](const HoleGroup& g, bool added) {
             Operation n = op;
             head.read(n);
-            if (g.plane == MillPlane::Around) outside->setValue(g.top > 0 ? 2 * g.top : 2 * at.stockRadius(n.side)); else top->setValue(g.top);
+            const double surface = g.plane == MillPlane::Around ? g.top > 0 ? 2 * g.top : 2 * at.stockRadius(n.side) : g.top;
+            auto* const height = g.plane == MillPlane::Around ? outside : top;
+            if (added) return std::abs(surface - height->value()) > 1e-3 || (g.depth > 0 && g.depth < depth->value() - 1e-3) ? Text::tr("One depth and one surface count for all the places, and the holes that were added have another. Look at the numbers, or make these holes in an operation of their own.") : QString();
+            plane->setCurrentIndex(static_cast<int>(g.plane));
+            if (g.plane == MillPlane::Tilted) tilt->setValue(g.tilt);
+            height->setValue(surface);
             if (g.depth > 0) depth->setValue(g.depth);
-            if (g.diameter <= 0) return;
+            if (g.diameter <= 0) return QString();
             // The standard thread that goes with this hole or boss, or the measure as it is.
             const Tool t = head.toolNow();
             const ThreadSize* fit = nullptr;
@@ -167,9 +171,10 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
             }
             if (fit) pitch->setValue(fit->pitch);
             major->setValue(fit ? threadDiameterOf(*fit, inside()) : g.diameter);
+            return QString();
         }, aimNow});
     const FormPage rotation = rotationPage(op, machine);
-    const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, false);
+    const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, false, at.kept);
 
     const auto read = [=] {
         Operation n = op;
@@ -260,5 +265,8 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     tabs->addTab(places.widget, Text::tr("Places"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
-    return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    explainNumbers(w, op.process);
+    Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    sheet.again = data.follow; // the tool can change while this is open
+    return sheet;
 }

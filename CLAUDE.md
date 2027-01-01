@@ -22,7 +22,7 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Brukeren er m
 ## Mapper
 - `src/core/` – geometri, verktøy, verktøybaner, simulering og post. Uten Qt og Open CASCADE.
 - `src/cad/` – modeller, STEP/STL og 3D-nett (Open CASCADE).
-- `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`, bakkedialogen `chuck_ui.cpp`, og vinduet for å tegne bakker `jaw_ui.cpp`. Valg med musen er `viewer_pick.cpp` og `pick_ui.cpp`, og gjenkjenningen av hull, lommer og konturer er `src/cad/pick.cpp`.
+- `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`, bakkedialogen `chuck_ui.cpp`, og vinduet for å tegne bakker `jaw_ui.cpp`. Valg med musen er `viewer_pick.cpp` og `pick_ui.cpp`, og gjenkjenningen av hull, lommer og konturer er `src/cad/pick.cpp`. Posten i vinduet er `post_ui.cpp`, det den husker om programmene `posted.cpp`, og autolagring og tidligere versjoner `part_files.cpp`. Tallene og tastene i simuleringen er `sim_ui.cpp`.
 - `posts/` – postprosessorene.
 - `mdd/` – maskindefinisjonene (MDD). Bygget kopierer dem til mappen ved siden av programmet, men aldri over en som ligger der.
 - `jaws/` – eksempler på tegnede bakker (`.ncamjaw`). Kopieres på samme måte som MDD.

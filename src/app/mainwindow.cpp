@@ -1,10 +1,12 @@
 #include "mainwindow.hpp"
 #include "mill_form.hpp"
+#include "own_start.hpp"
 #include "cad/triangles.hpp"
 #include "core/offset.hpp"
 #include "core/post.hpp"
 #include "core/turning.hpp"
 #include "editor.hpp"
+#include "hole_recipe_ui.hpp"
 #include "icons.hpp"
 #include "part_files.hpp"
 #include "theme.hpp"
@@ -60,12 +62,6 @@
 using namespace nc;
 
 namespace {
-struct Wait {
-    Wait() { QApplication::setOverrideCursor(Qt::WaitCursor); }
-    ~Wait() { QApplication::restoreOverrideCursor(); }
-    Wait(const Wait&) = delete;
-    Wait& operator=(const Wait&) = delete;
-};
 QString partFilter() { return MainWindow::tr("NordCAM part (*.ncam)"); }
 QString modelFilter() { return MainWindow::tr("Models (*.step *.stp *.stl *.igs *.iges *.brep)"); }
 // The way of the cut. A grooving insert has a choice of its own, which is about the walls as well.
@@ -73,8 +69,8 @@ bool backwards(const std::vector<Tool>& tools, const Operation& o) {
     const bool groove = o.toolId >= 0 && o.toolId < static_cast<int>(tools.size()) && tools[static_cast<std::size_t>(o.toolId)].groove();
     return o.process == Process::Groove || (o.process == Process::Contour && groove && !o.onLine) ? o.grooveReverse : o.reverse;
 }
+double usualClearance(const State& s, Process p) { return mills(p) ? std::max(s.setup.clearance, 2.0) : s.setup.clearance; } // of a new process
 bool cutsShape(Process p) { return p == Process::Rough || p == Process::Contour || p == Process::Groove; }
-int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter)))); }
 // Settings that follow from the tool a process gets.
 void fitTool(Operation& o, const Tool& t) {
     o.approach = approachFor(t, o.process, o.approach);
@@ -88,7 +84,7 @@ void fitTool(Operation& o, const Tool& t) {
     o.rpm = clearRpm(o.cuttingSpeed, t.centre.empty() ? t.diameter : centreMouthOf(t));
     if (!t.centre.empty()) {
         o.depth = std::round(t.centreDepth(centreMouthOf(t)) * 100) / 100;
-        o.feed = std::clamp(std::round(t.diameter * 2) / 100, 0.02, 0.12); // the pilot is thin; an estimate
+        o.feed = centreFeed(t);
         o.peck = 0;
         o.drillStart = DrillStart::Surface; // it makes its own hole
     }
@@ -107,7 +103,6 @@ std::optional<Box> threadSpan(const Profile& shape, const Operation& o) {
     return best ? best : bounds({toPolyline(shape, 0.01)});
 }
 // A part can be called "Shaft 12/5", but a file cannot.
-QString fileName(QString name) { return name.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-"); }
 // The name with the ending of the kind that is chosen, unless it has one of the endings already. "Shaft 12.5" has none.
 QString withEnding(const QString& file, const QString& filters, const QString& chosen) {
     static const QRegularExpression ending(R"(\*(\.\w+))");
@@ -137,12 +132,49 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     library_ = new Library(doc_, this);
     library_->chosen = [this](Library::Kind k) { return (k == Library::Tools ? tools_ : operations_)->selection(); };
     library_->before = [this] { commitForms(); };
+    recipe_ = new HoleRecipeUi(this);
+    recipe_->find = [this, was = std::make_shared<Viewer::Selection>()](Side side, bool again) -> std::expected<FoundHoles, QString> {
+        const Viewer::Selection picked = again ? *was : viewer_->selection();
+        // Where holes are picked on a model it is only those, also when they are not there any more.
+        std::vector<Uid> whole = picked.bodies;
+        for (std::size_t i = 0; i < picked.shapes.size(); ++i) if (picked.shapes[i].ShapeType() >= TopAbs_FACE) std::erase(whole, picked.owner[i]);
+        auto all = holesFrom(doc_.state(), picked.geometry, picked.shapes, whole, side, true);
+        if (!all) return std::unexpected(all.error());
+        *was = picked;
+        // What is drawn on the side starts at the stock.
+        if (const auto around = bounds(doc_.state().stockSeen(side))) for (HoleGroup& g : *all) if (g.plane == MillPlane::Around && g.top <= 0) g.top = around->xMax;
+        return FoundHoles{*all, holesFrom(doc_.state(), {}, {}, picked.bodies, side, true).value_or(std::vector<HoleGroup>{})};
+    };
+    recipe_->side = [this] { const auto sel = viewer_->selection(); return sel.bodies.empty() ? (doc_.state().plane().second ? Side::Sub : Side::Main) : doc_.state().shapeAtSecond({}, sel.bodies[0]) ? Side::Sub : Side::Main; };
+    recipe_->choice = [this] { return machine_.spindles > 1; };
+    recipe_->turns = [this] { return machine_.turns(); };
+    recipe_->tools = [this] { return doc_.state().tools; };
+    recipe_->fresh = [this](Process p, int tool, Side side) {
+        QString trouble;
+        const Operation o = freshProcess(doc_.state(), p, tool, true, side, nullptr, &trouble);
+        if (!trouble.isEmpty()) statusBar()->showMessage(trouble, 12000);
+        return o;
+    };
+    recipe_->use = [this](const std::vector<Operation>& work, bool run) {
+        if (!canRun(machine_, Process::Holes)) { error(tr("%1 cannot do this. Choose another machine in the document, or another process.").arg(QString::fromStdString(machine_.name))); return false; }
+        commitForms();
+        doc_.edit(tr("Hole recipe"), [&](State& s) {
+            s.processes.clear();
+            for (const Operation& o : work) { ProcessTile p; p.tile = static_cast<int>(s.processes.size()) + 1; p.op = o; p.hasTool = p.hasProcess = true; s.processes.push_back(std::move(p)); }
+        });
+        operations_->select({});
+        return !run || doIt();
+    };
+    connect(recipe_, &HoleRecipeUi::problem, this, qOverload<const QString&>(&MainWindow::error));
     report_ = new ReportPalette(doc_, this);
     report_->data = [this] {
         ReportData d;
         if (const auto t = times()) { d.job = job_; d.results = results_; d.minutes = t->all(); d.changing = t->changing; }
         else d.job = doc_.state().job();
         d.job.machine = machine_;
+        d.file = QFileInfo(doc_.path).fileName();
+        if (const auto last = lastProgram()) d.program = QFileInfo(last->file).fileName() + ", " + QLocale().toString(last->at, "dd.MM.yyyy HH:mm");
+        d.older = checked_ && checked_->changes.any();
         return d;
     };
     report_->photograph = [this] {
@@ -292,6 +324,18 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
     };
     connect(viewer_, &Viewer::taken, this, &MainWindow::fillField);
     resize(1440, 900);
+    columns_->setObjectName("columns");
+    left_->setObjectName("left");
+    { // as it was when it was closed
+        const QSettings set;
+        if (const QByteArray g = set.value("window/place").toByteArray(); !g.isEmpty()) restoreGeometry(g);
+        for (QSplitter* p : {columns_, left_}) if (const QByteArray g = set.value("window/" + p->objectName()).toByteArray(); !g.isEmpty()) p->restoreState(g);
+    }
+    // Written down a little after a change too, for the program is not always closed with its own button.
+    layout_.setSingleShot(true);
+    layout_.setInterval(2000);
+    connect(&layout_, &QTimer::timeout, this, [this] { if (isVisible() && !isMinimized()) keepLayout(); });
+    for (const QSplitter* p : {columns_, left_}) connect(p, &QSplitter::splitterMoved, this, [this] { layout_.start(); });
     oneSpindle_->setChecked(QSettings().value("oneSpindle").toBool());
     close_->setChecked(QSettings().value("closeSpindles").toBool());
     setLevel(QSettings().value("level", 2).toInt());
@@ -309,15 +353,15 @@ MainWindow::~MainWindow() {
 }
 void MainWindow::error(const QString& text) { if (!text.isEmpty()) QMessageBox::warning(this, "NordCAM", text); }
 
-QString MainWindow::askFile(bool save, const QString& title, const QString& filter, const QString& name) {
+QString MainWindow::askFile(bool save, const QString& title, const QString& filter, const QString& name, const QString& in, bool remember) {
     QSettings s;
-    const QString dir = s.value("folder", QDir::homePath()).toString();
+    const QString dir = in.isEmpty() ? s.value("folder", QDir::homePath()).toString() : in;
     QString used, f = save ? QFileDialog::getSaveFileName(this, title, dir + "/" + fileName(name), filter, &used) : QFileDialog::getOpenFileName(this, title, dir, filter);
     if (save && !f.isEmpty()) if (const QString full = withEnding(f, filter, used); full != f) {
         if (QFile::exists(full) && QMessageBox::question(this, "NordCAM", tr("%1 exists already. Replace it?").arg(QDir::toNativeSeparators(full))) != QMessageBox::Yes) return {};
         f = full;
     }
-    if (!f.isEmpty()) s.setValue("folder", QFileInfo(f).path());
+    if (!f.isEmpty() && remember) s.setValue("folder", QFileInfo(f).path());
     return f;
 }
 QString MainWindow::postDir() const { return ::postDir(); }
@@ -385,7 +429,7 @@ void MainWindow::buildColumns() {
     processes_->setHint(tr("Double-click to choose the machining"));
     operations_->setHint(tr("Do It puts the toolpaths here"));
     operations_->setInsertHint(tr("Click to put new operations here. Click again to put them last."));
-    auto* left = new QSplitter(Qt::Vertical);
+    auto* left = left_ = new QSplitter(Qt::Vertical);
     left->addWidget(column(tr("Tools"), tools_, newTool));
     left->addWidget(column(tr("Processes"), processes_, newOne, buttons));
     left->setSizes({450, 350});
@@ -393,7 +437,7 @@ void MainWindow::buildColumns() {
     auto* right = column(tr("Operations"), operations_, list);
     right->layout()->addWidget(total_);
     right->setMinimumWidth(160);
-    auto* all = new QSplitter;
+    auto* all = columns_ = new QSplitter;
     all->addWidget(left);
     auto* middle = new QWidget;
     auto* ml = new QVBoxLayout(middle);
@@ -439,7 +483,7 @@ void MainWindow::buildColumns() {
     });
     connect(operations_, &TileList::opened, this, [this](int n) { if (operationAt(n) >= 0) openOperation(n); });
     connect(operations_, &TileList::menuRequested, this, &MainWindow::operationMenu);
-    connect(operations_, &TileList::selectionChanged, this, [this] { updateButtons(); showResults(); });
+    connect(operations_, &TileList::selectionChanged, this, [this] { updateButtons(); showChanged(); showResults(); });
     connect(operations_, &TileList::dropped, this, [this](const QString& kind, const QList<int>& what, int at) {
         if (kind == "operation") moveTiles('o', {what.begin(), what.end()}, at);
         if (kind == "process") { if (operations_->droppedBetween()) operations_->setInsertAt(at); doIt(); }
@@ -486,10 +530,11 @@ void MainWindow::buildCam() {
     connect(cam_, &Palette::visibilityChanged, this, [this] { updateButtons(); });
 }
 
-// Shows where the operations start.
+// Shows where the operations start, and where something is wrong.
 class MarkedSlider : public QSlider {
 public:
-    std::function<std::vector<std::pair<int, bool>>()> marks;
+    struct Mark { int at; enum Kind { Start, Stop, Wrong } kind; };
+    std::function<std::vector<Mark>()> marks;
     MarkedSlider() : QSlider(Qt::Horizontal) {}
 protected:
     void paintEvent(QPaintEvent* e) override {
@@ -498,11 +543,18 @@ protected:
         initStyleOption(&o);
         const int handle = style()->pixelMetric(QStyle::PM_SliderLength, &o, this), room = width() - handle;
         QPainter p(this);
-        for (const auto& [at, stop] : marks()) {
+        p.setRenderHint(QPainter::Antialiasing);
+        for (const auto& [at, kind] : marks()) {
             if (at < minimum() || at > maximum()) continue;
             const int x = handle / 2 + QStyle::sliderPositionFromValue(minimum(), maximum(), at, room);
-            p.setPen(QPen(stop ? theme().error : theme().dim, stop ? 2 : 1));
-            p.drawLine(x, 0, x, stop ? height() : 4);
+            if (kind == Mark::Wrong) { // the same triangle as beside the text
+                p.setPen(Qt::NoPen);
+                p.setBrush(theme().error);
+                p.drawPolygon(QPolygonF{{x - 4.0, height() - 0.5}, {x + 4.0, height() - 0.5}, {x + 0.0, height() - 7.5}});
+                continue;
+            }
+            p.setPen(QPen(kind == Mark::Stop ? theme().error : theme().dim, kind == Mark::Stop ? 2 : 1));
+            p.drawLine(x, 0, x, kind == Mark::Stop ? height() : 4);
         }
     }
 };
@@ -513,28 +565,21 @@ void MainWindow::buildSim() {
     auto* row = new QHBoxLayout;
     row->setSpacing(1);
     const auto button = [&](const char* icon, const QString& name, const QString& balloon, auto f) { auto* b = iconButton(uiIcon(icon), name, balloon); connect(b, &QToolButton::clicked, this, f); row->addWidget(b); return b; };
-    button("rewind", tr("To the start"), tr("Shows the workpiece before the first operation that is simulated."), [this] { setPlayback(slider_->minimum()); });
-    button("prev_op", tr("Previous operation"), tr("Goes back to where this operation starts, and then to the one before."), [this] {
-        int n = 0;
-        for (std::size_t i = 0; i < results_.size(); ++i) if (steps(i) > 0 && startOf(i) < slider_->value()) n = startOf(i);
-        setPlayback(n);
-    });
+    withKey(button("rewind", tr("To the start"), tr("Shows the workpiece before the first operation that is simulated."), [this] { setPlayback(slider_->minimum()); }), "Home");
+    withKey(button("prev_op", tr("Previous operation"), tr("Goes back to where this operation starts, and then to the one before."), [this] { toOperation(false); }), "Page Up");
     playButton_ = button("play", tr("Play"), tr("Runs the operations. Press again to stop."), [] {});
     playButton_->setCheckable(true);
     playButton_->setObjectName("play");
+    withKey(playButton_, tr("Space"));
     connect(playButton_, &QToolButton::toggled, this, [this](bool on) {
         playButton_->setIcon(uiIcon(on ? "pause" : "play"));
         if (on && played_ >= slider_->maximum()) slider_->setValue(slider_->minimum());
         if (on && !results_.empty()) { const auto [i, n] = locate(played_ + 1e-9); passed_ = n <= 1e-6 ? static_cast<int>(i) : -1; } // it does not stop where it already stands
         if (on) { showPlayback(); clock_.start(); timer_.start(); } else timer_.stop();
     });
-    button("step", tr("One move"), tr("Runs one single move."), [this] { setPlayback(slider_->value() + 1); });
-    button("next_op", tr("Next operation"), tr("Runs to the end of this operation."), [this] {
-        int n = 0;
-        for (std::size_t i = 0; i < results_.size(); ++i) { n += static_cast<int>(steps(i)); if (n > slider_->value()) break; }
-        setPlayback(n);
-    });
-    button("to_end", tr("To the end"), tr("Shows the finished workpiece."), [this] { setPlayback(slider_->maximum()); });
+    withKey(button("step", tr("One move"), tr("Runs one single move. The arrow to the left goes one back."), [this] { setPlayback(slider_->value() + 1); }), "→");
+    withKey(button("next_op", tr("Next operation"), tr("Runs to the end of this operation."), [this] { toOperation(true); }), "Page Down");
+    withKey(button("to_end", tr("To the end"), tr("Shows the finished workpiece."), [this] { setPlayback(slider_->maximum()); }), "End");
     row->addSpacing(8);
     cut_ = button("cut_open", tr("Cut open"), tr("Shows the workpiece with a quarter removed."), [this] { showPlayback(); });
     cut_->setObjectName("cutOpen");
@@ -550,9 +595,10 @@ void MainWindow::buildSim() {
     row->addWidget(new QLabel(tr("Speed")));
     speed_ = new QSlider(Qt::Horizontal);
     speed_->setObjectName("speed");
+    speed_->setFocusPolicy(Qt::NoFocus); // it has keys of its own, and the arrows are for the slider
     speed_->setRange(0, 100);
     speed_->setFixedWidth(140);
-    setBalloon(speed_, tr("<b>Speed</b><br>1× is the time the machine takes. Drag to the right for faster."));
+    setBalloon(speed_, tr("<b>Speed</b><br>1× is the time the machine takes. Drag to the right for faster, or press + and −."));
     speedText_ = new QLabel;
     speedText_->setMinimumWidth(44);
     connect(speed_, &QSlider::valueChanged, this, [this](int v) {
@@ -571,6 +617,7 @@ void MainWindow::buildSim() {
     which->addWidget(new QLabel(tr("Simulate")));
     only_ = new QComboBox;
     only_->setObjectName("simOnly");
+    only_->setFocusPolicy(Qt::TabFocus); // after a choice the keys are for the simulation
     only_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     setBalloon(only_, tr("<b>Simulate</b><br>All the operations, or only one of them. The workpiece is then drawn as it is when that operation starts, and the slider and the buttons stay inside it."));
     connect(only_, &QComboBox::activated, this, [this] { simulateOnly(only_->currentData().toInt()); });
@@ -588,20 +635,25 @@ void MainWindow::buildSim() {
     sim_->body()->addLayout(which);
     auto* marked = new MarkedSlider;
     marked->marks = [this] {
-        std::vector<std::pair<int, bool>> at;
-        for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) if (steps(i) > 0) at.emplace_back(startOf(i), stopsBefore(i));
+        std::vector<MarkedSlider::Mark> at;
+        for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) if (steps(i) > 0) at.push_back({startOf(i), stopsBefore(i) ? MarkedSlider::Mark::Stop : MarkedSlider::Mark::Start});
+        for (const ProblemPlace p : problemPlaces()) if (!onlyTile_ || operationAt(onlyTile_) == static_cast<int>(p.operation)) at.push_back({startOf(p.operation) + static_cast<int>(p.move), MarkedSlider::Mark::Wrong});
         return at;
     };
     slider_ = marked;
     slider_->setObjectName("simWhere");
     slider_->setMinimumWidth(420);
-    setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time. The lines are where the operations start, and the red ones are optional stops."));
+    setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time. The lines are where the operations start, and the red ones are optional stops. A red triangle is where something is wrong."));
     connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; playOn(); });
     sim_->body()->addWidget(slider_);
+    slider_->setFocus(); // for the keys, when the palette is clicked
+    sim_->body()->addLayout(numbersRow());
     simText_ = new QLabel;
     simText_->setObjectName("simText");
     simText_->setWordWrap(true);
     simText_->setMaximumWidth(620);
+    simText_->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    connect(simText_, &QLabel::linkActivated, this, [this](const QString& to) { showProblem({static_cast<std::size_t>(to.section(':', 0, 0).toULongLong()), to.section(':', 1).toDouble()}); });
     sim_->body()->addWidget(simText_);
     difference_ = new QLabel;
     difference_->setObjectName("difference");
@@ -617,67 +669,6 @@ void MainWindow::buildSim() {
     });
 }
 
-void MainWindow::buildPost() {
-    post_ = new Palette(tr("Post"), this, true);
-    post_->place({330, 170});
-    auto* form = new QFormLayout;
-    postChoice_ = new QComboBox;
-    postChoice_->setObjectName("postChoice");
-    postChoice_->addItems(QDir(postDir()).entryList({"*.lua"}, QDir::Files));
-    postFile_ = new QLineEdit;
-    postFile_->setObjectName("postFile");
-    postFile_->setMinimumWidth(320);
-    auto* browse = new QPushButton(tr("Browse…"));
-    connect(browse, &QPushButton::clicked, this, [this] { if (const QString f = askFile(true, tr("Save the NC program"), tr("NC programs (*.EIA *.nc *.txt);;All files (*)"), doc_.state().setup.name + ".EIA"); !f.isEmpty()) postFile_->setText(f); });
-    postWhich_ = new QComboBox;
-    postWhich_->setObjectName("postWhich");
-    postWhich_->addItems({tr("All operations"), tr("Selected operations")});
-    postSend_ = new QCheckBox(tr("Also copy to the folder of the machine"));
-    form->addRow(tr("Post processor"), postChoice_);
-    form->addRow(tr("Program file"), rowWidget({postFile_, browse}));
-    form->addRow(tr("Output"), postWhich_);
-    form->addRow(postSend_);
-    post_->body()->addLayout(form);
-    postOff_ = new QLabel;
-    postOff_->setObjectName("postOff");
-    postOff_->setWordWrap(true);
-    postOff_->hide();
-    setLook(postOff_, "warning");
-    post_->body()->addWidget(postOff_);
-    postNotes_ = new ScrolledText(170);
-    postNotes_->setObjectName("postNotes");
-    connect(postWhich_, &QComboBox::currentIndexChanged, this, &MainWindow::showPostNotes);
-    connect(operations_, &TileList::selectionChanged, this, &MainWindow::showPostNotes);
-    post_->body()->addWidget(postNotes_);
-    postText_ = new QPlainTextEdit;
-    postText_->setReadOnly(true);
-    postText_->setFont(codeFont());
-    postText_->setMinimumHeight(260);
-    postText_->setPlaceholderText(tr("The program is shown here."));
-    post_->body()->addWidget(postText_, 1);
-    auto* row = new QHBoxLayout;
-    const auto button = [&](const QString& t, auto f) { auto* b = new QPushButton(t); connect(b, &QPushButton::clicked, this, f); row->addWidget(b); return b; };
-    button(tr("Make the program"), [this] {
-        if (postFile_->text().isEmpty()) return error(tr("Choose the program file first."));
-        post(postFile_->text(), postWhich_->currentIndex() == 1);
-    });
-    button(tr("Open in editor"), [this] { if (!QFile::exists(postFile_->text())) return error(tr("Make the program first.")); error(openInEditor(postFile_->text(), this)); });
-    button(tr("Print…"), [this] { QPrinter p; QPrintDialog d(&p, this); if (d.exec() == QDialog::Accepted) postText_->print(&p); });
-    button(tr("Edit the post processor…"), [this] { error(openInEditor(postDir() + "/" + postChoice_->currentText(), this)); });
-    post_->body()->addLayout(row);
-    connect(postChoice_, &QComboBox::textActivated, this, [this](const QString& t) { doc_.edit(tr("Post processor"), [&](State& s) { s.setup.post = t; }); });
-    connect(post_, &Palette::visibilityChanged, this, [this](bool on) {
-        if (!on) return;
-        commitForms();
-        fillPost();
-    });
-}
-void MainWindow::fillPost() {
-    postChoice_->setCurrentText(doc_.state().setup.post);
-    if (postFile_->text().isEmpty()) postFile_->setText((doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + fileName(doc_.state().setup.name + ".EIA"));
-    postSend_->setEnabled(!QSettings().value("sendFolder").toString().isEmpty());
-}
-
 void MainWindow::buildPalettes() {
     const auto form = [this](const QString& title, QPoint at) {
         auto* p = new Palette(title, this);
@@ -691,11 +682,11 @@ void MainWindow::buildPalettes() {
     setup_.palette = form(tr("Document control"), {330, 90});
     machineForm_.palette = form(tr("Machine definition (MDD)"), {360, 200});
     data_ = form(tr("Operation data"), {700, 200});
-    auto* go = new QPushButton(tr("Do It"));
-    go->setFocusPolicy(Qt::NoFocus);
-    setLook(go, "go");
-    connect(go, &QPushButton::clicked, this, [this] { doIt(!operations_->selection().empty()); });
-    process_.palette->addHeader(go);
+    formDoIt_ = new QPushButton;
+    formDoIt_->setObjectName("formDoIt");
+    formDoIt_->setFocusPolicy(Qt::NoFocus);
+    connect(formDoIt_, &QPushButton::clicked, this, [this] { doIt(!operations_->selection().empty()); });
+    process_.palette->addHeader(formDoIt_);
     new_ = form(tr("New process"), {188, 96});
 
     view_ = new Palette(tr("View"), this);
@@ -740,7 +731,7 @@ void MainWindow::buildPalettes() {
     const auto opRow = [this](int tile, const Operation& o, bool process, bool tool) {
         const State& s = doc_.state();
         const Tool* t = tool && usesTool(o.process) && o.toolId < static_cast<int>(s.tools.size()) ? &s.tools[static_cast<std::size_t>(o.toolId)] : nullptr;
-        return QStringList{QString::number(tile), process ? processName(o.process) : QString(), t ? "T" + QString::number(t->number) : QString(), o.side == Side::Sub ? tr("Second") : tr("Main"),
+        return QStringList{QString::number(tile), process ? operationName(o) : QString(), t ? "T" + QString::number(t->number) : QString(), o.side == Side::Sub ? tr("Second") : tr("Main"),
                            o.css ? speedText(o.cuttingSpeed) : num(o.rpm) + tr(" rpm"), inches() ? num(o.feed / 25.4, 5) : num(o.feed), len(o.depthOfCut), coolantText(machine_, o), QString::fromStdString(o.comment)};
     };
     const QStringList columns{tr("Place"), tr("Process"), tr("Tool"), tr("Spindle"), tr("Speed"), tr("Feed"), tr("Depth of cut"), tr("Coolant"), tr("Comment")};
@@ -791,7 +782,7 @@ void MainWindow::buildMenus() {
     bar_->addSeparator();
     panel("cam", tr("Machining"), tr("The machining functions that are dragged to the process list."), cam_, false);
     panel("sim", tr("Simulation"), tr("Runs the operations on the stock."), sim_, false, [this] { sim_->open(); showPlayback(); });
-    panel("post", tr("Post"), tr("Writes the program for the machine."), post_, false);
+    postAction_ = panel("post", tr("Post"), tr("Writes the program for the machine."), post_, false);
     panel("report", tr("Report"), tr("The job report for the one at the machine: job, stock, jaws, tools, operations and times. Print it or save it as a PDF."), report_, false, [this] { commitForms(); report_->open(); });
     panel("library", tr("Library"), tr("Saved tools and operations. They are files, so they can be shared with other computers."), library_, false);
     bar_->addSeparator();
@@ -826,7 +817,11 @@ void MainWindow::buildMenus() {
         const QVariant language = QSettings().value("language", "nb");
         if (!editSettings(this)) return;
         setLevel(QSettings().value("level", 2).toInt());
-        if (QSettings().value("language", "nb") != language) { commitForms(); emit appearanceChanged(); }
+        checkAgain();
+        if (QSettings().value("language", "nb") == language) return;
+        if (!closeEditors(this)) return QSettings().setValue("language", language); // the window keeps the one it has
+        commitForms();
+        emit appearanceChanged();
     });
     file->addAction(tr("Quit"), QKeySequence::Quit, this, &QWidget::close);
 
@@ -871,7 +866,14 @@ void MainWindow::buildMenus() {
     auto* looks = view->addMenu(tr("Colours"));
     auto* one = new QActionGroup(looks);
     for (const auto& [name, id] : {std::pair{tr("Dark"), "dark"}, {tr("Light"), "light"}, {tr("Same as the desktop"), "system"}}) {
-        auto* a = looks->addAction(name, this, [this, id] { if (themeChoice() == id) return; QSettings().setValue("theme", id); commitForms(); emit appearanceChanged(); });
+        auto* a = looks->addAction(name, this, [this, id, one] {
+            if (themeChoice() == id) return;
+            if (!closeEditors(this)) { for (QAction* o : one->actions()) o->setChecked(o->data() == themeChoice()); return; }
+            QSettings().setValue("theme", id);
+            commitForms();
+            emit appearanceChanged();
+        });
+        a->setData(QString(id));
         a->setCheckable(true);
         a->setChecked(themeChoice() == id);
         one->addAction(a);
@@ -891,6 +893,8 @@ void MainWindow::buildMenus() {
     cam->addAction(tr("Use the cylinder in document control as stock"), this, [this] { doc_.edit(tr("Stock"), [](State& s) { s.stockFrom = Source::Cylinder; s.stock.clear(); }); });
     cam->addAction(tr("Machine definition (MDD)…"), this, &MainWindow::openMachine);
     cam->addSeparator();
+    recipeAction_ = cam->addAction(processIcon(Process::Holes), tr("Hole recipe…"), this, [this] { commitForms(); recipe_->open(); });
+    cam->addSeparator();
     cam->addAction(tr("Do It"), QKeySequence("Ctrl+D"), this, [this] { doIt(); });
     cam->addAction(tr("Redo the selected operations"), QKeySequence("Ctrl+R"), this, [this] { doIt(true); });
     cam->addAction(tr("Deactivate or activate the selected operations"), QKeySequence("Ctrl+Shift+D"), this, &MainWindow::activateSelected);
@@ -901,6 +905,7 @@ void MainWindow::buildMenus() {
     for (Manager* m : {groupManager_, toolManager_, processManager_, operationManager_}) window->addAction(m->windowTitle(), m, &Palette::open);
     window->addSeparator();
     window->addAction(tr("Close all palettes"), this, [this] { for (Palette* p : findChildren<Palette*>()) if (p->isVisible()) p->close(); });
+    window->addAction(tr("Put the palettes back"), this, &MainWindow::palettesBack)->setObjectName("putBack");
 
     auto* help = menuBar()->addMenu(tr("&Help"));
     help->addAction(balloon);
@@ -928,12 +933,12 @@ void MainWindow::buildMenus() {
         {tr("Curves to lines…"), tr("Divides arcs and curves into short lines.")}, {tr("Change CS, keep the place in space"), tr("Moves the geometry to the current coordinate system. It stays where it is, and gets new numbers.")},
         {tr("Change CS, keep the coordinates"), tr("Moves the geometry to the current coordinate system. It keeps its numbers, and moves in space.")},
         {tr("Use as finished part"), tr("The selected model, or the current workgroup, becomes the finished part.")}, {tr("Use as stock"), tr("The selected model, or the current workgroup, becomes the stock.")},
-        {tr("Use the cylinder in document control as stock"), tr("The stock is the diameter and length in the document again.")}, {tr("Machine definition (MDD)…"), tr("Travel, speeds, coolants, codes and chucks of the machine.")},
+        {tr("Use the cylinder in document control as stock"), tr("The stock is the diameter and length in the document again.")}, {tr("Hole recipe…"), tr("All the tools for the holes at once: centre drill, drill, chamfer, tap, reamer or mill, chosen from the holes and the tools you have.")}, {tr("Machine definition (MDD)…"), tr("Travel, speeds, coolants, codes and chucks of the machine.")},
         {tr("Do It"), tr("Makes operations from all processes, on the selected shape.")}, {tr("Redo the selected operations"), tr("Replaces the selected operations with new ones from the processes.")},
         {tr("Deactivate or activate the selected operations"), tr("A deactivated operation stays in the list, but it is not calculated, simulated or in the program.")},
         {tr("Clear the process list"), tr("Empties the process list. The operations stay.")}, {tr("Make a model of the simulated stock"), tr("Turns the simulated workpiece into a model, which can be stock for the next setup.")},
         {tr("Workgroup manager"), tr("A table of all workgroups.")}, {tr("Tool manager"), tr("A table of all tools, with the operations that use them.")}, {tr("Process manager"), tr("A table of all processes.")},
-        {tr("Operation manager"), tr("A table of all operations with speed, feed and time.")}, {tr("Close all palettes"), tr("Leaves only the workspace and the lists.")}, {tr("About"), tr("The version of the program.")}};
+        {tr("Operation manager"), tr("A table of all operations with speed, feed and time.")}, {tr("Close all palettes"), tr("Leaves only the workspace and the lists.")}, {tr("Put the palettes back"), tr("Every palette gets its first place and size, and the lists at the sides their first width.")}, {tr("About"), tr("The version of the program.")}};
     for (QAction* top : menuBar()->actions()) for (QAction* a : top->menu()->actions()) if (a->whatsThis().isEmpty()) for (const auto& [name, text] : about) if (a->text() == name || (a == undo_ && name == tr("Undo")) || (a == redo_ && name == tr("Redo"))) a->setWhatsThis(text);
     for (QAction* a : bar_->actions()) if (!a->whatsThis().isEmpty() && !a->whatsThis().startsWith("<b>")) a->setToolTip(a->whatsThis());
 }
@@ -968,9 +973,10 @@ void MainWindow::showEvent(QShowEvent* e) {
 void MainWindow::moveEvent(QMoveEvent* e) {
     QMainWindow::moveEvent(e);
     if (!isVisible()) return;
-    for (Palette* p : findChildren<Palette*>()) if (p->isVisible()) p->move(p->pos() + e->pos() - e->oldPos());
+    for (Palette* p : findChildren<Palette*>()) p->follow();
+    layout_.start();
 }
-void MainWindow::resizeEvent(QResizeEvent* e) { QMainWindow::resizeEvent(e); if (isVisible()) fitBar(); }
+void MainWindow::resizeEvent(QResizeEvent* e) { QMainWindow::resizeEvent(e); if (!isVisible()) return; fitBar(); layout_.start(); }
 bool MainWindow::eventFilter(QObject* o, QEvent* e) {
     // The palettes are never the active window, and without this Qt gives their buttons no names.
     if (e->type() == QEvent::Show) if (auto* w = qobject_cast<QWidget*>(o); w && w->isWindow()) w->setAttribute(Qt::WA_AlwaysShowToolTips);
@@ -983,6 +989,9 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
             if (!t.isEmpty()) { QToolTip::showText(h->globalPos(), "<div style='width:280px'>" + t + "</div>", w, {}, 30000); return true; }
         }
     }
+    // Only a click or a key puts the user in a field. Qt lets the wheel do it too, and then it would change the number on the way past.
+    if (e->type() == QEvent::Polish) if (auto* f = qobject_cast<QWidget*>(o); f && f->focusPolicy() == Qt::WheelFocus && (qobject_cast<QAbstractSpinBox*>(f) || qobject_cast<QComboBox*>(f))) f->setFocusPolicy(Qt::StrongFocus);
+    if (e->type() == QEvent::Wheel && scrollsInstead(o, e)) return true;
     // Some window managers keep Alt and a click for themselves, so the menu of a number field offers the same.
     if (e->type() == QEvent::ContextMenu) if (auto* line = qobject_cast<QLineEdit*>(o)) if (auto* b = qobject_cast<QDoubleSpinBox*>(line->parent()); b && b->isEnabled() && whatItTakes(b) != Takes::Nothing) {
         QMenu* m = line->createStandardContextMenu();
@@ -995,6 +1004,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
         m->popup(static_cast<QContextMenuEvent*>(e)->globalPos());
         return true;
     }
+    if (e->type() == QEvent::KeyPress && o->isWidgetType() && simKey(static_cast<QWidget*>(o), static_cast<QKeyEvent*>(e))) return true;
     // Tab goes on to what is behind the thing under the mouse, wherever the focus is; not while something is being typed.
     if (e->type() == QEvent::KeyPress && o->isWidgetType() && viewer_->manyUnder() && static_cast<QWidget*>(o)->window() == this) if (const auto* k = static_cast<QKeyEvent*>(e); (k->key() == Qt::Key_Tab || k->key() == Qt::Key_Backtab) && !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) {
         const QWidget* f = QApplication::focusWidget();
@@ -1020,7 +1030,20 @@ void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::WindowStateChange && !isMinimized()) viewer_->update(); // nothing was drawn while it was minimized
 }
-void MainWindow::closeEvent(QCloseEvent* e) { if (!confirmDiscard()) e->ignore(); }
+void MainWindow::closeEvent(QCloseEvent* e) { keepLayout(); if (!closeEditors(this) || !confirmDiscard()) e->ignore(); }
+void MainWindow::keepLayout() const {
+    QSettings set;
+    set.setValue("window/place", saveGeometry());
+    for (const QSplitter* p : {columns_, left_}) set.setValue("window/" + p->objectName(), p->saveState());
+    for (Palette* p : findChildren<Palette*>()) p->keep();
+}
+void MainWindow::palettesBack() {
+    layout_.stop();
+    QSettings().remove("window");
+    columns_->setSizes({172, std::max(200, columns_->width() - 344), 172});
+    left_->setSizes({450, 350});
+    for (Palette* p : findChildren<Palette*>()) p->putBack();
+}
 
 // ---- Files --------------------------------------------------------------------
 void MainWindow::newPart() {
@@ -1084,36 +1107,15 @@ void MainWindow::fillRecent(QMenu* menu) {
     if (menu->isEmpty()) menu->addAction(tr("No parts yet"))->setEnabled(false);
 }
 void MainWindow::earlierVersions() {
-    const auto all = versionsOf(doc_.path);
-    if (all.empty()) return;
-    QDialog d(this);
-    d.setWindowTitle(tr("Earlier versions of %1").arg(QFileInfo(doc_.path).completeBaseName()));
-    auto* list = new QListWidget;
-    list->setObjectName("versions");
-    list->setAccessibleName(tr("Earlier versions"));
-    for (const PartVersion& v : all) list->addItem(QLocale().toString(v.saved, "dd.MM.yyyy  HH:mm:ss"));
     auto* text = new QLabel;
     text->setWordWrap(true);
     text->setAlignment(Qt::AlignTop);
     text->setFixedWidth(230);
     setLook(text, "note");
-    connect(list, &QListWidget::currentRowChanged, text, [text, &all](int r) { text->setText(r < 0 ? QString() : shortText(all[static_cast<std::size_t>(r)].file)); });
-    auto* about = new QLabel(tr("The part as it was before each time it was saved. The one you open becomes the part when you save, and the one you have now is then kept here. Until then the file of the part is not changed."));
-    about->setWordWrap(true);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Open"));
-    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
-    connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
-    auto* grid = new QGridLayout(&d);
-    grid->addWidget(about, 0, 0, 1, 2);
-    grid->addWidget(list, 1, 0);
-    grid->addWidget(text, 1, 1);
-    grid->addWidget(buttons, 2, 0, 1, 2);
-    d.resize(560, 420);
-    list->setCurrentRow(0);
-    if (d.exec() != QDialog::Accepted || list->currentRow() < 0) return;
-    openVersion(all[static_cast<std::size_t>(list->currentRow())].file);
+    const auto chosen = chooseVersion(this, tr("Earlier versions of %1").arg(QFileInfo(doc_.path).completeBaseName()),
+        tr("The part as it was before each time it was saved. The one you open becomes the part when you save, and the one you have now is then kept here. Until then the file of the part is not changed."),
+        versionsOf(doc_.path), text, [text](const QString& f) { text->setText(shortText(f)); }, tr("Open"));
+    if (chosen) openVersion(chosen->file);
 }
 void MainWindow::openVersion(const QString& version) {
     // The part may be saved first, and the oldest version goes when there is a new one.
@@ -1184,32 +1186,40 @@ void MainWindow::print() {
 
 namespace {
 template <class T> void fill(Open<T>& o, Sheet<T> sheet, const T& value, int tile) {
+    if (tile != o.tile || !o.palette->isVisible()) o.palette->toTop();
     if (o.sheet.widget) { o.palette->body()->removeWidget(o.sheet.widget); o.sheet.widget->hide(); o.sheet.widget->setParent(nullptr); o.sheet.widget->deleteLater(); }
     o.sheet = std::move(sheet);
     o.shown = value;
     o.tile = tile;
     o.palette->body()->addWidget(o.sheet.widget);
+    o.sheet.widget->show(); // now and not later, so that the palette gets its height at once
 }
 } // namespace
 
 namespace {
 // A number counts as soon as it is typed, also when the cursor is still in the field.
 void settle(const QWidget* form) {
-    auto* b = qobject_cast<QDoubleSpinBox*>(form->window()->focusWidget());
-    if (b && form->isAncestorOf(b) && b->text() != b->prefix() + b->textFromValue(b->value()) + b->suffix()) b->interpretText();
+    QWidget* now = form->window()->focusWidget();
+    if (!now || !form->isAncestorOf(now)) return;
+    if (auto* b = dynamic_cast<SumBox*>(now)) { if (b->text() != b->prefix() + b->textFromValue(b->value()) + b->suffix()) b->interpretText(); b->finished(); }
+    if (auto* b = dynamic_cast<WholeBox*>(now)) { b->interpretText(); b->finished(); }
 }
 // Speed and feed that nobody has changed follow the tool when it is changed.
-void followTool(State& s, int tool, const Tool& before, const Machine& machine) {
+void followTool(State& s, int tool, Tool before, const Machine& machine) {
     const Tool& now = s.tools[static_cast<std::size_t>(tool)];
+    before.data = now.data; // numbers that are kept for a material change nothing that is made already
     const auto data = [](const Operation& o) { return std::tuple(o.rpm, o.mill.feed, o.mill.plungeFeed); };
     const auto suggested = [&](Operation o, const Tool& t) { suggestMillOperation(o, t, machine, s.setup.material); return o; };
-    for (ProcessTile& p : s.processes) if (p.hasTool && p.op.toolId == tool && mills(p.op.process)) {
+    const auto estimate = [](Tool t) { t.data.clear(); return t; }; // what was made before the tool had any numbers of its own
+    const std::array then{before, estimate(before)}, after{now, estimate(now)};
+    for (ProcessTile& p : s.processes) if (p.hasTool && p.op.toolId == tool && mills(p.op.process)) for (std::size_t k = 0; k < then.size(); ++k) {
         Operation fitted = p.op;
-        fitMillTool(fitted, before, machine, s.setup.material);
-        if (fitted == p.op) fitMillTool(p.op, now, machine, s.setup.material); // nothing in it was changed
-        else if (data(suggested(p.op, before)) == data(p.op)) p.op = suggested(p.op, now);
+        fitMillTool(fitted, then[k], machine, s.setup.material);
+        if (fitted == p.op) { fitMillTool(p.op, after[k], machine, s.setup.material); break; } // nothing in it was changed
+        if (data(suggested(p.op, then[k])) == data(p.op)) { p.op = suggested(p.op, after[k]); break; }
     }
-    for (Operation& o : s.operations) if (o.toolId == tool && mills(o.process) && !o.lockData && data(suggested(o, before)) == data(o)) o = suggested(o, now);
+    for (Operation& o : s.operations) if (o.toolId == tool && mills(o.process) && !o.lockData) for (std::size_t k = 0; k < then.size(); ++k)
+        if (data(suggested(o, then[k])) == data(o)) { o = suggested(o, after[k]); break; }
 }
 } // namespace
 
@@ -1223,9 +1233,11 @@ void MainWindow::refresh() {
         results_.clear();
         took_.clear();
         playback_.forget();
+        timesOf_ = -1;
         calculated_ = false;
         showRange();
         for (auto& m : marked_) m.reset();
+        madeFrom_.reset();
         reopened_.clear();
         reopenedSurface_.reset();
         geometry_->closeAll();
@@ -1237,10 +1249,20 @@ void MainWindow::refresh() {
         report_->partChanged();
         operations_->setInsertAt(0);
         onlyTile_ = 0;
+        for (auto* f : {&postAll_, &postSome_}) f->reset();
         postFile_->clear();
         postText_->clear();
+        checked_.reset();
         viewer_->clearSelection();
+        recipe_->forget();
+    } else if (doc_.path != partPath_ && partPath_.isEmpty()) { // saved for the first time, so now the programs have a part
+        for (Posted& p : std::exchange(doc_.posted, {})) if (postedTo(p.file) == p) { p.part = doc_.path; rememberPosted(p); }
+    } else if (doc_.path != partPath_) { // saved as another part, with programs of its own
+        for (auto* f : {&postAll_, &postSome_}) f->reset();
+        checked_.reset();
     }
+    partPath_ = doc_.path;
+    checkAgain();
     undo_->setEnabled(doc_.canUndo());
     redo_->setEnabled(doc_.canRedo());
     undo_->setText(tr("Undo") + (doc_.canUndo() ? ": " + doc_.undoText() : QString()));
@@ -1258,6 +1280,7 @@ void MainWindow::refresh() {
     if (seenTurning_ != machine_.turns()) { seenTurning_ = machine_.turns(); lookFromCorner(); } // Z is up on a milling machine
     if (auto* end = view_->findChild<QToolButton*>("viewEnd")) end->setVisible(machine_.turns());
     if (auto* front = view_->findChild<QToolButton*>("viewFront")) front->setVisible(!machine_.turns());
+    recipeAction_->setEnabled(canRun(machine_, Process::Holes));
     for (int i = 0; auto* b = cam_->findChild<DragButton*>(QStringLiteral("function%1").arg(i)); ++i) b->setEnabled(canRun(machine_, static_cast<Process>(i)));
     if (doc_.state().setup.inch != inches()) {
         setInches(doc_.state().setup.inch);
@@ -1270,6 +1293,7 @@ void MainWindow::refresh() {
     bag_->refresh();
     model_->refresh();
     report_->refresh();
+    recipe_->refresh();
     for (Manager* m : {groupManager_, toolManager_, processManager_, operationManager_}) m->refresh();
     viewer_->show(doc_.state());
     if (another) {
@@ -1278,7 +1302,7 @@ void MainWindow::refresh() {
         job_.machine = machine_;
         if (sim_->isVisible()) showPicture(0, 0, {});
     }
-    if (post_->isVisible()) fillPost();
+    if (post_->isVisible()) fillPost(); else if (another) showProgram();
     showSetting();
     updateMarkers();
     recalculate();
@@ -1288,35 +1312,9 @@ void MainWindow::lookFromCorner() {
     else viewer_->setView(gp_Dir(0.5, -1, 0.7), gp_Dir(0, 0, 1));
 }
 // What to look at before the program is used: red and yellow operations, and what nobody has checked.
-void MainWindow::showPostNotes() {
-    const State& s = doc_.state();
-    const auto chosen = postWhich_->currentIndex() == 1 ? std::optional(operations_->selection()) : std::nullopt;
-    const auto counts = [&](const Operation& o) { return !o.off && (!chosen || std::ranges::contains(*chosen, o.tile)); };
-    postNotes_->setVisible(std::ranges::any_of(s.operations, counts));
-    if (waiting_ || results_.size() != s.operations.size()) return postNotes_->setText(tr("Calculating") + "…");
-    QStringList red, yellow, holders, own, free;
-    std::set<int> tools;
-    for (std::size_t i = 0; i < s.operations.size(); ++i) {
-        const Operation& o = s.operations[i];
-        if (!counts(o)) continue;
-        const QString n = QString::number(o.tile);
-        const auto line = [&](const QColor& c, const std::string& text) { return QStringLiteral("<span style='color:%1'>▲</span> ").arg(c.name()) + tr("Operation %1: %2").arg(n, coreText(text).toHtmlEscaped()); };
-        if (!results_[i].error.empty()) red << line(theme().error, results_[i].error);
-        for (const auto& p : results_[i].problems) red << line(theme().error, p);
-        for (const auto& p : results_[i].path.notes) yellow << line(theme().warn, p);
-        if (o.process == Process::Code || !o.textBefore.empty() || !o.textAfter.empty()) own << n;
-        if (usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size())) if (const Tool& t = s.tools[static_cast<std::size_t>(o.toolId)]; t.holderShape().empty() && tools.insert(t.number).second) holders << "T" + QString::number(t.number);
-        if (machine_.turns() && usesTool(o.process)) if (const std::size_t k = o.side == Side::Sub ? 1 : 0; !s.setup.chucking[k].on) if (const QString name = k ? tr("the chuck on the second spindle") : tr("the chuck on the main spindle"); !free.contains(name)) free << name;
-    }
-    QStringList lines = red + yellow; // what is wrong comes first
-    if (lines.isEmpty()) lines << tr("No operation has a warning.");
-    if (!holders.isEmpty()) free << tr("the holder of %1").arg(holders.join(", "));
-    if (!own.isEmpty()) free << tr("your own G-code in operation %1").arg(own.join(", "));
-    if (!free.isEmpty()) lines << QStringLiteral("<span style='color:%1'>").arg(theme().dim.name()) + tr("Not checked: %1.").arg(free.join(", ")) + "</span>";
-    postNotes_->setText(lines.join("<br>"));
-}
 void MainWindow::refreshTiles() {
     const State& s = doc_.state();
+    changed_ = changedSince();
     std::vector<Tile> t;
     for (const Tool& o : s.tools) t.push_back({o.tile, toolIcon(o), QStringLiteral("T%1.%2").arg(o.number).arg(o.suffix, 2, 10, QLatin1Char('0')), QString::fromStdString(o.name),
         o.problem().empty() ? QString::fromStdString(o.comment) : coreText(o.problem()), !o.problem().empty()});
@@ -1332,7 +1330,7 @@ void MainWindow::refreshTiles() {
     t.clear();
     QStringList off;
     for (const Operation& o : s.operations) {
-        Tile i{o.tile, processIcon(o.process), processName(o.process), (!usesTool(o.process) ? QString() : toolName(o) + "  ") + QString::fromStdString(o.comment), {}};
+        Tile i{o.tile, processIcon(o.process), operationName(o), (!usesTool(o.process) ? QString() : toolName(o) + "  ") + QString::fromStdString(o.comment), {}};
         if (o.side == Side::Sub) i.title += " · 2";
         i.locked = o.lockData;
         i.extra = !o.textBefore.empty() || !o.textAfter.empty() || o.stop > 0;
@@ -1348,9 +1346,20 @@ void MainWindow::refreshTiles() {
             if (!r.error.empty()) tips << coreText(r.error);
             for (const auto& p : r.problems) tips << coreText(p);
             for (const auto& w : r.path.notes) tips << coreText(w);
-            i.tip = tips.isEmpty() ? tr("%1 min").arg(r.cuttingTime, 0, 'f', 2) : tips.join("\n");
+            if (tips.isEmpty()) {
+                tips << tr("%1 min").arg(r.cuttingTime, 0, 'f', 2);
+                const Tool* tool = usesTool(o.process) ? findTool(job_, job_.operations[k]) : nullptr;
+                if (const QString reach = tool ? reachText(*tool, r.stickOut) : QString(); !reach.isEmpty()) tips << reach;
+            }
+            if (const QString sizes = measuredText(r.path); !sizes.isEmpty()) tips << sizes;
+            i.tip = tips.join("\n");
             i.error = !r.error.empty() || !r.problems.empty();
             i.note = !i.error && !r.path.notes.empty();
+        }
+        if (changed_.contains(o.tile)) {
+            i.detail = tr("Changed, press Redo");
+            i.tip = tr("The process has been changed since this operation was made. Redo makes the operation again with the change.") + "\n" + i.tip;
+            i.note = !i.error;
         }
         t.push_back(std::move(i));
     }
@@ -1364,20 +1373,22 @@ void MainWindow::refreshTiles() {
     } else { total_->setText(tr("Total time") + (s.operations.empty() ? " –" : " …")); total_->setToolTip({}); }
     updateButtons();
 }
-std::optional<MainWindow::Times> MainWindow::times() const {
+std::optional<MainWindow::Times> MainWindow::times(std::optional<std::size_t> until) const {
     const State& s = doc_.state();
     if (s.operations.empty() || results_.size() != s.operations.size() || job_.operations.size() != results_.size() || waiting_) return {};
     Times t;
     const Tool* last = nullptr;
     for (std::size_t i = 0; i < results_.size(); ++i) {
         const Operation& o = job_.operations[i];
-        if (o.off) continue;
+        if (until && i > *until) break;
+        if (o.off || (!results_[i].error.empty() && results_[i].path.empty())) continue; // nothing is run there
+        if (const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr) {
+            if (!last || last->number != tool->number || last->suffix != tool->suffix) ++t.changes;
+            last = tool;
+        }
+        if (until && i == *until) break;
         t.cutting += results_[i].cuttingTime - results_[i].rapidTime;
         t.rapid += results_[i].rapidTime;
-        const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr;
-        if (!tool) continue;
-        if (!last || last->number != tool->number || last->suffix != tool->suffix) ++t.changes;
-        last = tool;
     }
     t.changing = t.changes * machine_.toolChange / 60;
     return t;
@@ -1388,8 +1399,76 @@ void MainWindow::updateButtons() {
     for (auto* b : {doIt_, boxDoIt_}) b->setEnabled(ready);
     for (auto* b : {redoIt_, boxRedo_}) b->setEnabled(redo);
     clear_->setEnabled(!doc_.state().processes.empty());
+    // The button in the form replaces the selected operations when there are some, and says so.
+    const auto& chosen = operations_->selection();
+    QStringList tiles;
+    for (const int n : chosen) tiles << QString::number(n);
+    const QString which = chosen.empty() ? tr("Redo", "operations") : chosen.size() > 3 ? tr("Redo %n operation(s)", nullptr, static_cast<int>(chosen.size())) : tr("Redo %1", "operations").arg(tiles.join(", "));
+    boxRedo_->setText(which);
+    if (const QString now = chosen.empty() ? tr("Do It") : which; formDoIt_->text() != now) {
+        formDoIt_->setText(now);
+        setLook(formDoIt_, chosen.empty() ? "go" : "again");
+        setBalloon(formDoIt_, "<b>" + now + "</b><br>" + (chosen.empty() ? tr("Makes operations from all processes, on the selected shape.") : tr("Replaces the selected operations with new ones from the processes.") + " " + tr("Select none of the operations to make new ones instead.")));
+    }
     if (ready && cam_->isVisible()) { if (!doItBox_->isVisible()) doItBox_->open(); } else doItBox_->hide();
 }
+void MainWindow::remember(int link, int tile, std::vector<ProcessTile> before) {
+    const State& s = doc_.state();
+    const auto sel = viewer_->selection();
+    madeFrom_ = MadeFrom{link, tile, s.processes, std::move(before), s.tools, marked_, sel.geometry, sel.bodies, sel.shapes};
+    markersMoved_ = false;
+    showChanged();
+}
+namespace {
+// What Redo keeps in an operation with locked data.
+// Apart from its name and its place in the list.
+bool cutsAlike(Tool a, const Tool& b) {
+    a.tile = b.tile; a.name = b.name; a.comment = b.comment; a.holder = b.holder; a.life = b.life; a.data = b.data;
+    return a == b;
+}
+} // namespace
+bool MainWindow::differs(bool locked) const {
+    const State& s = doc_.state();
+    const MadeFrom& was = *madeFrom_;
+    if (s.processes == was.before && !(was.before == was.processes)) return false; // it was taken back
+    const auto sel = viewer_->selection();
+    const bool none = sel.geometry.empty() && sel.bodies.empty() && sel.shapes.empty();
+    const bool same = std::ranges::is_permutation(sel.geometry, was.geometry) && std::ranges::is_permutation(sel.bodies, was.bodies) && std::ranges::is_permutation(sel.shapes, was.faces, [](const TopoDS_Shape& a, const TopoDS_Shape& b) { return a.IsSame(b); });
+    const auto toolOf = [](const std::vector<Tool>& tools, const ProcessTile& p) { return p.hasTool && usesTool(p.op.process) && p.op.toolId >= 0 && p.op.toolId < static_cast<int>(tools.size()) ? &tools[static_cast<std::size_t>(p.op.toolId)] : nullptr; };
+    for (const ProcessTile& p : was.processes) {
+        const auto now = std::ranges::find(s.processes, p.tile, &ProcessTile::tile);
+        if (now == s.processes.end() || !now->hasProcess || now->op.process != p.op.process) continue;
+        // With another shape the next operation is under way; a process that has its places itself does not ask what is selected.
+        if (!none && !same && !(atPlaces(p.op.process) && !p.op.mill.holes.empty())) continue;
+        // With another tool, or one with other numbers, it is on its way to be something else.
+        const Tool *a = toolOf(was.tools, p), *b = toolOf(s.tools, *now);
+        if ((a == nullptr) != (b == nullptr) || (a && !cutsAlike(*a, *b))) continue;
+        Operation o = now->op;
+        o.toolId = p.op.toolId;
+        o.mill.from = p.op.mill.from; o.mill.modelChanged = p.op.mill.modelChanged; o.mill.faces = p.op.mill.faces; o.mill.faceCount = p.op.mill.faceCount; // these follow the model
+        if (locked) keepData(o, p.op);
+        if (!(o == p.op)) return true;
+    }
+    // The markers that are shown follow the shape when it is changed, and so does the operation.
+    if (markersMoved_ && (none || same)) for (std::size_t i = 0; i < marked_.size(); ++i) {
+        const auto &a = was.marked[i], &b = marked_[i];
+        if (!b || !(i == 4 || b->own || (a && a->own))) continue;
+        if (!a || !a->cut.same(b->cut)) { if (same) return true; continue; }
+        const bool round = wholeWay(a->line, a->at);
+        const Markers to = i == 4 ? a->at : markersOn(b->line, a->at);
+        const Point start = nearest(b->line, to.a).p, end = round ? start : nearest(b->line, to.b).p;
+        if (distance(start, b->at.a) > 1e-6 || distance(end, b->at.b) > 1e-6 || std::abs(to.beyondA - b->at.beyondA) > 1e-6 || std::abs(to.beyondB - b->at.beyondB) > 1e-6) return true;
+    }
+    return false;
+}
+std::set<int> MainWindow::changedSince() const {
+    std::set<int> made;
+    bool locked = true;
+    for (const Operation& o : doc_.state().operations) if (madeThese(o)) { made.insert(o.tile); locked = locked && o.lockData; }
+    // Redo makes all of them, so it must also replace all of them.
+    return !made.empty() && std::ranges::includes(operations_->selection(), made) && differs(locked) ? made : std::set<int>{};
+}
+void MainWindow::showChanged() { if (changedSince() != changed_) refreshTiles(); }
 int MainWindow::toolAt(int tile) const { const auto& t = doc_.state().tools; const auto i = std::ranges::find(t, tile, &Tool::tile); return i == t.end() ? -1 : static_cast<int>(i - t.begin()); }
 int MainWindow::processAt(int tile) const { const auto& t = doc_.state().processes; const auto i = std::ranges::find(t, tile, &ProcessTile::tile); return i == t.end() ? -1 : static_cast<int>(i - t.begin()); }
 int MainWindow::operationAt(int tile) const { const auto& t = doc_.state().operations; const auto i = std::ranges::find(t, tile, &Operation::tile); return i == t.end() ? -1 : static_cast<int>(i - t.begin()); }
@@ -1511,21 +1590,87 @@ void MainWindow::openProcess(int tile) {
         placeTool(doc_.state().tools[static_cast<std::size_t>(t)].tile, tile);
         return openProcess(tile);
     }
+    processMaterial_ = doc_.state().setup.material;
     fill(process_, operationEditor(p.op, doc_.state().tools, machine_, doc_.state().setup.material, [this](Side side) { return limitsFromSelection(side); },
                                    [this](Side giver) { return transferAt(giver); },
                                    {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
                                     [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; },
-                                    [this](Side side) { return millAims(doc_.state(), side); }}, [this](Side side) { return limitOn(side); }), p.op, tile);
+                                    [this](Side side) { return millAims(doc_.state(), side); },
+                                    {[this](const Tool& t) { const int k = toolAt(t.tile); return k < 0 ? t.data : doc_.state().tools[static_cast<std::size_t>(k)].data; }, [this] { keepNumbers(); }}}, [this](Side side) { return limitOn(side); }), p.op, tile);
     process_.palette->setTitle(tr("Process %1: %2").arg(tile).arg(processName(p.op.process)));
     processes_->select({tile});
     process_.palette->open();
     process_.palette->activateWindow();
+}
+// New processes of the same kind start with the settings of this one.
+void MainWindow::startLike(int tile) {
+    commitForms();
+    const int i = processAt(tile);
+    if (i < 0) return;
+    const Operation& o = doc_.state().processes[static_cast<std::size_t>(i)].op;
+    if (const QString e = keepStart(groupFolder(), o, usualClearance(doc_.state(), o.process)); !e.isEmpty()) return error(e);
+    statusBar()->showMessage(tr("New processes start with these settings: %1. The tool, the limits, the depth of holes, the speed and the feed are not kept.").arg(startName(o.process, o.approach)), 12000);
+}
+// The numbers of the process that is open are kept in its tool, for the next time.
+void MainWindow::keepNumbers() {
+    commitForms();
+    const int i = processAt(process_.tile);
+    if (i < 0) return;
+    const State& s = doc_.state();
+    const Operation& o = s.processes[static_cast<std::size_t>(i)].op;
+    if (!s.processes[static_cast<std::size_t>(i)].hasTool) return error(tr("Choose a tool first."));
+    const Tool& t = s.tools[static_cast<std::size_t>(o.toolId)];
+    const int material = s.setup.material;
+    Operation cut = o;
+    if (o.process == Process::Thread && o.threadFromShape) { // the process does not know the diameter before Do It
+        const auto shapes = cuts();
+        const auto m = shapes.size() == 1 ? mark(s, shapes[0], o) : nc::cad::Result<Marked>(std::unexpected(std::string()));
+        const auto box = m ? threadSpan(markedLine(m->line, m->at), o) : std::nullopt;
+        if (!box) return error(tr("The diameter of the thread comes from the shape. Select the shape first, or type the diameter, so that the cutting speed is known."));
+        cut.threadDiameter = 2 * (o.approach == Approach::Inside ? box->xMin : box->xMax);
+    }
+    const auto used = usedData(cut, t, material);
+    if (!used) return error(used.error());
+    const QString what = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name;
+    const auto there = [](const Tool& k, const CutData& d) { return std::ranges::find_if(k.data, [&](const CutData& h) { return h.material == d.material && h.process == d.process; }); };
+    const bool all = t.kind == ToolKind::Drill; // the same numbers in the spindle and in the milling head
+    CutData wanted = *used;
+    if (all) wanted.process = -1;
+    const auto old = there(t, wanted);
+    const QString now = QString::fromStdString(old == t.data.end() ? std::string() : old->note);
+    const bool same = old != t.data.end() && std::abs(old->speed - used->speed) < 0.5 && std::abs(old->feed - used->feed) < 1e-4; // other numbers are not tried because those were
+    geometry_->openForm({tr("Keep the numbers in T%1").arg(t.number), {}, false,
+        {{Field::Choice, "for", tr("Use them for"), all ? 1.0 : 0.0, {processName(o.process), tr("All processes with this tool")}}, {Field::Check, "tried", tr("Tried on the machine"), same && old->tried ? 1.0 : 0.0}, {Field::Text, "note", tr("Note"), 0, {}, now}},
+        [=, this, tile = t.tile, d = *used, shown = wanted.process](const Input& in) {
+            CutData kept = d;
+            if (in["for"] > 0.5) kept.process = -1;
+            kept.tried = in["tried"] > 0.5;
+            kept.note = in.text("note").trimmed().toStdString();
+            const int k = toolAt(tile);
+            if (k < 0) return tr("The tool is not there any more.");
+            QString instead;
+            doc_.edit(tr("Keep the numbers"), [&](State& n) {
+                Tool& to = n.tools[static_cast<std::size_t>(k)];
+                if (const auto at = there(to, kept); at != to.data.end()) {
+                    CutData& row = to.data[static_cast<std::size_t>(at - to.data.begin())];
+                    if (kept.note.empty() && kept.process != shown) kept.note = row.note; // the form did not show that one
+                    if (row.speed > 0 && !(row.speed == kept.speed && row.feed == kept.feed)) instead = dataText(row, to);
+                    row = kept;
+                } else to.data.push_back(kept);
+                // A row for this process alone would come before the new one.
+                if (kept.process < 0) std::erase_if(to.data, [&](const CutData& h) { return h.material == d.material && h.process == d.process; });
+            });
+            const int number = doc_.state().tools[static_cast<std::size_t>(k)].number;
+            statusBar()->showMessage(instead.isEmpty() ? tr("Kept in T%1. Save the tool in the library to have the numbers in other parts too.").arg(number) : tr("Kept in T%1 instead of %2. Save the tool in the library to have the numbers in other parts too.").arg(number).arg(instead), 12000);
+            return QString();
+        }, tr("%1: %2. Suggestions for this material use them from now on. Nothing that is made already is changed.").arg(what, dataText(*used, t)), false});
 }
 RpmLimit MainWindow::limitOn(Side side) const { return rpmLimit(machine_, doc_.state().setup.chucking, side == Side::Sub ? 1 : 0); }
 void MainWindow::commitForms() {
     if (committing_) return;
     committing_ = true;
     bool changed = false;           // another machine definition, or changes in it
+    bool toolChanged = false;
     for (const Palette* p : {setup_.palette, tool_.palette, process_.palette, machineForm_.palette}) if (p->isVisible()) settle(p);
     if (setup_.palette->isVisible()) {
         Setup n = setup_.sheet.read();
@@ -1540,7 +1685,7 @@ void MainWindow::commitForms() {
     if (tool_.palette->isVisible() && toolAt(tool_.tile) >= 0) {
         Tool n = tool_.sheet.read();
         n.tile = tool_.tile;
-        if (!(n == tool_.shown)) { tool_.shown = n; doc_.edit(tr("Tool"), [&](State& s) { const int i = toolAt(n.tile); const Tool before = std::exchange(s.tools[static_cast<std::size_t>(i)], n); followTool(s, i, before, machine_); }); }
+        if (!(n == tool_.shown)) { toolChanged = true; tool_.shown = n; doc_.edit(tr("Tool"), [&](State& s) { const int i = toolAt(n.tile); const Tool before = std::exchange(s.tools[static_cast<std::size_t>(i)], n); followTool(s, i, before, machine_); }); }
     }
     if (process_.palette->isVisible() && processAt(process_.tile) >= 0) {
         const Operation n = process_.sheet.read();
@@ -1564,11 +1709,21 @@ void MainWindow::commitForms() {
     }
     if (data_->isVisible() && saveData_) saveData_();
     committing_ = false;
+    if (process_.palette->isVisible()) { // what it says about the numbers in the tool, or in another material
+        if (!otherMaterial() && toolChanged) process_.sheet.again();
+    }
     if (changed) { // the chucks and spindles decide what is checked and what the document offers
         refresh();
         recalculate();
         if (setup_.palette->isVisible()) QMetaObject::invokeMethod(this, [this] { if (setup_.palette->isVisible()) openSetup(); }, Qt::QueuedConnection);
     }
+}
+// The form of a process is for one material, so it is opened again when the document gets another one.
+bool MainWindow::otherMaterial() {
+    if (processMaterial_ == doc_.state().setup.material) return false;
+    processMaterial_ = doc_.state().setup.material;
+    QMetaObject::invokeMethod(this, [this] { if (process_.palette->isVisible()) openProcess(process_.tile); }, Qt::QueuedConnection);
+    return true;
 }
 // Undo, or a change made elsewhere, must also be seen in an open form.
 void MainWindow::refreshForms() {
@@ -1579,7 +1734,7 @@ void MainWindow::refreshForms() {
         if (!(s.setup == setup_.shown)) { close(setup_.palette); openSetup(); }
     }
     if (tool_.palette->isVisible()) { const int i = toolAt(tool_.tile); if (i < 0 || !(s.tools[static_cast<std::size_t>(i)] == tool_.shown)) close(tool_.palette); }
-    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); else process_.sheet.again(); }
+    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); else if (!otherMaterial()) process_.sheet.again(); }
     if (data_->isVisible()) close(data_);
 }
 void MainWindow::operationData(int tile) {
@@ -1601,6 +1756,11 @@ void MainWindow::operationData(int tile) {
     f->addRow(lock);
     f->addRow(tr("Comment"), comment);
     f->addRow(tr("Stop after the operation"), stop);
+    auto* meant = new QCheckBox(tr("It is meant to cut into the finished part"));
+    meant->setObjectName("mayCutPart");
+    meant->setChecked(o.mayCutPart);
+    setBalloon(meant, tr("<b>It is meant to cut into the finished part</b><br>Milling and drilling are checked against the finished part when that is a model. Tick here when the operation makes something that is not drawn in the model, and the warning goes away for this operation."));
+    if (mills(o.process) || o.process == Process::Drill) f->addRow(meant); else { meant->setParent(w); meant->hide(); }
     f->addRow(tr("Lines before"), before);
     f->addRow(tr("Lines after"), after);
     data_->body()->addWidget(w);
@@ -1610,7 +1770,7 @@ void MainWindow::operationData(int tile) {
         if (k < 0) return;
         Operation n = doc_.state().operations[static_cast<std::size_t>(k)];
         const Operation was = n;
-        n.lockData = lock->isChecked(); n.comment = comment->text().toStdString(); n.stop = stop->currentIndex(); n.textBefore = before->toPlainText().toStdString(); n.textAfter = after->toPlainText().toStdString();
+        n.lockData = lock->isChecked(); n.mayCutPart = meant->isChecked(); n.comment = comment->text().toStdString(); n.stop = stop->currentIndex(); n.textBefore = before->toPlainText().toStdString(); n.textAfter = after->toPlainText().toStdString();
         if (!(n == was)) doc_.edit(tr("Operation data"), [&](State& s) { s.operations[static_cast<std::size_t>(k)] = n; });
     };
     data_->open();
@@ -1726,6 +1886,16 @@ void MainWindow::processMenu(int tile, QPoint at) {
         const ProcessTile p = doc_.state().processes[static_cast<std::size_t>(i)];
         m.addAction(tr("Open…"), this, [=, this] { openProcess(tile); })->setEnabled(p.hasProcess);
         m.addAction(tr("Open the tool…"), this, [=, this] { openTool(doc_.state().tools[static_cast<std::size_t>(p.op.toolId)].tile); })->setEnabled(p.hasTool);
+        // A new process with a turning tool is outside or inside. Only a tool for face grooves starts at the front face.
+        const bool never = (p.op.process == Process::Rough || p.op.process == Process::Contour) && p.op.approach == Approach::Face && !(p.hasTool && doc_.state().tools[static_cast<std::size_t>(p.op.toolId)].facing());
+        if (p.hasProcess && canStartAs(p.op.process) && !never) {
+            const QString what = startName(p.op.process, p.op.approach);
+            m.addAction(tr("Use these settings for new processes: %1").arg(what), this, [=, this] { startLike(tile); });
+            if (const auto own = ownStart(groupFolder(), p.op.process, p.op.approach); own && *own) m.addAction(tr("Back to the values of NordCAM: %1").arg(what), this, [=, this] {
+                if (const QString e = forgetStart(groupFolder(), p.op.process, p.op.approach); !e.isEmpty()) return error(e);
+                statusBar()->showMessage(tr("New processes start with the values of NordCAM again: %1").arg(what), 12000);
+            });
+        }
         if (p.hasProcess && mills(p.op.process) && machine_.turns()) { // for all the milling that is selected
             auto* aim = m.addMenu(tr("Lock to coordinate plane"));
             const auto choose = [=, this](const QString& text, std::optional<NamedAim> to) {
@@ -1787,12 +1957,13 @@ void MainWindow::operationMenu(int tile, QPoint at) {
             m.addAction(tr("Activate all"), this, [this] { std::set<int> all; for (const Operation& p : doc_.state().operations) all.insert(p.tile); activate(all, true); });
         m.addAction(tr("Simulate only this operation"), this, [=, this] { simulateOnly(tile); })->setEnabled(!o.off);
         m.addAction(tr("Simulate to this operation"), this, [=, this] { simulateTo(tile); })->setEnabled(!o.off);
+        if (const auto all = problemPlaces(); !waiting_) if (const auto p = std::ranges::find(all, static_cast<std::size_t>(i), &ProblemPlace::operation); p != all.end()) m.addAction(tr("Show the problem in the simulation"), this, [this, to = *p] { simulateOnly(0); showProblem(to); });
         m.addAction(o.simulationStop ? tr("Take away the optional stop") : tr("Optional stop in the simulation before this one"), this, [=, this] { stopBefore(sel.contains(tile) ? sel : std::set{tile}, !o.simulationStop); });
         m.addAction(tr("Toolpath to geometry"), this, [=, this] { operationToGeometry(tile); })->setEnabled(!o.off);
         m.addAction(tr("Redo the selected operations"), this, [this] { doIt(true); })->setEnabled(redoIt_->isEnabled());
         m.addAction(o.lockData ? tr("Unlock the data") : tr("Lock the data"), this, [=, this] { doc_.edit(tr("Lock"), [&](State& s) { for (Operation& p : s.operations) if (sel.contains(p.tile)) p.lockData = !o.lockData; }); });
         m.addAction(tr("Duplicate"), this, [=, this] {
-            doc_.edit(tr("Duplicate"), [&](State& s) { int last = 0; for (const Operation& p : s.operations) last = std::max(last, p.tile); std::vector<Operation> made; for (const Operation& p : s.operations) if (sel.contains(p.tile)) { made.push_back(p); made.back().tile = ++last; made.back().link = 0; } s.operations.insert(s.operations.end(), made.begin(), made.end()); });
+            doc_.edit(tr("Duplicate"), [&](State& s) { duplicateOperations(s, sel); });
         });
         m.addAction(tr("Put new operations before this one"), this, [=, this] { operations_->setInsertAt(tile); });
         m.addAction(tr("Move to…"), this, [=, this] { ask(tr("Move to"), {{Field::Number, "n", tr("Place"), 1}}, [=, this](const Input& in) { moveTiles('o', sel, std::clamp(static_cast<int>(in["n"]), 1, 900)); return QString(); }); });
@@ -1849,11 +2020,20 @@ void MainWindow::placeTool(int from, int tile) {
         if (processAt(tile) < 0) { ProcessTile p; p.tile = tile; p.op.clearance = s.setup.clearance; s.processes.push_back(p); std::ranges::sort(s.processes, {}, &ProcessTile::tile); }
         ProcessTile& p = *std::ranges::find(s.processes, tile, &ProcessTile::tile);
         const bool other = !p.hasTool || p.op.toolId != tool;
+        const Tool& t = s.tools[static_cast<std::size_t>(tool)];
+        // The numbers that were kept in the tool that was there are not for this one. What is typed stays.
+        if (other && p.hasTool && p.hasProcess && !mills(p.op.process)) if (const CutData* d = s.tools[static_cast<std::size_t>(p.op.toolId)].dataFor(s.setup.material, static_cast<int>(p.op.process))) {
+            Operation next = p.op;
+            suggest(next, s.setup.material);
+            easeFeed(next, t);
+            if (std::abs(p.op.cuttingSpeed - d->speed) < 1e-9) p.op.cuttingSpeed = next.cuttingSpeed;
+            if (d->feed > 0 && std::abs(p.op.feed - d->feed) < 1e-9) p.op.feed = t.centre.empty() ? next.feed : centreFeed(t);
+        }
         p.op.toolId = tool;
         p.hasTool = true;
-        const Tool& t = s.tools[static_cast<std::size_t>(tool)];
         fitTool(p.op, t);
         if (other && p.hasProcess && mills(p.op.process) && toolFits(p.op.process, t)) fitMillTool(p.op, t, machine_, s.setup.material);
+        if (other && p.hasProcess && !mills(p.op.process)) useToolData(p.op, t, s.setup.material);
         if (!mills(p.op.process)) p.op.rpm = limitOn(p.op.side).held(p.op.rpm);
     });
     processes_->select({tile});
@@ -1865,46 +2045,65 @@ void MainWindow::makeRoom(int tile, int count) {
         for (ProcessTile& p : s.processes) if (p.tile >= tile) { p.tile = std::max(p.tile, next); next = p.tile + 1; }
     });
 }
+void MainWindow::ownTitle(int tile) { process_.palette->setTitle(tr("Process %1: %2, with your start values").arg(tile).arg(processName(process_.shown.process))); }
+// A process as it is when it is new. Without a tool the values are only those that do not depend on one.
+Operation MainWindow::freshProcess(const State& s, Process kind, int toolId, bool hasTool, Side side, bool* own, QString* trouble) const {
+    Operation o;
+    o.process = kind;
+    o.toolId = toolId;
+    o.side = side;
+    suggest(o, s.setup.material);
+    for (const CoolantType& c : machine_.coolants) if (c.standard) o.coolants.push_back({c.id, c.standardLevel});
+    if (kind == Process::Rough) o.finishStock = 0.2;
+    if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
+    o.clearance = usualClearance(s, kind);
+    if (mills(kind)) { o.depth = 10; o.peck = 3; o.depthOfCut = 1; }
+    if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
+    if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
+    if (kind == Process::MillThread) o.threadFromShape = false;
+    o.mill.depthOfHole = kind == Process::Holes;
+    if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
+    if (kind == Process::Groove) o.grooveStock = 0.1;
+    const Tool* t = hasTool ? &s.tools[static_cast<std::size_t>(toolId)] : nullptr;
+    // The user's own values come before what follows from the tool, such as the peck of a centre drill.
+    const auto start = ownStart(groupFolder(), kind, t ? approachFor(*t, kind, o.approach) : o.approach);
+    if (!start) { if (trouble) *trouble = start.error(); } else if (*start) { startAs(o, **start, machine_.coolants); if (own) *own = true; }
+    if (t) {
+        fitTool(o, *t);
+        if (mills(kind)) fitMillTool(o, *t, machine_, s.setup.material);
+        else { easeFeed(o, *t); useToolData(o, *t, s.setup.material); }
+        if (kind == Process::Groove) o.depthOfCut = grooveLayer(o.grooveRough, t->width);
+        if (start && *start) startAfterTool(o, **start, *t);
+    }
+    if (!mills(kind)) { const RpmLimit limit = limitOn(o.side); o.rpm = limit.held(o.rpm); o.maxRpm = limit.held(o.maxRpm); }
+    return o;
+}
 void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
     commitForms();
     if (tile < 1 || tile > 99) return;
     if (!canRun(machine_, kind)) return error(tr("%1 cannot do this. Choose another machine in the document, or another process.").arg(QString::fromStdString(machine_.name)));
     const int chosen = toolAt(toolTile), found = chosen >= 0 ? chosen : suitableTool(kind);
+    bool own = false;
+    QString trouble;
     doc_.edit(processName(kind), [&](State& s) {
         auto i = std::ranges::find(s.processes, tile, &ProcessTile::tile);
         ProcessTile p;
         if (i != s.processes.end()) p = *i;
-        Operation o;
-        o.process = kind;
-        o.toolId = p.op.toolId;
-        o.side = s.plane().second ? Side::Sub : p.op.side;
-        o.clearance = s.setup.clearance;
-        suggest(o, s.setup.material);
-        for (const CoolantType& c : machine_.coolants) if (c.standard) o.coolants.push_back({c.id, c.standardLevel});
-        if (kind == Process::Rough) o.finishStock = 0.2;
-        if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
-        if (mills(kind)) { o.depth = 10; o.clearance = std::max(o.clearance, 2.0); o.peck = 3; o.depthOfCut = 1; }
-        if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
-        if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
-        if (kind == Process::MillThread) o.threadFromShape = false;
-        if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
         // A tool that cannot do this is replaced by one that can.
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
-        if ((!p.hasTool || chosen >= 0) && found >= 0) { o.toolId = found; p.hasTool = true; }
-        if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
-        if (p.hasTool && !mills(kind)) easeFeed(o, s.tools[static_cast<std::size_t>(o.toolId)]);
-        if (p.hasTool && mills(kind)) fitMillTool(o, s.tools[static_cast<std::size_t>(o.toolId)], machine_, s.setup.material);
-        if (kind == Process::Groove) {
-            o.grooveStock = 0.1;
-            if (p.hasTool) o.depthOfCut = std::round(s.tools[static_cast<std::size_t>(o.toolId)].width * 5) / 10; // half the insert
-        }
-        if (!mills(kind)) { const RpmLimit limit = limitOn(o.side); o.rpm = limit.held(o.rpm); o.maxRpm = limit.held(o.maxRpm); }
+        if ((!p.hasTool || chosen >= 0) && found >= 0) { p.op.toolId = found; p.hasTool = true; }
+        p.op = freshProcess(s, kind, p.op.toolId, p.hasTool, s.plane().second ? Side::Sub : p.op.side, &own, &trouble);
         p.tile = tile;
-        p.op = o;
         p.hasProcess = true;
         if (i != s.processes.end()) *i = p; else { s.processes.push_back(p); std::ranges::sort(s.processes, {}, &ProcessTile::tile); }
     });
-    if (doc_.state().processes[static_cast<std::size_t>(processAt(tile))].hasTool || !usesTool(kind)) return openProcess(tile);
+    if (!trouble.isEmpty()) statusBar()->showMessage(trouble, 12000);
+    own_ = own ? tile : 0;
+    if (doc_.state().processes[static_cast<std::size_t>(processAt(tile))].hasTool || !usesTool(kind)) {
+        openProcess(tile);
+        if (own && process_.tile == tile) ownTitle(tile);
+        return;
+    }
     // Nothing in the tool list can do this: choose or make a tool before the dialog.
     new_->setTitle(tr("New process %1").arg(tile));
     chooseTool(kind, tile);
@@ -1936,6 +2135,19 @@ void MainWindow::newProcess(int tile) {
         }, Qt::QueuedConnection);
         l->addWidget(b, 1 + k / 4, k % 4);
     }
+    // All the tools for the holes at once.
+    auto* recipe = new QToolButton;
+    recipe->setObjectName("holeRecipe");
+    recipe->setIcon(uiIcon("g_holes"));
+    recipe->setIconSize({40, 40});
+    recipe->setText(tr("Hole recipe"));
+    recipe->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    recipe->setAutoRaise(true);
+    recipe->setMinimumWidth(92);
+    recipe->setToolTip(tr("All the tools for the holes that are selected at once: centre drill, drill, chamfer and tap."));
+    recipe->setEnabled(canRun(machine_, Process::Holes));
+    connect(recipe, &QToolButton::clicked, this, [this] { new_->close(); recipe_->open(); }, Qt::QueuedConnection);
+    l->addWidget(recipe, 1 + kProcesses / 4, kProcesses % 4);
     // Own groups: several processes with their tools and settings at once.
     int row = 5;
     const QStringList groups = processGroups();
@@ -2048,7 +2260,7 @@ void MainWindow::makeToolFor(Process kind, int tile) {
     placeProcess(kind, tile, t.tile);
     process_.palette->close();
     openTool(t.tile);
-    connect(tool_.palette, &Palette::closed, this, [this, tile] { if (processAt(tile) >= 0) openProcess(tile); }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    connect(tool_.palette, &Palette::closed, this, [this, tile, own = own_ == tile] { if (processAt(tile) >= 0) openProcess(tile); if (own && process_.palette->isVisible() && process_.tile == tile) ownTitle(tile); }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 }
 
 // ---- Process groups ------------------------------------------------------------------------
@@ -2071,7 +2283,12 @@ QString MainWindow::writeProcesses(const QString& file) {
 void MainWindow::addProcess(State& s, const State& from, ProcessTile p) {
     Operation& o = p.op;
     o.features.clear(); o.shape.clear(); o.shapeArcs.clear(); o.line.clear();
+    o.mill.from.clear(); // it is on a model in the other part
+    o.mill.faces.clear();
+    o.mill.faceCount = 0;
+    o.mill.modelChanged = o.offShape = false;
     o.model = o.step = o.link = 0;
+    o.mayCutPart = false;
     o.beyondA = o.beyondB = 0;
     if (p.hasTool) { // the same tool when it is here already; its number and place are not a part of what it is
         o.toolId = adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]);
@@ -2236,6 +2453,7 @@ cad::Result<MainWindow::Marked> MainWindow::mark(const State& s, const Cut& cut,
 void MainWindow::setMarked(std::size_t which, const Markers& at) {
     auto& m = marked_[which];
     if (!m) return;
+    markersMoved_ = true;
     if (which == 4 && isClosed(m->line, 1e-3)) { m->at = at; m->line = startingAt(m->line, at.a); return; } // the end can be anywhere round it
     m->at = inOrder(m->line, at);
     m->own = true; // until then each process has its own first markers: a groove in a hole is looked for further in than roughing goes
@@ -2349,6 +2567,7 @@ void MainWindow::updateMarkers() {
             marked_[shownSlot_] = std::move(*m);
         } else if (all[0].model) statusBar()->showMessage(coreText(m.error()), 8000);
     }
+    showChanged();
     if (!shown_) { viewer_->setMarkers({}, {}, false, 0); return; }
     const Marked& m = *marked_[shownSlot_];
     OffsetChoice offset;
@@ -2372,6 +2591,7 @@ void MainWindow::updateMarkers() {
 }
 void MainWindow::resetMarkers() {
     if (!shown_) return;
+    markersMoved_ = true;
     if (shownSlot_ < 2 && !marked_[shownSlot_]->round) marked_[1 - shownSlot_].reset();
     marked_[shownSlot_].reset();
     updateMarkers();
@@ -2463,6 +2683,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations
         if (const auto e = refreshSurface(s, base); !e.empty()) return std::unexpected(e);
         return std::vector{base};
     }
+    if (sel.empty() && !process.mill.faces.empty()) return std::unexpected("This was made on faces that are no longer selected. Select the faces, or the whole model.");
     const std::vector<Uid> models = milledModels(s, process.side);
     if (models.empty()) return std::unexpected("Select a model, or the faces on it that are to be milled.");
     std::vector<TopoDS_Shape> faces, edges;
@@ -2543,6 +2764,16 @@ bool MainWindow::doIt(bool redo) {
     ++link;
     int step = 0;
     bool standing = false, footed = false;
+    std::array<std::optional<std::vector<HoleGroup>>, 2> holes; // in the selection, seen from each spindle
+    std::vector<Operation> all;
+    for (const ProcessTile& p : n.processes) if (p.hasProcess && (p.hasTool || !usesTool(p.op.process))) all.push_back(p.op);
+    QStringList drilled, others; // holes that are told about afterwards; what is done to them before and after only when it is all there is
+    // What the shape of an operation was taken from: the faces that are milled first, and then the lines around the work.
+    const auto fromModel = [&](Operation& o, std::vector<TopoDS_Shape> faces, bool lines) {
+        if (lines) std::ranges::copy_if(sel.shapes, std::back_inserter(faces), [&](const TopoDS_Shape& p) { return !onModel(o) || p.ShapeType() == TopAbs_EDGE; });
+        o.mill.from = n.partsOf(faces);
+        o.mill.modelChanged = false;
+    };
     for (const ProcessTile& p : n.processes) {
         if (!p.hasProcess || (!p.hasTool && usesTool(p.op.process))) continue;
         ++step;
@@ -2565,16 +2796,25 @@ bool MainWindow::doIt(bool redo) {
             }
             const auto areas = onModel(what) ? surfaceOperations(n, what) : roughOperations(n, what);
             if (!areas) { error(areas.error()); return false; }
-            for (Operation o : *areas) { o.link = link; o.step = step; made.push_back(std::move(o)); }
+            for (Operation o : *areas) {
+                o.link = link;
+                o.step = step;
+                if (!sel.empty()) fromModel(o, onModel(o) ? cad::facesOf(n.body(o.model)->shape, o.mill.faces) : std::vector<TopoDS_Shape>{}, o.features.empty());
+                else if (o.mill.faces.empty() && o.mill.shapes.empty()) { o.mill.from.clear(); o.mill.modelChanged = false; }
+                made.push_back(std::move(o));
+            }
             continue;
         }
         const std::vector<Cut>& todo = milled ? mine : shapes;
         if (cutsShape(p.op.process) && shapes.empty() && n.part.empty() && (p.op.side == Side::Main || n.second.part.empty())) { error(tr("Select the shape to machine, or choose a finished part first.")); return false; }
+        const std::size_t first = made.size();
         // With several shapes the same tool does all of them before the next process.
         for (std::size_t k = 0; k < (follows ? std::max<std::size_t>(1, todo.size()) : 1); ++k) {
             Operation o = p.op;
+            o.mayCutPart = false; // it is for one operation, and the form of a process does not show it
             o.link = link;
             o.step = step;
+            o.part = 0;
             o.features.clear();
             o.model = 0;
             o.shape.clear();
@@ -2590,6 +2830,7 @@ bool MainWindow::doIt(bool redo) {
                 o.features = todo[k].features;
                 o.model = milled ? 0 : todo[k].model;
                 if (milled) {
+                    if (!sel.empty()) fromModel(o, {}, todo[k].outline.has_value());
                     if (todo[k].outline && o.mill.height == MillTop::Shape && stands(o)) { o.mill.height = MillTop::Auto; footed = true; } // the line is at the foot of the faces, so nothing is below it
                     o.mill.outline.clear();
                     if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.tilt = todo[k].outline->tilt; o.mill.shapeAngle = todo[k].outline->angle; o.mill.onCylinder = todo[k].outline->rolled; o.mill.shapeHeight = todo[k].outline->height; }
@@ -2607,7 +2848,12 @@ bool MainWindow::doIt(bool redo) {
                     if (!o.limits.zStart) o.limits.zStart = b->zMax;
                     o.endByMarker = !o.limits.zEnd; // the thread then stops clear of a shoulder
                     if (!o.limits.zEnd) o.limits.zEnd = b->zMin;
-                    if (o.threadFromShape) o.threadDiameter = 2 * (o.approach == Approach::Inside ? b->xMin : b->xMax);
+                    if (o.threadFromShape) {
+                        const double was = o.threadDiameter;
+                        o.threadDiameter = 2 * (o.approach == Approach::Inside ? b->xMin : b->xMax);
+                        // A speed that nobody has typed was worked out before the diameter was known.
+                        if (const RpmLimit limit = limitOn(o.side); o.rpm == limit.held(clearRpm(o.cuttingSpeed, was))) o.rpm = limit.held(clearRpm(o.cuttingSpeed, o.threadDiameter));
+                    }
                 }
             }
             // Without places in the process, they are what is selected in the workspace.
@@ -2615,48 +2861,50 @@ bool MainWindow::doIt(bool redo) {
             if (atPlaces(o.process)) followAim(n, o);
             if (threads && o.mill.threadOutside && o.mill.holes.empty() && sel.empty() && (!o.mill.ownAim || o.mill.aimPlane == MillPlane::Front)) { o.mill.holes = {{}}; if (o.mill.ownAim) o.mill.plane = MillPlane::Front; } // around the centre line
             if (atPlaces(o.process) && o.mill.holes.empty()) {
-                auto groups = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
-                if (!groups) { error(groups.error()); return false; }
-                if (const QString e = keepLocked(*groups, lockOf(o)); !e.isEmpty()) { error(e); return false; }
-                const double d = threads ? o.threadDiameter : n.tools[static_cast<std::size_t>(o.toolId)].largest();
-                const auto best = std::ranges::find_if(*groups, [&](const HoleGroup& g) { return std::abs(g.diameter - d) < (threads ? 0.3 * o.pitch : 0.01); });
-                const HoleGroup& g = best == groups->end() ? groups->front() : *best;
+                auto& found = holes[o.side == Side::Sub ? 1 : 0];
+                if (!found) {
+                    auto all = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
+                    if (!all) { error(all.error()); return false; }
+                    found = std::move(*all);
+                }
+                auto groups = *found;
+                if (const QString e = keepLocked(groups, lockOf(o)); !e.isEmpty()) { error(e); return false; }
+                const bool deep = takesDepth(o, n.tools[static_cast<std::size_t>(o.toolId)]);
                 const auto radius = bounds(n.stockSeen(o.side));
-                o.mill.plane = g.plane; o.mill.tilt = g.tilt; o.mill.holes = g.holes; o.mill.typedPlaces = false;
-                o.mill.top = g.plane == MillPlane::Around && g.top <= 0 && radius ? radius->xMax : g.top;
+                const auto chosen = holesOf(o, all, groups, n.tools);
+                if (chosen.empty()) { error(tr("The tool %1 is wider than the holes that are selected.").arg(QString::fromStdString(n.tools[static_cast<std::size_t>(o.toolId)].name))); return false; }
+                for (const HoleGroup& g : chosen) {
+                    Operation one = o;
+                    one.mill.plane = g.plane; one.mill.tilt = g.tilt; one.mill.holes = g.holes; one.mill.typedPlaces = false;
+                    one.mill.from = std::ranges::any_of(g.from, [](const ModelPart& q) { return q.model > 0; }) ? g.from : std::vector<ModelPart>{}; one.mill.modelChanged = false;
+                    one.mill.top = g.plane == MillPlane::Around && g.top <= 0 && radius ? radius->xMax : g.top;
+                    if (deep) setDepth(one, g);
+                    if (const std::string e = lockProblem(one); !e.empty()) { error(e); return false; }
+                    HoleGroup told = g;
+                    if (!deep || !one.mill.depthOfHole) told.depth = 0;
+                    if (QStringList& names = deep ? drilled : others; !names.contains(holeGroupName(told))) names << holeGroupName(told);
+                    made.push_back(std::move(one));
+                }
+                continue;
             }
             if (atPlaces(o.process)) if (const std::string e = lockProblem(o); !e.empty()) { error(e); return false; }
             made.push_back(std::move(o));
         }
+        // The last cut is an operation of its own, after a stop to measure. Several shapes have one stop.
+        if (p.op.process == Process::Contour && p.op.measure && !p.op.onLine) stopToMeasure(made, first);
     }
     if (footed) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so the contour is milled from the surface of the stock and down to their foot."), 12000);
     if (standing) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so they are milled directly on the model, with the side of the tool."), 12000);
+    if (drilled.isEmpty()) drilled = others;
+    if (!drilled.isEmpty()) statusBar()->showMessage(tr("Holes: %1").arg(drilled.join("; ")), 12000);
     if (made.empty()) { error(tr("Put a tool and a machining function on the same place in the process list first.")); return false; }
     std::set<int> tiles;
-    int after = 0; // the next ones follow these
+    QStringList kept; // locked, and other numbers were asked for
+    int after = 0;    // the next ones follow these
     if (redo) {
         const std::set<int> old = operations_->selection();
-        std::vector<Operation> before;
-        for (const Operation& o : n.operations) if (old.contains(o.tile)) before.push_back(o);
-        if (before.empty()) { error(tr("Select the operations to replace first.")); return false; }
-        std::erase_if(n.operations, [&](const Operation& o) { return old.contains(o.tile); });
-        int last = before.front().tile - 1;
-        for (std::size_t i = 0; i < made.size(); ++i) {
-            Operation& o = made[i];
-            const Operation* was = i < before.size() ? &before[i] : nullptr;
-            o.tile = was ? was->tile : last + 1;
-            last = o.tile;
-            if (was) {
-                o.simulationStop = was->simulationStop;
-                o.off = was->off;
-                o.stop = was->stop; o.textBefore = was->textBefore; o.textAfter = was->textAfter;
-                if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.mill.feed = was->mill.feed; o.mill.plungeFeed = was->mill.plungeFeed; o.mill.linkFeed = was->mill.linkFeed; o.coolants = was->coolants; o.comment = was->comment; }
-            } else { // more processes than before: make room
-                std::vector<int> all;
-                for (const Operation& p : n.operations) all.push_back(p.tile);
-                if (std::ranges::find(all, o.tile) != all.end()) for (Operation& p : n.operations) if (p.tile >= o.tile) ++p.tile;
-            }
-        }
+        if (std::ranges::none_of(n.operations, [&](const Operation& o) { return old.contains(o.tile); })) { error(tr("Select the operations to replace first.")); return false; }
+        for (const int t : replaceOperations(n, old, made)) kept << QString::number(t);
     } else {
         int last = 0;
         for (const Operation& o : n.operations) last = std::max(last, o.tile);
@@ -2668,11 +2916,20 @@ bool MainWindow::doIt(bool redo) {
         }
         for (Operation& o : made) o.tile = ++last;
     }
+    const auto plain = [](Operation o) { o.tile = o.id = o.link = o.step = 0; o.simulationStop = o.mayCutPart = false; return o; };
+    const bool twice = !redo && std::ranges::all_of(made, [&](const Operation& o) { return std::ranges::any_of(n.operations, [&](const Operation& p) { return plain(p) == plain(o); }); });
     for (Operation& o : made) { tiles.insert(o.tile); o.id = o.tile; n.operations.push_back(o); }
     n.sortOperations();
     doc_.edit(redo ? tr("Redo") : tr("Do It"), [&](State& s) { s = std::move(n); });
     if (after) operations_->setInsertAt(after);
     operations_->select(tiles);
+    remember(link, *tiles.begin(), {});
+    if (twice) {
+        QStringList now;
+        for (const int t : tiles) now << QString::number(t);
+        statusBar()->showMessage(tr("The same operations were there already. They are made once more, as %1. Ctrl+Z takes it back.").arg(now.join(", ")), 12000);
+    }
+    if (!kept.empty()) statusBar()->showMessage(tr("Locked, and keeps its speed, feed, coolant and comment: %1").arg(kept.join(", ")), 12000);
     if (ownStock) statusBar()->showMessage(tr("The second spindle got a stock of its own. Its measures are in document control."), 12000);
     return true;
 }
@@ -2688,6 +2945,7 @@ void MainWindow::openOperation(int tile) {
     if (i < 0) return;
     const State& s = doc_.state();
     const Operation clicked = s.operations[static_cast<std::size_t>(i)];
+    const bool stale = madeThese(clicked) && differs(false); // going back to those processes does not take the change back
     std::set<int> tiles;
     std::vector<ProcessTile> list;
     std::vector<Cut> shapes;
@@ -2720,7 +2978,10 @@ void MainWindow::openOperation(int tile) {
         } else if (clearsArea(o.process) && !onModel(o) && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
         const bool shaped = !followsShape(o.process) && !clearsArea(o.process) && !onModel(o) && (!cut.features.empty() || cut.model);
         if (shaped && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
-        if (const auto known = steps.find(o.step); o.step > 0 && known != steps.end()) { if (o.tile == tile) open = known->second; continue; }
+        if (const auto known = steps.find(o.step); o.step > 0 && known != steps.end() && !atPlaces(o.process)) { // but holes of another depth have a process of their own
+            if (o.tile == tile) open = known->second;
+            continue;
+        }
         ProcessTile p{static_cast<int>(list.size()) + 1, true, usesTool(o.process), o};
         if (o.tile == tile) open = p.tile;
         if (o.step > 0) steps[o.step] = p.tile;
@@ -2744,11 +3005,13 @@ void MainWindow::openOperation(int tile) {
         }
         p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear();
         p.op.model = p.op.step = 0;
+        asOneCut(p.op);
         p.op.line.clear();
         p.op.beyondA = p.op.beyondB = 0; // the markers have them
-        p.op.off = false; // Redo asks the operation itself
+        p.op.off = p.op.mayCutPart = p.op.offShape = false; // Redo asks the operation itself
         list.push_back(std::move(p));
     }
+    std::vector<ProcessTile> before = stale ? std::vector<ProcessTile>{} : s.processes;
     const Uid model = surface ? surface->model : shapes.size() == 1 ? shapes[0].model : 0;
     std::vector<int> features;
     if (!surface) for (const Cut& c : shapes) features.insert(features.end(), c.features.begin(), c.features.end());
@@ -2771,6 +3034,7 @@ void MainWindow::openOperation(int tile) {
     updateMarkers();
     openProcess(open);
     operations_->select(tiles);
+    remember(clicked.link, tile, std::move(before));
     if (model && !doc_.state().body(model)) error(tr("The model this operation was made on is gone. Select another shape or model before Redo."));
 }
 void MainWindow::operationToGeometry(int tile) {
@@ -3101,6 +3365,7 @@ void MainWindow::showResults() {
     for (Manager* m : {operationManager_, toolManager_}) m->refresh();
     settlePlayback();
     playback_.forget();
+    timesOf_ = -1;
     showRange();
     std::set<int> chosen;
     for (const int t : operations_->selection()) if (const int i = operationAt(t); i >= 0) chosen.insert(i);
@@ -3108,6 +3373,7 @@ void MainWindow::showResults() {
     viewer_->showPaths(paths_->isChecked() && !chosen.empty() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
     if (sim_->isVisible()) showPlayback(); else showSetting();
     if (report_->isVisible()) report_->partSeen();
+    checkAgain();
 }
 int MainWindow::playbackLength() const {
     std::size_t n = 0;
@@ -3144,7 +3410,7 @@ int MainWindow::startOf(std::size_t operation) const {
 }
 QString MainWindow::operationTitle(std::size_t i) const {
     const Operation& o = job_.operations[i];
-    QString t = QStringLiteral("%1. %2").arg(o.tile).arg(processName(o.process));
+    QString t = QStringLiteral("%1. %2").arg(o.tile).arg(operationName(o));
     if (const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr) t += QStringLiteral("  T%1 %2").arg(tool->number).arg(QString::fromStdString(tool->name));
     return t;
 }
@@ -3215,6 +3481,23 @@ void MainWindow::setPlayback(int position) {
     played_ = slider_->value();
     showPlayback();
 }
+// Where the problems are that happen at one place, in the order of the program. The start itself belongs to the operation before.
+static MainWindow::ProblemPlace placeOf(std::size_t operation, const Problem& p, std::size_t steps) { return {operation, std::clamp(p.move, 0.001, static_cast<double>(steps))}; }
+std::vector<MainWindow::ProblemPlace> MainWindow::problemPlaces() const {
+    std::vector<ProblemPlace> at;
+    for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) for (const Problem& p : results_[i].problems) if (p.move >= 0 && steps(i) > 0) at.push_back(placeOf(i, p, steps(i)));
+    std::ranges::sort(at);
+    return at;
+}
+void MainWindow::showProblem(ProblemPlace p) {
+    if (waiting_ || p.operation >= results_.size()) return; // the places are from before the change
+    playButton_->setChecked(false);
+    if (onlyTile_ && operationAt(onlyTile_) != static_cast<int>(p.operation)) simulateOnly(0);
+    const double place = startOf(p.operation) + p.move;
+    setPlayback(static_cast<int>(place));
+    played_ = place; // inside a move
+    showPlayback();
+}
 // The chucks, and what is in them, while nothing is simulated.
 void MainWindow::showSetting() {
     if (sim_->isVisible()) return;
@@ -3258,6 +3541,7 @@ void MainWindow::playOn() {
     }));
 }
 void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
+    showNumbers(i, n);
     const State& s = doc_.state();
     const double home = s.turnLength(true); // where the second spindle is
     std::array<Region, 2> stocks{job_.work.stock, job_.second.stock};
@@ -3273,6 +3557,14 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         if (compare_->isChecked()) {
             parts = {job_.work.part, job_.second.part};
             for (std::size_t k = 0; k < 2; ++k) if (parts[k].empty()) parts[k] = seenFromOther(k ? job_.work.part : job_.second.part, k ? job_.partLength : job_.secondLength);
+            // An edge that an operation breaks is a part of the finished part, also after it has come over to the other spindle.
+            for (std::size_t n = 0; n < results_.size() && n < job_.operations.size(); ++n) if (const Region& broken = results_[n].path.broken; !broken.empty()) {
+                // One that leaves stock for the next has not made the corner. That is for the last one.
+                if (const Operation& o = job_.operations[n]; (o.process == Process::Rough || o.process == Process::Contour) && (o.finishStock > 0 || o.xStock > 0 || o.zStock > 0 || o.part == 1)) continue;
+                const std::size_t k = job_.operations[n].side == Side::Sub ? 1 : 0;
+                if (!parts[k].empty()) parts[k] = subtract(parts[k], broken);
+                if (!parts[1 - k].empty() && job_.second.stock.empty()) parts[1 - k] = subtract(parts[1 - k], seenFromOther(broken, k ? job_.secondLength : job_.partLength));
+            }
         }
         viewer_->setFinished(parts);
         viewer_->showStock(stocks, {threads[0].cuts, threads[1].cuts}, length, cut_->isChecked(), glass_->isChecked(), solids, made);
@@ -3306,6 +3598,20 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
     // Every message has a line of its own.
     const auto red = [](const QString& text) { return "<br><span style='color:" + theme().error.name() + "'>▲</span> " + text; };
     const auto yellow = [](const QString& text) { return "<br><span style='color:" + theme().warn.name() + "'>▲</span> " + text; };
+    const auto link = [](ProblemPlace to, const QString& text) { return QStringLiteral("<a href='%1:%2' style='color:%3'>%4</a>").arg(to.operation).arg(to.move, 0, 'f', 6).arg(theme().accent.name(), text); };
+    const auto wrong = [&] {
+        QString t;
+        for (const Problem& p : r.problems) t += red(coreText(p)) + (p.move >= 0 && steps(i) > 0 ? " " + link(placeOf(i, p, steps(i)), tr("Show")) : QString());
+        return t;
+    };
+    const auto others = [&]() -> QString { // the way to them
+        const std::vector<ProblemPlace> all = problemPlaces();
+        const auto before = std::ranges::lower_bound(all, ProblemPlace{i, n - 1e-4}), after = std::ranges::upper_bound(all, ProblemPlace{i, n + 1e-4});
+        QStringList ways;
+        if (before != all.begin()) ways << link(*(before - 1), tr("Previous"));
+        if (after != all.end()) ways << link(*after, tr("Next"));
+        return ways.isEmpty() ? QString() : "<br>" + tr("%n place(s) with a problem:", nullptr, static_cast<int>(all.size())) + "&nbsp; " + ways.join("&nbsp; ");
+    };
     viewer_->setMeeting(op.process == Process::Transfer || r.together);
     if (op.process == Process::Transfer) {
         const double length = r.lengths[other], in = n <= 1 ? n : op.keepHold ? 1 : 2 - n;
@@ -3322,10 +3628,9 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         show(home + (length - home) * in, -1);
         viewer_->showTool(nullptr, {}, false, 0);
         viewer_->lookAtSpindle(shownSub_);
-        QString t = QStringLiteral("%1. %2").arg(op.tile).arg(processName(op.process));
-        for (const auto& p : r.problems) t += red(coreText(p));
+        QString t = QStringLiteral("%1. %2").arg(op.tile).arg(operationName(op)) + wrong();
         for (const auto& p : r.path.notes) t += yellow(coreText(p));
-        simText_->setText(t);
+        simText_->setText(t + others());
         return;
     }
     const Tool* tool = findTool(job_, op);
@@ -3348,18 +3653,15 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         viewer_->showMillingTool(*tool, millFrame(op.mill, at.angle), at.at, shownSub_, home, picture.holderHit);
     } else viewer_->showTool(tool, positionAt(r.path, n), shownSub_, apart, picture.holderHit);
     viewer_->lookAtSpindle(shownSub_);
-    QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
-    if (mills(op.process)) {
-        const double c = millPosition(r.path, n).angle;
-        if (machine_.turns()) t += "   C" + num(c - 360 * std::floor(c / 360 + 1e-9), 3) + "°";
-        if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
-    }
-    for (const auto& p : r.problems) t += red(coreText(p));
+    QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(operationName(op)).arg(tool->number);
+    if (mills(op.process) && op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
+    t += wrong();
     for (const auto& p : r.path.notes) t += yellow(coreText(p));
     if (tool->holderShape().empty()) t += yellow(tr("The holder is not checked; its measures are missing in the tool."));
+    if (const QString reach = r.problems.empty() ? reachText(*tool, r.stickOut) : QString(); !reach.isEmpty()) t += "<br>" + reach;
     if (r.path.engagementLimit > 0) t += "<br>" + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
     if (mills(op.process) && compare_->isChecked()) t += yellow(tr("The comparison is only for what is turned."));
-    simText_->setText(t);
+    simText_->setText(t + others());
 }
 
 bool MainWindow::stockToModel() {
@@ -3403,55 +3705,4 @@ bool MainWindow::stockToModel() {
     doc_.edit(tr("Make model"), [&](State& s) { for (const auto& m : made) s.addBody(tr("Simulated stock"), m, shownSub_); });
     sim_->close(); // the models are hidden while the simulation is shown
     return !made.empty();
-}
-
-// ---- Post --------------------------------------------------------------------------------------------
-std::optional<PostResult> MainWindow::program(bool selectedOnly) {
-    waitForPaths();
-    Job job = job_;
-    job.machine = machine_;
-    job.comments = QSettings().value("comments", true).toBool();
-    std::vector<OperationResult> results = results_;
-    if (selectedOnly) {
-        job.operations.clear();
-        results.clear();
-        for (std::size_t i = 0; i < job_.operations.size(); ++i) if (operations_->selection().contains(job_.operations[i].tile)) { job.operations.push_back(job_.operations[i]); results.push_back(results_[i]); }
-    }
-    if (results.empty()) { error(tr("There are no operations to post.")); return {}; }
-    if (std::ranges::all_of(job.operations, &Operation::off)) { error(tr("The operations are deactivated, so there is nothing to post.")); return {}; }
-    QStringList bad;
-    for (std::size_t i = 0; i < results.size(); ++i) {
-        if (!results[i].error.empty()) { error(tr("Operation %1 has no toolpath: %2").arg(job.operations[i].tile).arg(coreText(results[i].error))); return {}; }
-        for (const auto& p : results[i].problems) bad << tr("Operation %1: %2").arg(job.operations[i].tile).arg(coreText(p));
-    }
-    if (!bad.isEmpty() && QMessageBox::warning(this, "NordCAM", bad.join("\n") + "\n\n" + tr("Post anyway?"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return {};
-    QFile f(postDir() + "/" + doc_.state().setup.post);
-    if (!f.open(QIODevice::ReadOnly)) { error(tr("Could not read the post processor: %1").arg(f.errorString())); return {}; }
-    const Wait wait;
-    auto r = runPost(f.readAll().toStdString(), doc_.state().setup.post.toStdString(), job, results);
-    if (!r) {
-        const QString e = QString::fromStdString(r.error()), missing = "The coolant is not in the machine definition (MDD): ";
-        error(e.startsWith(missing) ? tr("The coolant is not in the machine definition (MDD): %1").arg(e.mid(missing.size())) : coreText(r.error()));
-        return {};
-    }
-    return std::move(*r);
-}
-bool MainWindow::post(const QString& file, bool selectedOnly) {
-    const auto r = program(selectedOnly);
-    if (!r) return false;
-    postText_->setPlainText(QString::fromStdString(r->text));
-    const auto write = [&](const QString& to) {
-        QSaveFile out(to);
-        if (!out.open(QIODevice::WriteOnly) || out.write(r->text.data(), static_cast<qint64>(r->text.size())) < 0 || !out.commit()) { error(to + "\n" + out.errorString()); return false; }
-        return true;
-    };
-    if (!write(file)) return false;
-    const QString folder = QSettings().value("sendFolder").toString();
-    if (postSend_->isChecked() && !folder.isEmpty()) {
-        const QString to = folder + "/" + QFileInfo(file).fileName();
-        if (QFile::exists(to) && QMessageBox::question(this, "NordCAM", tr("%1 exists already. Replace it?").arg(to)) != QMessageBox::Yes) return true;
-        if (!write(to)) return false;
-    }
-    statusBar()->showMessage(tr("Saved %1").arg(file), 5000);
-    return true;
 }

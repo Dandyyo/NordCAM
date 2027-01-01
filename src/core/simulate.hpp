@@ -30,10 +30,18 @@ struct Threads {
     friend bool operator==(const Threads&, const Threads&) = default;
 };
 
+// What is wrong with an operation, and where. In the text %1 is a length.
+struct Problem : std::string {
+    Problem(const char* text, double at = -1, double size = 0) : std::string(text), move(at), length(size) {}
+    Problem(std::string text, double at = -1, double size = 0) : std::string(std::move(text)), move(at), length(size) {}
+    double move{-1};              // how many of the moves are done when it happens; below 0 when it is not at one place
+    double length{0};
+};
+
 struct Simulation {
     Region stock;                 // after the operation; threads as they look in the cutting plane
     Threads threads;
-    std::vector<std::string> problems;
+    std::vector<Problem> problems;
     double removed{0};            // mm3
     double cuttingTime{0};        // minutes, without tool changes
     double rapidTime{0};          // the part of it that is rapid moves
@@ -46,6 +54,21 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
 bool holderHits(const Tool& tool, Point tip, const Region& stock);
 Point positionAt(const Toolpath& path, double moves);
 double moveMinutes(const Operation& op, Point from, const Move& m, double rapid = 20); // rapid in m/min
+// The time from the start of the operation to after each of its moves, in minutes.
+std::vector<double> moveTimes(const Operation& op, const Toolpath& path, double rapid = 20);
+
+// What the program says at one place in an operation: the programmed point, with the signs of the NC program. Where the C axis
+// turns in the cut, X is the distance from the centre line and C the real angle.
+struct Readout {
+    Point3 at;                    // X is a diameter when turning. Milling is in the plane of the operation
+    bool milling{false};
+    std::optional<double> c;      // degrees from 0 up to 360, when the C axis has a place
+    MoveKind kind{MoveKind::Rapid};
+    bool ccw{false};
+    double feed{0};               // in mm for each turn, or mm/min when milling; 0 for a quick move
+    double rpm{0};
+};
+Readout readout(const Operation& op, const Toolpath& path, double moves, bool turns, bool cutterCentre = false); // `turns`: the machine has a C axis; `cutterCentre` as in the job
 
 double revolvedVolume(const Region& r);
 
@@ -71,9 +94,10 @@ struct OperationResult {
     Workpiece before;             // setup frame of the operation
     Region stockAfter;            // setup frame of the operation
     Threads threadsBefore, threadsAfter;
-    std::vector<std::string> problems;
+    std::vector<Problem> problems;
     std::string error;
     double cuttingTime{0}, rapidTime{0};
+    double stickOut{0};           // the shortest that a milling tool or a drill can reach out of its holder here; 0 = not known
     bool together{false};         // both chucks hold the part during the operation, and the second spindle is where it took hold
     // Both chucks as they are during the operation, each seen from its own spindle. A chuck without a part is at its spindle nose.
     std::array<Held, 2> held;
@@ -90,7 +114,7 @@ class Progress;
 // far it is, and stop it: then Progress::Stopped is thrown.
 std::vector<OperationResult> calculate(const Job& job, Progress* progress = nullptr);
 // What is inside the chuck or the jaws on the way along the path.
-struct ChuckHit { bool insert{false}, holder{false}; };
+struct ChuckHit { bool insert{false}, holder{false}; double insertAt{-1}, holderAt{-1}; }; // in which move
 ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck);
 bool chuckHits(const Tool& tool, Point tip, const Region& chuck); // at one place
 // Whether a turning tool can go straight on from one operation to the next, first in Z and then in X, or has to go home in between.

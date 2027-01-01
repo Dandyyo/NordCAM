@@ -28,6 +28,10 @@ return {
   program_start = [[
 %
 O{number:4}( {title} )
+{?file}( FILE {file} )
+{?revision}( REVISION {revision} )
+{?date}( MADE {date}{version? WITH NORDCAM }{version} )
+{?excerpt}( ONLY OPERATION {excerpt} )
 {?part_comment}{part_comment}
 {!inch}G21
 {?inch}G20
@@ -38,7 +42,7 @@ G90
 
   mill_start = [[
 
-( OPERATION {index}: {title} )
+( OPERATION {operation}: {title} )
 {?comment}( {comment} )
 ( T{tool} {tool_name} )
 {?mill.comp_edge}( G41/G42: CUTTER RADIUS {mill.comp_radius} IN THE TOOL TABLE )
@@ -51,7 +55,7 @@ G43{Z}H{tool}{coolant}
 
   mill_same_tool = [[
 
-( OPERATION {index}: {title} )
+( OPERATION {operation}: {title} )
 {?comment}( {comment} )
 {?mill.comp_edge}( G41/G42: CUTTER RADIUS {mill.comp_radius} IN THE TOOL TABLE )
 {?mill.comp_centre}( G41/G42: ONLY THE DIFFERENCE IN THE TOOL TABLE )
@@ -81,7 +85,7 @@ M1
 
   code = [[
 
-( OPERATION {index}: ADD G-CODE )
+( OPERATION {operation}: ADD G-CODE )
 {?comment}( {comment} )
 {code}
 ]],

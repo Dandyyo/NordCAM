@@ -82,6 +82,7 @@ QString detailsOf(const Operation& o) {
     QStringList out;
     switch (o.process) {
     case Process::Rough: out << Text::tr("depth of cut %1").arg(lenUnit(o.depthOfCut)); break;
+    case Process::Contour: if (const int n = o.part == 1 ? std::max(1, o.cuts - 1) : (o.part == 2 ? 1 : o.cuts) + o.springCuts; n > 1) out << Text::tr("%n cuts", nullptr, n); break;
     case Process::Thread:
         out << "⌀" + lenUnit(o.threadDiameter) + " × " + lenUnit(o.pitch) + (o.threadStarts > 1 ? ", " + Text::tr("%n starts", nullptr, o.threadStarts) : QString());
         break;
@@ -190,6 +191,7 @@ QString reportHtml(const State& s, const ReportData& d) {
     out += "<h1>" + esc(setup.name) + "</h1>\n<p class=\"dim\">" + Text::tr("Job report") + " · " + Text::tr("program %1").arg(setup.programNumber) + " · " + esc(d.job.machine.name) + "</p>\n";
     out += facts({{Text::tr("Customer"), esc(i.customer)}, {Text::tr("Order"), esc(i.order)}, {Text::tr("Drawing"), esc(i.drawing)}, {Text::tr("Revision"), esc(i.revision)},
                   {Text::tr("Quantity"), esc(i.quantity)}, {Text::tr("Programmed by"), esc(i.programmer)}, {Text::tr("Date"), esc(i.date)},
+                  {Text::tr("File"), esc(d.file)}, {Text::tr("NC program"), esc(d.program) + (d.older ? "<br><span class=\"bad\">" + Text::tr("The part has been changed since the program was made.") + "</span>" : QString())},
                   {Text::tr("Total time"), ready ? clockText(d.minutes) + " <span class=\"dim\">(" + Text::tr("tool changes %1").arg(clockText(d.changing)) + ")</span>" : QString()}});
     if (!setup.comment.trimmed().isEmpty()) out += "<p>" + esc(setup.comment) + "</p>\n";
 
@@ -235,10 +237,15 @@ QString reportHtml(const State& s, const ReportData& d) {
         if (!t || std::ranges::find(seen, t) != seen.end()) continue;
         seen.push_back(t);
         QStringList used;
+        double least = 0;
+        bool known = ready; // of all the operations it is used in
         for (std::size_t k = 0; k < d.job.operations.size(); ++k) {
             const Operation& o = d.job.operations[k];
             if (!usesTool(o.process) || o.off || findTool(d.job, o) != t) continue;
             used << QString::number(o.tile);
+            if (!known) continue;
+            least = std::max(least, d.results[k].stickOut);
+            known = d.results[k].stickOut > 0;
         }
         const ToolUse use = toolUse(d.job, d.results, *t);
         const QString parts = partsText(use, t->life);
@@ -246,6 +253,7 @@ QString reportHtml(const State& s, const ReportData& d) {
         more.removeAll(QString());
         const auto l = [&](double mm) { return len(mm, t->inch) + (t->inch ? " in" : " mm"); };
         QStringList holder{esc(t->holder), t->bAxis != 0 ? "B" + num(t->bAxis) + "°" : QString(), t->holderLength > 0 ? Text::tr("reaches out %1").arg(l(t->holderLength)) : QString(), t->minHole > 0 && t->inside() ? Text::tr("smallest hole %1").arg(l(t->minHole)) : QString()};
+        if (t->onAxis() && t->edgeLength > 0) holder << (known ? Text::tr("%1 out of the holder, at least %2").arg(l(t->edgeLength), least <= t->edgeLength && upwards(least, t->inch) > t->edgeLength ? l(t->edgeLength) : upTo(least, t->inch)) : Text::tr("%1 out of the holder").arg(l(t->edgeLength)));
         holder.removeAll(QString());
         rows.push_back({"<b>" + toolId(*t) + "</b>", "<b>" + esc(t->name) + "</b><br>" + toolKindName(t->kind) + (more.isEmpty() ? QString() : "<br><span class=\"dim\">" + more.join("<br>") + "</span>"),
                         toolMeasures(*t), holder.join("<br>"), used.join(", "), ready ? clockText(use.cutting) + (parts.isEmpty() ? QString() : "<br>" + parts) : "…"});
@@ -257,14 +265,15 @@ QString reportHtml(const State& s, const ReportData& d) {
         const Operation& o = d.job.operations[k];
         if (o.off) continue; // the report is for the program as it is posted
         const Tool* t = usesTool(o.process) ? findTool(d.job, o) : nullptr;
-        QString name = "<b>" + processName(o.process) + "</b>";
+        QString name = "<b>" + operationName(o) + "</b>";
         if (t && o.process != Process::Drill && o.process != Process::CutOff && !mills(o.process)) name += ", " + approachName(o.approach).toLower();
         if (d.job.machine.spindles > 1 && o.side == Side::Sub) name += "<br>" + Text::tr("second spindle");
         if (!o.comment.empty()) name += "<br>" + esc(o.comment);
         if (ready) {
             const OperationResult& r = d.results[k];
             if (!r.error.empty()) name += "<br><span class=\"bad\">" + esc(coreText(r.error)) + "</span>";
-            for (const std::string& p : r.problems) name += "<br><span class=\"bad\">" + esc(coreText(p)) + "</span>";
+            for (const Problem& p : r.problems) name += "<br><span class=\"bad\">" + esc(coreText(p)) + "</span>";
+            if (const QString sizes = measuredText(r.path); !sizes.isEmpty()) name += "<br>" + sizes;
         }
         rows.push_back({QString::number(o.tile), t ? toolId(*t) : QString(), name, detailsOf(o), speedOf(o),
                         !t ? QString() : o.process == Process::Thread ? QString() : mills(o.process) ? feedText(o.mill.feed) + "/" + Text::tr("min") : feedText(o.feed) + "/" + Text::tr("rev"), coolantText(d.job.machine, o).toHtmlEscaped(),
@@ -321,6 +330,7 @@ QString saveReport(const QString& html, const QString& file) {
 }
 
 ReportPalette::ReportPalette(Document& doc, QWidget* owner) : Palette(tr("Job report"), owner, true), doc_(doc), page_(new QTextBrowser) {
+    place({40, 120});
     auto* form = new QFormLayout;
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     const auto line = [&](const QString& label, QString JobInfo::* field, const char* name, const QString& hint = {}) {
