@@ -6,7 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
-| [45](#rev-45) | 2027-01-01 | The start and end markers follow the way the tool goes, also inside and in facing | Yes | PR NNN |
+| [45](#rev-45) | 2027-01-01 | The start and end markers follow the way the tool goes, also inside and in facing | Yes | PR 45 |
 | [44](#rev-44) | 2026-12-31 | A small window shows how far the calculation has come | No | PR 44 |
 | [43](#rev-43) | 2026-12-31 | The lock to a coordinate plane holds for all drilling and threading | Yes | PR 43 |
 | [42](#rev-42) | 2026-12-31 | Locking the milling processes to a coordinate plane | Yes | PR 42 |
@@ -53,7 +53,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
 
 ## Rev. 45
-2027-01-01 · [PR NNN](https://github.com/Dandyyo/NordCam/pull/NNN)
+2027-01-01 · [PR 45](https://github.com/Dandyyo/NordCam/pull/45)
 
 **White is now always where the tool starts, and black is where it ends.** Inside and in facing the markers used to follow the way the shape was drawn, which was often the other way. Operations that are calculated again there can cut more or less than before, so look at the blue line before you post, and dry-run the program. The new code has not been tried on the machine.
 
