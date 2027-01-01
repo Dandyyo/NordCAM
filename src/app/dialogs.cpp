@@ -14,6 +14,7 @@
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QFormLayout>
+#include <numbers>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
@@ -129,6 +130,12 @@ QString processName(Process p) {
     case Process::Mill3D: return Text::tr("3D (mill)");
     }
     return {};
+}
+QString operationName(const Operation& o) { return processName(o.process) + (o.part == 1 ? " · " + Text::tr("before measuring") : o.part == 2 ? " · " + Text::tr("last cut") : QString()); }
+QString measuredText(const Toolpath& path) {
+    QStringList sizes;
+    for (const double radius : path.measure) sizes << "Ø" + len(2 * radius);
+    return sizes.isEmpty() ? QString() : Text::tr("To measure before the last cut: %1").arg(sizes.join(", "));
 }
 QString approachName(Approach a) { return a == Approach::Outside ? Text::tr("Outside (OD)") : a == Approach::Inside ? Text::tr("Inside (ID)") : Text::tr("Front face"); }
 Approach approachFor(const Tool& t, Process p, Approach wanted) {
@@ -818,6 +825,50 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         some();
     }
     if (op.process == Process::Rough) { g1->addRow(finish); g1->addRow(under); }
+    // A contour in several cuts, and a stop where the part can be measured while there still is something left.
+    auto *cuts = integer(op.cuts, 1, 50), *springCuts = integer(op.springCuts, 0, 20);
+    auto* apart = number(op.cutStep, 0.01, 20);
+    auto* measure = check(Text::tr("Stop to measure before the last cut"), op.measure);
+    QGroupBox* several = nullptr;
+    if (op.process == Process::Contour) {
+        cuts->setObjectName("cuts"); springCuts->setObjectName("springCuts"); apart->setObjectName("cutStep"); measure->setObjectName("measure");
+        tells(cuts, Text::tr("How many cuts are made, from the outermost to the finished size. 1 cuts the finished size at once."));
+        tells(apart, Text::tr("How much there is between the cuts, straight out from the surface. The last cut takes this much, so 0.1 mm makes an outside diameter 0.2 mm smaller. The operation before must leave more than this, or the cuts before the last one go through the air."));
+        tells(springCuts, Text::tr("The last cut is made so many times more, at the same size. It takes what is left because the tool or the part has bent."));
+        measure->setToolTip(Text::tr("Do It makes two operations: the cuts before the last one, and the last cut. Between them the tool goes home, and the spindle and the program stop. The program tells which diameters to measure, where the shape is a straight cylinder, and how much the last cut takes. Correct the offset of the tool, and go on."));
+        auto* box = several = new QGroupBox(Text::tr("Number of cuts"));
+        auto* f = new QFormLayout(box);
+        f->addRow(Text::tr("Cuts to the finished size"), cuts);
+        f->addRow(Text::tr("Between the cuts"), apart);
+        f->addRow(Text::tr("Extra cuts at the finished size"), springCuts);
+        f->addRow(measure);
+        const auto rows = [=] {
+            cuts->setMinimum(measure->isChecked() ? 2 : 1);
+            f->setRowVisible(apart, cuts->value() > 1);
+            box->setEnabled(on->currentIndex() != 1); // there is only one line to follow
+        };
+        QObject::connect(cuts, &QSpinBox::valueChanged, w, rows);
+        QObject::connect(measure, &QCheckBox::toggled, w, rows);
+        QObject::connect(on, &QComboBox::currentIndexChanged, w, rows);
+        rows();
+    }
+    // Long chips.
+    auto* chips = check(Text::tr("Break the chips"), op.chipBreak);
+    auto *chipLength = number(op.chipLength, 0.1, 200, " m", 1), *chipBack = number(op.chipRetract, 0.1, 10);
+    auto* everyMm = new QLabel;
+    const bool canBreak = op.process == Process::Rough || op.process == Process::Contour;
+    if (canBreak) {
+        chips->setObjectName("chipBreak"); chipLength->setObjectName("chipLength"); chipBack->setObjectName("chipRetract"); everyMm->setObjectName("chipEvery");
+        setLook(everyMm, "dim");
+        everyMm->setWordWrap(true);
+        chips->setToolTip(op.process == Process::Contour ? Text::tr("The insert lets go of the work so often that the chips stay short. It can leave a mark in the surface for each time.") : Text::tr("The insert lets go of the work so often that the chips stay short. Use it for materials that make long chips, such as stainless steel and aluminium."));
+        tells(chipLength, Text::tr("No chip gets much longer than this. How far the tool goes before it lets go follows from the feed and the diameter."));
+        tells(chipBack, Text::tr("How far the insert goes back and out before it cuts on. The same in X (radius) and Z."));
+        g1->addRow(chips);
+        g1->addRow(Text::tr("Longest chip"), chipLength);
+        g1->addRow(Text::tr("Retract that breaks it"), chipBack);
+        g1->addRow(everyMm);
+    }
 
     auto *grooveRough = new QComboBox, *grooveFinish = new QComboBox, *begin = new QComboBox;
     auto *step = number(op.stepover, 0, 100), *left_ = number(op.grooveStock, 0, 10), *firstFeed = number(op.firstFeed, 5, 200, " %", 0);
@@ -1114,7 +1165,21 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     for (QDoubleSpinBox* b : {maxRpm, rpm}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, showLimit);
     QObject::connect(side, &QComboBox::currentIndexChanged, w, showLimit);
     if (op.process != Process::Thread) g3->addRow(Text::tr("Feed"), feed);
+    if (canBreak) {
+        const auto rows = [=] {
+            const bool blade = toolNow().groove(), yes = chips->isChecked() && !blade;
+            g1->setRowVisible(chips, !blade); // the strategies for grooves break the chips in their own way
+            for (QWidget* r : std::initializer_list<QWidget*>{chipLength, chipBack, everyMm}) g1->setRowVisible(r, yes);
+            const double step = std::max({1.0, 2 * chipBack->value(), chipLength->value() * 1000 * feed->value() / (std::numbers::pi * 50)});
+            everyMm->setText(Text::tr("At Ø%1 it lets go every %2.").arg(len(50), lenUnit(std::round(step * 10) / 10)));
+        };
+        for (QDoubleSpinBox* b : {chipLength, chipBack, feed}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, rows);
+        QObject::connect(chips, &QCheckBox::toggled, w, rows);
+        QObject::connect(tool, &QComboBox::currentIndexChanged, w, rows);
+        rows();
+    }
     const auto coolants = coolantRows(group(Text::tr("Coolant")), machine, op);
+    if (several) right->addWidget(several); // the left side is the higher one
     auto* fromMaterial = new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name));
     g3->addRow(fromMaterial);
     QObject::connect(fromMaterial, &QPushButton::clicked, w, [=] {
@@ -1159,6 +1224,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         }
         n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
+        if (op.process == Process::Contour) { n.cuts = cuts->value(); n.cutStep = apart->value(); n.springCuts = springCuts->value(); n.measure = measure->isChecked(); }
+        if (canBreak) { n.chipBreak = chips->isChecked(); n.chipLength = chipLength->value(); n.chipRetract = chipBack->value(); }
         n.coolants = coolants();
         n.threadDiameter = major->value(); n.pitch = pitch->value(); n.threadDepth = tdepth->value(); n.firstCut = first->value();
         n.threadAllowance = allow->value(); n.springPasses = spring->value(); n.threadCycle = cycle->isChecked();

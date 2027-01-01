@@ -163,6 +163,15 @@ struct Operation {
     double pullOff{0.5};
     bool finishPass{true};
     bool undercuts{false};
+    bool chipBreak{false};      // rough and contour: the insert lets go of the work so often that no chip gets longer than ..
+    double chipLength{5.0};     // .. this, in metres
+    double chipRetract{0.5};
+    // Contour in several cuts
+    int cuts{1};                // from the outermost to the finished size
+    double cutStep{0.1};        // how far apart they are, measured straight out from the surface
+    int springCuts{0};          // the last one once more
+    bool measure{false};        // stop before the last one; Do It makes two operations of it
+    int part{0};                // 1: the cuts before that stop, 2: the last one
     bool css{true};
     double cuttingSpeed{200.0}; // m/min
     double rpm{1000.0};
@@ -279,6 +288,8 @@ struct Toolpath {
     std::vector<std::string> warnings;
     std::vector<std::string> notes;   // good to know, but nothing is wrong
     Region broken{};                  // what it takes of the finished part on purpose, where an edge is broken
+    std::vector<double> measure{};    // the cut before a stop: the radii that are there then ..
+    double lastCut{0};                // .. and how much the last cut takes, straight out from the surface
     std::vector<Polyline> shown{};    // one line for each move, where the insert touches the work; empty = draw the programmed point
     std::vector<MillStation> stations{}; // milling, instead of `moves`
     double safe{0};                   // milling: a height over everything, where the C axis can turn

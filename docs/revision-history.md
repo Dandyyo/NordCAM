@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [54](#rev-54) | 2027-01-01 | Contours in several cuts with a stop to measure, and turning that breaks long chips | Yes | PR 54 |
 | [53](#rev-53) | 2027-01-01 | Cut-off with lower speed and a chamfer, short pecks in drilling, and run-in and smallest cut for threads | Yes | PR 53 |
 | [52](#rev-52) | 2027-01-01 | Sums in number fields, and Do It and Redo that say what they do | No | PR 52 |
 | [51](#rev-51) | 2027-01-01 | Position, feed, speed and time in the simulation, keys for it, and how far a tool has to reach out of the holder | No | PR 51 |
@@ -59,6 +60,19 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 54
+2027-01-01 · [PR 54](https://github.com/Dandyyo/NordCam/pull/54)
+
+- **Added:** A contour can be taken in several cuts, with a distance between them that you choose, and with extra cuts at the finished size.
+- **Added:** A stop to measure before the last cut. Do It makes two operations, and the program writes the diameters to measure and how much the last cut takes. A diameter where there was nothing to cut is left out.
+- **Added:** Roughing and contours can break the chips. You choose the longest chip, and the insert lets go that often.
+- **Fixed:** When **Redo** makes more or fewer operations than before, for instance with another number of shapes, each operation keeps what belongs to it. Before, the next one in the list could take over that it was deactivated or locked, its own lines or its stop.
+- **Added:** The job report and the lists say which operation is before the measuring and which is the last cut.
+- **Fixed:** A contour or finish pass that runs backwards goes straight in where it starts. Before, it went in from the front and cut the first 2 mm of the shape the wrong way.
+- **Note:** The cuts, the stop and the broken chips are off from the start, so parts you already have are as before, apart from contours and finish passes that run backwards. Nothing of it has been tried on the machine. Dry-run the first program that uses it.
+
+**Files saved with this revision cannot be opened in revision 53 or older.** They answer that the file was made with a newer version. Older files open as before.
 
 ## Rev. 53
 2027-01-01 · [PR 53](https://github.com/Dandyyo/NordCam/pull/53)

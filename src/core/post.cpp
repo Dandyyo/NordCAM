@@ -262,6 +262,13 @@ int buildJob(lua_State* L) {
         set(L, "text_before", op.textBefore);
         set(L, "text_after", op.textAfter);
         set(L, "stop", op.stop);
+        set(L, "measured", op.part == 1);
+        if (op.part == 1 && r.path.lastCut > 0) { // a stop to measure
+            lua_newtable(L);
+            for (std::size_t k = 0; k < r.path.measure.size(); ++k) { lua_pushnumber(L, 2 * r.path.measure[k] * u); lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1)); }
+            lua_setfield(L, -2, "measure");
+            set(L, "last_cut", (op.approach == Approach::Face ? 1 : 2) * r.path.lastCut * u);
+        }
         set(L, "from_home", home[i] != 0);
         set(L, "code", op.code);
         set(L, "css", op.css);

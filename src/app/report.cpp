@@ -82,6 +82,7 @@ QString detailsOf(const Operation& o) {
     QStringList out;
     switch (o.process) {
     case Process::Rough: out << Text::tr("depth of cut %1").arg(lenUnit(o.depthOfCut)); break;
+    case Process::Contour: if (const int n = o.part == 1 ? std::max(1, o.cuts - 1) : (o.part == 2 ? 1 : o.cuts) + o.springCuts; n > 1) out << Text::tr("%n cuts", nullptr, n); break;
     case Process::Thread:
         out << "⌀" + lenUnit(o.threadDiameter) + " × " + lenUnit(o.pitch) + (o.threadStarts > 1 ? ", " + Text::tr("%n starts", nullptr, o.threadStarts) : QString());
         break;
@@ -264,7 +265,7 @@ QString reportHtml(const State& s, const ReportData& d) {
         const Operation& o = d.job.operations[k];
         if (o.off) continue; // the report is for the program as it is posted
         const Tool* t = usesTool(o.process) ? findTool(d.job, o) : nullptr;
-        QString name = "<b>" + processName(o.process) + "</b>";
+        QString name = "<b>" + operationName(o) + "</b>";
         if (t && o.process != Process::Drill && o.process != Process::CutOff && !mills(o.process)) name += ", " + approachName(o.approach).toLower();
         if (d.job.machine.spindles > 1 && o.side == Side::Sub) name += "<br>" + Text::tr("second spindle");
         if (!o.comment.empty()) name += "<br>" + esc(o.comment);
@@ -272,6 +273,7 @@ QString reportHtml(const State& s, const ReportData& d) {
             const OperationResult& r = d.results[k];
             if (!r.error.empty()) name += "<br><span class=\"bad\">" + esc(coreText(r.error)) + "</span>";
             for (const Problem& p : r.problems) name += "<br><span class=\"bad\">" + esc(coreText(p)) + "</span>";
+            if (const QString sizes = measuredText(r.path); !sizes.isEmpty()) name += "<br>" + sizes;
         }
         rows.push_back({QString::number(o.tile), t ? toolId(*t) : QString(), name, detailsOf(o), speedOf(o),
                         !t ? QString() : o.process == Process::Thread ? QString() : mills(o.process) ? feedText(o.mill.feed) + "/" + Text::tr("min") : feedText(o.feed) + "/" + Text::tr("rev"), coolantText(d.job.machine, o).toHtmlEscaped(),

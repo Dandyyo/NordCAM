@@ -121,7 +121,7 @@ Rekkefølgen for en operasjon er: tekst før operasjonen, `tool_change` eller `s
 
 Fortsetter det samme verktøyet, kontrollerer NordCAM veien fra siste punkt i den ene operasjonen til første punkt i den neste, først i Z og så i X. Står emnet, chucken eller bakkene i veien, kjører verktøyet hjem i mellom, og `tool_end` og `tool_change` brukes i stedet for `same_tool`.
 
-Etter et stopp (`stop`) begynner neste operasjon alltid med `tool_change`, så verktøyet er hjemme mens maskinen står, og spindelen startes på nytt. Ved programstopp stoppes spindelen også. Slutter `tool_end` med det valgfrie stoppet, skrives ikke to stopp etter hverandre.
+Etter et stopp (`stop`) begynner neste operasjon alltid med `tool_change`, så verktøyet er hjemme mens maskinen står, og spindelen startes på nytt. Ved programstopp, og ved stopp for å måle, stoppes spindelen også. Slutter `tool_end` med det valgfrie stoppet, skrives ikke to stopp etter hverandre.
 
 Etter `code`, `transfer` og egen tekst skrives alle modale verdier på nytt, for posten vet ikke hva som er endret.
 
@@ -185,6 +185,8 @@ Finnes i alle blokkene.
 | `code` | Teksten i «Legg til G-kode» |
 | `text_before` `text_after` | Egne linjer før og etter operasjonen. NordCAM skriver dem selv. |
 | `stop` | 0 ingen, 1 valgfri stopp, 2 programstopp. NordCAM skriver koden selv. |
+| `measure` `last_cut` | Finnes når operasjonen har kuttene før en måling: diameterne som skal måles, og hvor mye det siste kuttet tar (på diameteren, eller i Z på plan). NordCAM skriver dem foran stoppet, sammen for alle operasjonene som deler det. |
+| `measured` | Operasjonen har kuttene før en måling. Stoppet etter den stopper også spindelen, selv om det er valgfritt. |
 | `sub` | Operasjonen er på andre spindel |
 | `spindle` | Kodene for spindelen til operasjonen, se tabellen over |
 | `turn` | Startkoden for riktig dreieretning, `spindle.cw` eller `spindle.ccw` |
@@ -211,7 +213,7 @@ Finnes i alle blokkene.
 | `same_tool` | Verktøyet går rett videre fra operasjonen rett før |
 | `from_home` | Verktøyet er det samme som i operasjonen rett før, men noe står i veien, så det kjører hjem først |
 | `last_of_tool` | Dette er siste operasjon før verktøyskift |
-| `stop_spindle` | Spindelen skal stoppes, fordi neste operasjon ikke bruker den samme veien, eller fordi det kommer et programstopp |
+| `stop_spindle` | Spindelen skal stoppes, fordi neste operasjon ikke bruker den samme veien, eller fordi det kommer et programstopp eller et stopp for å måle |
 
 ### Kjøling
 

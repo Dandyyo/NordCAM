@@ -88,6 +88,7 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
             ProcessTile p{++last, true, usesTool(o.process), o};
             p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear(); p.op.line.clear();
             p.op.model = p.op.step = p.op.link = 0;
+            asOneCut(p.op);
             p.op.beyondA = p.op.beyondB = 0;
             p.op.off = p.op.mayCutPart = false;
             if (!o.features.empty() || o.model || !o.shape.empty()) p.op.limits = {}; // they came from the shape it was made on
@@ -315,7 +316,7 @@ void Library::showList(Kind k) {
         }
     } else for (const Operation& o : s.operations) {
         const bool tool = usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size());
-        add(processIcon(o.process), processName(o.process) + (tool ? "   " + toolLine(s.tools[static_cast<std::size_t>(o.toolId)]) : QString()) + (o.comment.empty() ? QString() : "   " + QString::fromStdString(o.comment)), {}, o.tile);
+        add(processIcon(o.process), operationName(o) + (tool ? "   " + toolLine(s.tools[static_cast<std::size_t>(o.toolId)]) : QString()) + (o.comment.empty() ? QString() : "   " + QString::fromStdString(o.comment)), {}, o.tile);
     }
 }
 QString Library::askName(const QString& title, const QString& now) {

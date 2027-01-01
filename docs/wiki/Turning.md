@@ -3,7 +3,7 @@
 | Process | What it does |
 |---|---|
 | **Rough** | Removes the stock outside the shape in many cuts, along the part or on the face |
-| **Contour** | Follows the shape in one cut |
+| **Contour** | Follows the shape in one cut, or in several, see [Several cuts](#several-cuts-and-a-stop-to-measure) |
 | **Groove** | See [Grooving](Grooving) |
 | **Thread** | Outside and inside, tapered and with several starts, with the thread cycle of the machine (G276) or written out |
 | **Holes** | Drills along the centre line, also with a centre drill |
@@ -83,6 +83,29 @@ The thread cycle returns to the X where it started, so the start must be clear o
 
 - **Run-in** is how far in front of the thread the tool starts, so that the axis is up to speed when the insert meets the work. Automatic is the clearance, and at least two turns of the thread. The line below shows how long it gets, and the feed per minute. A run-in of less than one turn turns the operation red.
 - **Smallest cut** and **Steeper than the flank** are for threads that are written out, without the cycle of the machine. The smallest cut keeps the roughing cuts from being so thin that the insert rubs. The finishing cut is as thick as the finishing allowance. With 0.5 to 1° steeper than the flank, the back edge cuts a little too.
+
+## Several cuts and a stop to measure
+
+**Number of cuts** in **Contour** takes the shape in several cuts:
+
+- **Cuts to the finished size** is how many, and **Between the cuts** is how much there is between them, straight out from the surface. With 0.1 mm the last cut takes 0.2 mm on the diameter. The cuts come on top of what the operation leaves. The operation before must leave more than this, or the cuts before the last one go through the air. Where there is no room for all of them, such as in a groove, there are fewer, and the operation says so.
+- **Extra cuts at the finished size** makes the last cut again. It takes what is left because the tool or the part has bent.
+- **Stop to measure before the last cut** makes **Do It** give two operations: the cuts before the last one, and the last cut. Between them the tool goes home, the spindle stops, and the program stops with M0. The program writes which diameters to measure and how much the last cut takes, and the tile shows the same diameters when the mouse is over it. If the size is wrong, correct the offset of the tool at the machine and go on. The tool is called again after the stop, so the new offset is used. To make the stop optional (M1), right-click the operation and choose **Operation data…**. The spindle stops then too.
+
+The diameters are those of straight cylinders longer than 1 mm. On the face, and on shapes with only tapers and arcs, the program only writes how much the last cut takes. A surface where there was nothing to cut before the stop is left out, and the operation gets a yellow sign.
+
+With several shapes there is one stop for all of them. If you deactivate or delete the operation that has the stop, the other one tells that it is missing.
+
+## Long chips
+
+**Break the chips** in **Rough** and **Contour** makes the insert let go of the work so often that the chips stay short. It is off from the start.
+
+- **Longest chip** is in metres. How far the tool goes before it lets go follows from the feed and the diameter, so it is more often on a large diameter. The line below shows how often it is at Ø50.
+- **Retract that breaks it** is how far the insert goes back and out before it feeds in again.
+- In **Contour** it can leave a mark in the surface for each time.
+- Grooving inserts break the chips in their own way in [Groove](Grooving), so they don't have the choice.
+
+The code for several cuts, the stop and the broken chips has not been tried on the machine, so dry-run it the first time.
 
 ## Cut-off
 

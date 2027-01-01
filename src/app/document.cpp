@@ -1152,6 +1152,8 @@ template <class V> void fields(V&& f, Operation& o) {
     f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f.range("threadForm", o.threadForm, kThreadForms);
     f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f.range("drillStart", o.drillStart, kDrillStarts); f("startDepth", o.startDepth); f("cutOffX", o.cutOffX);
     f("threadRunIn", o.threadRunIn); f("smallestCut", o.smallestCut); f("flankFree", o.flankFree); f("peckShort", o.peckShort);
+    f("chipBreak", o.chipBreak); f("chipLength", o.chipLength); f("chipRetract", o.chipRetract);
+    f("cuts", o.cuts); f("cutStep", o.cutStep); f("springCuts", o.springCuts); f("measure", o.measure); f("part", o.part);
     f("slowLast", o.slowLast); f("slowFeed", o.slowFeed); f("slowRpm", o.slowRpm); f("edgeBreak", o.edgeBreak);
     f.range("grooveRough", o.grooveRough, kGrooveRoughs); f("roll", o.rollRadius); f("thinChips", o.thinChips); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
     f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
@@ -1382,7 +1384,7 @@ std::expected<QString, QString> createMachine(const QString& name, Machine from)
 namespace {
 // The lowest version of the file that an older program can read right. Count it up when a field comes that changes the NC code:
 // a program that does not know the field would skip it in silence, and make another program for the machine.
-constexpr int kFileVersion = 4;
+constexpr int kFileVersion = 5;
 QByteArray sumOf(const QByteArray& b) { return QCryptographicHash::hash(b, QCryptographicHash::Sha1); }
 
 // A model as text. Writing a large one takes time, and models are seldom changed, so the last ones are remembered.

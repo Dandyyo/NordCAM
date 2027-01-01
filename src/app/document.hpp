@@ -285,6 +285,16 @@ std::optional<Measure> measure(const State& s, const Dimension& d);
 QString num(double v, int decimals = 3); // without trailing zeros
 std::vector<nc::Profile> closedToAxis(std::vector<nc::Profile> loops);
 
+// ---- Operations that are made again (replace.cpp) ----
+void keepData(nc::Operation& to, const nc::Operation& from); // speed, feed, coolant and comment, which a locked one keeps
+void asOneCut(nc::Operation& o); // a half of a contour that stops to be measured, as the process that made it
+// Divides the contours from `first` on: the cuts before the last one, one stop to measure, and the last cut of each.
+void stopToMeasure(std::vector<nc::Operation>& made, std::size_t first);
+std::set<int> duplicateOperations(State& s, const std::set<int>& tiles);
+// Puts new operations where the others were. Each takes over what belongs to the operation itself: that it is deactivated or
+// locked, its own lines and its stop. The places of those that keep other numbers than were asked for, because they are locked.
+std::vector<int> replaceOperations(State& s, const std::set<int>& tiles, std::vector<nc::Operation>& made);
+
 // The machine definitions (MDD) are plain files in the folder mdd next to the program, like the
 // post processors, so they can be copied to another computer.
 QString& machineDir();

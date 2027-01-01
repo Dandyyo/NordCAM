@@ -795,6 +795,13 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
         done(std::move(r));
     }
     if (together) out[*together].error = "Both chucks hold the part after this transfer, so a cut-off has to come next.";
+    // The stop to measure can be taken away, or go with an operation that is deleted or deactivated.
+    std::vector<std::size_t> active;
+    for (std::size_t i = 0; i < job.operations.size(); ++i) if (!job.operations[i].off) active.push_back(i);
+    for (std::size_t k = 0; k + 1 < active.size(); ++k) {
+        const Operation &a = job.operations[active[k]], &b = job.operations[active[k + 1]];
+        if (a.part == 1 && b.part == 2 && a.stop == 0) out[active[k]].path.notes.emplace_back("There is no program stop before the last cut, so it cannot be measured. Give this operation a stop in Operation data.");
+    }
     return out;
 }
 

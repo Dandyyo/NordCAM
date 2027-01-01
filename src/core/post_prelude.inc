@@ -309,7 +309,7 @@ return function(post, job)
     end
     local after = real[i + 1]
     op.last_of_tool = not (after and after.same_tool)
-    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn and op.stop ~= 2) or op.sync
+    op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn and not (op.stop == 2 or op.measured and (op.stop or 0) > 0)) or op.sync
   end
 
   emit("program_start", job)
@@ -317,6 +317,7 @@ return function(post, job)
   local function raw(text)
     if text and text ~= "" then state.out[#state.out + 1] = (text:gsub("\r", ""):gsub("\n$", "")) state.last = {} end
   end
+  local to_measure, last_cuts = {}, {}
   for _, op in ipairs(ops) do
     local first = #state.out + 1
     raw(op.text_before)
@@ -365,6 +366,20 @@ return function(post, job)
       if op.last_of_tool then emit("tool_end", op) end
     end
     raw(op.text_after)
+    -- What the one at the machine needs to know when it stops to be measured. Several operations can have one stop.
+    local function once(list, text)
+      for _, known in ipairs(list) do if known == text then return end end
+      list[#list + 1] = text
+    end
+    if op.measure then
+      for _, d in ipairs(op.measure) do once(to_measure, "D" .. M.number(d)) end
+      once(last_cuts, "( THE LAST CUT TAKES " .. M.number(op.last_cut) .. (op.approach == "face" and " IN Z )" or " ON THE DIAMETER )"))
+    end
+    local function sizes()
+      for k = 1, #to_measure, 4 do raw("( MEASURE " .. table.concat(to_measure, " ", k, math.min(k + 3, #to_measure)) .. " )") end
+      for _, text in ipairs(last_cuts) do raw(text) end
+      to_measure, last_cuts = {}, {}
+    end
     if op.stop and op.stop > 0 then
       -- A tool change ends with an optional stop of its own. One is enough.
       local optional, n = post.optional_stop or "M1", #state.out
@@ -372,7 +387,10 @@ return function(post, job)
         state.out[n] = state.out[n]:sub(1, -#optional - 1):gsub("\n$", "")
         if state.out[n] == "" then state.out[n] = nil end
       end
+      sizes()
       raw(op.stop == 2 and (post.program_stop or "M0") or optional)
+    elseif not (ops[op.index + 1] and ops[op.index + 1].measured) then
+      sizes()
     end
     parts[#parts + 1] = table.concat(state.out, "\n", first) .. (op.sub_number and "\n" .. state.subs[#state.subs].body or "")
   end

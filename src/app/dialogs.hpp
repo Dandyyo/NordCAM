@@ -15,6 +15,8 @@ std::optional<std::vector<double>> askNumbers(QWidget* parent, const QString& ti
 
 bool toolFits(nc::Process p, const nc::Tool& t);
 QString processName(nc::Process p);
+QString operationName(const nc::Operation& o); // with what it does of a contour that stops to be measured
+QString measuredText(const nc::Toolpath& path); // the diameters to measure at that stop, or empty
 QString approachName(nc::Approach a);
 QString toolKindName(nc::ToolKind k);
 // The approach a tool needs, or the one that is wanted when it can do that.

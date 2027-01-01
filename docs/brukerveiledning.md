@@ -160,6 +160,30 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - Der sporet er nesten like smalt som skjæret, stikkes det rett ned.
 - Tallene bygger på det skjærprodusenter oppgir generelt. De er ikke prøvd på maskinen, så start forsiktig og tørrkjør først.
 
+### Kontur i flere kutt og stopp for å måle
+
+Under **Antall kutt** i prosessen **Kontur** kan formen tas i flere kutt:
+
+- **Kutt til ferdig mål** er antallet, og **Mellom kuttene** er hvor mye det er mellom dem, rett ut fra flaten. Med 0,1 mm tar det siste kuttet 0,2 mm på diameteren. Kuttene legges på det som operasjonen skal la stå igjen. Operasjonen før må la stå mer enn dette, ellers går kuttene før det siste i luften. Er det trangt, for eksempel i et spor, blir det færre kutt, og operasjonen sier fra.
+- **Ekstra kutt på ferdig mål** kjører det siste kuttet om igjen, og tar det som er igjen fordi verktøyet eller delen har bøyd seg.
+- **Stopp for å måle før siste kutt** gjør at **Do It** lager to operasjoner: kuttene før det siste, og det siste kuttet. Mellom dem kjører verktøyet hjem, spindelen stopper, og programmet stopper med M0. Programmet skriver hvilke diametere du skal måle, og hvor mye det siste kuttet tar. Flisen viser de samme diameterne når musen står over den. Avviker målet, retter du offsetet til verktøyet på maskinen og kjører videre. Verktøyet kalles opp på nytt etter stoppet, så det nye offsetet blir brukt. Høyreklikk operasjonen og velg **Operasjonsdata…** for å gjøre stoppet valgfritt (M1). Spindelen stopper da også.
+
+Diameterne gjelder rette sylindere som er lengre enn 1 mm. På endeflaten, og på former med bare skråflater og buer, skriver programmet bare hvor mye det siste kuttet tar. En flate der det ikke var noe å skjære før stoppet, er ikke med, og operasjonen får gult merke.
+
+Har du valgt flere former, er det ett stopp for alle. Deaktiverer eller sletter du operasjonen som har stoppet, sier den andre fra at stoppet mangler.
+
+### Lange spon
+
+**Bryt sponen** i **Grov** og **Kontur** får skjæret til å slippe emnet med jevne mellomrom, så sponen ikke blir for lang. Det er avslått fra starten av.
+
+- **Lengste spon** er i meter. Programmet regner ut hvor langt verktøyet kan gå før det slipper, etter matingen og diameteren. På stor diameter slipper det oftere. Linjen under viser hvor ofte det blir på Ø50.
+- **Tilbaketrekk som bryter den** er hvor langt skjæret går tilbake og ut før det mater inn igjen.
+- I **Kontur** kan hvert slipp gi et merke i flaten.
+- Der det ikke er plass til å slippe, for eksempel rett ved en skulder, slipper skjæret litt lenger fram.
+- Stikkstål bryter sponen på sin egen måte i **Spor**, så der vises ikke valget.
+
+NC-koden for flere kutt, stopp for å måle og sponbryting er ikke prøvd på maskinen. Tørrkjør den første gangen.
+
 ### Avstikk
 
 Under **Før delen løsner** i prosessen **Avstikk** bestemmer du hva som skjer på slutten:

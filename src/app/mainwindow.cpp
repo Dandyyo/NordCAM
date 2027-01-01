@@ -695,7 +695,7 @@ void MainWindow::buildPalettes() {
     const auto opRow = [this](int tile, const Operation& o, bool process, bool tool) {
         const State& s = doc_.state();
         const Tool* t = tool && usesTool(o.process) && o.toolId < static_cast<int>(s.tools.size()) ? &s.tools[static_cast<std::size_t>(o.toolId)] : nullptr;
-        return QStringList{QString::number(tile), process ? processName(o.process) : QString(), t ? "T" + QString::number(t->number) : QString(), o.side == Side::Sub ? tr("Second") : tr("Main"),
+        return QStringList{QString::number(tile), process ? operationName(o) : QString(), t ? "T" + QString::number(t->number) : QString(), o.side == Side::Sub ? tr("Second") : tr("Main"),
                            o.css ? speedText(o.cuttingSpeed) : num(o.rpm) + tr(" rpm"), inches() ? num(o.feed / 25.4, 5) : num(o.feed), len(o.depthOfCut), coolantText(machine_, o), QString::fromStdString(o.comment)};
     };
     const QStringList columns{tr("Place"), tr("Process"), tr("Tool"), tr("Spindle"), tr("Speed"), tr("Feed"), tr("Depth of cut"), tr("Coolant"), tr("Comment")};
@@ -1285,7 +1285,7 @@ void MainWindow::refreshTiles() {
     t.clear();
     QStringList off;
     for (const Operation& o : s.operations) {
-        Tile i{o.tile, processIcon(o.process), processName(o.process), (!usesTool(o.process) ? QString() : toolName(o) + "  ") + QString::fromStdString(o.comment), {}};
+        Tile i{o.tile, processIcon(o.process), operationName(o), (!usesTool(o.process) ? QString() : toolName(o) + "  ") + QString::fromStdString(o.comment), {}};
         if (o.side == Side::Sub) i.title += " · 2";
         i.locked = o.lockData;
         i.extra = !o.textBefore.empty() || !o.textAfter.empty() || o.stop > 0;
@@ -1306,6 +1306,7 @@ void MainWindow::refreshTiles() {
                 const Tool* tool = usesTool(o.process) ? findTool(job_, job_.operations[k]) : nullptr;
                 if (const QString reach = tool ? reachText(*tool, r.stickOut) : QString(); !reach.isEmpty()) tips << reach;
             }
+            if (const QString sizes = measuredText(r.path); !sizes.isEmpty()) tips << sizes;
             i.tip = tips.join("\n");
             i.error = !r.error.empty() || !r.problems.empty();
             i.note = !i.error && !r.path.notes.empty();
@@ -1375,11 +1376,6 @@ void MainWindow::remember(int link, int tile, std::vector<ProcessTile> before) {
 }
 namespace {
 // What Redo keeps in an operation with locked data.
-void keepData(Operation& to, const Operation& from) {
-    to.css = from.css; to.cuttingSpeed = from.cuttingSpeed; to.rpm = from.rpm; to.maxRpm = from.maxRpm; to.feed = from.feed;
-    to.mill.feed = from.mill.feed; to.mill.plungeFeed = from.mill.plungeFeed; to.mill.linkFeed = from.mill.linkFeed;
-    to.coolants = from.coolants; to.comment = from.comment;
-}
 // Apart from its name and its place in the list.
 bool cutsAlike(Tool a, const Tool& b) {
     a.tile = b.tile; a.name = b.name; a.comment = b.comment; a.holder = b.holder; a.life = b.life;
@@ -1835,7 +1831,7 @@ void MainWindow::operationMenu(int tile, QPoint at) {
         m.addAction(tr("Redo the selected operations"), this, [this] { doIt(true); })->setEnabled(redoIt_->isEnabled());
         m.addAction(o.lockData ? tr("Unlock the data") : tr("Lock the data"), this, [=, this] { doc_.edit(tr("Lock"), [&](State& s) { for (Operation& p : s.operations) if (sel.contains(p.tile)) p.lockData = !o.lockData; }); });
         m.addAction(tr("Duplicate"), this, [=, this] {
-            doc_.edit(tr("Duplicate"), [&](State& s) { int last = 0; for (const Operation& p : s.operations) last = std::max(last, p.tile); std::vector<Operation> made; for (const Operation& p : s.operations) if (sel.contains(p.tile)) { made.push_back(p); made.back().tile = ++last; made.back().link = 0; } s.operations.insert(s.operations.end(), made.begin(), made.end()); });
+            doc_.edit(tr("Duplicate"), [&](State& s) { duplicateOperations(s, sel); });
         });
         m.addAction(tr("Put new operations before this one"), this, [=, this] { operations_->setInsertAt(tile); });
         m.addAction(tr("Move to…"), this, [=, this] { ask(tr("Move to"), {{Field::Number, "n", tr("Place"), 1}}, [=, this](const Input& in) { moveTiles('o', sel, std::clamp(static_cast<int>(in["n"]), 1, 900)); return QString(); }); });
@@ -2617,12 +2613,14 @@ bool MainWindow::doIt(bool redo) {
         }
         const std::vector<Cut>& todo = milled ? mine : shapes;
         if (cutsShape(p.op.process) && shapes.empty() && n.part.empty() && (p.op.side == Side::Main || n.second.part.empty())) { error(tr("Select the shape to machine, or choose a finished part first.")); return false; }
+        const std::size_t first = made.size();
         // With several shapes the same tool does all of them before the next process.
         for (std::size_t k = 0; k < (follows ? std::max<std::size_t>(1, todo.size()) : 1); ++k) {
             Operation o = p.op;
             o.mayCutPart = false; // it is for one operation, and the form of a process does not show it
             o.link = link;
             o.step = step;
+            o.part = 0;
             o.features.clear();
             o.model = 0;
             o.shape.clear();
@@ -2676,6 +2674,8 @@ bool MainWindow::doIt(bool redo) {
             if (atPlaces(o.process)) if (const std::string e = lockProblem(o); !e.empty()) { error(e); return false; }
             made.push_back(std::move(o));
         }
+        // The last cut is an operation of its own, after a stop to measure. Several shapes have one stop.
+        if (p.op.process == Process::Contour && p.op.measure && !p.op.onLine) stopToMeasure(made, first);
     }
     if (footed) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so the contour is milled from the surface of the stock and down to their foot."), 12000);
     if (standing) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so they are milled directly on the model, with the side of the tool."), 12000);
@@ -2685,33 +2685,8 @@ bool MainWindow::doIt(bool redo) {
     int after = 0;    // the next ones follow these
     if (redo) {
         const std::set<int> old = operations_->selection();
-        std::vector<Operation> before;
-        for (const Operation& o : n.operations) if (old.contains(o.tile)) before.push_back(o);
-        if (before.empty()) { error(tr("Select the operations to replace first.")); return false; }
-        std::erase_if(n.operations, [&](const Operation& o) { return old.contains(o.tile); });
-        int last = before.front().tile - 1;
-        for (std::size_t i = 0; i < made.size(); ++i) {
-            Operation& o = made[i];
-            const Operation* was = i < before.size() ? &before[i] : nullptr;
-            o.tile = was ? was->tile : last + 1;
-            last = o.tile;
-            if (was) {
-                o.simulationStop = was->simulationStop;
-                o.mayCutPart = was->mayCutPart;
-                o.off = was->off;
-                o.stop = was->stop; o.textBefore = was->textBefore; o.textAfter = was->textAfter;
-                if (was->lockData) {
-                    const Operation asked = o;
-                    keepData(o, *was);
-                    if (!(o == asked)) kept << QString::number(o.tile);
-                    o.lockData = true;
-                }
-            } else { // more processes than before: make room
-                std::vector<int> all;
-                for (const Operation& p : n.operations) all.push_back(p.tile);
-                if (std::ranges::find(all, o.tile) != all.end()) for (Operation& p : n.operations) if (p.tile >= o.tile) ++p.tile;
-            }
-        }
+        if (std::ranges::none_of(n.operations, [&](const Operation& o) { return old.contains(o.tile); })) { error(tr("Select the operations to replace first.")); return false; }
+        for (const int t : replaceOperations(n, old, made)) kept << QString::number(t);
     } else {
         int last = 0;
         for (const Operation& o : n.operations) last = std::max(last, o.tile);
@@ -2809,6 +2784,7 @@ void MainWindow::openOperation(int tile) {
         }
         p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear();
         p.op.model = p.op.step = 0;
+        asOneCut(p.op);
         p.op.line.clear();
         p.op.beyondA = p.op.beyondB = 0; // the markers have them
         p.op.off = p.op.mayCutPart = false; // Redo asks the operation itself
@@ -3213,7 +3189,7 @@ int MainWindow::startOf(std::size_t operation) const {
 }
 QString MainWindow::operationTitle(std::size_t i) const {
     const Operation& o = job_.operations[i];
-    QString t = QStringLiteral("%1. %2").arg(o.tile).arg(processName(o.process));
+    QString t = QStringLiteral("%1. %2").arg(o.tile).arg(operationName(o));
     if (const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr) t += QStringLiteral("  T%1 %2").arg(tool->number).arg(QString::fromStdString(tool->name));
     return t;
 }
@@ -3429,7 +3405,7 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         show(home + (length - home) * in, -1);
         viewer_->showTool(nullptr, {}, false, 0);
         viewer_->lookAtSpindle(shownSub_);
-        QString t = QStringLiteral("%1. %2").arg(op.tile).arg(processName(op.process)) + wrong();
+        QString t = QStringLiteral("%1. %2").arg(op.tile).arg(operationName(op)) + wrong();
         for (const auto& p : r.path.notes) t += yellow(coreText(p));
         simText_->setText(t + others());
         return;
@@ -3454,7 +3430,7 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         viewer_->showMillingTool(*tool, millFrame(op.mill, at.angle), at.at, shownSub_, home, picture.holderHit);
     } else viewer_->showTool(tool, positionAt(r.path, n), shownSub_, apart, picture.holderHit);
     viewer_->lookAtSpindle(shownSub_);
-    QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
+    QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(operationName(op)).arg(tool->number);
     if (mills(op.process) && op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
     t += wrong();
     for (const auto& p : r.path.notes) t += yellow(coreText(p));

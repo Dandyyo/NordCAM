@@ -5682,6 +5682,178 @@ private slots:
         QCOMPARE(doc.state().secondZ, real);
     }
     // The end of a cut-off, what a drill does between the pecks, and the start of a thread.
+    void severalCutsAndAStopToMeasure() {
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 80; s.setup.stockDiameter = 62; s.setup.faceAllowance = 0; s.setup.backAllowance = 40;
+            s.part = unite(rectangle({-30, 0, 0, 20}), rectangle({-80, -30, 0, 30}));
+            s.stock = unite(rectangle({-29, 0, 0, 21}), rectangle({-120, -29, 0, 31}));
+        });
+        auto* form = w->processPalette();
+        const auto box = [&](const char* name) { auto* b = form->findChild<QDoubleSpinBox*>(name); if (!b) qFatal("no field %s", name); return b; };
+        const auto good = [&] { w->waitForPaths(); for (const auto& r : w->results()) { if (!r.error.empty()) return QString::fromStdString(r.error); for (const auto& p : r.problems) return QString::fromStdString(p); } return QString(); };
+        const auto all = [&]() -> const std::vector<Operation>& { return doc.state().operations; };
+        w->placeProcess(Process::Contour, 1);
+        auto* cuts = form->findChild<QSpinBox*>("cuts");
+        auto* measure = form->findChild<QCheckBox*>("measure");
+        QVERIFY(cuts && measure);
+        QCOMPARE(cuts->value(), 1);
+        QVERIFY(!box("cutStep")->isVisibleTo(form) && !box("chipLength")->isVisibleTo(form));
+        measure->setChecked(true); // there must be a cut to measure
+        QCOMPARE(cuts->value(), 2);
+        QVERIFY(box("cutStep")->isVisibleTo(form));
+        box("cutStep")->setValue(0.3);
+        auto* chips = form->findChild<QCheckBox*>("chipBreak");
+        chips->setChecked(true);
+        QVERIFY(box("chipLength")->isVisibleTo(form));
+        const QString often = form->findChild<QLabel*>("chipEvery")->text();
+        box("chipLength")->setValue(6);
+        QVERIFY(form->findChild<QLabel*>("chipEvery")->text() != often);
+        shot("kontur_flere_kutt");
+        form->close();
+        doc.edit("limits", [](State& s) { s.processes[0].op.limits.zEnd = -70; });
+        QVERIFY(w->doIt());
+        QCOMPARE(good(), QString());
+        QCOMPARE(all().size(), 2u);
+        QVERIFY(all()[0].part == 1 && all()[0].stop == 2 && all()[1].part == 2 && all()[1].stop == 0);
+        QVERIFY(all()[0].step == all()[1].step && all()[0].link == all()[1].link);
+        QCOMPARE(w->results()[0].path.measure.size(), 2u);
+        const auto tile = [&](int n) { return *w->operationList()->tile(n); };
+        QVERIFY2(tile(1).tip.contains("40.6") && tile(1).tip.contains("60.6"), qPrintable(tile(1).tip));
+        QVERIFY(tile(1).title != tile(2).title && !tile(2).tip.contains("40.6"));
+        shot("kontur_maaling");
+        const QString nc = dir.filePath("maaling.EIA");
+        QVERIFY(w->post(nc));
+        QFile f(nc);
+        QVERIFY(f.open(QIODevice::ReadOnly) && QString::fromUtf8(f.readAll()).remove('\r').contains("( MEASURE D40.6 D60.6 )\n( THE LAST CUT TAKES .6 ON THE DIAMETER )\nM0\n"));
+        // The process comes back as it was, from both of them, and is not changed.
+        for (const int n : {1, 2}) {
+            w->openOperation(n);
+            QCOMPARE(doc.state().processes.size(), 1u);
+            QVERIFY(doc.state().processes[0].op.part == 0 && doc.state().processes[0].op.stop == 0);
+            QVERIFY(form->findChild<QCheckBox*>("measure")->isChecked());
+            QCOMPARE(form->findChild<QSpinBox*>("cuts")->value(), 2);
+            form->close();
+            QVERIFY(tile(1).detail != nb.translate("MainWindow", "Changed, press Redo"));
+        }
+        // Without the stop there is one operation, and the program stop goes with it. With it there are two again.
+        doc.edit("no stop", [](State& s) { s.processes[0].op.measure = false; });
+        QCOMPARE(tile(1).detail, nb.translate("MainWindow", "Changed, press Redo"));
+        QVERIFY(w->doIt(true));
+        QCOMPARE(good(), QString());
+        QCOMPARE(all().size(), 1u);
+        QVERIFY(all()[0].part == 0 && all()[0].stop == 0);
+        QVERIFY(w->results()[0].path.measure.empty());
+        doc.edit("stop", [](State& s) { s.processes[0].op.measure = true; s.processes[0].op.cuts = 3; });
+        QVERIFY(w->doIt(true));
+        QCOMPARE(good(), QString());
+        QCOMPARE(all().size(), 2u);
+        QVERIFY(all()[0].part == 1 && all()[0].stop == 2 && all()[1].part == 2 && all()[1].stop == 0);
+        // What the user chose for the stop stays.
+        doc.edit("optional", [](State& s) { s.operations[0].stop = 1; });
+        doc.edit("feed", [](State& s) { s.processes[0].op.feed *= 0.9; });
+        QVERIFY(w->doIt(true));
+        QCOMPARE(good(), QString());
+        QVERIFY(all()[0].stop == 1 && all()[1].stop == 0);
+        const auto before = all();
+        const QString file = dir.filePath("maaling.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(all(), before);
+
+        // Roughing has the chips, and a grooving insert has neither.
+        w->clearProcesses();
+        w->placeProcess(Process::Rough, 1);
+        auto* rough = form->findChild<QCheckBox*>("chipBreak");
+        QVERIFY(rough->isVisibleTo(form) && !form->findChild<QSpinBox*>("cuts"));
+        auto* tool = form->findChild<QComboBox*>("tool");
+        for (int i = 0; tool && i < tool->count(); ++i) if (doc.state().tools[static_cast<std::size_t>(tool->itemData(i).toInt())].groove()) { tool->setCurrentIndex(i); emit tool->activated(i); break; }
+        QVERIFY(tool && !rough->isVisibleTo(form));
+        form->close();
+    }
+    // Two shapes have one stop to measure, whatever is selected when Redo is pressed.
+    void oneStopForSeveralShapes() {
+        draw({line(0, 40, -20, 40)});
+        const std::vector<int> one = doc.state().sketch.connected(1).features;
+        draw({line(-30, 60, -50, 60)});
+        std::vector<int> both = one;
+        for (const Element& e : doc.state().sketch.items) if (e.kind == Kind::Line && std::ranges::find(both, e.id) == both.end()) both.push_back(e.id);
+        QCOMPARE(both.size(), 2u);
+        doc.edit("processes", [](State& s) {
+            s.setup.stockDiameter = 62; s.setup.partLength = 60;
+            ProcessTile p{1, true, true, {}};
+            p.op.process = Process::Contour; p.op.measure = true; p.op.cuts = 2; p.op.cutStep = 0.25;
+            s.processes = {p};
+        });
+        const auto parts = [&] { QString t; for (const Operation& o : doc.state().operations) t += QStringLiteral("%1/%2 ").arg(o.part).arg(o.stop); return t; };
+        const auto redo = [&](const std::vector<int>& shapes) { w->viewer()->select(shapes); std::set<int> all; for (const Operation& o : doc.state().operations) all.insert(o.tile); w->operationList()->select(all); return w->doIt(true); };
+        w->viewer()->select(both);
+        QVERIFY(w->doIt());
+        QCOMPARE(parts(), QString("1/0 1/2 2/0 2/0 "));
+        doc.edit("optional", [](State& s) { s.operations[1].stop = 1; s.operations[2].off = true; });
+        QVERIFY(redo({both.back()}));
+        QCOMPARE(parts(), QString("1/1 2/0 "));
+        QVERIFY(!doc.state().operations[0].off && !doc.state().operations[1].off); // it was the other one
+        QVERIFY(redo(both));
+        QCOMPARE(parts(), QString("1/0 1/1 2/0 2/0 "));
+        w->waitForPaths();
+        // Without the one that has the stop, the other says that it is missing.
+        doc.edit("off", [](State& s) { s.operations[1].off = s.operations[3].off = true; });
+        w->waitForPaths();
+        QVERIFY(w->operationList()->tile(1)->note);
+        QVERIFY2(w->operationList()->tile(1)->tip.contains(nb.translate("Core", "There is no program stop before the last cut, so it cannot be measured. Give this operation a stop in Operation data.")), qPrintable(w->operationList()->tile(1)->tip));
+        // A copy of one half is a copy of both, and they are still together.
+        doc.edit("copy", [](State& s) { duplicateOperations(s, {1}); });
+        QCOMPARE(parts(), QString("1/0 1/1 2/0 2/0 1/0 1/1 2/0 2/0 "));
+        QVERIFY(doc.state().operations[4].link == doc.state().operations[7].link && doc.state().operations[4].link != doc.state().operations[0].link);
+    }
+    void whatRedoTakesOver() {
+        Operation contour;
+        contour.process = Process::Contour; contour.link = 1; contour.step = 1; contour.features = {1};
+        Operation thread = contour, last;
+        thread.process = Process::Thread; thread.step = 2; thread.toolId = 1;
+        last.process = Process::Code;
+        const auto with = [](std::vector<Operation> ops) { State s; s.operations = std::move(ops); int n = 0; for (Operation& o : s.operations) o.tile = ++n; return s; };
+        const auto halves = [](const Operation& o) { std::vector<Operation> two{o}; stopToMeasure(two, 0); return two; };
+        const auto redo = [](State& s, const std::set<int>& tiles, std::vector<Operation> made) {
+            const auto kept = replaceOperations(s, tiles, made);
+            for (Operation& o : made) { o.link = 9; s.operations.push_back(std::move(o)); }
+            s.sortOperations();
+            return kept;
+        };
+        const auto tiles = [](const State& s) { QString t; for (const Operation& o : s.operations) t += QString::number(o.tile) + (o.off ? "- " : " "); return t; };
+        // The contour gets a stop: the thread after it is still the one that is deactivated and locked, and what comes after moves.
+        contour.textBefore = "M8"; contour.textAfter = "M98P1"; contour.stop = 1; contour.feed = 0.2;
+        Operation locked = thread;
+        locked.off = locked.lockData = true; locked.rpm = 777;
+        State s = with({contour, locked, last});
+        Operation plain = contour;
+        plain.textBefore = plain.textAfter = "x"; plain.stop = 0; // what the process has of it is not used
+        auto made = halves(plain);
+        made.push_back(thread);
+        QCOMPARE(redo(s, {1, 2}, made), std::vector<int>{3});
+        QCOMPARE(tiles(s), QString("1 2 3- 4 "));
+        const auto& o = s.operations;
+        QVERIFY(o[0].part == 1 && o[0].stop == 2 && o[0].textBefore == "M8" && o[0].textAfter.empty());
+        QVERIFY(o[1].part == 2 && o[1].stop == 1 && o[1].textBefore.empty() && o[1].textAfter == "M98P1" && !o[1].lockData);
+        QVERIFY(o[2].process == Process::Thread && o[2].lockData && o[2].rpm == 777 && o[3].process == Process::Code);
+        // And back to one cut.
+        QCOMPARE(redo(s, {1, 2, 3}, {plain, thread}), std::vector<int>{3});
+        QCOMPARE(tiles(s), QString("1 3- 4 "));
+        QVERIFY(s.operations[0].part == 0 && s.operations[0].stop == 1 && s.operations[0].textBefore == "M8" && s.operations[0].textAfter == "M98P1");
+        // One that is deactivated stays so in both halves.
+        contour.off = true;
+        s = with({contour});
+        redo(s, {1}, halves(plain));
+        QCOMPARE(tiles(s), QString("1- 2- "));
+        // Another shape in between: each keeps its own.
+        Operation a = contour, b = contour;
+        a.off = false; b.features = {2};
+        s = with({a, b});
+        Operation c = a;
+        c.features = {3}; c.off = false; b.off = false;
+        redo(s, {1, 2}, {c, b});
+        QCOMPARE(tiles(s), QString("1 2- "));
+    }
     void partingPecksAndRunIn() {
         doc.edit("part", [](State& s) {
             s.setup.partLength = 50; s.setup.stockDiameter = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 60;
