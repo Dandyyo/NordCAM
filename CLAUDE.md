@@ -30,7 +30,7 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Brukeren er m
 - `runner/` – skriptet som tester, slår sammen og gir ut (`nordcam.sh`), og reglene for Runner. Kjør `runner/prov-skriptet.sh` etter endring der.
 - `tools/` – skript for oppsett, vindustester og pakking (`tools/pakke`).
 - `docs/brukerveiledning.md` – hvordan programmet brukes, på norsk. Oppdater den når noe virker annerledes. `README.md` er oversikten, på engelsk.
-- `docs/wiki/` – kilden til wikien på GitHub, på engelsk. Oppdater den i samme pull request når noe virker annerledes. Endre den her, ikke på nettsiden. Runner legger den ut.
+- `docs/wiki/` – kilden til wikien på GitHub, på engelsk. Oppdater den i samme pull request når noe virker annerledes. Endre den her, ikke på nettsiden. Runner legger den ut. Wikien er bare på engelsk, har alle funksjonene og hvordan de brukes, og viser ikke til de norske dokumentene (bestemt av brukeren 2027-01-01). `Post-reference.md` har det samme som `docs/postprosessor.md`, og endres sammen med den. Nye sider skal også inn i `_Sidebar.md` og `Home.md`. Bildene tas med programmet på engelsk: `NORDCAM_LANG=en tools/vindustest.sh`.
 - `docs/grensesnitt.md` – farger, ikoner og utseende. Les den før vinduet endres.
 - `docs/postprosessor.md` – alle funksjoner, verdier og koder i posten. Oppdater den i samme endring som posten; en test sier fra når noe mangler.
 - `docs/revision-history.md` – revisjonshistorikken på engelsk, fra første versjon til nå.

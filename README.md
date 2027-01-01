@@ -67,13 +67,13 @@ NordCAM starts in Norwegian. For English, choose **Fil → Innstillinger… → 
 
 ## Documentation
 
-The [wiki](https://github.com/Dandyyo/NordCam/wiki) explains the program in English. The documents here go into more detail, and are in Norwegian apart from the revision history.
+The [wiki](https://github.com/Dandyyo/NordCam/wiki) is the manual in English. It has every function and how to use it, and [a first part](https://github.com/Dandyyo/NordCam/wiki/Your-first-part) to follow step by step. The documents here are in Norwegian, apart from the revision history.
 
 | Document | Contents |
 |---|---|
 | [Revision history](docs/revision-history.md) | What changed in each revision |
 | [User guide](docs/brukerveiledning.md) | Turning, grooving, milling, two spindles, jaws, simulation, geometry and the machine definition |
-| [Post processors](docs/postprosessor.md) | Every function, value and code |
+| [Post processors](docs/postprosessor.md) | Every function, value and code. In English: [Post reference](https://github.com/Dandyyo/NordCam/wiki/Post-reference) |
 | [Interface](docs/grensesnitt.md) | Colours, icons and the logo |
 
 ## Building

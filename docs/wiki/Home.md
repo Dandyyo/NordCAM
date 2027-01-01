@@ -1,35 +1,83 @@
-NordCAM is CAM for turning and milling on the Mazak Integrex i-450H S. You draw a shape or import a model, put tools and processes together, watch the cut and post the NC program. It runs on Linux and Windows.
+NordCAM makes NC programs for turning and milling on the **Mazak Integrex i-450H S**. It runs on Linux and Windows. This wiki has every function, and how to use it.
 
-> [!WARNING]
-> **No NC code from NordCAM has been tested on the machine yet.** Always dry-run a new program first, and read the [limitations](Limitations).
+![Turning in the simulation](images/simulation.png)
 
-![Simulation of a turned part, with the stock cut open](images/simulation.png)
+> [!CAUTION]
+> No NC program from NordCAM has been tried on the machine yet. Read the program, and dry-run it without a workpiece first.
 
-## Start here
+## New here
 
-1. [Getting started](Getting-started): download, change the language, and make the first part.
-2. [Document and machine](Document-and-machine): stock, units, clearances and the machine definition.
-3. [Limitations](Limitations): what is missing, and what to check on the machine.
+1. [Getting started](Getting-started): install it, and choose the language and the settings.
+2. [Your first part](Your-first-part): a shaft with a thread, from an empty window to an NC program.
+3. [The window](The-window): what the lists, palettes and signs mean.
 
-## Make the part
+## The way of working
 
-| Page | Contents |
+| Step | What you do | Read |
+|---|---|---|
+| 1 | Describe the stock and the chuck | [Document and stock](Document-and-stock), [Chucks and jaws](Chucks-and-jaws) |
+| 2 | Import a model, or draw the shape | [Import and align a model](Import-and-align-a-model), [Draw geometry](Draw-geometry) |
+| 3 | Make the tools, or take them from the library | [Turning tools](Turning-tools), [Milling tools](Milling-tools), [Library](Library) |
+| 4 | Choose a process, select the shape, and press **Do It** | [Processes and operations](Processes-and-operations) |
+| 5 | Simulate, and look at the warnings | [Simulation](Simulation), [Collision and other checks](Collision-and-other-checks) |
+| 6 | Make the NC program | [NC program](NC-program) |
+
+## What do you want to do?
+
+### Turning
+
+| I want to | Read |
 |---|---|
-| [Geometry and models](Geometry-and-models) | Drawing, importing models, coordinate systems |
-| [Tools](Tools) | Insert codes, holders, grooving tools, drills and milling tools |
-| [Turning](Turning) | Processes, markers, way in and out, threads, holes, cut-off |
-| [Grooving](Grooving) | Roughing and finishing strategies, face grooves, dynamic grooving |
-| [Milling](Milling) | Holes, contours, pockets, dynamic milling, surfaces in 3D, threads, the C axis in the cut, tilted planes |
-| [Two spindles and chucks](Two-spindles-and-chucks) | Second spindle, part transfer, chucks and drawn jaws |
+| Face off, or remove stock in many cuts | [Rough](Rough) |
+| Cut to size along the shape | [Contour](Contour) |
+| Make a groove, with or without dynamic cuts | [Groove](Groove) |
+| Cut a thread | [Thread](Thread-turning) |
+| Drill or centre drill on the centre line | [Drill on the centre line](Drill-on-the-centre-line) |
+| Part the workpiece off | [Cut-off](Cut-off) |
+| Decide how the tool goes in and out | [Way in and out](Way-in-and-out) |
+| Put in my own G-code | [Add G-code](Add-G-code) |
 
-## Check it and send it
+### Milling
 
-| Page | Contents |
+| I want to | Read |
 |---|---|
-| [Simulation and checks](Simulation-and-checks) | Playing the cut, stops, collisions, comparing with the finished part |
-| [Library and job report](Library-and-job-report) | Tools and operations to use again, process groups, setup sheet |
-| [Post processors](Post-processors) | How the NC program is written, and how to change it |
+| Choose the plane, tilt the head, or turn with the C axis | [Milling](Milling) |
+| Drill, tap, ream or bore beside the centre line | [Holes](Holes-with-the-milling-spindle) |
+| Get all the operations for a hole at once | [Hole recipe](Hole-recipe) |
+| Mill along a shape | [Contour](Contour-milling) |
+| Clear a pocket, a face or an open area | [Rough](Rough-milling) |
+| Clear it with an even load on the cutter | [Dynamic](Dynamic-milling) |
+| Clear everything outside a model | [Clear a model](Clear-a-model) |
+| Finish curved faces | [3D](3D-milling) |
+| Mill a thread | [Thread](Thread-milling) |
+| Find out if the tool broke | [Tool check](Tool-check) |
 
-[Building from source](Building-from-source) is for those who want to compile NordCAM.
+### The job around it
 
-This wiki follows the newest code on `main`. What each revision changed, and which release has it, is in the [revision history](https://github.com/Dandyyo/NordCam/blob/main/docs/revision-history.md). There is also a more detailed [user guide in Norwegian](https://github.com/Dandyyo/NordCam/blob/main/docs/brukerveiledning.md).
+| I want to | Read |
+|---|---|
+| Select holes, pockets and faces on a model | [Select on a model](Select-on-a-model) |
+| Choose where a cut starts and ends, and on which side | [Markers and sides](Markers-and-sides) |
+| Move the part to the second spindle | [Two spindles](Two-spindles) |
+| Draw my own soft jaws | [Chucks and jaws](Chucks-and-jaws) |
+| Build or change a model | [Solids and sheets](Solids-and-sheets) |
+| Work in other planes, or keep drawings apart | [Workgroups and coordinate systems](Workgroups-and-coordinate-systems) |
+| Use my own speeds and feeds | [Cutting data](Cutting-data) |
+| Use the same processes again | [Groups and start values](Process-groups-and-start-values) |
+| Print a sheet for the machine | [Job report](Job-report) |
+| Find an older version of a part | [Files and versions](Files-and-versions) |
+
+## Look up
+
+| Page | What it has |
+|---|---|
+| [Menus](Menus) | Every menu choice, and what it does |
+| [Keys and mouse](Keys-and-mouse) | Every key |
+| [Messages](Messages) | What a warning means, and what to do |
+| [Limitations](Limitations) | What NordCAM cannot do, and what has not been tried |
+| [Machine definition](Machine-definition) | Axes, chucks, coolant and codes of a machine |
+| [Post processors](Post-processors) | Change what the program looks like |
+| [Post reference](Post-reference) | Every function, value and code in the post |
+| [Building from source](Building-from-source) | Build the newest version yourself |
+
+This wiki follows the newest code, so it can describe more than the last release has. The [revision history](https://github.com/Dandyyo/NordCam/blob/main/docs/revision-history.md) says what came when.
