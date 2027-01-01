@@ -425,6 +425,50 @@ TEST(Turning, ADrillStartsInTheHoleOfAnother) {
         EXPECT_NEAR(r[0].path.moves[1].to.z, -18, 0.1) << start;
     }
 }
+TEST(Turning, NumbersThatLookMistyped) {
+    Tool t; // a nose radius of 0.8 and an edge of 12
+    t.noseRadius = 0.8; t.edgeLength = 12;
+    Operation o;
+    o.feed = 0.3; o.depthOfCut = 3;
+    EXPECT_TRUE(doubts(o, t).empty());
+    o.feed = 3;
+    EXPECT_EQ(doubts(o, t).size(), 1u);
+    o.depthOfCut = 30;
+    EXPECT_EQ(doubts(o, t).size(), 2u);
+    o.process = Process::Contour; // has no depth of cut
+    EXPECT_EQ(doubts(o, t).size(), 1u);
+    t.noseRadius = 6; // a round insert is all nose, and this is still too much
+    EXPECT_EQ(doubts(o, t).size(), 1u);
+    o.feed = 0.5;
+    EXPECT_TRUE(doubts(o, t).empty());
+    t.noseRadius = 0; // sharp, but with a feed all the same
+    o.feed = 0.1;
+    EXPECT_TRUE(doubts(o, t).empty());
+    o.feed = 1;
+    EXPECT_EQ(doubts(o, t).size(), 1u);
+    Tool d; d.kind = ToolKind::Drill; d.diameter = 20;
+    o.process = Process::Drill;
+    o.feed = 0.3;
+    EXPECT_TRUE(doubts(o, d).empty());
+    o.feed = 2.5;
+    EXPECT_EQ(doubts(o, d).size(), 1u);
+    o.process = Process::Holes; // the same drill in the milling spindle, where the feed is in mm/min
+    o.rpm = 1000; o.mill.feed = 300;
+    EXPECT_TRUE(doubts(o, d).empty());
+    o.mill.feed = 3000;
+    EXPECT_EQ(doubts(o, d).size(), 1u);
+    Tool g; g.kind = ToolKind::Groove; g.width = 4;
+    for (const Process p : {Process::Groove, Process::CutOff, Process::Contour, Process::Rough}) { // the width counts in all it does
+        o.process = p;
+        o.feed = 2.5;
+        EXPECT_EQ(doubts(o, g).size(), 1u);
+        o.feed = 0.15;
+        EXPECT_TRUE(doubts(o, g).empty());
+    }
+    o.process = Process::Thread; // the feed is the pitch
+    o.feed = 6;
+    EXPECT_TRUE(doubts(o, t).empty());
+}
 TEST(Simulation, RapidThroughStockIsReported) {
     Tool t; Operation o; Toolpath p;
     p.moves = {{MoveKind::Rapid, {5, 40}, {}, false, 0}, {MoveKind::Rapid, {-20, 10}, {}, false, 0}};

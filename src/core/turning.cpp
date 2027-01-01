@@ -1555,4 +1555,19 @@ std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& too
     return Planner(op, tool, work).run();
 }
 
+double mostFeed(const Operation& op, const Tool& tool) {
+    // Rules of thumb with room to spare. They are there for a decimal point in the wrong place.
+    if (op.process == Process::Drill || op.process == Process::Holes) return tool.kind == ToolKind::Drill ? 0.1 * tool.diameter : 0;
+    if (mills(op.process) || !usesTool(op.process) || op.process == Process::Thread) return 0;
+    return tool.groove() ? 0.15 * tool.width : std::min(0.8 * std::max(tool.noseRadius, 0.2), 1.2); // a sharp insert also cuts, and a round one is all nose
+}
+std::vector<std::string> doubts(const Operation& op, const Tool& tool) {
+    std::vector<std::string> out;
+    const double feed = op.process == Process::Holes ? op.mill.feed / std::max(op.rpm, 1.0) : op.feed;
+    if (const double most = mostFeed(op, tool); most > 0 && feed > most + 1e-9)
+        out.emplace_back(tool.kind == ToolKind::Drill ? "The feed is high for a drill of this diameter. Check that it is typed right." : tool.groove() ? "The feed is high for the width of this insert. Check that it is typed right." : "The feed is high for the nose radius of this insert. Check that it is typed right.");
+    if (op.process == Process::Rough && !tool.groove() && tool.edgeLength > 0 && op.depthOfCut > tool.edgeLength * 2 / 3 + 1e-9) out.emplace_back("The depth of cut is more than two thirds of the cutting edge. Check that it is typed right.");
+    return out;
+}
+
 } // namespace nc

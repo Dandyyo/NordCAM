@@ -133,7 +133,7 @@ QString detailsOf(const Operation& o) {
     if (o.stop == 2) out << Text::tr("program stop after it");
     return out.join(", ");
 }
-QString jaws(const Chucking& c, const ChuckType* type, const Held& held) {
+QString jaws(const Chucking& c, const ChuckType* type, const Held& held, const RpmLimit& limit) {
     QString angles;
     if (c.each && c.jaws != JawKind::Segment) {
         QStringList a;
@@ -149,6 +149,7 @@ QString jaws(const Chucking& c, const ChuckType* type, const Held& held) {
         {Text::tr("Holds the work at"), held.workRadius > 0 ? "⌀" + lenUnit(2 * held.workRadius) : QString()},
         {Text::tr("Work into the jaws"), lenUnit(c.grip)},
         {Text::tr("Front of the jaws"), "Z" + lenUnit(held.front)},
+        {Text::tr("Largest spindle speed"), limit.by == RpmLimit::By::Nothing ? QString() : num(limit.rpm, 0) + " " + turns()},
         {segment ? Text::tr("Diameter of the segments") : Text::tr("Length and width"), segment ? lenUnit(c.segmentDiameter) : lenUnit(c.jawLength) + " × " + lenUnit(c.jawWidth)},
         {Text::tr("Height of the jaws"), lenUnit(c.jawHeight)},
         {Text::tr("Radius of the outer end"), !segment && c.endRadius > 0 ? lenUnit(c.endRadius) : QString()},
@@ -219,7 +220,7 @@ QString reportHtml(const State& s, const ReportData& d) {
         if (!c.on || k >= d.job.machine.spindles || !ready) continue;
         // The main spindle holds the work from the start; what the second one holds is known when it has got the part.
         const Held& h = (k == 0 ? d.results.front() : d.results.back()).held[static_cast<std::size_t>(k)];
-        held += heading(k ? Text::tr("Chuck and jaws, second spindle") : Text::tr("Chuck and jaws, main spindle")) + jaws(c, d.job.machine.chuck(c.chuck), h);
+        held += heading(k ? Text::tr("Chuck and jaws, second spindle") : Text::tr("Chuck and jaws, main spindle")) + jaws(c, d.job.machine.chuck(c.chuck), h, rpmLimit(d.job.machine, setup.chucking, k));
     }
     out += held;
     if (!i.clamping.trimmed().isEmpty()) out += (held.isEmpty() ? heading(Text::tr("Clamping")) : QString()) + "<p>" + esc(i.clamping) + "</p>\n";

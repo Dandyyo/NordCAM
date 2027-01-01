@@ -1,4 +1,5 @@
 #include "dialogs.hpp"
+#include "core/turning.hpp"
 #include "editor.hpp"
 #include "graphics_card.hpp"
 #include "icons.hpp"
@@ -160,6 +161,10 @@ void suggest(Operation& op, int material) {
     const Material& m = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))];
     op.cuttingSpeed = op.process == Process::Contour ? m.finish : op.process == Process::Thread ? m.thread : op.process == Process::Drill ? m.drill : op.process == Process::Rough ? m.rough : m.rough * 0.6;
     op.feed = op.process == Process::Contour ? 0.12 : op.process == Process::Rough ? m.feed : op.process == Process::Drill ? 0.12 : 0.1;
+}
+void easeFeed(Operation& op, const Tool& tool) {
+    if (!tool.centre.empty()) return; // it has a feed of its own
+    if (const double most = mostFeed(op, tool); most > 0) op.feed = std::min(op.feed, std::max(0.01, std::round(most * (tool.kind == ToolKind::Drill ? 150 : 600)) / 1000));
 }
 
 namespace {
@@ -554,7 +559,16 @@ std::function<std::vector<CoolantUse>()> coolantRows(QFormLayout* g4, const Mach
 }
 } // namespace
 
-Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt, const MillAt& mill) {
+QString limitText(const RpmLimit& limit) {
+    const QString n = num(limit.rpm, 0);
+    switch (limit.by) {
+    case RpmLimit::By::Spindle: return Text::tr("The spindle turns %1 rpm at most (MDD).").arg(n);
+    case RpmLimit::By::Chuck: return Text::tr("The chuck is made for %1 rpm at most (MDD).").arg(n);
+    case RpmLimit::By::Clamping: return Text::tr("This clamping may turn %1 rpm at most (document).").arg(n);
+    default: return Text::tr("No largest speed is known here, so the speed is not checked.");
+    }
+}
+Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt, const MillAt& mill, const std::function<RpmLimit(Side)>& limits) {
     if (clearsArea(op.process)) return roughEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (followsModel(op.process)) return surfaceEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (op.process == Process::MillContour) return contourEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
@@ -965,23 +979,41 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     g3->addRow(Text::tr("Cutting speed"), speed);
     g3->addRow(Text::tr("Largest spindle speed"), maxRpm);
     g3->addRow(Text::tr("Spindle speed"), rpm);
+    auto* limit = new QLabel;
+    limit->setObjectName("rpmLimit");
+    limit->setWordWrap(true);
+    g3->addRow(limit);
+    maxRpm->setObjectName("maxRpm");
+    rpm->setObjectName("rpm");
+    const auto limitNow = [=] { return limits ? limits(side->currentIndex() == 1 ? Side::Sub : Side::Main) : RpmLimit{}; };
+    const auto showLimit = [=] {
+        const RpmLimit now = limitNow();
+        g3->setRowVisible(limit, now.by != RpmLimit::By::Nothing);
+        limit->setText(limitText(now));
+        setLook(limit, now.over((css->isChecked() ? maxRpm : rpm)->value()) ? "problem" : "dim");
+    };
+    for (QDoubleSpinBox* b : {maxRpm, rpm}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, showLimit);
+    QObject::connect(side, &QComboBox::currentIndexChanged, w, showLimit);
     if (op.process != Process::Thread) g3->addRow(Text::tr("Feed"), feed);
     const auto coolants = coolantRows(group(Text::tr("Coolant")), machine, op);
     auto* fromMaterial = new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name));
     g3->addRow(fromMaterial);
     QObject::connect(fromMaterial, &QPushButton::clicked, w, [=] {
         Operation n = op;
+        const Tool t = toolNow();
         suggest(n, material);
+        easeFeed(n, t);
         speed->setValue(n.cuttingSpeed);
         feed->setValue(n.feed);
-        const Tool t = toolNow();
         const double d = op.process == Process::Thread ? major->value() : t.kind == ToolKind::Drill ? t.diameter : 0;
-        if (d > 0) rpm->setValue(std::min(4000.0, n.cuttingSpeed * 1000 / (std::numbers::pi * d)));
+        if (d > 0) rpm->setValue(limitNow().held(std::min(4000.0, n.cuttingSpeed * 1000 / (std::numbers::pi * d))));
+        maxRpm->setValue(limitNow().held(maxRpm->value()));
     });
     const auto speeds = [=] {
         g3->setRowVisible(speed, css->isChecked());
         g3->setRowVisible(maxRpm, css->isChecked());
         g3->setRowVisible(rpm, !css->isChecked());
+        showLimit();
     };
     QObject::connect(css, &QCheckBox::toggled, w, speeds);
     speeds();
@@ -1019,7 +1051,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     left->addStretch(1);
     right->addStretch(1);
     // A form that is only opened gives back the same numbers, also those with more decimals than it shows.
-    return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    sheet.again = showLimit; // the machine or the chuck can change while this is open
+    return sheet;
 }
 
 QString coolantText(const Machine& m, const Operation& op) {
@@ -1032,6 +1066,27 @@ QString coolantText(const Machine& m, const Operation& op) {
 }
 
 // The pressure steps are typed as text: 10 bar=M100; 20 bar=M101
+namespace {
+// A speed in a table: a whole number, or nothing when it is not known.
+class SpeedCell : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex&) const override {
+        auto* b = unitBox(Text::tr(" rpm"), 0);
+        b->setParent(parent);
+        b->setRange(0, 20000);
+        b->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        b->setSpecialValueText(Text::tr("Not known"));
+        return b;
+    }
+    void setEditorData(QWidget* editor, const QModelIndex& i) const override { auto* b = static_cast<QDoubleSpinBox*>(editor); b->setValue(i.data().toDouble()); b->selectAll(); }
+    void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& i) const override {
+        auto* b = static_cast<QDoubleSpinBox*>(editor);
+        b->interpretText();
+        model->setData(i, b->value() > 0 ? QString::number(b->value(), 'f', 0) : QString());
+    }
+};
+} // namespace
 Sheet<Machine> machineEditor(const Machine& m) {
     auto* w = new QWidget;
     auto* all = new QVBoxLayout(w);
@@ -1071,11 +1126,12 @@ Sheet<Machine> machineEditor(const Machine& m) {
     all->addWidget(tabs);
     auto* chuckTab = new QWidget;
     auto* chuckAll = new QVBoxLayout(chuckTab);
-    auto* chucks = new QTableWidget(0, 6);
+    auto* chucks = new QTableWidget(0, 7);
     chucks->setObjectName("chucks");
-    chucks->setHorizontalHeaderLabels({Text::tr("Chuck"), Text::tr("Diameter"), Text::tr("Height"), Text::tr("Through hole"), Text::tr("Main spindle"), Text::tr("Second spindle")});
+    chucks->setHorizontalHeaderLabels({Text::tr("Chuck"), Text::tr("Diameter"), Text::tr("Height"), Text::tr("Through hole"), Text::tr("Main spindle"), Text::tr("Second spindle"), Text::tr("Largest rpm")});
     chucks->verticalHeader()->hide();
     chucks->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    chucks->setItemDelegateForColumn(6, new SpeedCell(chucks));
     const auto addChuck = [chucks](const ChuckType& t) {
         const int r = chucks->rowCount();
         chucks->insertRow(r);
@@ -1087,6 +1143,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
             i->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
             i->setCheckState(on ? Qt::Checked : Qt::Unchecked);
         }
+        put(6, t.maxRpm > 0 ? num(t.maxRpm, 0) : QString())->setToolTip(Text::tr("Read it on the chuck. Empty means that it is not known, and then it is not checked."));
     };
     for (const ChuckType& t : m.chucks) addChuck(t);
     chuckAll->addWidget(chucks);
@@ -1116,7 +1173,9 @@ Sheet<Machine> machineEditor(const Machine& m) {
     auto* rapid = number(m.rapid, 0.1, 200, " m/min", 1);
     rapid->setObjectName("rapid");
     rapid->setToolTip(Text::tr("Only used for the time. Short moves never reach the full speed, so a lower value than the one of the machine is nearer the truth."));
-    auto* rpm = known("millRpm", m.millRpm, 100000, " rpm", 0);
+    auto* rpm = known("millRpm", m.millRpm, 100000, Text::tr(" rpm"), 0);
+    auto *mainMost = known("mainRpm", m.turnRpm[0], 20000, Text::tr(" rpm"), 0), *secondMost = known("secondRpm", m.turnRpm[1], 20000, Text::tr(" rpm"), 0);
+    for (QDoubleSpinBox* b : {mainMost, secondMost}) b->setToolTip(Text::tr("Operations that turn faster become red. The limits of the chucks are in their own tab, and the one for how the work is held is in the document."));
     auto* taper = new QLineEdit(QString::fromStdString(m.taper));
     taper->setObjectName("taper");
     taper->setPlaceholderText("BT40");
@@ -1128,6 +1187,8 @@ Sheet<Machine> machineEditor(const Machine& m) {
     af->addRow(Text::tr("Travel in Y"), ty);
     af->addRow(Text::tr("Travel in Z"), tz);
     af->addRow(Text::tr("Rapid speed"), rapid);
+    af->addRow(Text::tr("Main spindle, at most"), mainMost);
+    af->addRow(Text::tr("Second spindle, at most"), secondMost);
     af->addRow(Text::tr("Milling spindle, at most"), rpm);
     af->addRow(Text::tr("Tool holder"), taper);
     af->addRow(Text::tr("Places in the magazine"), places);
@@ -1142,10 +1203,13 @@ Sheet<Machine> machineEditor(const Machine& m) {
         form->setRowVisible(between, !mill);
         for (QWidget* b : {static_cast<QWidget*>(rpm), static_cast<QWidget*>(taper)}) af->setRowVisible(b, !lathe);
         af->setRowVisible(ty, !lathe);
+        af->setRowVisible(mainMost, !mill);
+        af->setRowVisible(secondMost, !mill && spindles->currentIndex() > 0);
         for (QWidget* b : {bx, by}) af->setRowVisible(b, mill);
         if (mill) spindles->setCurrentIndex(0);
     };
     QObject::connect(kind, &QComboBox::currentIndexChanged, w, suit);
+    QObject::connect(spindles, &QComboBox::currentIndexChanged, w, suit);
     suit();
     tabs->setObjectName("machineTabs");
     all = new QVBoxLayout(coolantTab);
@@ -1203,6 +1267,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
         n.travel = {tx->value(), ty->value(), tz->value()};
         n.rapid = rapid->value();
         n.millRpm = rpm->value();
+        n.turnRpm = {mainMost->value(), secondMost->value()};
         n.taper = taper->text().trimmed().toStdString();
         n.toolPlaces = places->value();
         n.tableX = bx->value();
@@ -1217,7 +1282,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
             const ChuckType before = old == m.chucks.end() ? ChuckType{} : *old;
             const auto value = [&](int c) { const double was = c == 1 ? before.diameter : c == 2 ? before.height : before.bore; const QString t = chucks->item(r, c)->text().trimmed().replace(',', '.'); return t == len(was) ? was : std::clamp(typedLength(t.toDouble()), 0.0, 5000.0); };
             const auto ticked = [&](int c) { return chucks->item(r, c)->checkState() == Qt::Checked; };
-            n.chucks.push_back({chucks->item(r, 0)->data(Qt::UserRole).toString().toStdString(), chucks->item(r, 0)->text().trimmed().toStdString(), value(1), value(2), value(3), ticked(4), ticked(5)});
+            n.chucks.push_back({chucks->item(r, 0)->data(Qt::UserRole).toString().toStdString(), chucks->item(r, 0)->text().trimmed().toStdString(), value(1), value(2), value(3), ticked(4), ticked(5), chucks->item(r, 6)->text().toDouble()});
         }
         for (int r = 0; r < table->rowCount(); ++r) {
             const auto text = [&](int c) { return table->item(r, c)->text().trimmed(); };

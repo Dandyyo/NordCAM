@@ -417,9 +417,20 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 - Operasjoner lagres med verktøyene og formene sine. De kan legges sist i operasjonslisten, eller i prosesslisten til bruk på en annen form.
 - Filene heter `.ncamtools` og `.ncamops`. **Mappe…** velger hvor de ligger. Velg en nettverksdisk når flere PC-er skal ha det samme biblioteket, eller bruk **Mer → Lag en kopi å dele…**
 
+### Gule og røde merker
+
+| Merke på operasjonen | Betyr |
+|---|---|
+| Rød trekant | Noe er galt. Ved kollisjon eller for høyt turtall spør posten før den skriver programmet. Kan banen ikke lages, blir det ikke noe program før operasjonen er rettet eller slått av. |
+| Gul trekant | Noe du bør se på, men som ikke stopper programmet |
+
+Hold musen over operasjonen for å lese teksten. Har den en verktøybane, står teksten også under glidebryteren i **Simulering**. **Post** viser en liste over alle merkene før du lager programmet, med de røde først, og hva som ikke er kontrollert: verktøy uten holdermål, chuck som er slått av, og egen G-kode.
+
+Programmet merker også tall som ser ut som skrivefeil i dreiing og boring: mating over 0,8 ganger neseradien (aldri over 1,2 mm), over 10 % av diameteren til boret eller over 15 % av bredden på stikkskjæret, og skjæredybde over to tredeler av skjærlengden i Grov. Grensene er anslag.
+
 ### Jobbrapport
 
-**Rapport** (også **Fil → Jobbrapport…**) har felter for kunde, ordre, tegning, revisjon, antall, dato, oppspenning og merknader. Resten kommer fra delen: emnet med omtrentlig vekt, chuck og bakker for hver spindel, verktøyene som brukes, operasjonene og tidene. Den kan skrives ut, eller lagres som PDF eller nettside. Det du fyller inn, lagres i delen. **Bilde av arbeidsområdet** tas slik det står, så roter og zoom det først.
+**Rapport** (også **Fil → Jobbrapport…**) har felter for kunde, ordre, tegning, revisjon, antall, dato, oppspenning og merknader. Resten kommer fra delen: emnet med omtrentlig vekt, chuck og bakker for hver spindel med det største turtallet, verktøyene som brukes, operasjonene og tidene. Den kan skrives ut, eller lagres som PDF eller nettside. Det du fyller inn, lagres i delen. **Bilde av arbeidsområdet** tas slik det står, så roter og zoom det først.
 
 ### Millimeter og tommer
 
@@ -438,6 +449,7 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 - **Chuck og bakker** i dokumentet har én side for hver spindel: hvilken chuck som står på, typen bakker (myke, harde, høye, segment eller egne mål), radien på den ytre enden av bakkene, hvor langt emnet går inn, og om hver bakke skal plasseres for seg. Bakkene er runde der de ligger mot emnet. Bildet følger tallene.
 - **Tegn bakker…** åpner et vindu der du tegner egne bakker, se [Egne bakker](#egne-bakker).
 - Med **Vis og kontroller chucken** på vises chucken hele tiden, gjennomsiktig utenfor simuleringen, og en operasjon blir rød når skjæret eller holderen treffer chuck eller bakker.
+- **Største turtall** i **Chuck og bakker** er hvor fort dette emnet får gå i disse bakkene. Du bestemmer tallet selv, for NordCAM regner ikke ut hvor hardt bakkene holder. Går en operasjon fortere, blir den rød. Det laveste av dette, chucken og spindelen gjelder, se [Maskindefinisjon](#maskindefinisjon-mdd). Tallet for chucken er bare med når **Vis og kontroller chucken** er på. De to andre gjelder alltid.
 - **Utility** overfører delen fra hovedspindel til motspindel, eller tilbake. Den trenger ikke noe verktøy. Hele delen følger med og er emnet på den andre spindelen. Operasjonene etterpå velger spindelen delen står i; feil spindel gir en feilmelding. **Foreslå fra chuckene** regner ut W-posisjonen fra målene i dokumentet og MDD.
 - **Avstikk med delen i begge chuckene**: kryss av for **Hold begge chuckene lukket for et avstikk** i Utility, og sett et avstikk som neste operasjon på spindelen som gir fra seg delen. Spindlene roterer sammen mens det kutter, og motspindelen kjører hjem med delen etterpå. Avstikket må gå helt gjennom. Kodene er ikke prøvd på maskinen; se [postprosessor.md](postprosessor.md).
 - **Visning → Bare én spindel** skjuler den andre spindelen, og **Kort avstand mellom spindlene** tegner dem nærmere hverandre. Begge endrer bare bildet.
@@ -482,7 +494,11 @@ Venstre velger, dobbeltklikk tar det som hører sammen, Ctrl eller Shift + venst
 
 **Spindler** er én eller to, med avstanden mellom spindelnesene når motspindelen står hjemme (1500 mm på i-450H S). Med én spindel er motspindelen og Utility borte fra valgene.
 
-**Chucker** har 8", 10", 12" og 15" fra start. Kryss av for spindlene hver chuck kan stå på; bare de kan velges i dokumentet. Målene er typiske, så rett dem etter dine egne.
+**Chucker** har 8", 10", 12" og 15" fra start. Kryss av for spindlene hver chuck kan stå på; bare de kan velges i dokumentet. Målene er typiske, så rett dem etter dine egne. **Største o/min** er det som står på chucken.
+
+**Hovedspindel, høyst** og **Motspindel, høyst** i **Akser og spindel** er det største turtallet til dreiespindlene. **Ikke kjent** betyr at turtallet ikke kontrolleres. Tøm feltet for å ta bort en grense. En ny prosess starter ikke over grensen for spindelen den står på, og prosessdialogen viser hvilken grense som gjelder. Prosesser fra grupper og biblioteket beholder turtallet sitt, og blir røde når det er for høyt.
+
+Med konstant skjærehastighet er det **Største turtall** i prosessen (G92) som sammenlignes, også når kuttet ikke kommer så høyt. Fresing sammenlignes med **Fresespindel, høyst**.
 
 **Tid for et verktøyskift** brukes bare til den totale tiden. 10 s er anslått, så mål den på maskinen. Ilgangen er regnet som 20 m/min, også det anslått.
 
@@ -496,7 +512,7 @@ Venstre velger, dobbeltklikk tar det som hører sammen, Ctrl eller Shift + venst
 
 M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan endres i tabellen. Endringene gjelder alle deler som bruker samme MDD.
 
-**Akser og spindel** har vandring, ilgang, fresespindel, verktøyholder og magasin. Ilgangen brukes bare til tiden, og resten er foreløpig til å slå opp i.
+**Akser og spindel** har vandring, ilgang, det største turtallet til spindlene, verktøyholder og magasin. Ilgangen brukes bare til tiden. Turtallene og vandringen i Y brukes i kontrollene, og resten er foreløpig til å slå opp i.
 
 ### Legge til en maskin
 

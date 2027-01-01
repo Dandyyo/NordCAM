@@ -595,6 +595,9 @@ void MainWindow::buildSim() {
     connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; playOn(); });
     sim_->body()->addWidget(slider_);
     simText_ = new QLabel;
+    simText_->setObjectName("simText");
+    simText_->setWordWrap(true);
+    simText_->setMaximumWidth(620);
     sim_->body()->addWidget(simText_);
     difference_ = new QLabel;
     difference_->setObjectName("difference");
@@ -634,6 +637,11 @@ void MainWindow::buildPost() {
     postOff_->hide();
     setLook(postOff_, "warning");
     post_->body()->addWidget(postOff_);
+    postNotes_ = new ScrolledText(170);
+    postNotes_->setObjectName("postNotes");
+    connect(postWhich_, &QComboBox::currentIndexChanged, this, &MainWindow::showPostNotes);
+    connect(operations_, &TileList::selectionChanged, this, &MainWindow::showPostNotes);
+    post_->body()->addWidget(postNotes_);
     postText_ = new QPlainTextEdit;
     postText_->setReadOnly(true);
     postText_->setFont(codeFont());
@@ -723,7 +731,7 @@ void MainWindow::buildPalettes() {
         const State& s = doc_.state();
         const Tool* t = tool && usesTool(o.process) && o.toolId < static_cast<int>(s.tools.size()) ? &s.tools[static_cast<std::size_t>(o.toolId)] : nullptr;
         return QStringList{QString::number(tile), process ? processName(o.process) : QString(), t ? "T" + QString::number(t->number) : QString(), o.side == Side::Sub ? tr("Second") : tr("Main"),
-                           o.css ? speedText(o.cuttingSpeed) : num(o.rpm) + " rpm", inches() ? num(o.feed / 25.4, 5) : num(o.feed), len(o.depthOfCut), coolantText(machine_, o), QString::fromStdString(o.comment)};
+                           o.css ? speedText(o.cuttingSpeed) : num(o.rpm) + tr(" rpm"), inches() ? num(o.feed / 25.4, 5) : num(o.feed), len(o.depthOfCut), coolantText(machine_, o), QString::fromStdString(o.comment)};
     };
     const QStringList columns{tr("Place"), tr("Process"), tr("Tool"), tr("Spindle"), tr("Speed"), tr("Feed"), tr("Depth of cut"), tr("Coolant"), tr("Comment")};
     processManager_ = new Manager(tr("Process manager"), columns, this);
@@ -1156,6 +1164,34 @@ void MainWindow::lookFromCorner() {
     if (machine_.turns()) viewer_->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
     else viewer_->setView(gp_Dir(0.5, -1, 0.7), gp_Dir(0, 0, 1));
 }
+// What to look at before the program is used: red and yellow operations, and what nobody has checked.
+void MainWindow::showPostNotes() {
+    const State& s = doc_.state();
+    const auto chosen = postWhich_->currentIndex() == 1 ? std::optional(operations_->selection()) : std::nullopt;
+    const auto counts = [&](const Operation& o) { return !o.off && (!chosen || std::ranges::contains(*chosen, o.tile)); };
+    postNotes_->setVisible(std::ranges::any_of(s.operations, counts));
+    if (waiting_ || results_.size() != s.operations.size()) return postNotes_->setText(tr("Calculating") + "…");
+    QStringList red, yellow, holders, own, free;
+    std::set<int> tools;
+    for (std::size_t i = 0; i < s.operations.size(); ++i) {
+        const Operation& o = s.operations[i];
+        if (!counts(o)) continue;
+        const QString n = QString::number(o.tile);
+        const auto line = [&](const QColor& c, const std::string& text) { return QStringLiteral("<span style='color:%1'>▲</span> ").arg(c.name()) + tr("Operation %1: %2").arg(n, coreText(text).toHtmlEscaped()); };
+        if (!results_[i].error.empty()) red << line(theme().error, results_[i].error);
+        for (const auto& p : results_[i].problems) red << line(theme().error, p);
+        for (const auto& p : results_[i].path.notes) yellow << line(theme().warn, p);
+        if (o.process == Process::Code || !o.textBefore.empty() || !o.textAfter.empty()) own << n;
+        if (usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size())) if (const Tool& t = s.tools[static_cast<std::size_t>(o.toolId)]; t.holderShape().empty() && tools.insert(t.number).second) holders << "T" + QString::number(t.number);
+        if (machine_.turns() && usesTool(o.process)) if (const std::size_t k = o.side == Side::Sub ? 1 : 0; !s.setup.chucking[k].on) if (const QString name = k ? tr("the chuck on the second spindle") : tr("the chuck on the main spindle"); !free.contains(name)) free << name;
+    }
+    QStringList lines = red + yellow; // what is wrong comes first
+    if (lines.isEmpty()) lines << tr("No operation has a warning.");
+    if (!holders.isEmpty()) free << tr("the holder of %1").arg(holders.join(", "));
+    if (!own.isEmpty()) free << tr("your own G-code in operation %1").arg(own.join(", "));
+    if (!free.isEmpty()) lines << QStringLiteral("<span style='color:%1'>").arg(theme().dim.name()) + tr("Not checked: %1.").arg(free.join(", ")) + "</span>";
+    postNotes_->setText(lines.join("<br>"));
+}
 void MainWindow::refreshTiles() {
     const State& s = doc_.state();
     std::vector<Tile> t;
@@ -1191,12 +1227,14 @@ void MainWindow::refreshTiles() {
             for (const auto& w : r.path.notes) tips << coreText(w);
             i.tip = tips.isEmpty() ? tr("%1 min").arg(r.cuttingTime, 0, 'f', 2) : tips.join("\n");
             i.error = !r.error.empty() || !r.problems.empty();
+            i.note = !i.error && !r.path.notes.empty();
         }
         t.push_back(std::move(i));
     }
     operations_->setTiles(std::move(t));
     postOff_->setText(tr("Deactivated, and not in the program: %1").arg(off.join(", ")));
     postOff_->setVisible(!off.isEmpty());
+    showPostNotes();
     if (const auto sum = times()) {
         total_->setText(tr("Total time") + " <b>" + clockText(sum->all()) + "</b>");
         total_->setToolTip(tr("Cutting %1, rapid moves %2, %3 tool changes %4").arg(clockText(sum->cutting), clockText(sum->rapid)).arg(sum->changes).arg(clockText(sum->changing)));
@@ -1354,12 +1392,13 @@ void MainWindow::openProcess(int tile) {
                                    [this](Side giver) { return transferAt(giver); },
                                    {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
                                     [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; },
-                                    [this](Side side) { return millAims(doc_.state(), side); }}), p.op, tile);
+                                    [this](Side side) { return millAims(doc_.state(), side); }}, [this](Side side) { return limitOn(side); }), p.op, tile);
     process_.palette->setTitle(tr("Process %1: %2").arg(tile).arg(processName(p.op.process)));
     processes_->select({tile});
     process_.palette->open();
     process_.palette->activateWindow();
 }
+RpmLimit MainWindow::limitOn(Side side) const { return rpmLimit(machine_, doc_.state().setup.chucking, side == Side::Sub ? 1 : 0); }
 void MainWindow::commitForms() {
     if (committing_) return;
     committing_ = true;
@@ -1417,7 +1456,7 @@ void MainWindow::refreshForms() {
         if (!(s.setup == setup_.shown)) { close(setup_.palette); openSetup(); }
     }
     if (tool_.palette->isVisible()) { const int i = toolAt(tool_.tile); if (i < 0 || !(s.tools[static_cast<std::size_t>(i)] == tool_.shown)) close(tool_.palette); }
-    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); }
+    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); else process_.sheet.again(); }
     if (data_->isVisible()) close(data_);
 }
 void MainWindow::operationData(int tile) {
@@ -1692,6 +1731,7 @@ void MainWindow::placeTool(int from, int tile) {
         const Tool& t = s.tools[static_cast<std::size_t>(tool)];
         fitTool(p.op, t);
         if (other && p.hasProcess && mills(p.op.process) && toolFits(p.op.process, t)) fitMillTool(p.op, t, machine_, s.setup.material);
+        if (!mills(p.op.process)) p.op.rpm = limitOn(p.op.side).held(p.op.rpm);
     });
     processes_->select({tile});
 }
@@ -1729,11 +1769,13 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
         if ((!p.hasTool || chosen >= 0) && found >= 0) { o.toolId = found; p.hasTool = true; }
         if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
+        if (p.hasTool && !mills(kind)) easeFeed(o, s.tools[static_cast<std::size_t>(o.toolId)]);
         if (p.hasTool && mills(kind)) fitMillTool(o, s.tools[static_cast<std::size_t>(o.toolId)], machine_, s.setup.material);
         if (kind == Process::Groove) {
             o.grooveStock = 0.1;
             if (p.hasTool) o.depthOfCut = std::round(s.tools[static_cast<std::size_t>(o.toolId)].width * 5) / 10; // half the insert
         }
+        if (!mills(kind)) { const RpmLimit limit = limitOn(o.side); o.rpm = limit.held(o.rpm); o.maxRpm = limit.held(o.maxRpm); }
         p.tile = tile;
         p.op = o;
         p.hasProcess = true;
@@ -2865,6 +2907,7 @@ void MainWindow::recalculate(bool force) {
     settlePlayback();
     job_ = std::move(next);
     calculated_ = waiting_ = true;
+    showPostNotes(); // the old ones are not about this
     progress_ = std::make_shared<Progress>();
     for (const Operation& o : job_.operations) {
         const auto known = took_.find(o.tile);
@@ -3135,6 +3178,9 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
     const OperationResult& r = results_[i];
     const std::size_t side = op.side == Side::Sub ? 1 : 0, other = 1 - side;
     held = r.held;
+    // Every message has a line of its own.
+    const auto red = [](const QString& text) { return "<br><span style='color:" + theme().error.name() + "'>▲</span> " + text; };
+    const auto yellow = [](const QString& text) { return "<br><span style='color:" + theme().warn.name() + "'>▲</span> " + text; };
     viewer_->setMeeting(op.process == Process::Transfer || r.together);
     if (op.process == Process::Transfer) {
         const double length = r.lengths[other], in = n <= 1 ? n : op.keepHold ? 1 : 2 - n;
@@ -3152,7 +3198,8 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         viewer_->showTool(nullptr, {}, false, 0);
         viewer_->lookAtSpindle(shownSub_);
         QString t = QStringLiteral("%1. %2").arg(op.tile).arg(processName(op.process));
-        for (const auto& p : r.problems) t += "   <span style='color:#ee6a5c'>" + coreText(p) + "</span>";
+        for (const auto& p : r.problems) t += red(coreText(p));
+        for (const auto& p : r.path.notes) t += yellow(coreText(p));
         simText_->setText(t);
         return;
     }
@@ -3176,8 +3223,6 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         viewer_->showMillingTool(*tool, millFrame(op.mill, at.angle), at.at, shownSub_, home, picture.holderHit);
     } else viewer_->showTool(tool, positionAt(r.path, n), shownSub_, apart, picture.holderHit);
     viewer_->lookAtSpindle(shownSub_);
-    const auto red = [](const QString& text) { return "   <span style='color:#ee6a5c'>" + text + "</span>"; };
-    const auto yellow = [](const QString& text) { return "   <span style='color:#d9a441'>" + text + "</span>"; };
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
     if (mills(op.process)) {
         const double c = millPosition(r.path, n).angle;
@@ -3185,9 +3230,9 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
     }
     for (const auto& p : r.problems) t += red(coreText(p));
-    if (!mills(op.process)) for (const auto& p : r.path.notes) t += yellow(coreText(p));
+    for (const auto& p : r.path.notes) t += yellow(coreText(p));
     if (tool->holderShape().empty()) t += yellow(tr("The holder is not checked; its measures are missing in the tool."));
-    if (r.path.engagementLimit > 0) t += "   " + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
+    if (r.path.engagementLimit > 0) t += "<br>" + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
     if (mills(op.process) && compare_->isChecked()) t += yellow(tr("The comparison is only for what is turned."));
     simText_->setText(t);
 }

@@ -231,12 +231,14 @@ public:
             const QRect box(qRound(r.right()) - icon - 6, qRound(r.top()) + (large ? 4 : 3), icon, icon);
             t->icon.paint(&p, box, Qt::AlignCenter, t->off ? QIcon::Disabled : QIcon::Normal);
             if (t->off) uiIcon("off").paint(&p, box.adjusted(icon / 4, icon / 4, -icon / 4, -icon / 4));
+            const bool sign = t->error || t->note;
+            if (sign && !large) uiIcon("alert", t->error ? c.error : c.warn).paint(&p, QRect(box.left() - 17, qRound(r.center().y()) - 7, 14, 14));
             p.setPen(t->error ? c.error : t->off ? c.dim : c.text);
             f.setPixelSize(12);
             f.setWeight(QFont::DemiBold);
             f.setStrikeOut(t->off);
             p.setFont(f);
-            const QRectF text(r.left() + (large ? 7 : 24), r.top() + (large ? 17 : 0), box.left() - r.left() - (large ? 9 : 26), large ? 17 : r.height());
+            const QRectF text(r.left() + (large ? 7 : 24), r.top() + (large ? 17 : 0), box.left() - r.left() - (large ? 9 : sign ? 43 : 26), large ? 17 : r.height());
             p.drawText(text, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(t->title, Qt::ElideRight, static_cast<int>(text.width())));
             f.setStrikeOut(false);
             if (large) {
@@ -244,8 +246,8 @@ public:
                 f.setPixelSize(11);
                 p.setFont(f);
                 if (!t->error) p.setPen(c.dim);
-                const double left = t->error ? 16 : 0; // room for the warning sign
-                if (t->error) uiIcon("alert").paint(&p, QRect(qRound(r.left()) + 6, qRound(r.bottom()) - 18, 14, 14), Qt::AlignCenter, QIcon::Normal, QIcon::Off);
+                const double left = sign ? 16 : 0; // room for the warning sign
+                if (left > 0) uiIcon("alert", t->error ? c.error : c.warn).paint(&p, QRect(qRound(r.left()) + 6, qRound(r.bottom()) - 18, 14, 14), Qt::AlignCenter, QIcon::Normal, QIcon::Off);
                 p.drawText(QRectF(r.left() + 7 + left, r.bottom() - 19, r.width() - 14 - left, 16), Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(t->detail, Qt::ElideRight, static_cast<int>(r.width() - 14 - left)));
             }
             p.setPen(Qt::NoPen);
@@ -373,6 +375,20 @@ void TileList::setLarge(bool on) { large_ = on; layoutTiles(); }
 void TileList::reveal(int n) { ensureVisible(10, centre(n).y(), 0, 40); }
 QPoint TileList::centre(int n) const { const int h = static_cast<TileCanvas*>(widget())->step(); return {widget()->width() / 2, (n - 1) * h + h / 2}; }
 const Tile* TileList::find(int n) const { const auto i = std::ranges::find(tiles_, n, &Tile::number); return i == tiles_.end() ? nullptr : &*i; }
+
+ScrolledText::ScrolledText(int most, QWidget* parent) : QScrollArea(parent), label_(new QLabel), most_(most) {
+    label_->setWordWrap(true);
+    label_->setTextFormat(Qt::RichText);
+    label_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    setLook(label_, "note");
+    setFrameShape(QFrame::NoFrame);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setWidgetResizable(true);
+    setWidget(label_);
+}
+void ScrolledText::setText(const QString& html) { label_->setText(html); fit(); }
+void ScrolledText::resizeEvent(QResizeEvent* e) { QScrollArea::resizeEvent(e); fit(); }
+void ScrolledText::fit() { setFixedHeight(std::clamp(label_->heightForWidth(viewport()->width()), 24, most_)); }
 
 Trash::Trash(QWidget* parent) : QLabel(parent) { setPixmap(uiIcon("trash").pixmap(20, 20)); setAcceptDrops(true); }
 void Trash::dragEnterEvent(QDragEnterEvent* e) { if (e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }

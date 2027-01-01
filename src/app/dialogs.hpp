@@ -25,6 +25,7 @@ template <class T> struct Sheet {
     QWidget* widget{nullptr};
     std::function<T()> read;
     std::function<QString()> problem = [] { return QString(); };
+    std::function<void()> again = [] {}; // something outside the form has changed
 };
 // What the tool dialog has to know about where the tool is used.
 struct ToolPlace {
@@ -58,7 +59,8 @@ struct MillAt {
     std::function<std::vector<NamedAim>(nc::Side)> aims; // the coordinate systems that an operation can be locked to
 };
 Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick,
-                                    const TransferAt& transferAt = {}, const MillAt& mill = {});
+                                    const TransferAt& transferAt = {}, const MillAt& mill = {}, const std::function<nc::RpmLimit(nc::Side)>& limits = {});
+QString limitText(const nc::RpmLimit& limit); // how fast the spindle may turn, and what decides it
 Sheet<nc::Operation> millEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                 const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
 Sheet<nc::Operation> contourEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
@@ -92,6 +94,7 @@ void drawJawEnd(QPainter& p, const nc::Held& h, const nc::HeldJaw& j, double k, 
 struct Material { QString name; double rough, finish, thread, drill, feed, density; }; // suggested m/min and mm/rev, and g/cm³
 const std::vector<Material>& materials();
 void suggest(nc::Operation& op, int material);
+void easeFeed(nc::Operation& op, const nc::Tool& tool); // what was suggested, held down for a small tool
 
 struct MoveValues { std::array<double, 3> offset{}, angle{}; int copies{0}; };
 std::optional<MoveValues> askMove(QWidget* parent, const QString& planeName);

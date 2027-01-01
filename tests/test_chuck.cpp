@@ -191,6 +191,44 @@ TEST(Chuck, ToolInTheJawsIsReported) {
     j.chucking[0].chuck = "gone";
     EXPECT_TRUE(has(calculate(j)[0], "The chuck is not in the machine definition (MDD)."));
 }
+TEST(Chuck, TheLowestLargestSpeedCounts) {
+    Job j = job();
+    const auto by = [&] { return rpmLimit(j.machine, j.chucking, 0).by; };
+    EXPECT_EQ(by(), RpmLimit::By::Nothing);
+    EXPECT_FALSE(rpmLimit(j.machine, j.chucking, 0).over(1e6));
+    EXPECT_EQ(rpmLimit(j.machine, j.chucking, 0).held(3000), 3000);
+    EXPECT_TRUE(calculate(j)[0].problems.empty()); // nothing is known, so nothing is said
+    j.machine.turnRpm = {3300, 4000};
+    EXPECT_EQ(by(), RpmLimit::By::Spindle);
+    std::ranges::find(j.machine.chucks, "12", &ChuckType::id)->maxRpm = 2500;
+    EXPECT_EQ(by(), RpmLimit::By::Chuck);
+    j.chucking[0].maxRpm = 900;
+    EXPECT_EQ(by(), RpmLimit::By::Clamping);
+    EXPECT_EQ(rpmLimit(j.machine, j.chucking, 0).held(3000), 900);
+    EXPECT_EQ(rpmLimit(j.machine, j.chucking, 1).rpm, 4000); // each spindle has its own
+    // G96 is held by the limit in the program, and G97 by the speed itself.
+    const std::string clamping = "The spindle speed is higher than the largest one for this clamping.";
+    Operation& o = j.operations[0];
+    o.css = true;
+    o.maxRpm = 1200; o.rpm = 100;
+    EXPECT_TRUE(has(calculate(j)[0], clamping));
+    o.maxRpm = 900; o.rpm = 5000;
+    EXPECT_TRUE(calculate(j)[0].problems.empty());
+    o.css = false;
+    EXPECT_TRUE(has(calculate(j)[0], clamping));
+    // The chuck counts only when it is used, and the clamping always.
+    o.rpm = 1000;
+    j.chucking[0].on = false;
+    EXPECT_TRUE(has(calculate(j)[0], clamping));
+    j.chucking[0].maxRpm = 0;
+    o.rpm = 3000;
+    EXPECT_TRUE(calculate(j)[0].problems.empty());
+    j.chucking[0].on = true;
+    EXPECT_TRUE(has(calculate(j)[0], "The spindle speed is higher than the chuck is made for (MDD)."));
+    o.rpm = 3500;
+    std::ranges::find(j.machine.chucks, "12", &ChuckType::id)->maxRpm = 0;
+    EXPECT_TRUE(has(calculate(j)[0], "The spindle speed is higher than the spindle can turn (MDD)."));
+}
 TEST(Chuck, TheOtherSpindleIsAtItsDistance) {
     Job j = job();
     const auto r = calculate(j);

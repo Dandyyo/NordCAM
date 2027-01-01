@@ -23,6 +23,7 @@ struct ChuckType {
     std::string name;
     double diameter{0}, height{0}, bore{0}; // the body, without the jaws
     bool main{true}, second{true};          // the spindles it can be mounted on
+    double maxRpm{0};                       // what it is made for; 0 = not known
     [[nodiscard]] bool fits(int spindle) const { return spindle == 0 ? main : second; }
     friend bool operator==(const ChuckType&, const ChuckType&) = default;
 };
@@ -39,6 +40,7 @@ struct Machine {
     std::array<double, 3> travel{};    // X, Y and Z; 0 = not known
     double rapid{20};                  // m/min, for the time; an average over short and long moves
     double millRpm{0};                 // the fastest the milling spindle turns; 0 = not known
+    std::array<double, 2> turnRpm{};   // and the main and the second spindle
     std::string taper{};               // of the milling spindle: "BT40"
     int toolPlaces{0};
     double tableX{0}, tableY{0};       // of a milling machine

@@ -157,4 +157,14 @@ Held hold(const Chucking& c, const ChuckType* type, const Region& stock) {
     return h;
 }
 
+RpmLimit rpmLimit(const Machine& machine, const std::array<Chucking, 2>& chucking, int spindle) {
+    RpmLimit low;
+    const auto take = [&](RpmLimit::By by, double rpm) { if (rpm > 0 && (low.by == RpmLimit::By::Nothing || rpm < low.rpm)) low = {by, rpm}; };
+    const Chucking& c = chucking[static_cast<std::size_t>(spindle)];
+    take(RpmLimit::By::Spindle, machine.turnRpm[static_cast<std::size_t>(spindle)]);
+    if (const ChuckType* t = c.on ? machine.chuck(c.chuck) : nullptr) take(RpmLimit::By::Chuck, t->maxRpm);
+    take(RpmLimit::By::Clamping, c.maxRpm);
+    return low;
+}
+
 } // namespace nc

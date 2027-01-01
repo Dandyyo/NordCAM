@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [47](#rev-47) | 2027-01-01 | Yellow warnings, and the largest speed of the spindle, the chuck and the clamping | No | PR 47 |
 | [46](#rev-46) | 2027-01-01 | A drill can start to feed down in a hole that is already drilled | Yes | PR 46 |
 | [45](#rev-45) | 2027-01-01 | The start and end markers follow the way the tool goes, also inside and in facing | Yes | PR 45 |
 | [44](#rev-44) | 2026-12-31 | A small window shows how far the calculation has come | No | PR 44 |
@@ -52,6 +53,19 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 47
+2027-01-01 · [PR 47](https://github.com/Dandyyo/NordCam/pull/47)
+
+Saved operations give the same code as before. New processes can start with other numbers: a lower spindle speed when you have typed in a limit, and a lower feed with small drills and sharp inserts.
+
+- **Added:** A yellow sign on operations with something to look at. Until now you had to hold the mouse over the operation or play the simulation to find it. The text below the slider in the simulation now also has the notes for milling.
+- **Added:** **Post** lists every red and yellow sign before you make the program, and what is not checked: tools without holder measures, chucks that are turned off, and your own G-code.
+- **Added:** The largest speed of the two spindles and of each chuck in the machine definition, and of the clamping in **Chuck and jaws**. Operations that go faster turn red. Nothing is checked until you fill in the numbers. The job report shows the largest speed for each chuck.
+- **Added:** An operation that is faster than the milling spindle can turn is red. Until now only the field in the dialog was limited.
+- **Added:** Warnings for numbers that look mistyped in turning and drilling: the feed for the nose radius, the drill or the width of the insert, and the depth of cut for the cutting edge. The limits are estimates.
+- **Changed:** The suggested feed follows the tool when it is small: 1.5 % of the diameter of a drill, and about half the nose radius of an insert.
+- **Changed:** Long messages in the simulation are written on several lines, so the palette is no longer wider than the screen.
 
 ## Rev. 46
 2027-01-01 · [PR 46](https://github.com/Dandyyo/NordCam/pull/46)

@@ -233,17 +233,27 @@ QIcon processIcon(Process process) {
     });
 }
 
-// A tiny drawing language on a 32 x 32 grid. Upper case is the feature that is made,
-// lower case is what it is made from:
-//   L x y x y   line      C x y r  circle     A x y r a0 sweep  arc     P x y  point
-//   R x y w h   box       F x y w h  filled box   T x y text    Z closed polygon: n x y ...
-QIcon uiIcon(const QString& name) {
-    // Common commands have the pictures people know from other programs (Tabler Icons).
+// Common commands have the pictures people know from other programs (Tabler Icons).
+static QIcon iconFile(const QString& name, const QColor& usual, const QColor& lit) {
     static const QHash<QString, QString> files{
         {"document", "file-settings"}, {"workgroups", "stack-2"}, {"geometry", "geometry"}, {"dimensions", "ruler-measure"}, {"solids", "cube"}, {"bag", "briefcase"}, {"sim", "player-play"}, {"post", "code"}, {"report", "clipboard-list"},
         {"view", "eye"}, {"eye_off", "eye-off"}, {"balloon", "help-circle"}, {"save", "device-floppy"}, {"open", "folder-open"}, {"import", "file-import"}, {"new", "file-plus"}, {"undo", "arrow-back-up"}, {"redo", "arrow-forward-up"},
         {"trash", "trash"}, {"lock", "lock"}, {"off", "power"}, {"rewind", "player-skip-back"}, {"play", "player-play"}, {"pause", "player-pause"}, {"step", "arrow-bar-to-right"}, {"next_op", "player-track-next"}, {"prev_op", "player-track-prev"}, {"to_end", "player-skip-forward"},
         {"labels", "tag"}, {"model", "cube-plus"}, {"plus", "plus"}, {"fold", "minus"}, {"close", "x"}, {"alert", "alert-triangle"}, {"pick_auto", "wand"}, {"find", "list-search"}};
+    const QString file = files.value(name);
+    if (file.isEmpty()) return {};
+    QFile f(":/icons/" + file + ".svg");
+    const QByteArray svg = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    const auto in = [&](const QColor& c) { QByteArray s = svg; return std::make_shared<QSvgRenderer>(s.replace("currentColor", c.name().toLatin1())); };
+    return QIcon(new Picture([off = in(usual), on = in(lit)](QPainter& p, bool chosen) { (chosen ? on : off)->render(&p, QRectF(0, 0, 24, 24)); }, {24, 24}));
+}
+QIcon uiIcon(const QString& name, const QColor& colour) { return iconFile(name, colour, colour); }
+
+// A tiny drawing language on a 32 x 32 grid. Upper case is the feature that is made,
+// lower case is what it is made from:
+//   L x y x y   line      C x y r  circle     A x y r a0 sweep  arc     P x y  point
+//   R x y w h   box       F x y w h  filled box   T x y text    Z closed polygon: n x y ...
+QIcon uiIcon(const QString& name) {
     static const QHash<QString, QString> pictures{
         {"op_stop", "Z 8 11 4 21 4 28 11 28 21 21 28 11 28 4 21 4 11 T 16 21 M1"}, {"point", "P 16 16"}, {"line", "L 5 27 27 5 p 5 27 p 27 5"}, {"circle", "C 16 16 11"}, {"shape", "R 4 5 12 9 C 23 9 5 Z 3 10 28 16 17 22 28"},
         {"curve", "A 10 16 7 0 180 A 24 16 7 180 180"}, {"corner", "L 5 27 5 14 L 14 5 27 5 A 14 14 9 90 90"}, {"solidgeo", "r 5 12 14 14 l 5 12 12 5 l 19 12 26 5 l 12 5 26 5 l 26 5 26 19 l 26 19 19 26 L 5 26 19 26 L 19 12 19 26"},
@@ -277,12 +287,7 @@ QIcon uiIcon(const QString& name) {
         {"cut_open", "Z 6 16 3 27 9 16 16 16 29 5 23 5 9"}, {"compare", "L 4 26 4 14 L 4 14 14 14 L 14 14 14 8 L 14 8 28 8 l 4 20 18 20 l 18 20 18 13 l 18 13 28 13"}, {"glass", "r 6 6 20 20 c 16 16 6"},
         {"arc_ccw", "A 16 18 9 0 180 L 7 18 3 13 L 7 18 12 14"}, {"arc_cw", "A 16 18 9 0 180 L 25 18 20 14 L 25 18 29 13"}, {"return", "L 26 7 26 18 L 26 18 7 18 L 7 18 13 12 L 7 18 13 24"},
         {"library", "R 4 5 6 22 R 11 5 6 22 Z 4 19 8 24 6 29 25 24 27 l 7 9 7 13 l 14 9 14 13"}, {"operations", "L 5 8 27 8 L 5 16 27 16 L 5 24 27 24"}, {"one", "L 7 25 25 7"}, {"many", "L 3 25 15 7 L 10 25 22 7 L 17 25 29 7"},};
-    if (const QString file = files.value(name); !file.isEmpty()) {
-        QFile f(":/icons/" + file + ".svg");
-        const QByteArray svg = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-        const auto in = [&](const QColor& c) { QByteArray s = svg; return std::make_shared<QSvgRenderer>(s.replace("currentColor", c.name().toLatin1())); };
-        return QIcon(new Picture([off = in(theme().icon()), on = in(theme().accent)](QPainter& p, bool lit) { (lit ? on : off)->render(&p, QRectF(0, 0, 24, 24)); }, {24, 24}));
-    }
+    if (const QIcon file = iconFile(name, theme().icon(), theme().accent); !file.isNull()) return file;
     const QStringList w = pictures.value(name, "T 16 22 ?").split(' ');
     return draw([w, dark = theme().icon()](QPainter& p) {
         p.scale(3, 3);
