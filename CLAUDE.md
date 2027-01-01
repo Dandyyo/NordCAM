@@ -40,7 +40,7 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Brukeren er m
 - `State` endres bare gjennom `Document::edit(navn, funksjon)`, som gir ett angresteg.
 - Verktøybaner regnes i bakgrunnen. Tester venter med `waitForPaths()`.
 - Farger til vinduet kommer fra `theme()` og `resources/theme.qss`, ikke fra faste farger eller `setStyleSheet` i koden.
-- Ikke bruk navnene `near` og `far` på variabler i `src/app/`: Windows har dem som makroer.
+- Ikke bruk navnene `near` og `far` på variabler i `src/app/` eller i hodefilene (`.hpp`) i `src/core/` og `src/cad/`: Windows har dem som makroer, og det merkes ikke på Linux.
 - Gjengeskjær programmeres til spissen midt på tannen. G276 går tilbake til X-en der den startet, så starten må være klar av emnet.
 
 ## Kommandoer

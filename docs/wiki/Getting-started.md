@@ -14,7 +14,7 @@ This page gets NordCAM running on your computer. After that, [make your first pa
 > [!NOTE]
 > The window has not been tried on an ordinary Windows computer yet.
 
-**Release 0.3.0 has everything up to revision 63.** To use newer revisions before the next release, [build from source](Building-from-source). This wiki follows the newest code, so it can describe more than the release has.
+**Release 0.3.0 has everything up to revision 64.** To use newer revisions before the next release, [build from source](Building-from-source). This wiki follows the newest code, so it can describe more than the release has.
 
 ## Choose the language
 
