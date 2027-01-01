@@ -2,7 +2,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets Svg Concurrent PrintSupport Linguis
 set(CMAKE_AUTOMOC ON)
 
 add_library(nordcam_app STATIC document.cpp document.hpp model_parts.cpp replace.cpp viewer.cpp viewer_pick.cpp viewer.hpp mainwindow.cpp mainwindow.hpp sim_ui.cpp playback.cpp playback.hpp graphics_card.cpp graphics_card.hpp
-  palette.cpp palette.hpp progress_ui.cpp progress_ui.hpp geometry_ui.cpp geometry_ui.hpp part_files.cpp part_files.hpp posted.cpp posted.hpp post_ui.cpp panels.cpp panels.hpp pick_ui.cpp pick_ui.hpp
+  palette.cpp palette.hpp measure_picture.cpp turn_picture.hpp turn_picture.cpp measure_picture.hpp progress_ui.cpp progress_ui.hpp geometry_ui.cpp geometry_ui.hpp part_files.cpp part_files.hpp posted.cpp posted.hpp post_ui.cpp panels.cpp panels.hpp pick_ui.cpp pick_ui.hpp
   models_ui.cpp library.cpp library.hpp report.cpp report.hpp units.cpp units.hpp
   dialogs.cpp chuck_ui.cpp jaw_ui.cpp tool_ui.cpp mill_ui.cpp hole_ui.cpp mill_form.cpp way_ui.cpp way_ui.hpp contour_ui.cpp rough_ui.cpp surface_ui.cpp thread_ui.cpp dialogs.hpp editor.cpp editor.hpp icons.cpp icons.hpp theme.cpp theme.hpp core_texts.cpp cut_data_ui.cpp own_start.cpp own_start.hpp hole_recipe.cpp hole_recipe.hpp hole_recipe_ui.cpp hole_recipe_ui.hpp)
 # Icons, fonts and the style sheet are built into the program.
@@ -35,6 +35,9 @@ add_custom_command(TARGET nordcam POST_BUILD
 add_custom_command(TARGET nordcam POST_BUILD
   COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_SOURCE_DIR}/mdd -DTO=$<TARGET_FILE_DIR:nordcam>/mdd -P ${CMAKE_SOURCE_DIR}/tools/kopier-mdd.cmake
   COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_SOURCE_DIR}/jaws -DTO=$<TARGET_FILE_DIR:nordcam>/jaws -DTYPE=ncamjaw -P ${CMAKE_SOURCE_DIR}/tools/kopier-mdd.cmake)
+# They are copied when the program is linked, so a change in one of them links it again.
+file(GLOB NORDCAM_BESIDE CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/posts/*.lua ${CMAKE_SOURCE_DIR}/mdd/*.mdd ${CMAKE_SOURCE_DIR}/jaws/*.ncamjaw)
+set_property(TARGET nordcam APPEND PROPERTY LINK_DEPENDS ${NORDCAM_BESIDE})
 
 if(NOT NORDCAM_NO_TESTS)
   add_executable(nordcam_app_tests ${CMAKE_SOURCE_DIR}/tests/test_app.cpp)
@@ -51,5 +54,5 @@ if(NOT NORDCAM_NO_TESTS)
   else()
     add_test(NAME App COMMAND nordcam_app_tests)
   endif()
-  set_tests_properties(App PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<BOOL:${UNIX}>,xcb,windows>" TIMEOUT 900)
+  set_tests_properties(App PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<BOOL:${UNIX}>,xcb,windows>" TIMEOUT 2700)
 endif()

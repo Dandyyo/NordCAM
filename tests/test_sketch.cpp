@@ -80,6 +80,60 @@ TEST(Sketch, FilletBetweenLineAndArc) {
     EXPECT_NEAR(s.find((*f)[0])->p.x, 2, 1e-9);           // and the line from above
     EXPECT_TRUE(s.connected(c).closed);
 }
+TEST(Sketch, HalfCirclesKeepTheirSide) { // a slot, drawn from each of its four features
+    const Profile slot{{{15, -5}, {15, 5}, Point{15, 0}, true}, {{15, 5}, {-15, 5}, {}, false}, {{-15, 5}, {-15, -5}, Point{-15, 0}, true}, {{-15, -5}, {15, -5}, {}, false}};
+    const double want = 300 + 25 * kPi;
+    const auto sizeOf = [](const Sketch& s, int id) { return std::abs(areaOf(s.connected(id).profile())); };
+    for (std::size_t first = 0; first < 4; ++first) {
+        Profile p = slot;
+        std::ranges::rotate(p, p.begin() + static_cast<std::ptrdiff_t>(first));
+        Sketch s;
+        const auto ids = s.shape(p, true);
+        ASSERT_EQ(ids.size(), 4u);
+        EXPECT_NEAR(sizeOf(s, ids[0]), want, 1e-2) << first;
+        const auto copied = s.copy(s.withPoints(ids));
+        const int line = *std::ranges::find_if(copied, [&](int id) { return s.find(id)->kind == Kind::Line; });
+        EXPECT_NEAR(sizeOf(s, line), want, 1e-2) << first;
+        const int arc = *std::ranges::find_if(ids, [&](int id) { return s.find(id)->kind == Kind::Circle; });
+        s.reverse(arc);
+        EXPECT_NEAR(sizeOf(s, ids[0]), 300, 1e-2) << first; // it goes in now, and the other one still goes out
+        s.reverse(arc);
+        EXPECT_NEAR(sizeOf(s, ids[0]), want, 1e-2) << first;
+    }
+    Sketch s;
+    const auto ids = s.shape(rectangleShape({0, 0}, 40, 10, 5), true); // as round as it can be
+    ASSERT_EQ(ids.size(), 4u);
+    EXPECT_NEAR(sizeOf(s, ids[0]), want, 1e-2);
+    EXPECT_NEAR(std::abs(areaOf(rectangleShape({0, 0}, 40, 10, 4))), 400 - (4 - kPi) * 16, 1e-2);
+    EXPECT_TRUE(rectangleShape({0, 0}, 40, 10, 5.1).empty());
+}
+TEST(Sketch, AFilletKeepsTheSideOfTheArc) { // also when less than half of the circle is left
+    Sketch s;
+    const double z = -1.74, x = std::sqrt(400 - z * z);
+    const auto ids = s.shape({{{z, -x}, {z, x}, Point{0, 0}, true}, {{z, x}, {z, -x}, {}, false}}, true);
+    const double before = std::abs(areaOf(s.connected(ids[0]).profile()));
+    std::vector<int> corners;
+    for (const auto& e : s.items) if (e.kind == Kind::Point) corners.push_back(e.id);
+    ASSERT_EQ(corners.size(), 2u);
+    for (const int c : corners) { const auto f = s.fillet(c, 3); ASSERT_TRUE(f) << f.error(); }
+    EXPECT_LT(distanceTo(s.segments(ids[0]), {20, 0}), 1e-3);
+    EXPECT_LT(lengthOf(s.segments(ids[0])), 20 * kPi);
+    const double after = std::abs(areaOf(s.connected(ids[0]).profile()));
+    EXPECT_LT(after, before);
+    EXPECT_GT(after, before - 20);
+}
+TEST(Sketch, IsNotConnectedTwiceAtOnePlace) {
+    Sketch s;
+    const int v = s.line({0, 0}, kPi / 2), h = s.line({0, 0}, 0.0), c = s.circle({0, 0}, 10);
+    EXPECT_EQ(s.connect({v, h}).result, Connection::Done);
+    EXPECT_EQ(s.connect({v, h}, {{0, 0}}).result, Connection::Done);
+    EXPECT_EQ(s.pointsOn(h).size(), 1u);
+    EXPECT_FALSE(s.trimmed(h));
+    const int across = s.line({0, 0}, 0.0);
+    EXPECT_EQ(s.connect({across, c}, {{10, 0}}).result, Connection::Done);
+    EXPECT_EQ(s.connect({across, c}, {{10, 0}, {-10, 0}}).result, Connection::Done);
+    EXPECT_EQ(s.pointsOn(c).size(), 2u);
+}
 TEST(Construct, TangentLines) {
     EXPECT_EQ(tangentLines({0, 0}, 5, {30, 0}, 10).size(), 4u);
     EXPECT_EQ(tangentLines({0, 0}, 5, {30, 0}, 0).size(), 2u);
@@ -115,6 +169,17 @@ TEST(Shapes, OffsetBothWays) {
     r = offsetShape(rectangleShape({0, 0}, 40, 20, 0), 12, false); // only the outer one is possible
     ASSERT_TRUE(r);
     EXPECT_EQ(r->size(), 1u);
+}
+TEST(Shapes, AnArcThatTurnsRoundIsGone) {
+    // A round bottom of R10 that is 8 wide, between two walls.
+    const Profile p{{{-4, 20}, {-4, 0}, {}, false}, {{-4, 0}, {4, 0}, Point{0, std::sqrt(84.0)}, true}, {{4, 0}, {4, 20}, {}, false}};
+    auto r = offsetShape(p, 5, false);
+    ASSERT_TRUE(r) << r.error();
+    ASSERT_EQ(r->size(), 1u);
+    for (const Segment& s : (*r)[0]) EXPECT_LT(std::abs(sweepAngle(s)), kPi);
+    r = offsetShape(p, 1, false);
+    ASSERT_TRUE(r);
+    EXPECT_EQ(r->size(), 2u);
 }
 TEST(Shapes, PolygonEllipseGearCam) {
     EXPECT_NEAR(areaOf(polygonShape({0, 0}, 6, 10, true, 0)), 2 * std::sqrt(3.0) * 100, 1e-4);
@@ -333,4 +398,79 @@ TEST(Expert, AsksWhenThereAreTwoAnswersAndClosesShapes) {
     e = solveExpert(q);
     ASSERT_TRUE(e.closed);
     EXPECT_NEAR(areaOf(e.base), 800, 1e-9);
+}
+TEST(Expert, ALoadedShapeTakesANewNumber) {
+    Sketch s;
+    const Polyline c{{0, 0}, {0, 40}, {-30, 40}, {-30, 60}, {-60, 60}};
+    Profile p;
+    for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+    auto rows = toExpert(s.connected(s.shape(p, false)[0]));
+    ASSERT_EQ(rows.size(), 5u);
+    rows[2].epV = 42; // the row that ends at -30/40
+    rows[2].angle.reset();
+    rows[2].length.reset();
+    const auto e = solveExpert(rows);
+    for (const auto st : e.status) EXPECT_EQ(st, RowStatus::Done);
+    ASSERT_EQ(e.base.size(), 4u);
+    EXPECT_NEAR(distance(e.base[1].b, {-30, 42}), 0, 1e-9);
+    for (const std::size_t k : {3u, 4u}) EXPECT_NEAR(distance(e.base[k - 1].b, {*rows[k].epH, *rows[k].epV}), 0, 1e-9) << k; // what comes after is where it was
+    // The long way round is a radius below zero.
+    Sketch k;
+    const auto arc = toExpert(k.connected(k.shape({{{10, 0}, {0, -10}, Point{0, 0}, true}}, false)[0]));
+    ASSERT_EQ(arc.size(), 2u);
+    EXPECT_NEAR(*arc[1].angle, -10, 1e-9);
+}
+TEST(Expert, TheEndsOfAnArcAreOnItsCircle) {
+    std::vector<ExpertRow> r(2);
+    r[0].epH = 0; r[0].epV = 10;
+    r[1].type = RowType::Ccw; r[1].lpH = 0; r[1].lpV = 0; r[1].angle = 8; r[1].epH = 8; r[1].epV = 0;
+    auto e = solveExpert(r);
+    EXPECT_EQ(e.status[1], RowStatus::Incomplete);
+    EXPECT_TRUE(e.base.empty());
+    r[1].angle = 10; r[1].epH = 10;
+    e = solveExpert(r);
+    EXPECT_EQ(e.status[1], RowStatus::Done);
+    EXPECT_EQ(e.base.size(), 1u);
+    std::vector<ExpertRow> t(3);
+    t[0].epH = 0; t[0].epV = 10;
+    t[1].angle = 180; t[1].lpV = 10;
+    t[2].type = RowType::Ccw; t[2].lpH = -20; t[2].lpV = 15; t[2].angle = 5; t[2].epH = -30; t[2].epV = 17;
+    e = solveExpert(t);
+    EXPECT_EQ(e.status[2], RowStatus::Incomplete);
+    EXPECT_EQ(e.base.size(), 1u);
+}
+TEST(Expert, HalfAnEndPointAfterAnArc) {
+    std::vector<ExpertRow> r(3);
+    r[0].epH = 0; r[0].epV = 0;
+    r[1].type = RowType::Ccw; r[1].lpH = 0; r[1].lpV = 10; r[1].angle = 10;
+    r[2].angle = 180;
+    EXPECT_EQ(solveExpert(r).status[2], RowStatus::Floating); // it has no end yet, so nothing is drawn
+    r[2].epH = -50;
+    const auto e = solveExpert(r);
+    for (const auto st : e.status) EXPECT_EQ(st, RowStatus::Done);
+    ASSERT_EQ(e.base.size(), 2u);
+    EXPECT_NEAR(distance(e.base.back().b, {-50, 20}), 0, 1e-9);
+}
+TEST(Expert, TheCentreAndThePlaceAreTwoQuestions) {
+    // An arc of R8 that touches another one, with half a centre, and a line across it.
+    std::vector<ExpertRow> r(4);
+    r[0].epH = 0; r[0].epV = 10;
+    r[1].type = RowType::Cw; r[1].lpH = 0; r[1].lpV = 0;
+    r[2].type = RowType::Ccw; r[2].angle = 8; r[2].lpH = 10;
+    r[3].angle = 0; r[3].lpV = 0; r[3].epH = 60;
+    auto e = solveExpert(r);
+    ASSERT_TRUE(e.askRow);
+    EXPECT_TRUE(e.askCentre);
+    EXPECT_EQ(e.choices.size(), 2u);
+    // The line has to cross the arc twice for the second question.
+    r[2].pickCentre = e.choices[0].x > 0 ? 0 : 1;
+    r[3].lpV = e.choices[static_cast<std::size_t>(*r[2].pickCentre)].x;
+    e = solveExpert(r);
+    ASSERT_TRUE(e.askRow);
+    EXPECT_FALSE(e.askCentre);
+    EXPECT_EQ(*e.askRow, 2u);
+    std::vector<Point> ends, centres;
+    for (const int k : {0, 1}) { r[2].pick = k; const auto a = solveExpert(r); ASSERT_GE(a.base.size(), 2u); ends.push_back(a.base[1].b); centres.push_back(*a.base[1].center); }
+    EXPECT_GT(distance(ends[0], ends[1]), 1);
+    EXPECT_NEAR(distance(centres[0], centres[1]), 0, 1e-9);
 }

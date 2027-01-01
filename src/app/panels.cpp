@@ -19,11 +19,11 @@ using F = Field;
 
 namespace {
 // For a row in the accent colour, where the usual icons are hard to see.
-QIcon white(const QString& name) {
+QIcon white(const QString& name, double strength) {
     QPixmap p = uiIcon(name).pixmap(QSize(48, 48));
     QPainter paint(&p);
     paint.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    paint.fillRect(p.rect(), Qt::white);
+    paint.fillRect(p.rect(), QColor::fromRgbF(1, 1, 1, static_cast<float>(strength)));
     paint.end();
     QIcon out;
     for (const auto state : {QIcon::On, QIcon::Off}) for (const auto mode : {QIcon::Normal, QIcon::Selected, QIcon::Active}) out.addPixmap(p, mode, state);
@@ -193,7 +193,7 @@ void GroupPanel::refresh() {
         i->setIcon(1, uiIcon(g.visible ? "view" : "eye_off"));
         i->setData(1, Qt::AccessibleTextRole, g.visible ? tr("Shown") : tr("Hidden"));
         i->setToolTip(1, g.visible ? tr("Shown also while another workgroup is the current one. Click to hide it then.") : tr("Seen only while it is the current one. Click to show it always."));
-        if (g.number == s.activeGroup) i->setIcon(1, white(g.visible ? "view" : "eye_off"));
+        if (g.number == s.activeGroup) i->setIcon(1, white("view", g.visible ? 1 : 0.55)); // it is seen now, whatever is set
         if (g.number == s.activeGroup) for (int c = 0; c < 4; ++c) { i->setBackground(c, theme().accent); i->setForeground(c, Qt::white); }
         else if (!g.visible) for (int c = 0; c < 4; ++c) i->setForeground(c, theme().dim);
         if (std::ranges::find(keep, g.number) != keep.end()) i->setSelected(true);
@@ -375,8 +375,9 @@ void GroupPanel::run(const QString& c) {
             const auto ids = visibleGeometry();
             doc_.edit(tr("Curves to lines"), [&](State& s) {
                 for (const int id : ids) {
-                    const Element e = *s.sketch.find(id);
-                    if (e.kind != Kind::Curve) continue;
+                    const Element* f = s.sketch.find(id); // a point goes together with the last curve it was on
+                    if (!f || f->kind != Kind::Curve) continue;
+                    const Element e = *f;
                     const Polyline l = lineFit(e.curve, std::max(1e-4, in["t"]), false);
                     Profile q;
                     for (std::size_t i = 1; i < l.size(); ++i) q.push_back({l[i - 1], l[i], {}, false});
@@ -433,12 +434,21 @@ void GroupPanel::run(const QString& c) {
         return;
     }
     if (c == "merge") {
+        const auto goes = [&](int n) { const Workgroup* g = now.group(n); return g && now.shown(*g); };
+        for (const bool k : {false, true}) if (const Work& w = now.work(k); w.partFrom == Source::Workgroup && w.stockFrom == Source::Workgroup && w.partId != w.stockId && goes(w.partId) && goes(w.stockId)) {
+            emit geometry_->problem(tr("The finished part and the stock are in two of these workgroups, so they cannot be merged."));
+            return;
+        }
         doc_.edit(tr("Merge workgroups"), [](State& s) {
             const int to = s.activeGroup;
             for (const Workgroup& g : std::vector(s.groups)) {
                 if (!g.visible || g.number == to) continue;
                 for (Element& e : s.sketch.items) if (e.group == g.number) e.group = to;
                 for (Dimension& d : s.dimensions) if (d.group == g.number) d.group = to;
+                for (Work* w : {static_cast<Work*>(&s), &s.second}) { // the part and the stock go along with their geometry
+                    if (w->partFrom == Source::Workgroup && w->partId == g.number) w->partId = to;
+                    if (w->stockFrom == Source::Workgroup && w->stockId == g.number) { w->stockId = to; s.group(to)->stock = true; }
+                }
                 s.removeGroup(g.number);
             }
         });
@@ -454,7 +464,7 @@ CsPanel::CsPanel(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget* o
     tools_->place({188, 600});
     std::vector<QWidget*> all;
     const std::vector<std::array<QString, 3>> buttons{
-        {"cs_xz", tr("Lathe plane ZX"), tr("Sets the current coordinate system to the lathe plane.")}, {"cs_xy", tr("End face XY"), tr("Sets the current coordinate system to the front face.")}, {"cs_yz", tr("From the side ZY"), tr("Sets the current coordinate system to the plane seen from above.")},
+        {"cs_xz", tr("Lathe plane ZX"), tr("Sets the current coordinate system to the lathe plane.")}, {"cs_xy", tr("End face XY"), tr("Sets the current coordinate system to the front face.")}, {"cs_yz", tr("From the side ZY"), tr("Sets the current coordinate system to the plane seen from the side. H is Z and V is Y. YZ in the list is the same plane, with H and V the other way round.")},
         {"cs_face", tr("From a flat face"), tr("Puts the current coordinate system on the selected face.")}, {"cs_points", tr("From three points"), tr("Origin, a point along the horizontal axis, and a point towards the vertical axis.")},
         {"cs_origin", tr("Move the origin"), tr("Moves the origin to the selected point.")}, {"cs_flip", tr("Turn the depth axis"), tr("Turns the depth axis the other way.")}, {"cs_edit", tr("By numbers"), tr("Origin, angles and distance by numbers.")}};
     for (const auto& [name, label, text] : buttons) {
@@ -479,9 +489,15 @@ CsPanel::CsPanel(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget* o
     connect(list_, &QTreeWidget::customContextMenuRequested, this, [this](QPoint p) {
         QMenu m;
         if (auto* i = list_->itemAt(p); i && i->data(0, kNumber).toInt() == -1) { menuFor(i, m, [this](const QString& c) { renameCategory(c); }, [this](const QString& c) { removeCategory(c); })->exec(list_->viewport()->mapToGlobal(p)); return; }
-        m.addAction(tr("Rename…"), this, [this] { run("name"); });
+        // It is about the row that was clicked, and not about the current one. The rows are made again when something is changed.
+        const auto* at = list_->itemAt(p);
+        const int row = at ? at->data(0, kNumber).toInt() : -1;
+        m.addAction(tr("Rename…"), this, [this, row] {
+            if (row >= 0 && row != doc_.state().activePlane) doc_.edit(tr("Current coordinate system"), [row](State& s) { s.activePlane = row; });
+            run("name");
+        });
         m.addAction(tr("New CS"), this, [this] { run("new"); });
-        m.addAction(tr("Look straight at it"), this, [this] { viewer_->lookAt(doc_.state().plane()); });
+        m.addAction(tr("Look straight at it"), this, [this, row] { const State& s = doc_.state(); viewer_->lookAt(row >= 0 ? s.planes[static_cast<std::size_t>(row)] : s.plane()); });
         m.addAction(tr("Delete"), this, &CsPanel::removeSelected);
         m.exec(list_->viewport()->mapToGlobal(p));
     });
@@ -573,7 +589,7 @@ void CsPanel::run(const QString& c) {
             // In the category of the other spindle it starts as the lathe plane there.
             if (category_ && (*category_ == "Main" || *category_ == "Sub") && p.second != (*category_ == "Sub")) p = s.planes[p.second ? 0 : kSecondPlane];
             if (category_) p.category = *category_;
-            p.name = "CS " + std::to_string(s.planes.size() + 1); s.planes.push_back(p); s.activePlane = static_cast<int>(s.planes.size()) - 1; });
+            p.name = s.freePlaneName("CS " + std::to_string(s.planes.size() + 1)); s.planes.push_back(p); s.activePlane = static_cast<int>(s.planes.size()) - 1; });
         tools_->open();
         return;
     }
@@ -583,6 +599,7 @@ void CsPanel::run(const QString& c) {
             const QString t = in.text("name").trimmed();
             if (t.isEmpty()) return tr("Type a name.");
             if (name && doc_.state().activePlane < kStandardPlanes) return tr("The standard coordinate systems keep their names.");
+            if (const auto& all = doc_.state().planes; name && std::ranges::any_of(all, [&](const Cs& p) { return &p != &doc_.state().plane() && p.name == t.toStdString(); })) return tr("There is already a coordinate system with this name.");
             if (name) { doc_.edit(tr("Rename"), [&](State& s) { renamePlane(s, s.activePlane, t.toStdString()); }); return QString(); }
             std::vector<int> which;
             for (const auto* i : list_->selectedItems()) if (const int k = i->data(0, kNumber).toInt(); k >= 0) which.push_back(k);
@@ -612,7 +629,7 @@ void CsPanel::run(const QString& c) {
         const auto turn = [&p](const gp_Trsf& t) { p.origin.Transform(t); p.h.Transform(t); p.v.Transform(t); };
         const gp_Trsf t = now.spindleFrame(now.plane().second);
         turn(t.Inverted());
-        if (!editPlane(this, p)) return;
+        if (!editPlane(this, p, now.setup.diameters && (!now.machine || now.machine->turns()))) return;
         turn(t);
     }
     if (c != "cs_edit") p.name = now.plane().name;
@@ -636,14 +653,20 @@ Manager::Manager(const QString& title, const QStringList& columns, QWidget* owne
     body()->addWidget(below_);
     connect(table_, &QTableWidget::cellDoubleClicked, this, [this](int r) { const int n = table_->item(r, 0)->data(Qt::DisplayRole).toInt(); QMetaObject::invokeMethod(this, [this, n] { emit opened(n); }, Qt::QueuedConnection); });
 }
+namespace {
+struct Cell : QTableWidgetItem { // sorted by the number that is kept in it, when both have one
+    bool operator<(const QTableWidgetItem& o) const override { const QVariant a = data(Qt::UserRole), b = o.data(Qt::UserRole); return a.isValid() && b.isValid() && a != b ? a.toDouble() < b.toDouble() : QTableWidgetItem::operator<(o); }
+};
+} // namespace
 void Manager::refresh() {
     if (!isVisible() || !rows) return;
     const auto lines = rows();
     table_->setSortingEnabled(false);
     table_->setRowCount(static_cast<int>(lines.size()));
     for (int r = 0; r < table_->rowCount(); ++r) for (int c = 0; c < table_->columnCount(); ++c) {
-        const QString t = lines[static_cast<std::size_t>(r)].value(c);
-        auto* i = new QTableWidgetItem;
+        const QString all = lines[static_cast<std::size_t>(r)].value(c), t = all.section('\t', 0, 0), key = all.section('\t', 1);
+        auto* i = new Cell;
+        if (!key.isEmpty()) i->setData(Qt::UserRole, key.toDouble());
         bool number = false;
         const double v = t.toDouble(&number);
         if (number) i->setData(Qt::DisplayRole, v); else i->setText(t); // numbers sort as numbers
@@ -662,7 +685,7 @@ SolidsUi::SolidsUi(Document& doc, Viewer* viewer, GeometryUi* geometry, QWidget*
     advanced_ = new Palette(tr("Advanced"), owner);
     sheets_ = new Palette(tr("Sheets"), owner);
     main_->place({560, 96});
-    for (auto* p : {create_, advanced_, sheets_}) { p->place({560, 196}); connect(p, &Palette::escaped, p, &QWidget::close); }
+    for (auto* p : {create_, advanced_, sheets_}) { p->place({560, 196}); p->under(main_); connect(p, &Palette::escaped, p, &QWidget::close); }
     connect(main_, &Palette::closed, this, [this] { for (auto* p : {create_, advanced_, sheets_}) p->close(); });
     const auto open = [this](Palette* p) { for (auto* o : {create_, advanced_, sheets_}) if (o != p) o->close(); p->open(); };
     const auto form = [this](Form f) { f.stays = false; geometry_->openForm(f); };

@@ -283,16 +283,29 @@ public:
     [[nodiscard]] bool twoWalls() const { return twoWalls_; } // a groove with a wall on both sides was finished
 
 private:
+    // At the bottom of a blind hole the part itself stands at the centre, with a little on it that the drill left. The hole is what
+    // is open in front of that.
+    [[nodiscard]] std::optional<double> wallOfBlindHole(double end) const {
+        constexpr double kLeft = 3.0; // what the insert can take at the centre
+        const Region middle = rectangle({end, kFar, -tool_.noseRadius, kFar});
+        const auto solid = bounds(intersect(stock_, middle)), bottom = part_.empty() ? std::nullopt : bounds(intersect(part_, middle));
+        if (!solid || !bottom || solid->zMax > bottom->zMax + kLeft) return std::nullopt;
+        const auto hole = holeInFront(stock_, solid->zMax + 0.01);
+        return hole && *hole >= tool_.noseRadius ? std::optional(-*hole) : std::nullopt;
+    }
     std::expected<void, Error> cut(bool first) {
         // Also what the insert reaches in front of its nose at the end of the cut: a shoulder there is higher than the rest.
         double ahead = r_, below = r_;
         for (const Point p : frame_.map(tool_.shape())) { ahead = std::max(ahead, -p.z); below = std::max(below, -p.x); }
         const Region window = rectangle({window_.uEnd - ahead, kFar, -kFar, kFar});
-        const auto sb = bounds(intersect(stock_, window));
+        auto sb = bounds(intersect(stock_, window));
         if (!sb) return std::unexpected("The stock is outside the machining limits.");
+        if (op_.approach == Approach::Inside && sb->xMax > -tool_.noseRadius) {
+            const auto wall = wallOfBlindHole(window_.uEnd - ahead);
+            if (!wall) return std::unexpected("Inside turning needs a hole. Drill the stock first.");
+            sb->xMax = *wall;
+        }
         safe_ = {sb->zMax + op_.clearance + ahead, sb->xMax + op_.clearance + below};
-        if (op_.approach == Approach::Inside && sb->xMax > -tool_.noseRadius)
-            return std::unexpected("Inside turning needs a hole. Drill the stock first.");
         // A tool change puts Z in place before X on the way in, and takes X home first on the way out. A tool that works
         // inside a hole therefore begins and ends in front of the workpiece, also when the cut starts further in.
         const double front = op_.approach == Approach::Inside ? safe_.z : -kFar;
@@ -410,11 +423,18 @@ private:
         if (!start || std::abs(at.z - *start) > 1e-3 || at.x <= bounds(part_)->xMin) return;
         part_ = unite(part_, rectangle({*start + past_, *start + past_ + 2 * tool_.width + 10, bounds(part_)->xMin, at.x - past_}));
     }
+    // A marker is the last point of the shape that is cut, and the nose reaches over it. A limit that was typed is for the edge of the insert.
+    [[nodiscard]] bool atMarker(double limit, bool end) const {
+        if (!op_.endByMarker) return false;
+        const Point a = frame_.map(op_.markerA), b = frame_.map(op_.markerB);
+        if (distance(a, b) < 1e-9 || (end ? op_.beyondB : op_.beyondA) > 0) return true; // there is nothing to compare with
+        return std::abs((end ? std::min(a.z, b.z) : std::max(a.z, b.z)) - limit) < 1e-3;
+    }
     // The same for a grooving insert, where typed limits are for its edges.
     void limitGroove() {
         const Limits& l = op_.limits;
         if (op_.approach == Approach::Face) {
-            if (!op_.endByMarker || !l.xMin) window_.uEnd += r_;
+            if (!l.xMin || !atMarker(*l.xMin, true)) window_.uEnd += r_;
             if (l.zEnd) window_.vMin = *l.zEnd + r_ - (op_.endByMarker ? past_ : 0.0) - (part_.empty() ? 0.0 : 1e-3); // the shape itself is the bottom
             return;
         }
@@ -1027,6 +1047,7 @@ private:
         w.uEnd = std::max(w.uEnd, b.zMin);
         w.vMin = std::max(w.vMin, b.xMin);
         w.vMax = std::min(w.vMax, b.xMax);
+        if (op_.approach == Approach::Inside) w.vMax = std::min(w.vMax, 0.0);
         const Polyline line = clip(chain(shadowed), w);
         if (line.size() < 2) return;
         double lo = kFar, hi = -kFar;
@@ -1063,6 +1084,31 @@ private:
         const double d = std::max(op_.pullOff, 0.2) * 2.0;
         const Point diagonal = at_ + Point{d, d};
         add(MoveKind::Feed, free(at_, diagonal, solid) ? diagonal : at_ + Point{0, d}, exitFeed());
+    }
+
+    // A contour goes from the front corner to the back corner, and not down to the centre line. Between them the shape can be lower than both.
+    static Polyline fromCorner(Polyline line, const Region& part, bool front) {
+        const Box b = *bounds(part);
+        const auto past = [&](double z) { return front ? z - b.zMax : b.zMin - z; }; // 0 at the end face, and less inside the part
+        double corner = -kFar;
+        for (const auto& path : part) for (const Point p : path) if (past(p.z) > -1e-6) corner = std::max(corner, p.x);
+        for (std::size_t i = 1; i < line.size(); ++i) {
+            const Point from = line[i - 1], to = line[i];
+            if (from.x >= corner || to.x < corner) continue;
+            const Point at = lerp(from, to, (corner - from.x) / (to.x - from.x));
+            if (past(at.z) < -1e-6) continue; // the wall of a hole in the end face
+            line.erase(line.begin(), line.begin() + static_cast<std::ptrdiff_t>(i) - 1);
+            line.front() = at;
+            break;
+        }
+        return line;
+    }
+    [[nodiscard]] Polyline betweenCorners(Polyline line) const {
+        line = fromCorner(std::move(line), part_, true);
+        std::ranges::reverse(line);
+        line = fromCorner(std::move(line), part_, false);
+        std::ranges::reverse(line);
+        return line;
     }
 
     // An end marker at the foot of a shoulder ends the cut there; the shoulder is not cut as well.
@@ -1121,19 +1167,11 @@ private:
     [[nodiscard]] Polyline contourLine() const {
         Window w = centreWindow();
         const Box pb = *bounds(part_);
-        if (op_.approach == Approach::Face) {
-            if (!op_.limits.xMax) w.uStart = pb.zMax + r_;
-        } else if (w.vMin <= -kFar) {
-            // Start at the front corner, not down at the centre line.
-            double corner = -kFar;
-            for (const auto& path : part_)
-                for (Point p : path)
-                    if (p.z > pb.zMax - 1e-6) corner = std::max(corner, p.x);
-            w.vMin = corner;
-        }
+        if (op_.approach == Approach::Face && !op_.limits.xMax) w.uStart = pb.zMax + r_;
         if (op_.limits.zEnd == std::nullopt && op_.approach != Approach::Face) w.uEnd = pb.zMin;
+        if (op_.approach == Approach::Inside) w.vMax = std::min(w.vMax, 0.0); // the bottom of a blind hole is done when the nose is at the centre
         if (op_.approach != Approach::Face) {
-            Polyline line = clip(chain(forbidden_), w);
+            Polyline line = clip(w.vMin <= -kFar ? betweenCorners(chain(forbidden_)) : chain(forbidden_), w);
             if (op_.endByMarker) stopAtMarker(line);
             return line;
         }
@@ -1245,9 +1283,10 @@ private:
         Window w = window_;
         const auto& start = op_.approach == Approach::Face ? op_.limits.xMax : op_.limits.zStart;
         // A marker is the last point of the shape that is cut; the nose has to reach over it when it finishes.
-        if (start) w.uStart = *start - span() - (finish && op_.endByMarker ? 0.0 : r_);
+        const bool over = finish && start && atMarker(*start, false);
+        if (start) w.uStart = *start - span() - (over ? 0.0 : r_);
         if (past_ > 0 && op_.endByMarker) { // the walls at the markers are further away
-            if (start) w.uStart += past_ - (finish ? r_ : 0.0);
+            if (start) w.uStart += past_ - (over ? r_ : 0.0);
             w.uEnd -= past_ - r_;
         }
         const Box sb = *bounds(stock_); // no cuts beside the stock
@@ -1757,12 +1796,13 @@ std::vector<double> threadCuts(const Operation& op) {
     const double rough = std::max(op.firstCut, op.threadDepth - op.threadAllowance), full = std::min(rough, op.threadDepth);
     const double least = op.threadCycle ? 0.0 : std::min(op.smallestCut, op.firstCut); // the machine decides in its cycle
     double last = 0;
-    for (int n = 1; n < 500; ++n) {
+    for (int n = 1;; ++n) {
+        if (n == 500) { if (op.threadCycle) break; return {}; } // it would never get there; in the cycle the machine decides
         double d = op.firstCut * std::sqrt(n);
         if (n > 1) d = std::max(d, last + least);
         if (d >= full - 1e-4) break;
         // What is left after this one would be too thin, so the rest is taken in one cut, or in two halves.
-        if (n > 1 && least > 0 && d + least > full + 1e-9) {
+        if (least > 0 && d + least > full + 1e-9) {
             if (full - last > op.firstCut + 1e-9) out.push_back((last + full) / 2);
             break;
         }
@@ -1808,6 +1848,7 @@ std::expected<Toolpath, Error> thread(const Operation& op, const Tool& tool, con
     const double clear = in ? std::min(crest(z0), crest(z1)) - op.clearance : std::max(crest(z0), crest(z1)) + op.clearance;
     if (clear <= 0) return std::unexpected("The threading tool does not fit in the hole.");
     const std::vector<double> depths = threadCuts(op);
+    if (depths.empty()) return std::unexpected("The first cut is too small for the depth of this thread.");
     const double out = std::clamp(op.threadRunOut * lead, 0.0, (first - z1) * 0.9);
     const double lean = op.flankInfeed ? std::tan(radians(std::max(0.0, form.trail - (op.threadCycle ? 0.0 : op.flankFree)))) : 0.0;
     for (int k = 0; k < std::max(1, op.threadStarts); ++k) {

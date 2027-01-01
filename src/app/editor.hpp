@@ -19,6 +19,7 @@ private:
     QString file_;
     QByteArray known_; // what was in the file when it was read or saved here
     bool crlf_{false};
+    bool latin_{false}; // it is not UTF-8, so each byte is a letter
     class QFileSystemWatcher* watcher_;
     QPlainTextEdit* text_;
 };

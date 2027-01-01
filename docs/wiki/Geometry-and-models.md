@@ -49,7 +49,7 @@ Choose **Faces**, **Holes**, **Outlines**, **Edges**, **Points** or **Models** t
 The keys 1 to 9 follow the buttons in the geometry palette. **Enter** makes the element, **Shift+Enter** makes it and goes on, and **Esc** goes back.
 
 - Lines and circles are whole until they are connected. **Connect / disconnect** trims them where they meet. A shape must be connected before it can be machined.
-- **Geometry Expert** describes a shape row by row, with length, angle, radius, chamfer and fillet.
+- **Geometry Expert** describes a shape row by row, with length, angle, radius, chamfer and fillet. The fifth column is called **Angle** for a line and **Radius** for what is round, and the first row is called **Start**. A row that is not finished has to be finished or deleted before the shape is made. A shape that is loaded and changed stays in its own coordinate system, with its depth.
 - **Geometry from solids** takes edges, faces, points, holes, sections and outlines from a model.
 - **Dimensions**: choose the function, click what to measure, and click where the dimension should stand.
 - **Move and turn** works on models and geometry, with or without copies.
@@ -58,8 +58,8 @@ The keys 1 to 9 follow the buttons in the geometry palette. **Enter** makes the 
 
 A machine with two spindles always has six fixed systems: ZX, XY and YZ for **Main** and for **Sub**. ZX is the lathe plane, and XY is the end face. Choose a **Sub** system to work at the second spindle.
 
-New ones can be made from a flat face, from three points, or by numbers. They are used for [milling in tilted planes](Milling#tilted-planes).
+New ones can be made from a flat face, from three points, or by numbers. When the part shows X as a diameter, the origin in X is typed as a diameter too. Minus is the other side of the centre line. They are used for [milling in tilted planes](Milling#tilted-planes).
 
 ## Workgroups
 
-Workgroups keep geometry apart. The eye shows a workgroup also when another is the current one. **New category** makes a folder that you can drag workgroups or coordinate systems to.
+Workgroups keep geometry apart. The eye shows a workgroup also when another is the current one. The current one is always shown, and its eye is drawn weaker when it is off. **New category** makes a folder that you can drag workgroups or coordinate systems to.

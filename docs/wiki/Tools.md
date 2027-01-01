@@ -2,6 +2,14 @@ Double-click an empty place in the tool list to make a tool, or take one from th
 
 ![The tool dialog](images/tool-dialog.png)
 
+## The picture and the messages
+
+- **The picture has the measures of the tool.** A measure lights up while you are in its field, and a click on it goes to the field. **Whole tool** shows the holder too, out to what it is mounted in.
+- Change the kind or the form, and the measures you had come back when you go back to it.
+- Below the picture stands which operations use the tool. A change goes for them too.
+- A yellow text tells when another tool has the same number and suffix, when the spindle turns the other way than for the other tools of the kind, and when a boring bar has no room for a groove that deep.
+- The balloon of a tool tile says what the tool is: kind or form of the milling tool, measures, lead angle, B, M203 or M204, holder and comment. The same stands as a dim line below the name in **New process** and the **Library**. The **Tool manager** has the measures too.
+
 ## Turning tools
 
 Type the insert code, or choose insert shape and holder with the buttons.
@@ -62,6 +70,8 @@ New processes with the same tool in the same material get these numbers. The but
 
 - **Cutting data** in the tool dialog shows all the rows, also those from the manufacturer that you type in yourself. A row can be for one material or all of them, and for one process or all of them. When several rows fit, the one that says the most is used, and the material counts more than the process.
 - The depth and the sideways step of the cut are only kept to remember them. They are not put in the process.
+- The cut stands as "5 mm deep × 3 mm sideways", and the fields are called **Depth of cut (ap)** and **Sideways (ae)**. Below the fields stands the speed, and for milling tools and drills the feed in a minute. For turning inserts it is an example for one diameter. When the machine cannot go that fast, it says that the speed is held at the limit.
+- When the speed in the tool is for all materials, and more than twice the estimate for the material of the part, the process tells you.
 - A drill gets the same cutting speed and feed in the main spindle as in the milling spindle.
 - A fixed spindle speed in turning has no cutting speed to keep. Turn on constant cutting speed first. When the diameter of a thread comes from the shape, the shape has to be selected.
 - When the tool becomes another kind, such as a mill instead of a drill, the rows are gone. They come back when you go back before the dialog is closed.

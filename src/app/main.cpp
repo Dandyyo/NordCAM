@@ -40,6 +40,7 @@ int main(int argc, char** argv) {
 
     adoptOldMachines(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mdd");
     Document document;
+    document.begin(MainWindow::defaultsFile()); // the part that is there from the start is a new one too
     Recovery recovery(document);
     QTranslator own, qt;
     std::unique_ptr<MainWindow> window;

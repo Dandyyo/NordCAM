@@ -12,6 +12,7 @@ struct ExpertRow {
     std::optional<double> length;     // line length or chamfer side
     std::optional<double> lpH, lpV;   // a point on the line, or the centre
     std::optional<int> pick;          // chosen intersection with the next feature
+    std::optional<int> pickCentre;    // chosen centre, when it can be in two places
 };
 enum class RowStatus { Incomplete, Floating, Done };
 struct ExpertResult {
@@ -23,6 +24,7 @@ struct ExpertResult {
     std::vector<std::string> prompt;  // one per row
     std::optional<std::size_t> askRow; // this row needs a choice between `choices`
     std::vector<Point> choices;
+    bool askCentre{false};            // they are centres of the arc, and not where it meets the next feature
 };
 ExpertResult solveExpert(const std::vector<ExpertRow>& rows);
 // Draws the finished part of the result into the sketch; returns the new features.

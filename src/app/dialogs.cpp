@@ -1,11 +1,14 @@
 #include "dialogs.hpp"
+#include "core/post.hpp"
 #include "core/turning.hpp"
 #include "editor.hpp"
 #include "graphics_card.hpp"
 #include "icons.hpp"
+#include "measure_picture.hpp"
 #include "mill_form.hpp"
 #include "way_ui.hpp"
 #include "theme.hpp"
+#include "turn_picture.hpp"
 #include "units.hpp"
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -18,6 +21,7 @@
 #include <numbers>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
@@ -68,7 +72,16 @@ struct Limit {
     Limit(const std::optional<double>& v, double k) : on(new QCheckBox), box(number(v.value_or(0) * k)), scale(k) {
         on->setChecked(v.has_value());
         box->setEnabled(v.has_value());
-        QObject::connect(on, &QCheckBox::toggled, box, &QWidget::setEnabled);
+        box->setSpecialValueText(Text::tr("From the markers"));
+        if (!v) box->setValue(box->minimum());
+        QObject::connect(on, &QCheckBox::toggled, box, [b = box](bool yes) { if (yes && b->value() <= b->minimum()) b->setValue(0); b->setEnabled(yes); });
+    }
+    // While it is not ticked it shows what goes for it then, and a tick starts from that.
+    void otherwise(const std::optional<double>& v, const QString& unknown) const {
+        if (on->isChecked()) return;
+        const QSignalBlocker quiet(box);
+        box->setSpecialValueText(unknown);
+        box->setValue(v ? *v * scale : box->minimum());
     }
     [[nodiscard]] QWidget* widget() const { return rowWidget({on, box}); }
     [[nodiscard]] std::optional<double> value() const { return on->isChecked() ? std::optional(box->value() / scale) : std::nullopt; }
@@ -181,68 +194,111 @@ void easeFeed(Operation& op, const Tool& tool) {
 }
 
 namespace {
-// The stock and the finished part as the numbers describe them.
-class StockPicture : public QWidget {
+// The stock and the finished part as the numbers describe them, with the measures of the form.
+class StockPicture : public MeasurePicture {
 public:
     std::function<SecondStock()> value;
+    std::function<bool()> inch;
     bool mill{false};
-    StockPicture() { setMinimumSize(300, 130); }
-    void paintEvent(QPaintEvent*) override {
+    StockPicture() { setMinimumSize(300, 160); }
+protected:
+    void draw(QPainter& p) override {
         const SecondStock s = value();
-        if (mill || s.block.on) return paintBlock(s);
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const double total = s.face + s.length + s.back, k = std::min((width() - 20) / std::max(1.0, total), (height() - 20) / std::max(1.0, s.diameter));
-        const double right = (width() + total * k) / 2, mid = height() / 2.0, z0 = right - s.face * k;
-        p.setPen(QPen(theme().dim, 1.5));
-        p.setBrush(QColor("#c4cdd5"));
-        p.drawRect(QRectF(right - total * k, mid - s.diameter * k / 2, total * k, s.diameter * k));
+        if (mill || s.block.on) return drawBlock(p, s);
+        const QRectF room = QRectF(rect()).adjusted(52, 22, -44, -40); // round it is room for the measures
+        const double total = s.face + s.length + s.back, k = std::min(room.width() / std::max(1.0, total), room.height() / std::max(1.0, s.diameter));
+        const double right = room.center().x() + total * k / 2, mid = room.center().y(), z0 = right - s.face * k, back = right - total * k, half = s.diameter * k / 2, low = mid + half;
+        p.setPen(QPen(kEdge, 1.5));
+        p.setBrush(kMetal);
+        p.drawRect(QRectF(back, mid - half, total * k, 2 * half));
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor("#8fb4d6"));
-        p.drawRect(QRectF(z0 - s.length * k, mid - s.diameter * k / 2 + 1, s.length * k, s.diameter * k - 2));
-        if (s.bore > 0) { p.setBrush(theme().panel); p.drawRect(QRectF(right - total * k, mid - s.bore * k / 2, total * k, s.bore * k)); }
+        p.setBrush(kPart);
+        p.drawRect(QRectF(z0 - s.length * k, mid - half + 1, s.length * k, 2 * half - 2));
+        if (s.bore > 0) { p.setBrush(theme().sky); p.drawRect(QRectF(back, mid - s.bore * k / 2, total * k, s.bore * k)); }
         p.setPen(QPen(theme().dim, 1, Qt::DashDotLine));
-        p.drawLine(QPointF(4, mid), QPointF(width() - 4, mid));
-        p.setPen(QPen(theme().error, 2));
-        p.drawLine(QPointF(z0, 6), QPointF(z0, height() - 6));
-        p.drawText(QPointF(z0 + 3, 14), "Z0");
+        p.drawLine(QPointF(back - 8, mid), QPointF(right + 8, mid));
+        front(p, z0, mid - half, low);
+        across(p, {back, low}, {back, mid - half}, 24, QStringLiteral("⌀") + mm(s.diameter), "stockDiameter");
+        if (s.bore > 0) { const double x = z0 - s.length * k * 0.4; across(p, {x, mid + s.bore * k / 2}, {x, mid - s.bore * k / 2}, 0, QStringLiteral("⌀") + mm(s.bore), "stockBore"); }
+        lengths(p, s, low, {back, back + s.back * k, z0, right}, 18);
     }
 private:
+    static inline const QColor kMetal{"#c4cdd5"}, kPart{"#8fb4d6"}, kEdge{"#33424f"};
+    static QColor red() { return theme().dark ? theme().error : theme().error.lighter(160); } // the picture is dark in both themes
+    [[nodiscard]] QString mm(double v) const { return len(v, inch && inch()); }
+    void across(QPainter& p, QPointF a, QPointF b, double off, const QString& text, const QString& key) { if (QLineF(a, b).length() > 0.01) measure(p, a, b, off, text, key); } // nothing to show of what is 0
+    void front(QPainter& p, double z, double high, double low) { p.setPen(QPen(red(), 2)); p.drawLine(QPointF(z, high - 6), QPointF(z, low + 6)); p.drawText(QPointF(z + 3, high - 7), "Z0"); }
+    // Below the picture, one after the other: behind the part, the part, and in front of it.
+    void lengths(QPainter& p, const SecondStock& s, double y, const std::array<double, 4>& z, double off) {
+        across(p, {z[0], y}, {z[1], y}, -off, mm(s.back), "stockBack");
+        across(p, {z[1], y}, {z[2], y}, -off, mm(s.length), "partLength");
+        across(p, {z[2], y}, {z[3], y}, -off, mm(s.face), "stockFace");
+    }
     // The stock along the spindle or from above on the left, and from the side on the right.
-    void paintBlock(const SecondStock& s) {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
+    void drawBlock(QPainter& p, const SecondStock& s) {
         Block b = mill ? s.block : s.block.centred();
         if (!s.block.on) { b.x = b.y = s.diameter; b = b.centred(); }
         const Box3 box = b.box(s.length, s.face, s.back);
-        const double high = std::max({box.z1 - box.z0, b.y, mill ? 0.0 : b.corners()}), wide = b.x + (mill ? b.x : box.z1 - box.z0);
-        const double k = std::min((width() - 80) / std::max(1.0, wide), (height() - 24) / std::max(1.0, high)), mid = height() / 2.0;
-        const QPointF zero(20 + b.zeroX * k, mid + b.y * k / 2 - b.zeroY * k);
-        const QPen edge(theme().dim, 1.5), red(theme().error, 2);
-        const QColor metal("#c4cdd5"), part("#8fb4d6");
+        const double length = box.z1 - box.z0, round = mill ? b.x : b.corners(), gap = mill ? 38 : 26; // a lathe turns the corners too
+        const double high = std::max({length * (mill ? 1 : 0), b.y, mill ? 0.0 : round}), wide = round + (mill ? b.x : length);
+        const QRectF room = QRectF(rect()).adjusted(50, mill ? 12 : 24, -50, -40);
+        const double k = std::min((room.width() - gap) / std::max(1.0, wide), room.height() / std::max(1.0, high)), mid = room.center().y();
+        const double first = room.center().x() - (wide * k + gap) / 2;
+        const QPen edge(kEdge, 1.5), zeroPen(red(), 2);
         p.setPen(edge);
-        p.setBrush(metal);
-        const QRectF top(20, mid - b.y * k / 2, b.x * k, b.y * k);
+        p.setBrush(kMetal);
+        const QRectF top(first + (round - b.x) * k / 2, mid - b.y * k / 2, b.x * k, b.y * k);
         if (s.block.on) p.drawRect(top); else p.drawEllipse(top);
         p.setBrush(Qt::NoBrush);
-        if (!mill) { p.setPen(QPen(theme().dim, 1, Qt::DashLine)); p.drawEllipse(top.center(), b.corners() * k / 2, b.corners() * k / 2); }
-        const auto cross = [&](QPointF c) { p.setPen(red); p.drawLine(c - QPointF(9, 0), c + QPointF(9, 0)); p.drawLine(c - QPointF(0, 9), c + QPointF(0, 9)); };
-        cross(zero);
+        if (!mill) { p.setPen(QPen(theme().dim, 1, Qt::DashLine)); p.drawEllipse(top.center(), round * k / 2, round * k / 2); }
+        if (!mill && s.bore > 0) { p.setPen(edge); p.setBrush(theme().sky); p.drawEllipse(top.center(), s.bore * k / 2, s.bore * k / 2); }
+        const QPointF zero = top.bottomLeft() + QPointF(b.zeroX * k, -b.zeroY * k);
+        p.setPen(zeroPen);
+        p.drawLine(zero - QPointF(9, 0), zero + QPointF(9, 0));
+        p.drawLine(zero - QPointF(0, 9), zero + QPointF(0, 9));
+        if (s.block.on) {
+            across(p, top.bottomLeft(), top.bottomRight(), -18 - (mill ? 0 : (round - b.y) * k / 2), mm(b.x), "blockX");
+            across(p, top.bottomLeft(), top.topLeft(), 22 + (round - b.x) * k / 2, mm(b.y), "blockY");
+        } else across(p, {top.left(), top.center().y()}, {top.right(), top.center().y()}, 0, QStringLiteral("⌀") + mm(s.diameter), "stockDiameter");
         // On a milling machine Z is up; on a lathe it is to the right.
-        const double left = 40 + b.x * k;
+        const double left = first + round * k + gap;
         const auto side = [&](double z0, double z1, const QColor& c) {
-            p.setPen(c == part ? QPen(Qt::NoPen) : edge);
+            p.setPen(c == kPart ? QPen(Qt::NoPen) : edge);
             p.setBrush(c);
-            const double all = (box.z1 - box.z0) * k, start = mid + all / 2;
+            const double start = mid + length * k / 2;
             if (mill) p.drawRect(QRectF(left, start - (z1 - box.z0) * k, b.x * k, (z1 - z0) * k)); else p.drawRect(QRectF(left + (z0 - box.z0) * k, mid - b.y * k / 2, (z1 - z0) * k, b.y * k));
         };
-        side(box.z0, box.z1, metal);
-        side(box.z0 + s.back, box.z1 - s.face, part);
-        p.setPen(red);
-        if (mill) { const double z = mid + (box.z1 + box.z0) * k / 2; p.drawLine(QPointF(left - 5, z), QPointF(left + b.x * k + 5, z)); p.drawText(QPointF(left + b.x * k + 7, z + 4), "Z0"); }
-        else { const double z = left - box.z0 * k; p.drawLine(QPointF(z, 6), QPointF(z, height() - 6)); p.drawText(QPointF(z + 3, 14), "Z0"); }
+        side(box.z0, box.z1, kMetal);
+        side(box.z0 + s.back, box.z1 - s.face, kPart);
+        if (!mill) {
+            front(p, left - box.z0 * k, mid - b.y * k / 2, mid + b.y * k / 2);
+            lengths(p, s, mid + b.y * k / 2, {left, left + s.back * k, left + (s.back + s.length) * k, left + length * k}, 18 + (round - b.y) * k / 2);
+            return;
+        }
+        const auto up = [&](double z) { return QPointF(left + b.x * k, mid + length * k / 2 - z * k); };
+        p.setPen(zeroPen);
+        p.drawLine(QPointF(left - 5, up(-box.z0).y()), up(-box.z0) + QPointF(5, 0));
+        p.drawText(QPointF(left - 23, up(-box.z0).y() + 4), "Z0");
+        across(p, up(0), up(s.back), -24, mm(s.back), "stockBack");
+        across(p, up(s.back), up(s.back + s.length), -24, mm(s.length), "partLength");
+        across(p, up(s.back + s.length), up(length), -24, mm(s.face), "stockFace");
     }
 };
+// The lines that send the tool home, just as the post writes them: it makes a program without operations.
+QString homeCodeOf(const QString& post, const Home& home, bool inch) {
+    QFile f(postDir() + "/" + post);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    Job job;
+    job.home = home;
+    job.inch = inch;
+    const auto made = runPost(f.readAll().toStdString(), post.toStdString(), job, {});
+    QStringList lines;
+    for (const QString& l : QString::fromStdString(made ? made->text : std::string()).remove('\r').split('\n')) {
+        if (l.contains("G53")) lines << l;
+        else if (!lines.isEmpty()) break;
+    }
+    return lines.join('\n');
+}
 } // namespace
 
 Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileButtons& files, const Machine& machine, const StockOf& stock, const std::array<StockInfo, 2>& info) {
@@ -470,10 +526,27 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
             enable(v.on);
         }
         picture->value = [p] { return SecondStock{true, p.dia->value(), p.bore->value(), p.face->value(), p.back->value(), p.len->value(), false, p.block()}; };
-        for (auto* c : {p.shape, p.zeroX, p.zeroY, p.zeroZ}) if (c) QObject::connect(c, &QComboBox::currentIndexChanged, picture, [picture] { picture->update(); });
-        for (auto* b : {p.x, p.y, p.ownX, p.ownY}) if (b) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, [picture] { picture->update(); });
-        for (auto* b : {p.dia, p.bore, p.face, p.back, p.len}) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, [picture] { picture->update(); });
-        if (p.follow) QObject::connect(p.follow, &QCheckBox::toggled, picture, [picture] { picture->update(); });
+        picture->inch = [unit] { return unit->currentIndex() == 1; };
+        for (const auto& [b, key] : {std::pair{p.dia, "stockDiameter"}, {p.bore, "stockBore"}, {p.face, "stockFace"}, {p.back, "stockBack"}, {p.len, "partLength"}, {p.x, "blockX"}, {p.y, "blockY"}}) picture->explains(b, key);
+        // What to cut off the bar. The numbers say nothing when the stock comes from somewhere else.
+        auto* cut = new QLabel;
+        cut->setObjectName("cutStock" + id);
+        cut->setWordWrap(true);
+        sf->addRow(cut);
+        const auto weigh = [=, mill = !turns, typed = info[k].stock.isEmpty(), v = picture->value] {
+            const SecondStock n = v();
+            const bool in = unit->currentIndex() == 1;
+            const double length = n.face + n.length + n.back, hole = mill ? 0 : std::numbers::pi * n.bore * n.bore / 4, area = (n.block.on ? n.block.x * n.block.y : std::numbers::pi * n.diameter * n.diameter / 4) - hole;
+            const double kilos = std::max(0.0, area) * length / 1000 * materials()[static_cast<std::size_t>(std::max(0, material->currentIndex()))].density / 1000;
+            const QString weight = num(kilos, kilos < 10 ? 2 : 1), lengthText = len(length, in) + (in ? " in" : " mm");
+            cut->setText(mill && n.block.on ? Text::tr("The stock is %1 × %2 × %3, about %4 kg.").arg(len(n.block.x, in), len(n.block.y, in), lengthText, weight) : Text::tr("Cut the stock %1, about %2 kg.").arg(lengthText, weight));
+            sf->setRowVisible(cut, typed && (!p.on || p.on->isChecked()));
+            picture->update();
+        };
+        for (auto* c : {p.shape, p.zeroX, p.zeroY, p.zeroZ, material, unit}) if (c) QObject::connect(c, &QComboBox::currentIndexChanged, picture, weigh);
+        for (auto* b : {p.x, p.y, p.ownX, p.ownY, p.dia, p.bore, p.face, p.back, p.len}) if (b) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, weigh);
+        for (auto* c : {p.follow, p.on}) if (c) QObject::connect(c, &QCheckBox::toggled, picture, weigh);
+        weigh();
         stack->addWidget(page);
     }
     choice->addStretch(1);
@@ -495,6 +568,7 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     Sheet<std::array<Chucking, 2>> chucking{nullptr, [old = s.chucking] { return old; }};
     if (turns) {
         chucking = chuckEditor(s.chucking, machine, stock);
+        QObject::connect(unit, &QComboBox::currentIndexChanged, chucks, [again = chucking.again] { again(); });
         cl->addWidget(chucking.widget);
         bottom->addTab(chucks, Text::tr("Chuck and jaws"));
     } else delete chucks;
@@ -517,6 +591,34 @@ Sheet<Setup> setupEditor(const Setup& s, const QStringList& posts, const FileBut
     auto* homeNote = new QLabel(Text::tr("Off: the tool goes to the normal home position of the machine. On: it goes to the value, which is written after G53 as it stands, in machine coordinates. It is used at the start of the program and after every tool, so the tool must be able to change there. X moves before Z."));
     homeNote->setWordWrap(true);
     hf->addRow(homeNote);
+    auto* homeCode = new QLabel;
+    homeCode->setObjectName("homeCode");
+    homeCode->setFont(codeFont());
+    homeCode->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    auto* homeFar = new QLabel;
+    homeFar->setObjectName("homeTravel");
+    homeFar->setWordWrap(true);
+    setLook(homeFar, "warning");
+    hf->addRow(Text::tr("In the program"), homeCode);
+    hf->addRow(homeFar);
+    for (const auto& b : {homeX, homeZ}) b->setToolTip(Text::tr("Move the tool to the place by hand, and read the number off the screen of the machine where it shows the machine coordinates. Type it with its sign."));
+    const auto showHome = [=, travel = machine.travel] {
+        const bool in = unit->currentIndex() == 1;
+        const QString code = homeCodeOf(post->currentText(), {homeXOn->isChecked(), homeZOn->isChecked(), homeX->value(), homeZ->value()}, in);
+        homeCode->setText(code);
+        hf->setRowVisible(homeCode, !code.isEmpty());
+        // Which way the axes count is for the user to know, so only the size of the number is looked at.
+        QStringList beyond;
+        for (const auto& [tick, box, letter, most] : {std::tuple{homeXOn, homeX, "X", travel[0]}, {homeZOn, homeZ, "Z", travel[2]}})
+            if (tick->isChecked() && most > 0 && std::abs(box->value()) > most + 1e-6) beyond << Text::tr("%1 is farther than the machine can move. The travel in %1 is %2 in the machine definition (MDD).").arg(QLatin1String(letter), len(most, in) + (in ? " in" : " mm"));
+        if (!beyond.isEmpty()) beyond << Text::tr("Check the number and its sign on the machine.");
+        homeFar->setText(beyond.join(' '));
+        hf->setRowVisible(homeFar, !beyond.isEmpty());
+    };
+    for (QCheckBox* c : {homeXOn, homeZOn}) QObject::connect(c, &QCheckBox::toggled, homeCode, showHome);
+    for (QDoubleSpinBox* b : {homeX, homeZ}) QObject::connect(b, &QDoubleSpinBox::valueChanged, homeCode, showHome);
+    for (QComboBox* c : {post, unit}) QObject::connect(c, &QComboBox::currentIndexChanged, homeCode, showHome);
+    showHome();
     if (turns) bottom->addTab(homeTab, Text::tr("Home position")); else { homeTab->setParent(w); homeTab->hide(); }
     bottom->setObjectName("setupTabs");
     all->addWidget(bottom);
@@ -557,6 +659,7 @@ std::function<std::vector<CoolantUse>()> coolantRows(QFormLayout* g4, const Mach
             for (const CoolantLevel& l : t.levels) r.level->addItem(QString::fromStdString(l.name + "  " + l.code), QString::fromStdString(l.name));
             r.level->setCurrentIndex(std::max(0, r.level->findData(QString::fromStdString(used ? use->level : t.standardLevel))));
             r.level->setEnabled(used);
+            r.on->setMinimumHeight(r.level->sizeHint().height()); // the text stands level with the list
             QObject::connect(r.on, &QCheckBox::toggled, r.level, &QWidget::setEnabled);
             g4->addRow(r.on, r.level);
         }
@@ -581,7 +684,7 @@ QString limitText(const RpmLimit& limit) {
     default: return Text::tr("No largest speed is known here, so the speed is not checked.");
     }
 }
-Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt, const MillAt& mill, const std::function<RpmLimit(Side)>& limits) {
+Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& tools, const Machine& machine, int material, const PickLimits& pick, const TransferAt& transferAt, const MillAt& mill, const std::function<RpmLimit(Side)>& limits, const ShapeNow& shapeNow) {
     if (clearsArea(op.process)) return roughEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (followsModel(op.process)) return surfaceEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
     if (op.process == Process::MillContour) return contourEditor(op, tools, machine, material, mill, [&](QFormLayout* form) { return coolantRows(form, machine, op); });
@@ -623,6 +726,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         f->addRow(Text::tr("Direction"), way);
         f->addRow(Text::tr("Comment"), comment);
         const Limit at(op.transferW, 1);
+        at.otherwise({}, Text::tr("Not given"));
         at.on->setObjectName("transferWOn");
         at.box->setObjectName("transferW");
         auto* press = number(op.pressDistance, 0.1, 100), *feed = number(op.pressFeed, 1, 1000, Text::tr(" mm/min")), *thrust = number(op.thrust, 0, 100, " %", 0);
@@ -679,6 +783,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     }
 
     const bool shaped = op.process == Process::Rough || op.process == Process::Contour || op.process == Process::Groove;
+    auto* picture = new TurnPicture;
     auto* g1 = group(Text::tr("Process"));
     auto* tool = new QComboBox;
     tool->setObjectName("tool");
@@ -687,6 +792,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         if (i == op.toolId || toolFits(op.process, t)) tool->addItem(toolIcon(t), QStringLiteral("T%1.%2  %3").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')).arg(QString::fromStdString(t.name)), i);
     }
     tool->setCurrentIndex(std::max(0, tool->findData(op.toolId)));
+    explainTools(tool, tools, machine.turns());
     const auto toolNow = [tools, tool] { return tools[static_cast<std::size_t>(std::clamp(tool->currentData().toInt(), 0, static_cast<int>(tools.size()) - 1))]; };
     auto* approach = new QComboBox;
     for (int i = 0; i < 3; ++i) approach->addItem(approachName(static_cast<Approach>(i)));
@@ -720,6 +826,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     g1->addRow(Text::tr("Comment"), comment);
     auto* depth = number(op.depthOfCut, 0.01, 100), *stock = number(op.finishStock, 0, 50), *xs = number(op.xStock * 2, 0, 50), *zs = number(op.zStock, 0, 50);
     auto* clr = number(op.clearance, 0.1, 100), *pull = number(op.pullOff, 0, 20), *peck = number(op.peck, 0, 500), *hole = number(op.depth, 0.1, 5000), *cut = takes(number(op.cutOffX * 2, -10, 5000), Takes::Diameter);
+    for (const auto& [box, name] : {std::pair{depth, "depthOfCut"}, {stock, "finishStock"}, {xs, "xStock"}, {zs, "zStock"}, {clr, "clearance"}, {pull, "pullOff"}, {cut, "endDiameter"}}) box->setObjectName(name);
     auto* finish = check(Text::tr("Finish pass along the shape"), op.finishPass), *under = check(Text::tr("Rough undercuts"), op.undercuts);
     finish->setObjectName("finishPass");
     tells(depth, op.process == Process::Groove ? Text::tr("The most that is taken in each layer, measured into the groove: in radius, or along Z in the face.")
@@ -738,7 +845,15 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     tells(hole, Text::tr("Measured from the start Z, or from the front of the stock when that is not ticked. A drill is measured to where it has its full diameter, and the point goes deeper. A centre drill is measured to the tip."));
     tells(cut, Text::tr("Where the cut ends. 0 is the centre line, and a number below 0 goes past it."));
     if (op.process == Process::Rough) { g1->addRow(Text::tr("Depth of cut (radius)"), depth); g1->addRow(Text::tr("Pull off"), pull); }
-    if (shaped) { g1->addRow(Text::tr("Finish stock"), stock); g1->addRow(Text::tr("X stock (diameter)"), xs); g1->addRow(Text::tr("Z stock"), zs); }
+    if (shaped) {
+        g1->addRow(Text::tr("Finish stock"), stock);
+        auto* extra = new QHBoxLayout;
+        extra->addWidget(new QLabel(QStringLiteral("X ⌀")));
+        extra->addWidget(xs, 1);
+        extra->addWidget(new QLabel(QStringLiteral("Z")));
+        extra->addWidget(zs, 1);
+        g1->addRow(Text::tr("Extra stock"), extra);
+    }
     auto* on = new QComboBox;
     on->setObjectName("noseSide");
     on->addItems({Text::tr("Beside the shape"), Text::tr("Nose centre on the shape"), Text::tr("Inside the shape")});
@@ -770,6 +885,10 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         mouth->setToolTip(Text::tr("The diameter of the centre hole at the front face. It follows the depth, and the depth follows it."));
         g1->addRow(Text::tr("Depth, full diameter"), hole);
         g1->addRow(Text::tr("Diameter at the front"), mouth);
+        auto* tipAt = new QLabel;
+        tipAt->setObjectName("tipDepth");
+        setLook(tipAt, "dim");
+        g1->addRow(QString(), tipAt);
         feedStart = drillStartRows(g1, op);
         // A centre drill is measured to its tip.
         const auto look = [=] {
@@ -779,6 +898,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             qobject_cast<QLabel*>(g1->labelForField(hole))->setText(centre ? Text::tr("Depth to the tip") : Text::tr("Depth, full diameter"));
             const QSignalBlocker quiet(mouth);
             if (centre) mouth->setValue(t.centreMouth(hole->value()));
+            const double point = centre || t.onAxis() == false ? 0 : t.diameter / 2 / std::tan(radians(t.pointAngle / 2));
+            g1->setRowVisible(tipAt, point > 0.005);
+            tipAt->setText(Text::tr("The point goes %1 deeper, to %2.").arg(lenUnit(point), lenUnit(hole->value() + point)));
             feedStart.show(!centre);
         };
         QObject::connect(hole, &QDoubleSpinBox::valueChanged, w, look);
@@ -847,12 +969,20 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         f->addRow(Text::tr("Between the cuts"), apart);
         f->addRow(Text::tr("Extra cuts at the finished size"), springCuts);
         f->addRow(measure);
+        auto* takesOff = new QLabel;
+        takesOff->setObjectName("cutsTake");
+        takesOff->setWordWrap(true);
+        setLook(takesOff, "dim");
+        f->addRow(takesOff);
         const auto rows = [=] {
             cuts->setMinimum(measure->isChecked() ? 2 : 1);
             f->setRowVisible(apart, cuts->value() > 1);
+            f->setRowVisible(takesOff, cuts->value() > 1);
+            takesOff->setText(Text::tr("The last cut makes the diameter %1 smaller. The operation before has to leave more than %2 on the surface.").arg(lenUnit(2 * apart->value()), lenUnit((cuts->value() - 1) * apart->value())));
             box->setEnabled(on->currentIndex() != 1); // there is only one line to follow
         };
         QObject::connect(cuts, &QSpinBox::valueChanged, w, rows);
+        QObject::connect(apart, &QDoubleSpinBox::valueChanged, w, rows);
         QObject::connect(measure, &QCheckBox::toggled, w, rows);
         QObject::connect(on, &QComboBox::currentIndexChanged, w, rows);
         rows();
@@ -970,11 +1100,16 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* rpm = number(op.rpm, 1, 20000, Text::tr(" rpm"), 0);
     auto* passes = new QLabel;
     passes->setWordWrap(true);
+    const auto reading = std::make_shared<std::optional<double>>(); // the diameter of the selected shape
+    std::function<void(const std::optional<double>&)> found = [](const std::optional<double>&) {}; // it is known
+    auto* foundText = new QLabel(w);
+    foundText->setVisible(op.process == Process::Thread);
+    first->setObjectName("firstCut"); allow->setObjectName("threadAllowance"); runOut->setObjectName("runOut");
     if (op.process == Process::Thread) {
         auto* box = new QGroupBox(Text::tr("Thread")); // on the left, or the window becomes too tall
         auto* t = new QFormLayout(box);
         left->addWidget(box);
-        form->setObjectName("form"); standard->setObjectName("standard"); major->setObjectName("threadDiameter"); pitch->setObjectName("pitch"); tdepth->setObjectName("threadDepth");
+        form->setObjectName("form"); fromShape->setObjectName("threadFromShape"); standard->setObjectName("standard"); major->setObjectName("threadDiameter"); pitch->setObjectName("pitch"); tdepth->setObjectName("threadDepth");
         for (int i = 0; i < kThreadForms; ++i) form->addItem(threadIcon(static_cast<ThreadForm>(i)), coreText(threadShape(static_cast<ThreadForm>(i)).name));
         form->setIconSize({44, 26});
         form->setCurrentIndex(static_cast<int>(op.threadForm));
@@ -994,6 +1129,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         t->addRow(Text::tr("Standard thread"), standard);
         t->addRow(Text::tr("Diameter (outside: major, inside: hole)"), major);
         t->addRow(fromShape);
+        foundText->setObjectName("threadFound");
+        foundText->setWordWrap(true);
+        t->addRow(foundText);
         t->addRow(Text::tr("Pitch"), pitch);
         t->addRow(Text::tr("Threads per inch"), tpi);
         t->addRow(Text::tr("Number of starts"), starts);
@@ -1033,8 +1171,33 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             n.firstCut = first->value(); n.threadDepth = tdepth->value(); n.threadAllowance = allow->value(); n.springPasses = spring->value(); n.smallestCut = least->value(); n.threadCycle = cycle->isChecked();
             n.pitch = pitch->value(); n.threadStarts = starts->value(); n.clearance = clr->value(); n.threadRunIn = runIn->value();
             const double speed = n.pitch * n.threadStarts * rpm->value() / (inches() ? 25.4 : 1);
-            passes->setText(Text::tr("%1 passes").arg(static_cast<int>(threadCuts(n).size()) * starts->value()) + ". " + Text::tr("Run-in %1, feed %2.").arg(lenUnit(threadRunIn(n)), num(speed, inches() ? 1 : 0) + (inches() ? " in/min" : " mm/min")));
+            const std::vector<double> all = threadCuts(n);
+            QStringList each;
+            for (std::size_t i = 0; i < all.size(); ++i) if (const double d = all[i] - (i ? all[i - 1] : 0); all.size() < 9 || i < 4 || i + 3 > all.size()) each << len(d); else if (i == 4) each << QStringLiteral("…");
+            passes->setText(Text::tr("%1 passes").arg(static_cast<int>(all.size()) * starts->value()) + (n.threadCycle ? QString() : ": " + each.join(", ")) + ". " + Text::tr("Run-in %1, feed %2.").arg(lenUnit(threadRunIn(n)), num(speed, inches() ? 1 : 0) + (inches() ? " in/min" : " mm/min")));
         };
+        const auto core = [=] {
+            const bool in = toolNow().inside(), follows = fromShape->isChecked();
+            const double d = follows ? reading->value_or(0) : major->value();
+            QString text;
+            bool odd = false;
+            if (follows && d <= 0) text = Text::tr("The diameter is read from the shape when it is selected.");
+            else {
+                if (follows) {
+                    const auto& all = threadSizes();
+                    const auto same = std::ranges::find_if(all, [&](const ThreadSize& z) { return z.form == static_cast<ThreadForm>(form->currentIndex()) && std::abs(z.pitch - pitch->value()) < 0.002 && std::abs(threadDiameterOf(z, in) - d) < 0.06; });
+                    odd = same == all.end();
+                    text = Text::tr("The shape is ⌀%1: ").arg(len(d)) + (odd ? Text::tr("no standard thread with this pitch.") : QString::fromStdString(same->name) + ".") + " ";
+                }
+                text += in ? Text::tr("⌀%1 at the bottom of the thread.").arg(len(d + 2 * tdepth->value())) : Text::tr("Core ⌀%1.").arg(len(d - 2 * tdepth->value()));
+            }
+            setLook(foundText, odd ? "warning" : "dim");
+            foundText->setText(text);
+        };
+        found = [=](const std::optional<double>& d) { *reading = d; core(); };
+        for (auto* f : {major, pitch, tdepth}) QObject::connect(f, &QDoubleSpinBox::valueChanged, w, core);
+        for (auto* f : {form, tool}) QObject::connect(f, &QComboBox::currentIndexChanged, w, core);
+        QObject::connect(fromShape, &QCheckBox::toggled, w, core);
         const auto fill = [=] { // the standard threads of this form
             const QSignalBlocker quiet(standard);
             const bool in = toolNow().inside();
@@ -1089,7 +1252,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
 
     const WayBox ways = choosesWay(op.process) ? wayBox(op, mill.ways) : WayBox{};
     if (ways.box) {
-        if (op.process == Process::Contour) left->addWidget(ways.box); // in the others the left side is the higher one
+        left->addWidget(ways.box);
         const auto rows = [=] { ways.finishing(op.process == Process::Rough ? finish->isChecked() : op.process != Process::Groove || grooveFinish->currentIndex() < 3); };
         QObject::connect(finish, &QCheckBox::toggled, w, rows);
         QObject::connect(grooveFinish, &QComboBox::currentIndexChanged, w, rows);
@@ -1120,8 +1283,11 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* fromModel = new QPushButton(Text::tr("Use the selection in the model"));
     fromModel->setObjectName("fromModel");
     g2->addRow(fromModel);
-    auto* hint = new QLabel(Text::tr("Unticked limits follow the markers on the selected shape. On the second spindle, Z0 is the finished back face."));
+    auto* hint = new QLabel((op.process == Process::Drill ? Text::tr("Unticked, the depth is measured from the front of the stock as it is then.") : op.process == Process::CutOff ? Text::tr("The cut-off needs this Z, so tick it. The insert cuts behind it.") : Text::tr("Unticked limits follow the markers on the selected shape."))
+                            + " " + Text::tr("On the second spindle, Z0 is the finished back face."));
     hint->setWordWrap(true);
+    hint->setObjectName("limitHint");
+    for (const auto& [l, name] : {std::pair{&z0, "zStart"}, {&z1, "zEnd"}, {&x0, "xMin"}, {&x1, "xMax"}}) { l->box->setObjectName(name); l->on->setObjectName(QByteArray(name) + "On"); }
     g2->addRow(hint);
     QObject::connect(fromModel, &QPushButton::clicked, w, [=] {
         const auto b = pick(static_cast<Side>(side->currentIndex()));
@@ -1147,7 +1313,16 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     if (op.process != Process::Thread && op.process != Process::Drill) g3->addRow(css);
     g3->addRow(Text::tr("Cutting speed"), speed);
     g3->addRow(Text::tr("Largest spindle speed"), maxRpm);
+    auto* there = number(0, 0, 5000, " m/min", 1); // worked out from the spindle speed, which is what is kept
+    there->setObjectName("speedThere");
+    there->setKeyboardTracking(false); // it writes back what a whole spindle speed makes of it
+    tells(there, op.process == Process::Thread ? Text::tr("The cutting speed at the diameter of the thread. It follows the spindle speed, and the spindle speed follows it.") : Text::tr("The cutting speed at the full diameter of the drill. It follows the spindle speed, and the spindle speed follows it."));
+    g3->addRow(Text::tr("Cutting speed"), there);
     g3->addRow(Text::tr("Spindle speed"), rpm);
+    auto* reached = new QLabel; // where the largest speed takes over
+    reached->setObjectName("speedReached");
+    reached->setWordWrap(true);
+    g3->addRow(reached);
     auto* limit = new QLabel;
     limit->setObjectName("rpmLimit");
     limit->setWordWrap(true);
@@ -1158,15 +1333,76 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     speed->setObjectName("speed");
     feed->setObjectName("feed");
     const auto limitNow = [=] { return limits ? limits(side->currentIndex() == 1 ? Side::Sub : Side::Main) : RpmLimit{}; };
+    // The field shows whole numbers; the speed behind it is kept until another one is put in.
+    const auto speedNow = [=, kept = op.cuttingSpeed, shown = speed->value()] { return speed->value() == shown ? kept : speed->value(); };
+    // A speed that nobody has typed follows the diameter of the thread, as in Do It.
+    if (op.process == Process::Thread) QObject::connect(major, &QDoubleSpinBox::valueChanged, w, [=, was = op.threadDiameter](double now) mutable {
+        const double before = limitNow().held(clearRpm(speedNow(), was));
+        was = now;
+        if (std::abs(rpm->value() - before) < 0.5) rpm->setValue(limitNow().held(clearRpm(speedNow(), now)));
+    });
     const auto showLimit = [=] {
         const RpmLimit now = limitNow();
-        g3->setRowVisible(limit, now.by != RpmLimit::By::Nothing);
         limit->setText(limitText(now));
-        setLook(limit, now.over((css->isChecked() ? maxRpm : rpm)->value()) ? "problem" : "dim");
+        setLook(limit, now.by == RpmLimit::By::Nothing ? "warning" : now.over((css->isChecked() ? maxRpm : rpm)->value()) ? "problem" : "dim");
     };
+    const auto across = [=] { const Tool t = toolNow(); return op.process == Process::Thread ? major->value() : op.process != Process::Drill ? 0.0 : t.centre.empty() ? t.diameter : centreMouthOf(t); };
+    // With the diameter from the shape, Do It works the spindle speed out again for a speed that stands as it was given. The diameter
+    // in the field does not count then.
+    const auto fromIt = [=] { return op.process == Process::Thread && fromShape->isChecked(); };
+    const auto given = [=] { return std::abs(rpm->value() - limitNow().held(clearRpm(speedNow(), major->value()))) < 0.5; };
+    // The process with the choices that decide which part of the selected shape it is about.
+    const auto shapeHere = [=] {
+        Operation n = op;
+        n.approach = shaped ? static_cast<Approach>(approach->currentIndex()) : op.process == Process::Thread && toolNow().inside() ? Approach::Inside : op.approach;
+        n.toolId = tool->currentData().toInt();
+        n.side = static_cast<Side>(side->currentIndex());
+        return shapeNow ? shapeNow(n) : std::nullopt;
+    };
+    const auto showSpeed = [=] {
+        const double d = fromIt() ? reading->value_or(0) : across();
+        double v = rpm->value() * std::numbers::pi * d / 1000;
+        if (fromIt() && given()) {
+            const double free = clearRpm(speedNow(), d > 0 ? d : major->value()), held = limitNow().held(free);
+            v = d > 0 && held < free ? held * std::numbers::pi * d / 1000 : speedNow();
+        }
+        g3->setRowVisible(there, v > 0);
+        { const QSignalBlocker quiet(there); there->setValue(v); }
+        g3->setRowVisible(reached, css->isChecked());
+        if (!css->isChecked()) return;
+        const double from = speedNow() * 1000 / (std::numbers::pi * std::max(1.0, maxRpm->value()));
+        const auto shape = shapeHere();
+        const double widest = std::min(x1.value().value_or(1e9), shape ? shape->widest : 0) * 2;
+        const bool never = widest > 0 && widest < from - 0.05; // the cutting speed is not reached anywhere
+        setLook(reached, never ? "warning" : "dim");
+        reached->setText(Text::tr("Largest speed from ⌀%1 and inwards.").arg(len(std::round(from * 10) / 10)) + (never ? " " + Text::tr("The cut is at most ⌀%1, so it only gets %2.").arg(len(widest), speedText(std::round(widest * std::numbers::pi * maxRpm->value() / 1000))) : QString()));
+    };
+    QObject::connect(there, &QDoubleSpinBox::valueChanged, w, [=](double v) {
+        if (fromIt()) { speed->setValue(v); rpm->setValue(limitNow().held(clearRpm(speedNow(), major->value()))); showSpeed(); }
+        else if (const double d = across(); d > 0) rpm->setValue(std::round(v * 1000 / (std::numbers::pi * d)));
+    });
+    QObject::connect(fromShape, &QCheckBox::toggled, w, showSpeed);
+    for (QDoubleSpinBox* b : {speed, maxRpm, rpm, major, hole, x1.box}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, showSpeed);
+    QObject::connect(tool, &QComboBox::currentIndexChanged, w, showSpeed);
     for (QDoubleSpinBox* b : {maxRpm, rpm}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, showLimit);
     QObject::connect(side, &QComboBox::currentIndexChanged, w, showLimit);
     if (op.process != Process::Thread) g3->addRow(Text::tr("Feed"), feed);
+    if (op.process == Process::Contour) { // the finest surface that this feed and this nose can give
+        auto* ridges = new QLabel;
+        ridges->setObjectName("ridges");
+        ridges->setToolTip(Text::tr("The height of the ridges that the nose leaves between two turns: the feed times itself, divided by 8 times the nose radius. The real surface is rougher, because the tool and the part move and the edge wears."));
+        g3->addRow(QString(), ridges);
+        const auto finest = [=] {
+            const Tool t = toolNow();
+            const double rz = t.noseRadius > 0 ? feed->value() * feed->value() / (8 * t.noseRadius) * 1000 : 0;
+            g3->setRowVisible(ridges, rz > 0 && !t.groove());
+            setLook(ridges, feed->value() > t.noseRadius ? "warning" : "dim");
+            ridges->setText(Text::tr("Rz %1 µm at best with R%2").arg(num(rz, 1), len(t.noseRadius)));
+        };
+        QObject::connect(feed, &QDoubleSpinBox::valueChanged, w, finest);
+        QObject::connect(tool, &QComboBox::currentIndexChanged, w, finest);
+        finest();
+    }
     if (canBreak) {
         const auto rows = [=] {
             const bool blade = toolNow().groove(), yes = chips->isChecked() && !blade, along = on->currentIndex() == 0 && (op.process != Process::Rough || finish->isChecked());
@@ -1176,8 +1412,8 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             cornerSize->setEnabled(along);
             g1->setRowVisible(chips, !blade); // the strategies for grooves break the chips in their own way
             for (QWidget* r : std::initializer_list<QWidget*>{chipLength, chipBack, everyMm}) g1->setRowVisible(r, yes);
-            const double step = std::max({1.0, 2 * chipBack->value(), chipLength->value() * 1000 * feed->value() / (std::numbers::pi * 50)});
-            everyMm->setText(Text::tr("At Ø%1 it lets go every %2.").arg(len(50), lenUnit(std::round(step * 10) / 10)));
+            const double every = std::max({1.0, 2 * chipBack->value(), chipLength->value() * 1000 * feed->value() / (std::numbers::pi * 50)});
+            everyMm->setText(Text::tr("At Ø%1 it lets go every %2.").arg(len(50), lenUnit(std::round(every * 10) / 10)));
         };
         for (QDoubleSpinBox* b : {chipLength, chipBack, feed}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, rows);
         for (QCheckBox* b : {chips, finish}) QObject::connect(b, &QCheckBox::toggled, w, rows);
@@ -1187,7 +1423,6 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     }
     const auto coolants = coolantRows(group(Text::tr("Coolant")), machine, op);
     if (several) right->addWidget(several); // the left side is the higher one
-    if (ways.box && op.process != Process::Contour) right->addWidget(ways.box);
     auto* fromMaterial = new QPushButton;
     fromMaterial->setObjectName("suggestTurn");
     g3->addRow(dataButtons(fromMaterial, mill.kept));
@@ -1198,7 +1433,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     };
     source();
     QObject::connect(tool, &QComboBox::currentIndexChanged, w, source);
-    QObject::connect(fromMaterial, &QPushButton::clicked, w, [=] {
+    const auto suggested = [=] {
         Operation n = op;
         const Tool t = mill.kept.of(toolNow());
         suggest(n, material);
@@ -1208,14 +1443,17 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         speed->setValue(n.cuttingSpeed);
         feed->setValue(n.feed);
         const double d = op.process == Process::Thread ? major->value() : t.kind != ToolKind::Drill ? 0 : t.centre.empty() ? t.diameter : centreMouthOf(t);
-        if (d > 0) rpm->setValue(limitNow().held(std::min(4000.0, n.cuttingSpeed * 1000 / (std::numbers::pi * d))));
+        if (d > 0) rpm->setValue(limitNow().held(clearRpm(op.process == Process::Thread ? speedNow() : n.cuttingSpeed, d)));
         maxRpm->setValue(limitNow().held(maxRpm->value()));
-    });
+    };
+    QObject::connect(fromMaterial, &QPushButton::clicked, w, suggested);
+    if (op.process == Process::Drill) QObject::connect(tool, &QComboBox::currentIndexChanged, w, suggested); // another drill has another speed, as when it is dragged to the process
     const auto speeds = [=] {
         g3->setRowVisible(speed, css->isChecked());
         g3->setRowVisible(maxRpm, css->isChecked());
         g3->setRowVisible(rpm, !css->isChecked());
         showLimit();
+        showSpeed();
     };
     QObject::connect(css, &QCheckBox::toggled, w, speeds);
     speeds();
@@ -1240,7 +1478,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
             n.grooveReverse = begin->currentIndex() == 1; n.grooveStock = left_->value(); n.stepover = step->value(); n.zigzag = zigzag->isChecked(); n.rollRadius = roll->value(); n.thinChips = thin->isChecked();
             n.peckFull = peckWay->currentIndex() == 1; n.peckFirst = peckFirst->isChecked(); n.peckRetract = retract->value(); n.firstFeed = firstFeed->value();
         }
-        n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
+        n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speedNow();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
         if (op.process == Process::Contour) { n.cuts = cuts->value(); n.cutStep = apart->value(); n.springCuts = springCuts->value(); n.measure = measure->isChecked(); }
         if (canBreak) { n.corners = static_cast<Corners>(corners->currentIndex()); n.cornerSize = cornerSize->value(); }
@@ -1255,11 +1493,42 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         }
         return n;
     };
+    // ---- What the selected shape decides, as it stands now
+    const auto followShape = [=] {
+        const auto shape = shapeHere();
+        const Limits l = shape ? shape->limits : Limits{};
+        const QString open = shape ? Text::tr("No limit") : Text::tr("From the markers");
+        z0.otherwise(l.zStart, op.process == Process::Drill ? Text::tr("Front of the stock") : open);
+        z1.otherwise(l.zEnd, op.process == Process::CutOff ? Text::tr("Not given") : open);
+        x0.otherwise(l.xMin, open);
+        x1.otherwise(l.xMax, open);
+        found(shape ? shape->diameter : std::nullopt);
+        showSpeed();
+    };
+    followShape();
+    // ---- The picture, in the column that has room for it, and the measures in it
+    if (TurnPicture::has(op.process)) {
+        const bool beside = op.process == Process::Rough || op.process == Process::Groove || op.process == Process::Thread;
+        picture->setMinimumHeight(op.process == Process::Thread ? 230 : op.process == Process::Groove ? 150 : 160);
+        (beside ? right : left)->addWidget(picture, 1);
+        for (const char* name : {"depthOfCut", "pullOff", "finishStock", "xStock", "zStock", "clearance", "cornerSize", "cutStep", "layer", "stepover", "rollRadius", "grooveStock", "peck", "peckRetract", "holeDepth", "mouth", "startDepth",
+                                 "slowLast", "edgeBreak", "endDiameter", "zEnd", "threadDepth", "firstCut", "threadAllowance", "pitch", "runIn", "runOut", "entryRadius", "entryLine", "exitRadius", "exitLine", "entry", "exit"})
+            picture->explains(w->findChild<QWidget*>(name), name);
+        for (const auto& [name, key] : {std::pair{"slowFeed", "slowLast"}, {"entryAngle", "entryRadius"}, {"exitAngle", "exitRadius"}, {"corners", "cornerSize"}}) picture->explains(w->findChild<QWidget*>(name), key);
+        picture->follow(read, toolNow);
+        const auto redraw = [picture] { picture->update(); };
+        for (auto* b : w->findChildren<QDoubleSpinBox*>()) QObject::connect(b, &QDoubleSpinBox::valueChanged, picture, redraw);
+        for (auto* b : w->findChildren<QSpinBox*>()) QObject::connect(b, &QSpinBox::valueChanged, picture, redraw);
+        for (auto* b : w->findChildren<QComboBox*>()) QObject::connect(b, &QComboBox::currentIndexChanged, picture, redraw);
+        for (auto* b : w->findChildren<QCheckBox*>()) QObject::connect(b, &QCheckBox::toggled, picture, redraw);
+    } else picture->deleteLater();
+    QObject::connect(approach, &QComboBox::currentIndexChanged, w, followShape);
+    for (const Limit* l : {&z0, &z1, &x0, &x1}) QObject::connect(l->on, &QCheckBox::toggled, w, followShape);
     left->addStretch(1);
     right->addStretch(1);
     // A form that is only opened gives back the same numbers, also those with more decimals than it shows.
     Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
-    sheet.again = [=] { showLimit(); source(); }; // the machine, the chuck or the tool can change while this is open
+    sheet.again = [=] { showLimit(); source(); followShape(); showSpeed(); }; // the machine, the chuck or the tool can change while this is open
     return sheet;
 }
 
@@ -1291,6 +1560,18 @@ public:
         auto* b = static_cast<QDoubleSpinBox*>(editor);
         b->interpretText();
         model->setData(i, b->value() > 0 ? QString::number(b->value(), 'f', 0) : QString());
+    }
+};
+// What a new process starts with: one of the words that the row can have. It can still be typed.
+class StartCell : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex& i) const override {
+        auto* b = new QComboBox(parent);
+        b->setEditable(true);
+        b->addItems({"-", Text::tr("on")});
+        for (const QString& t : i.siblingAtColumn(2).data().toString().split(';', Qt::SkipEmptyParts)) if (const QString name = t.section('=', 0, 0).trimmed(); !name.isEmpty()) b->addItem(name);
+        return b;
     }
 };
 } // namespace
@@ -1335,9 +1616,12 @@ Sheet<Machine> machineEditor(const Machine& m) {
     auto* chuckAll = new QVBoxLayout(chuckTab);
     auto* chucks = new QTableWidget(0, 7);
     chucks->setObjectName("chucks");
-    chucks->setHorizontalHeaderLabels({Text::tr("Chuck"), Text::tr("Diameter"), Text::tr("Height"), Text::tr("Through hole"), Text::tr("Main spindle"), Text::tr("Second spindle"), Text::tr("Largest rpm")});
+    const auto inUnit = [](const QString& t) { return t + " (" + lengthUnit() + ")"; };
+    chucks->setHorizontalHeaderLabels({Text::tr("Chuck"), inUnit(Text::tr("Diameter")), inUnit(Text::tr("Height")), inUnit(Text::tr("Through hole")), Text::tr("Main spindle"), Text::tr("Second spindle"), Text::tr("Largest rpm")});
+    chucks->horizontalHeaderItem(2)->setToolTip(Text::tr("From the spindle nose to the front of the chuck, without the jaws."));
     chucks->verticalHeader()->hide();
     chucks->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    chucks->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents); // the longest heading
     chucks->setItemDelegateForColumn(6, new SpeedCell(chucks));
     const auto addChuck = [chucks](const ChuckType& t) {
         const int r = chucks->rowCount();
@@ -1398,7 +1682,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
     for (QDoubleSpinBox* b : {mainMost, secondMost}) b->setToolTip(Text::tr("Operations that turn faster become red. The limits of the chucks are in their own tab, and the one for how the work is held is in the document."));
     auto* taper = new QLineEdit(QString::fromStdString(m.taper));
     taper->setObjectName("taper");
-    taper->setPlaceholderText("BT40");
+    taper->setPlaceholderText(Text::tr("for example %1").arg("BT40"));
     auto* places = integer(m.toolPlaces, 0, 999);
     places->setObjectName("toolPlaces");
     places->setSpecialValueText(Text::tr("Not known"));
@@ -1461,6 +1745,46 @@ Sheet<Machine> machineEditor(const Machine& m) {
     };
     for (const CoolantType& t : m.coolants) add(t);
     all->addWidget(table);
+    // What is written wrong would be left out without a word, and then the program has no code for it.
+    auto* wrong = new QLabel;
+    wrong->setObjectName("coolantProblem");
+    wrong->setWordWrap(true);
+    setLook(wrong, "problem");
+    all->addWidget(wrong);
+    const auto check = [table, wrong] {
+        static const QRegularExpression code(QStringLiteral("^(M\\d+)+$"), QRegularExpression::CaseInsensitiveOption);
+        const auto good = [](QString t) { return code.match(t.remove(' ')).hasMatch(); };
+        const QSignalBlocker quiet(table);
+        QStringList troubles;
+        for (int r = 0; r < table->rowCount(); ++r) {
+            if (!table->item(r, 0) || !table->item(r, 1) || !table->item(r, 2) || !table->item(r, 3)) return; // the row is being made
+            const auto text = [&](int c) { return table->item(r, c)->text().trimmed(); };
+            const auto mark = [&](int c, const QString& trouble) {
+                table->item(r, c)->setData(Qt::ForegroundRole, trouble.isEmpty() ? QVariant() : QBrush(theme().error));
+                table->item(r, c)->setToolTip(trouble.isEmpty() ? text(c) : trouble);
+                if (!trouble.isEmpty()) troubles << (text(0).isEmpty() ? QString::number(r + 1) : text(0)) + ": " + trouble;
+            };
+            mark(1, good(text(1)) ? QString() : Text::tr("The code must be M and a number."));
+            QStringList steps;
+            QString trouble;
+            for (const QString& one : text(2).split(';', Qt::SkipEmptyParts)) {
+                const QString t = one.trimmed(), step = t.section('=', 0, 0).trimmed();
+                if (t.isEmpty()) continue;
+                if (trouble.isEmpty()) trouble = !t.contains('=') ? Text::tr("= and a code are missing after %1.").arg(t) : step.isEmpty() ? Text::tr("The name of the step is missing before %1.").arg(t) : good(t.section('=', 1)) ? QString() : Text::tr("The code after %1= must be M and a number, and there must be ; before the next step.").arg(step);
+                steps << step;
+            }
+            mark(2, trouble);
+            const QString start = text(3);
+            const bool usable = start.isEmpty() || start == "-" || start.compare(Text::tr("on"), Qt::CaseInsensitive) == 0 || start.compare("on", Qt::CaseInsensitive) == 0 || steps.contains(start, Qt::CaseInsensitive);
+            mark(3, usable ? QString() : Text::tr("There is no pressure step called %1. Write -, %2, or one of the steps.").arg(start, Text::tr("on")));
+        }
+        wrong->setText(troubles.join('\n'));
+        wrong->setVisible(!troubles.isEmpty());
+    };
+    QObject::connect(table, &QTableWidget::itemChanged, wrong, check);
+    QObject::connect(table->model(), &QAbstractItemModel::rowsRemoved, wrong, check);
+    check();
+    table->setItemDelegateForColumn(3, new StartCell(table));
     auto* note = new QLabel(Text::tr("Pressure steps are written as 10 bar=M100; 20 bar=M101. The last column says what a new process starts with: - for nothing, on, or a pressure step. The program has the coolants in the order of the table."));
     note->setWordWrap(true);
     all->addWidget(note);
@@ -1544,7 +1868,7 @@ std::optional<MoveValues> askMove(QWidget* parent, const QString& planeName) {
     return v;
 }
 
-bool editPlane(QWidget* parent, cad::Plane& p) {
+bool editPlane(QWidget* parent, cad::Plane& p, bool diameters) {
     QDialog d(parent);
     d.setWindowTitle(Text::tr("Coordinate system"));
     auto* form = new QFormLayout(&d);
@@ -1552,11 +1876,17 @@ bool editPlane(QWidget* parent, cad::Plane& p) {
     auto* preset = new QComboBox;
     preset->addItems({Text::tr("Keep the directions"), Text::tr("ZX, lathe plane"), Text::tr("XY, end face"), Text::tr("ZY, from the side")});
     const QString deg = QStringLiteral("°");
-    auto* x = number(p.origin.X()), *y = number(p.origin.Y()), *z = takes(number(p.origin.Z()), Takes::Z);
+    // X is typed the way the part shows it. The plane itself has the radius, and keeps it unrounded when nothing is typed.
+    const double across = diameters ? 2 : 1;
+    auto* x = number(p.origin.X() * across, -20000, 20000), *y = number(p.origin.Y()), *z = takes(number(p.origin.Z()), Takes::Z);
+    x->setObjectName("originX");
+    takes(x, diameters ? Takes::Diameter : Takes::Radius);
+    if (diameters) x->setToolTip(Text::tr("The diameter that the origin is on. With a minus it is on the other side of the centre line."));
+    const double shown = x->value();
     auto* rh = number(0, -360, 360, deg), *rv = number(0, -360, 360, deg), *rd = number(0, -360, 360, deg), *off = number(0);
     form->addRow(Text::tr("Name"), name);
     form->addRow(Text::tr("Directions"), preset);
-    form->addRow(Text::tr("Origin X (radius)"), x);
+    form->addRow(diameters ? Text::tr("Origin X⌀") : Text::tr("Origin X (radius)"), x);
     form->addRow(Text::tr("Origin Y"), y);
     form->addRow(Text::tr("Origin Z"), z);
     form->addRow(Text::tr("Turn around H"), rh);
@@ -1571,7 +1901,7 @@ bool editPlane(QWidget* parent, cad::Plane& p) {
     case 3: p.h = gp_Dir(0, 0, 1); p.v = gp_Dir(0, 1, 0); break;
     default: break;
     }
-    p.origin = gp_Pnt(x->value(), y->value(), z->value());
+    p.origin = gp_Pnt(x->value() == shown ? p.origin.X() : x->value() / across, y->value(), z->value());
     const auto turn = [&p](const gp_Dir& axis, double a) { const gp_Ax1 ax(gp_Pnt(0, 0, 0), axis); p.h.Rotate(ax, radians(a)); p.v.Rotate(ax, radians(a)); };
     if (rh->value() != 0) turn(p.h, rh->value());
     if (rv->value() != 0) turn(p.v, rv->value());

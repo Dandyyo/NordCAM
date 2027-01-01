@@ -1,8 +1,11 @@
 // Millimetres and inches. Every value in the program is in millimetres; only what is shown and typed is converted.
 #pragma once
 #include <QDoubleSpinBox>
+#include <QLineEdit>
 #include <QString>
 #include <optional>
+#include <utility>
+#include <vector>
 
 [[nodiscard]] bool inches();              // what the document asks for
 void setInches(bool on);
@@ -67,4 +70,17 @@ enum class Takes { Nothing, Length, Diameter, Radius, Z, H, V, Angle };
 template <class Box> Box* takes(Box* b, Takes t) { b->setProperty("takes", static_cast<int>(t)); return b; }
 [[nodiscard]] inline Takes whatItTakes(const QWidget* b) { return static_cast<Takes>(b->property("takes").toInt()); }
 QDoubleSpinBox* unitBox(const QString& unit, int decimals);
+[[nodiscard]] std::vector<double> typedDepths(const QString& text, bool in = inches()); // with a semicolon or a space between them, in millimetres
+// Lengths in one line. They keep their size when the unit is changed.
+class LengthsEdit : public QLineEdit {
+public:
+    explicit LengthsEdit(std::vector<double> mm) : mm_(std::move(mm)), inch_(inches()) { look(); }
+    [[nodiscard]] std::vector<double> lengths() const { return text() == shown_ ? mm_ : typedDepths(text(), inch_); } // nothing is rounded when they are not touched
+    void setInch(bool on) { if (on == inch_) return; mm_ = lengths(); inch_ = on; look(); }
+private:
+    void look() { QStringList l; for (const double d : mm_) l << len(d, inch_); shown_ = l.join(QStringLiteral("; ")); setText(shown_); }
+    std::vector<double> mm_;
+    QString shown_;
+    bool inch_;
+};
 void showUnits(const QWidget* in, bool inch); // all length fields in a form

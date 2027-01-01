@@ -155,7 +155,7 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
         const double turned = rolled ? degrees(s.moves.front().to.y / path.rolled) : 0.0; // C where the path starts
         const double c = std::remainder((sub ? -1 : 1) * (s.angle + turned), 360.0);
         double start = std::abs(c) < 1e-6 ? 0.0 : c < 0 ? c + 360.0 : c, low = 0;
-        if (rolled) for (const MillMove& k : s.moves) low = std::min(low, start + sideY * degrees(k.to.y / path.rolled) - (sub ? -1 : 1) * turned);
+        if (rolled) for (const MillMove& k : s.moves) low = std::min(low, start + sideY * degrees((k.edge && !centre ? *k.edge : k.to).y / path.rolled) - (sub ? -1 : 1) * turned);
         start += 360.0 * std::ceil(-low / 360.0 - 1e-9); // never below zero on the way
         const auto across = [&](double y) { return rolled ? start + sideY * degrees(y / path.rolled) - (sub ? -1 : 1) * turned : sideY * y * u; };
         set(L, "c", start);
@@ -252,6 +252,7 @@ int buildJob(lua_State* L) {
         const OperationResult& r = (*results)[i];
         const bool sub = op.side == Side::Sub;
         const double zs = sub ? -1.0 : 1.0;
+        const bool css = op.css && op.process != Process::Thread && op.process != Process::Drill && !mills(op.process); // these always have a fixed speed
         lua_newtable(L);
         set(L, "index", index + 1);
         set(L, "operation", op.tile > 0 ? op.tile : index + 1);
@@ -271,7 +272,7 @@ int buildJob(lua_State* L) {
         }
         set(L, "from_home", home[i] != 0);
         set(L, "code", op.code);
-        set(L, "css", op.css);
+        set(L, "css", css);
         // The first coolant can share the line of the approach; the others get lines of their own.
         const auto codes = coolantCodes(job->machine, op);
         std::string more, change;
@@ -288,7 +289,7 @@ int buildJob(lua_State* L) {
         set(L, "coolant_change", change); // for an operation that goes on with the same tool
         set(L, "coolant_off", job->machine.coolantOff);
         set(L, "speed", static_cast<int>(std::lround(op.cuttingSpeed * (job->inch ? 3.280839895 : 1.0))));
-        set(L, "max_rpm", static_cast<int>(std::lround(op.css ? op.maxRpm : op.rpm)));
+        set(L, "max_rpm", static_cast<int>(std::lround(css ? op.maxRpm : op.rpm)));
         set(L, "feed", op.feed * u);
         set(L, "peck", op.peck * u);
         if (const Tool* t = findTool(*job, op); t && usesTool(op.process)) {
@@ -301,7 +302,7 @@ int buildJob(lua_State* L) {
             set(L, "b", sub ? 180.0 - t->bAxis : t->bAxis);
             set(L, "ccw", t->rotation == Rotation::Ccw);
             double rpm = op.rpm;
-            if (op.css && r.path.moves.size() > 0) {
+            if (css && r.path.moves.size() > 0) {
                 const double x = r.path.moves.size() > 1 && r.path.moves[1].kind == MoveKind::Rapid ? r.path.moves[1].to.x : r.path.moves[0].to.x;
                 rpm = std::abs(x) < 1e-6 ? op.maxRpm : std::min(op.maxRpm, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * std::abs(x)));
             }
@@ -446,7 +447,7 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
     }
     if (job.machine.spindles < 2 && std::ranges::any_of(job.operations, [](const Operation& o) { return o.side == Side::Sub || o.process == Process::Transfer; }))
         return std::unexpected("The machine has only one spindle (MDD).");
-    for (const Operation& op : job.operations)
+    for (const Operation& op : job.operations) if (usesTool(op.process)) // the others have no coolant to choose
         if (const std::string c = missingCoolant(job.machine, op); !c.empty()) return std::unexpected("The coolant is not in the machine definition (MDD): " + c);
     Limits_ limits;
 #if LUA_VERSION_NUM >= 505

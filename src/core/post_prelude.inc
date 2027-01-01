@@ -44,7 +44,10 @@ local counted = { index = true, operation = true, sequence = true, next_tool = t
 
 local function tag(ctx, name)
   local cond, text = name:match("^([%w_%.]+)%?(.*)$")
-  if cond then return lookup(ctx, cond) and text or "" end
+  if cond then
+    local v = lookup(ctx, cond)
+    return v and v ~= 0 and v ~= "" and text or "" -- set means the same as for a whole line
+  end
   if name:match("^G[0123]$") then return M.motion(name) end
   if name:match("^[XYZF]$") then return M.force(name, assert(lookup(ctx, name:lower()), "no value for {" .. name .. "}")) end
   if name:match("^[xyzf]$") then return M.modal(name:upper(), assert(ctx[name], "no value for {" .. name .. "}")) end

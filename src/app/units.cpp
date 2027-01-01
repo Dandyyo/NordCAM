@@ -181,6 +181,16 @@ QValidator::State LengthBox::validate(QString& text, int& at) const {
     constexpr double slack = 1e-6;
     return v >= minimum() - slack && v <= maximum() + slack ? QValidator::Acceptable : QValidator::Intermediate;
 }
+std::vector<double> typedDepths(const QString& text, bool in) {
+    std::vector<double> out;
+    const double unit = in ? 25.4 : 1;
+    for (const QString& s : text.split(';', Qt::SkipEmptyParts)) {
+        if (const auto v = sumOf(s)) { out.push_back(*v * unit); continue; }
+        for (const QString& one : s.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts)) if (const auto v = sumOf(one)) out.push_back(*v * unit);
+    }
+    return out;
+}
 void showUnits(const QWidget* in, bool on) {
     for (QDoubleSpinBox* b : in->findChildren<QDoubleSpinBox*>()) if (auto* l = dynamic_cast<LengthBox*>(b)) l->setInch(on);
+    for (QLineEdit* b : in->findChildren<QLineEdit*>()) if (auto* l = dynamic_cast<LengthsEdit*>(b)) l->setInch(on);
 }

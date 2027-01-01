@@ -1,5 +1,7 @@
 #include "report.hpp"
+#include "core/catalog.hpp"
 #include "dialogs.hpp"
+#include "icons.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include <QBuffer>
@@ -54,26 +56,23 @@ QString list(const QStringList& titles, const std::vector<QStringList>& rows) {
 QString feedText(double mm) { return inches() ? num(mm / 25.4, 5) + " in" : num(mm) + " mm"; }
 QString turns() { return Text::tr("rpm"); }
 
-QString toolId(const Tool& t) { return QStringLiteral("T%1.%2").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')); }
-QString toolMeasures(const Tool& t) {
-    const auto l = [&](double mm) { return len(mm, t.inch) + (t.inch ? " in" : " mm"); };
-    if (!t.centre.empty() && t.kind == ToolKind::Drill) return QString::fromStdString(t.centre) + " " + l(t.diameter) + " / " + l(t.bodyDiameter);
-    if (t.milling()) return millMeasures(t);
-    if (t.kind == ToolKind::Drill) return "⌀" + l(t.diameter) + ", " + num(t.pointAngle, 1) + "°";
-    QString out = "R " + l(t.noseRadius);
-    if (t.groove()) return Text::tr("width %1").arg(l(t.width)) + ", " + out;
-    if (t.threading()) return out;
-    return out + ", κ " + num(t.leadAngle, 1) + "°";
+// A small picture in the page itself.
+QString picture(const QImage& image, const QString& size) {
+    QByteArray bytes;
+    QBuffer to(&bytes);
+    to.open(QIODevice::WriteOnly);
+    image.save(&to, "PNG");
+    return "<img " + size + " src=\"data:image/png;base64," + QString::fromLatin1(bytes.toBase64()) + "\">";
 }
 QString measuredAt(const Tool& t) {
-    if (t.groove() && t.otherCorner) return Text::tr("The other corner is the one that is measured");
+    if (t.groove()) return Text::tr("Measured corner: %1").arg(t.facing() ? t.otherCorner ? Text::tr("farthest from the centre") : Text::tr("nearest the centre") : t.otherCorner ? Text::tr("farthest from the chuck") : Text::tr("nearest the chuck"));
     if (t.crossing && (t.kind == ToolKind::Outside || t.kind == ToolKind::Inside)) return Text::tr("Measured to where the measuring lines cross");
     return {};
 }
-QString speedOf(const Operation& o) {
-    if (!usesTool(o.process)) return {};
-    if (o.css && o.process != Process::Thread && o.process != Process::Drill && !mills(o.process)) return speedText(o.cuttingSpeed) + "<br>" + Text::tr("max %1").arg(num(o.maxRpm, 0) + " " + turns());
-    return num(o.rpm, 0) + " " + turns();
+// The angle of the head and the way the spindle turns, which a milling tool gets from the process.
+QStringList heldAt(const Tool& t, bool turns) {
+    if (t.milling()) return t.rotation == Rotation::Ccw ? QStringList{Text::tr("left-hand (M4)")} : QStringList{};
+    return turns ? QStringList{"B" + num(t.bAxis) + "°", t.rotation == Rotation::Ccw ? "M204" : "M203"} : QStringList{};
 }
 QString startOf(const Operation& o) { // of a drill, when it is down in a hole
     return o.drillStart == DrillStart::Hole ? Text::tr("starts where the hole ends") : o.drillStart == DrillStart::Depth && o.startDepth > 0 ? Text::tr("starts at depth %1").arg(lenUnit(o.startDepth)) : QString();
@@ -134,7 +133,7 @@ QString detailsOf(const Operation& o) {
     if (o.stop == 2) out << Text::tr("program stop after it");
     return out.join(", ");
 }
-QString jaws(const Chucking& c, const ChuckType* type, const Held& held, const RpmLimit& limit) {
+QString jaws(const Chucking& c, const ChuckType* type, const Held& held, const RpmLimit& limit, const Region& stock) {
     QString angles;
     if (c.each && c.jaws != JawKind::Segment) {
         QStringList a;
@@ -142,6 +141,7 @@ QString jaws(const Chucking& c, const ChuckType* type, const Held& held, const R
         angles = a.join(", ");
     }
     const bool segment = c.jaws == JawKind::Segment;
+    const auto box = bounds(stock);
     return facts({
         {Text::tr("Chuck"), type ? esc(type->name) : QString()},
         {Text::tr("Jaws"), (c.shape() ? QString::fromStdString(c.drawn->name) : jawName(c.jaws)).toHtmlEscaped()},
@@ -150,6 +150,7 @@ QString jaws(const Chucking& c, const ChuckType* type, const Held& held, const R
         {Text::tr("Holds the work at"), held.workRadius > 0 ? "⌀" + lenUnit(2 * held.workRadius) : QString()},
         {Text::tr("Work into the jaws"), lenUnit(c.grip)},
         {Text::tr("Front of the jaws"), "Z" + lenUnit(held.front)},
+        {Text::tr("The stock sticks out of the jaws"), box && held.workRadius > 0 && box->zMax > held.front ? lenUnit(box->zMax - held.front) : QString()},
         {Text::tr("Largest spindle speed"), limit.by == RpmLimit::By::Nothing ? QString() : num(limit.rpm, 0) + " " + turns()},
         {segment ? Text::tr("Diameter of the segments") : Text::tr("Length and width"), segment ? lenUnit(c.segmentDiameter) : lenUnit(c.jawLength) + " × " + lenUnit(c.jawWidth)},
         {Text::tr("Height of the jaws"), lenUnit(c.jawHeight)},
@@ -170,6 +171,67 @@ img { max-width: 100%; }
 </style>)";
 } // namespace
 
+QString toolId(const Tool& t) { return QStringLiteral("T%1.%2").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')); }
+QString toolId(const Tool& t, const std::vector<Tool>& all) { return std::ranges::count(all, t.number, &Tool::number) > 1 ? toolId(t) : QStringLiteral("T%1").arg(t.number); }
+QString toolMeasures(const Tool& t) {
+    const auto l = [&](double mm) { return len(mm, t.inch) + (t.inch ? " in" : " mm"); };
+    if (!t.centre.empty() && t.kind == ToolKind::Drill) return QString::fromStdString(t.centre) + " " + l(t.diameter) + " / " + l(t.bodyDiameter);
+    if (t.milling()) return millMeasures(t);
+    if (t.kind == ToolKind::Drill) return "⌀" + l(t.diameter) + ", " + num(t.pointAngle, 1) + "°";
+    const QString nose = "R " + l(t.noseRadius);
+    if (t.groove()) {
+        QStringList out{Text::tr("width %1").arg(l(t.width)), nose};
+        if (t.edgeLength > 0) out << Text::tr("up to %1 deep").arg(l(t.edgeLength));
+        if (t.facing() && t.faceMax > 0) out << Text::tr("first cut ⌀%1 to ⌀%2").arg(len(t.faceMin, t.inch), l(t.faceMax));
+        else if (t.facing() && t.faceMin > 0) out << Text::tr("first cut from ⌀%1").arg(l(t.faceMin));
+        return out.join(", ");
+    }
+    if (t.threading()) {
+        const ThreadShape& form = threadShape(t.threadForm);
+        const QString tip = t.tipFlat > 0 ? Text::tr("flat tip %1").arg(l(t.tipFlat)) : nose;
+        const auto pitch = [&](double p) { return form.inch ? num(25.4 / p, 2) : len(p, t.inch); };
+        const QString unit = form.inch ? QStringLiteral(" TPI") : t.inch ? QStringLiteral(" in") : QStringLiteral(" mm");
+        if (t.fullProfile && t.pitchMax > 0) return Text::tr("full profile %1 P %2").arg(QLatin1String(form.code), pitch(t.pitchMax) + unit) + ", " + tip;
+        const QString range = t.pitchMin > 0 && t.pitchMax > 0 ? ", P " + pitch(t.pitchMin) + "–" + pitch(t.pitchMax) + unit : t.pitchMax > 0 ? ", " + Text::tr("P up to %1").arg(pitch(t.pitchMax) + unit) : QString();
+        return num(form.lead + form.trail, 1) + "°" + range + ", " + tip;
+    }
+    return nose + ", κ " + num(t.leadAngle, 1) + "°";
+}
+QString toolAbout(const Tool& t, bool turns) {
+    QStringList out{t.milling() ? millFormName(t.mill.form) : toolKindName(t.kind), toolMeasures(t)};
+    out << heldAt(t, turns) << QString::fromStdString(t.holder).trimmed() << QString::fromStdString(t.comment).trimmed();
+    out.removeAll(QString());
+    return out.join(QStringLiteral("  ·  "));
+}
+QString speedOf(const Operation& o, const QString& between) {
+    if (!usesTool(o.process)) return {};
+    if (o.css && o.process != Process::Thread && o.process != Process::Drill && !mills(o.process)) return speedText(o.cuttingSpeed) + between + Text::tr("max %1").arg(num(o.maxRpm, 0) + " " + turns());
+    return num(o.rpm, 0) + " " + turns();
+}
+QString feedOf(const Operation& o) {
+    if (!usesTool(o.process) || o.process == Process::Thread) return {}; // a thread has its pitch
+    return mills(o.process) ? feedText(o.mill.feed) + "/" + Text::tr("min") : feedText(o.feed) + "/" + Text::tr("rev");
+}
+double depthOfCutIn(const Operation& o) {
+    switch (o.process) {
+    case Process::Rough: return o.depthOfCut;
+    case Process::Groove: return o.grooveRough == GrooveRough::Layers || o.grooveRough == GrooveRough::Turn || o.grooveRough == GrooveRough::Dynamic ? o.depthOfCut : 0;
+    case Process::Holes: return o.mill.work == HoleWork::Spiral ? o.depthOfCut : 0;
+    case Process::MillContour: return o.mill.chamfer > 0 || !o.mill.depths.empty() ? 0 : o.depth > 0 ? std::min(o.depthOfCut, o.depth) : o.depthOfCut;
+    case Process::MillRough: case Process::MillDynamic: return o.mill.depths.empty() ? o.depthOfCut : 0;
+    case Process::Mill3D: return o.mill.surface == SurfaceWork::Pattern ? 0 : o.depthOfCut;
+    default: return 0;
+    }
+}
+QString sideOf(const Operation& o) { return usesTool(o.process) && o.process != Process::Drill && o.process != Process::CutOff && !mills(o.process) ? approachName(o.approach) : QString(); }
+QString operationAbout(const Operation& o, const Tool* t) {
+    QStringList what{sideOf(o)}, data{speedOf(o, ", "), feedOf(o)}, out;
+    if (t) what << toolId(*t) + " " + QString::fromStdString(t->name);
+    for (QStringList* l : {&what, &data}) l->removeAll(QString());
+    for (const QString& line : {what.join(QStringLiteral("  ·  ")), detailsOf(o), data.join(QStringLiteral("  ·  "))}) if (!line.isEmpty()) out << line;
+    return out.join("\n");
+}
+
 // As a clock would say them.
 QString clockText(double minutes) {
     const auto s = static_cast<long>(std::lround(minutes * 60));
@@ -187,33 +249,38 @@ QString reportHtml(const State& s, const ReportData& d) {
     const Setup& setup = s.setup;
     const JobInfo& i = setup.info;
     const bool ready = !d.results.empty() && d.results.size() == d.job.operations.size();
+    bool whole = false;
+    const int count = i.quantity.trimmed().toInt(&whole); // "20 and 2 for testing" is not a number
     QString out = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>" + esc(setup.name) + "</title>" + kStyle + "</head><body>\n";
     out += "<h1>" + esc(setup.name) + "</h1>\n<p class=\"dim\">" + Text::tr("Job report") + " · " + Text::tr("program %1").arg(setup.programNumber) + " · " + esc(d.job.machine.name) + "</p>\n";
     out += facts({{Text::tr("Customer"), esc(i.customer)}, {Text::tr("Order"), esc(i.order)}, {Text::tr("Drawing"), esc(i.drawing)}, {Text::tr("Revision"), esc(i.revision)},
-                  {Text::tr("Quantity"), esc(i.quantity)}, {Text::tr("Programmed by"), esc(i.programmer)}, {Text::tr("Date"), esc(i.date)},
+                  {Text::tr("Quantity"), esc(i.quantity)}, {Text::tr("Programmed by"), esc(i.programmer)}, {Text::tr("Date"), i.date.trimmed().isEmpty() ? QDate::currentDate().toString("dd.MM.yyyy") : esc(i.date)},
                   {Text::tr("File"), esc(d.file)}, {Text::tr("NC program"), esc(d.program) + (d.older ? "<br><span class=\"bad\">" + Text::tr("The part has been changed since the program was made.") + "</span>" : QString())},
-                  {Text::tr("Total time"), ready ? clockText(d.minutes) + " <span class=\"dim\">(" + Text::tr("tool changes %1").arg(clockText(d.changing)) + ")</span>" : QString()}});
+                  {Text::tr("Total time"), ready ? clockText(d.minutes) + " <span class=\"dim\">(" + Text::tr("tool changes %1").arg(clockText(d.changing)) + ")</span>" : QString()},
+                  {Text::tr("Time for %1 parts").arg(count), ready && whole && count > 1 ? clockText(d.minutes * count) : QString()}});
     if (!setup.comment.trimmed().isEmpty()) out += "<p>" + esc(setup.comment) + "</p>\n";
 
     out += heading(Text::tr("Stock"));
     const std::size_t which = static_cast<std::size_t>(std::clamp(setup.material, 0, static_cast<int>(materials().size()) - 1));
-    const auto stock = [&](const Region& r, double length, const std::optional<Box3>& block) {
+    // Where Z0 is, and what the post calls that zero point.
+    const auto zero = [&](std::size_t k) {
+        const QString code = d.zero[k].isEmpty() ? QString() : esc(d.zero[k]) + ", ";
+        return code + (!d.job.machine.turns() ? setup.block.on && setup.block.zeroBelow ? Text::tr("Z0 = underside of the finished part") : Text::tr("Z0 = top of the finished part") : k ? Text::tr("Z0 = finished front face on that spindle") : Text::tr("Z0 = finished front face"));
+    };
+    const auto stock = [&](const Region& r, double length, const std::optional<Box3>& block, std::size_t k) {
         const auto box = bounds(r);
         if (!box) return QString();
         const double wide = block ? block->x1 - block->x0 : 0, high = block ? block->y1 - block->y0 : 0, hole = std::numbers::pi * box->xMin * box->xMin;
         const double kilos = (block ? (wide * high - hole) * (box->zMax - box->zMin) : revolvedVolume(r)) / 1000 * materials()[which].density / 1000;
-        return facts({{Text::tr("Material"), esc(materials()[which].name)}, {Text::tr("Size"), (block ? len(wide) + " × " + lenUnit(high) : "⌀" + lenUnit(2 * box->xMax)) + (box->xMin > 0.001 ? " / ⌀" + lenUnit(2 * box->xMin) : QString()) + " × " + lenUnit(box->zMax - box->zMin)},
+        const bool other = k == 0 && d.job.second.stock.empty() && std::ranges::any_of(d.job.operations, [](const Operation& o) { return o.side == Side::Sub && !o.off; }); // the part goes over
+        return facts({{Text::tr("Zero point"), zero(k)}, {Text::tr("Zero point, second spindle"), other ? zero(1) : QString()}, {Text::tr("Material"), esc(materials()[which].name)}, {Text::tr("Size"), (block ? len(wide) + " × " + lenUnit(high) : "⌀" + lenUnit(2 * box->xMax)) + (box->xMin > 0.001 ? " / ⌀" + lenUnit(2 * box->xMin) : QString()) + " × " + lenUnit(box->zMax - box->zMin)},
                       {Text::tr("Length of the finished part"), lenUnit(length)}, {d.job.machine.turns() ? Text::tr("In front of Z0") : Text::tr("Stock above the part"), lenUnit(box->zMax)}, {Text::tr("Weight, about"), num(kilos, kilos < 10 ? 2 : 1) + " kg"}});
     };
-    out += stock(d.job.work.stock, d.job.partLength, d.job.blocks[0]);
-    if (const QString second = stock(d.job.second.stock, d.job.secondLength, d.job.blocks[1]); !second.isEmpty()) out += heading(Text::tr("Stock on the second spindle")) + second;
+    out += stock(d.job.work.stock, d.job.partLength, d.job.blocks[0], 0);
+    if (const QString second = stock(d.job.second.stock, d.job.secondLength, d.job.blocks[1], 1); !second.isEmpty()) out += heading(Text::tr("Stock on the second spindle")) + second;
 
     if (!d.picture.isNull()) {
-        QByteArray bytes;
-        QBuffer to(&bytes);
-        to.open(QIODevice::WriteOnly);
-        d.picture.save(&to, "PNG");
-        out += "<p align=\"center\"><img width=\"" + QString::number(std::min(480, 300 * d.picture.width() / d.picture.height())) + "\" src=\"data:image/png;base64," + QString::fromLatin1(bytes.toBase64()) + "\"></p>\n";
+        out += "<p align=\"center\">" + picture(d.picture, QStringLiteral("width=\"%1\"").arg(std::min(480, 300 * d.picture.width() / d.picture.height()))) + "</p>\n";
     }
 
     QString held;
@@ -222,7 +289,9 @@ QString reportHtml(const State& s, const ReportData& d) {
         if (!c.on || k >= d.job.machine.spindles || !ready) continue;
         // The main spindle holds the work from the start; what the second one holds is known when it has got the part.
         const Held& h = (k == 0 ? d.results.front() : d.results.back()).held[static_cast<std::size_t>(k)];
-        held += heading(k ? Text::tr("Chuck and jaws, second spindle") : Text::tr("Chuck and jaws, main spindle")) + jaws(c, d.job.machine.chuck(c.chuck), h, rpmLimit(d.job.machine, setup.chucking, k));
+        Region in = k == 0 ? d.job.work.stock : d.job.second.stock;
+        for (std::size_t n = 0; k == 1 && in.empty() && n < d.results.size(); ++n) if (const Operation& o = d.job.operations[n]; o.process == Process::Transfer && o.side == Side::Main && !o.off) in = d.results[n].stocks[1];
+        held += heading(k ? Text::tr("Chuck and jaws, second spindle") : Text::tr("Chuck and jaws, main spindle")) + jaws(c, d.job.machine.chuck(c.chuck), h, rpmLimit(d.job.machine, setup.chucking, k), in);
     }
     out += held;
     if (!i.clamping.trimmed().isEmpty()) out += (held.isEmpty() ? heading(Text::tr("Clamping")) : QString()) + "<p>" + esc(i.clamping) + "</p>\n";
@@ -249,13 +318,14 @@ QString reportHtml(const State& s, const ReportData& d) {
         }
         const ToolUse use = toolUse(d.job, d.results, *t);
         const QString parts = partsText(use, t->life);
-        QStringList more{esc(t->comment), t->material.empty() ? QString() : Text::tr("grade %1").arg(esc(t->material)), measuredAt(*t)};
+        const QString code = QString::fromStdString(insertCode(*t)); // the name can be the user's own
+        QStringList more{code.compare(QString::fromStdString(t->name).trimmed(), Qt::CaseInsensitive) ? esc(code) : QString(), esc(t->comment), t->material.empty() ? QString() : Text::tr("grade %1").arg(esc(t->material)), measuredAt(*t)};
         more.removeAll(QString());
         const auto l = [&](double mm) { return len(mm, t->inch) + (t->inch ? " in" : " mm"); };
-        QStringList holder{esc(t->holder), t->bAxis != 0 ? "B" + num(t->bAxis) + "°" : QString(), t->holderLength > 0 ? Text::tr("reaches out %1").arg(l(t->holderLength)) : QString(), t->minHole > 0 && t->inside() ? Text::tr("smallest hole %1").arg(l(t->minHole)) : QString()};
+        QStringList holder{esc(t->holder), heldAt(*t, d.job.machine.turns()).join(", "), t->holderLength > 0 ? (t->onAxis() ? Text::tr("the holder is %1 out of the mount") : Text::tr("%1 from the tip to the mount")).arg(l(t->holderLength)) : QString(), t->minHole > 0 && t->inside() ? Text::tr("smallest hole %1").arg(l(t->minHole)) : QString()};
         if (t->onAxis() && t->edgeLength > 0) holder << (known ? Text::tr("%1 out of the holder, at least %2").arg(l(t->edgeLength), least <= t->edgeLength && upwards(least, t->inch) > t->edgeLength ? l(t->edgeLength) : upTo(least, t->inch)) : Text::tr("%1 out of the holder").arg(l(t->edgeLength)));
         holder.removeAll(QString());
-        rows.push_back({"<b>" + toolId(*t) + "</b>", "<b>" + esc(t->name) + "</b><br>" + toolKindName(t->kind) + (more.isEmpty() ? QString() : "<br><span class=\"dim\">" + more.join("<br>") + "</span>"),
+        rows.push_back({picture(toolIcon(*t).pixmap(QSize(72, 72), 1).toImage(), "width=\"26\" height=\"26\"") + "<br><b>" + toolId(*t) + "</b>", "<b>" + esc(t->name) + "</b><br>" + (t->milling() ? millFormName(t->mill.form) : toolKindName(t->kind)) + (more.isEmpty() ? QString() : "<br><span class=\"dim\">" + more.join("<br>") + "</span>"),
                         toolMeasures(*t), holder.join("<br>"), used.join(", "), ready ? clockText(use.cutting) + (parts.isEmpty() ? QString() : "<br>" + parts) : "…"});
     }
     if (!rows.empty()) out += heading(Text::tr("Tools")) + list({Text::tr("No."), Text::tr("Tool"), Text::tr("Measures"), Text::tr("Holder"), Text::tr("Operations"), Text::tr("In the cut")}, rows);
@@ -266,7 +336,7 @@ QString reportHtml(const State& s, const ReportData& d) {
         if (o.off) continue; // the report is for the program as it is posted
         const Tool* t = usesTool(o.process) ? findTool(d.job, o) : nullptr;
         QString name = "<b>" + operationName(o) + "</b>";
-        if (t && o.process != Process::Drill && o.process != Process::CutOff && !mills(o.process)) name += ", " + approachName(o.approach).toLower();
+        if (const QString side = sideOf(o); t && !side.isEmpty()) name += ", " + side.toLower();
         if (d.job.machine.spindles > 1 && o.side == Side::Sub) name += "<br>" + Text::tr("second spindle");
         if (!o.comment.empty()) name += "<br>" + esc(o.comment);
         if (ready) {
@@ -276,7 +346,7 @@ QString reportHtml(const State& s, const ReportData& d) {
             if (const QString sizes = measuredText(r.path); !sizes.isEmpty()) name += "<br>" + sizes;
         }
         rows.push_back({QString::number(o.tile), t ? toolId(*t) : QString(), name, detailsOf(o), speedOf(o),
-                        !t ? QString() : o.process == Process::Thread ? QString() : mills(o.process) ? feedText(o.mill.feed) + "/" + Text::tr("min") : feedText(o.feed) + "/" + Text::tr("rev"), coolantText(d.job.machine, o).toHtmlEscaped(),
+                        t ? feedOf(o) : QString(), coolantText(d.job.machine, o).toHtmlEscaped(),
                         ready && t ? clockText(d.results[k].cuttingTime) : QString()});
     }
     if (!rows.empty()) out += heading(Text::tr("Operations")) + list({Text::tr("No."), Text::tr("Tool"), Text::tr("Operation"), Text::tr("Data"), Text::tr("Speed"), Text::tr("Feed"), Text::tr("Coolant"), Text::tr("Time")}, rows);
@@ -319,7 +389,7 @@ QString saveReport(const QString& html, const QString& file) {
         p.setOutputFormat(QPrinter::PdfFormat);
         p.setOutputFileName(file);
         a4(p);
-        QFile::remove(file); // so that a file that cannot be written is noticed
+        if (QFileInfo::exists(file) && !QFile::remove(file)) return Text::tr("The file could not be written: %1").arg(file); // it can be open in another program
         QTextDocument page;
         onPaper(page, html, p);
         return QFileInfo(file).size() > 0 ? QString() : Text::tr("The file could not be written: %1").arg(file);
@@ -358,13 +428,13 @@ ReportPalette::ReportPalette(Document& doc, QWidget* owner) : Palette(tr("Job re
     line(tr("Revision"), &JobInfo::revision, "revision");
     line(tr("Quantity"), &JobInfo::quantity, "quantity");
     line(tr("Programmed by"), &JobInfo::programmer, "programmer");
-    line(tr("Date"), &JobInfo::date, "date", QLocale().toString(QDate::currentDate(), QLocale::ShortFormat));
+    line(tr("Date"), &JobInfo::date, "date", QDate::currentDate().toString("dd.MM.yyyy")); // and that is what the report says
     box(tr("Clamping"), &JobInfo::clamping, "clamping", tr("Bored jaws, stops, pressure, how the part is turned round…"));
     box(tr("Notes"), &JobInfo::notes, "notes", tr("What the one at the machine must know"));
     withPicture_ = new QCheckBox(tr("Picture of the workspace"));
     withPicture_->setObjectName("picture");
     withPicture_->setChecked(true);
-    setBalloon(withPicture_, "<b>" + tr("Picture of the workspace") + "</b><br>" + tr("As it is seen now, on a white background. Turn and zoom it first."));
+    setBalloon(withPicture_, "<b>" + tr("Picture of the workspace") + "</b><br>" + tr("As it is turned now, on a white background, and with room for the whole part. Turn it first."));
     connect(withPicture_, &QCheckBox::toggled, this, [this] { rebuild(true); });
     form->addRow(withPicture_);
     auto* left = new QWidget;

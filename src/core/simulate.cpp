@@ -145,9 +145,18 @@ double moveMinutes(const Operation& op, Point from, const Move& m, double rapid)
     double len = 0;
     for (std::size_t i = 1; i < line.size(); ++i) len += distance(line[i - 1], line[i]);
     if (m.kind == MoveKind::Rapid) return len / (1000.0 * std::max(0.1, rapid));
-    const double x = std::max(0.5, (from.x + m.to.x) / 2.0);
-    const double rpm = m.rpm > 0 ? m.rpm : op.css ? std::min(op.maxRpm, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * x)) : op.rpm;
-    return m.feed > 0 && rpm > 0 ? len / (m.feed * rpm) : 0.0;
+    if (m.feed <= 0) return 0;
+    if (m.rpm > 0 || !op.css) { const double rpm = m.rpm > 0 ? m.rpm : op.rpm; return rpm > 0 ? len / (m.feed * rpm) : 0; }
+    if (op.maxRpm <= 0 || op.cuttingSpeed <= 0) return 0;
+    // The speed follows the radius, and nearer the centre than `lowest` the spindle turns as fast as it may.
+    const double k = op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi), lowest = k / op.maxRpm;
+    double minutes = 0;
+    for (std::size_t i = 1; i < line.size(); ++i) {
+        const auto [lo, hi] = std::minmax({std::abs(line[i - 1].x), std::abs(line[i].x)});
+        const double mean = hi <= lowest ? lowest : lo >= lowest ? (lo + hi) / 2 : ((lowest - lo) * lowest + (hi * hi - lowest * lowest) / 2) / (hi - lo);
+        minutes += distance(line[i - 1], line[i]) * mean / (k * m.feed);
+    }
+    return minutes;
 }
 namespace {
 // The first part of a move, by length.
@@ -345,11 +354,11 @@ ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck) {
     ChuckHit out;
     const auto box = bounds(chuck);
     if (!box || path.moves.empty()) return out;
-    const Polyline shape = tool.shape();
+    const Polyline shape = tool.shape(), body = tool.body(); // the insert beside the tooth of a threading tool
     const Region holder = tool.holderShape();
     const Point toCentre = tool.tipOffset() * -1.0;
     double reach = 0, holderReach = 0; // towards the chuck
-    for (const Point p : shape) reach = std::min(reach, p.z);
+    for (const Polyline* l : {&shape, &body}) for (const Point p : *l) reach = std::min(reach, p.z);
     for (const Polyline& l : holder) for (const Point p : l) holderReach = std::min(holderReach, p.z);
     Point at = path.moves.front().to;
     double n = -1;
@@ -360,7 +369,7 @@ ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck) {
         at = m.to;
         double low = 1e9;
         for (const Point p : line) low = std::min(low, p.z);
-        if (!out.insert && low + reach < box->zMax && solidHit(intersect(chuck, sweepAlong(line, shape)))) { out.insert = true; out.insertAt = n; }
+        if (!out.insert && low + reach < box->zMax && (solidHit(intersect(chuck, sweepAlong(line, shape))) || (!body.empty() && solidHit(intersect(chuck, sweepAlong(line, body)))))) { out.insert = true; out.insertAt = n; }
         if (!out.holder && low + holderReach < box->zMax && solidHit(holderOverlap(holder, line, chuck))) { out.holder = true; out.holderAt = n; }
     }
     return out;
@@ -458,13 +467,10 @@ std::optional<double> holeFor(const Tool& tool, const Toolpath& path, const Regi
     if (tool.groove() && deepest < box->zMax) {
         const double reach = box->xMax + 1;
         if (const auto wall = bounds(intersect(stock, Region{{{deepest, -reach}, {box->zMax + 1, -reach}, {box->zMax + 1, reach}, {deepest, reach}}}))) x = wall->xMin;
+    } else if (x) { // the first cuts at the bottom of a blind hole take what the drill left at the centre, and the bar stands in the hole in front of it
+        if (const auto left = bounds(intersect(stock, rectangle({deepest, box->zMax + 1, -1, 0.1})))) x = std::max(*x, holeInFront(stock, left->zMax + 0.01).value_or(0));
     }
     return x ? std::optional(2 * *x) : std::nullopt;
-}
-// The same place in the magazine, but not the same cutting edge. One tool held at two angles is no mistake.
-bool mixedUp(const Tool& a, const Tool& b) {
-    const auto edge = [](const Tool& t) { return std::tuple(t.kind, t.noseRadius, t.kind == ToolKind::Drill ? 0 : t.tipAngle, t.groove() ? t.width : 0, t.kind == ToolKind::Drill ? t.diameter : 0, t.centre); };
-    return a.number == b.number && a.suffix == b.suffix && edge(a) != edge(b);
 }
 // Tells where the calculation is, and how long each operation took. The parts are by what was measured the last time.
 class Course {

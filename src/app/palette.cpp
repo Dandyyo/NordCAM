@@ -19,6 +19,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QHeaderView>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -201,7 +202,24 @@ void Palette::follow() {
     stay();
 }
 void Palette::toTop() { if (tall_) static_cast<Tall*>(tall_)->verticalScrollBar()->setValue(0); }
+void Palette::under(Palette* p) {
+    above_ = p;
+    p->installEventFilter(this);
+}
+// Only while nobody has dragged it: a place that the user has chosen is kept in the settings.
+bool Palette::clear() {
+    if (!above_ || !above_->isVisible() || moving_ || QSettings().contains(key_)) return false;
+    const QRect there(above_->pos(), above_->size()), here(wanted_, size());
+    if (!there.intersects(here)) return false;
+    offset_ = owner_->mapFromGlobal(there.topLeft() + QPoint(0, there.height() + 4));
+    wanted_ = owner_->mapToGlobal(offset_);
+    return true;
+}
 bool Palette::eventFilter(QObject* o, QEvent* e) {
+    if (o == above_) { // it was opened after this one, or has become higher
+        if ((e->type() == QEvent::Show || e->type() == QEvent::Resize) && isVisible()) QTimer::singleShot(0, this, [this] { if (isVisible() && clear()) stay(); });
+        return QWidget::eventFilter(o, e);
+    }
     if (e->type() == QEvent::MouseButtonPress) sized_ = true; // on the grip
     return QWidget::eventFilter(o, e);
 }
@@ -247,7 +265,10 @@ void Palette::grow() {
 }
 void Palette::open() {
     if (!placed_) {
-        if (!QSettings().contains(key_)) if (const auto* m = qobject_cast<QMainWindow*>(owner_); m && m->centralWidget()) offset_.setY(std::max(offset_.y(), m->centralWidget()->y() + 8)); // not over the buttons
+        if (!QSettings().contains(key_)) {
+            if (const auto* m = qobject_cast<QMainWindow*>(owner_); m && m->centralWidget()) offset_.setY(std::max(offset_.y(), m->centralWidget()->y() + 8)); // not over the buttons
+            if (above_ && above_->isVisible()) offset_ = owner_->mapFromGlobal(above_->pos() + QPoint(0, above_->height() + 4));
+        }
         wanted_ = owner_->mapToGlobal(offset_);
     }
     fit();
@@ -256,6 +277,7 @@ void Palette::open() {
         if (const QSize own = resizable_ ? QSettings().value(sizeKey_).toSize() : QSize(); own.isValid()) resize(own.expandedTo(minimumSizeHint()).boundedTo(room().size()));
         placed_ = true;
     }
+    clear();
     stay();
     show();
     raise();
@@ -387,13 +409,26 @@ public:
             const QRectF text(r.left() + (large ? 7 : 24), r.top() + (large ? 17 : 0), box.left() - r.left() - (large ? 9 : sign ? 43 : 26), large ? 17 : r.height());
             p.drawText(text, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(t->title, Qt::ElideRight, static_cast<int>(text.width())));
             f.setStrikeOut(false);
+            if (!large && !t->mark.isEmpty()) { // a small tile has only the one line
+                const QRectF rest = text.adjusted(QFontMetrics(f).horizontalAdvance(t->title) + 7, 0, 0, 0);
+                f.setWeight(QFont::Normal);
+                f.setPixelSize(11);
+                p.setFont(f);
+                p.setPen(t->off ? c.dim : c.accent);
+                if (rest.width() > 14) p.drawText(rest, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(t->mark, Qt::ElideRight, static_cast<int>(rest.width())));
+            }
             if (large) {
                 f.setWeight(QFont::Normal);
                 f.setPixelSize(11);
                 p.setFont(f);
-                if (!t->error) p.setPen(c.dim);
-                const double left = sign ? 16 : 0; // room for the warning sign
+                double left = sign ? 16 : 0; // room for the warning sign
                 if (left > 0) uiIcon("alert", t->error ? c.error : c.warn).paint(&p, QRect(qRound(r.left()) + 6, qRound(r.bottom()) - 18, 14, 14), Qt::AlignCenter, QIcon::Normal, QIcon::Off);
+                if (!t->mark.isEmpty()) {
+                    p.setPen(t->off ? c.dim : c.accent);
+                    p.drawText(QRectF(r.left() + 7 + left, r.bottom() - 19, r.width() - 14 - left, 16), Qt::AlignVCenter | Qt::AlignLeft, t->mark);
+                    left += QFontMetrics(f).horizontalAdvance(t->mark) + 7;
+                }
+                p.setPen(t->error ? c.error : c.dim);
                 p.drawText(QRectF(r.left() + 7 + left, r.bottom() - 19, r.width() - 14 - left, 16), Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(t->detail, Qt::ElideRight, static_cast<int>(r.width() - 14 - left)));
             }
             p.setPen(Qt::NoPen);
@@ -465,7 +500,7 @@ public:
         // The list may be rebuilt by the answer, so leave this handler first.
         if (e->button() == Qt::LeftButton) QMetaObject::invokeMethod(l_, [l = l_, n, m] { emit l->opened(n, m); }, Qt::QueuedConnection);
     }
-    void dragEnterEvent(QDragEnterEvent* e) override { if (e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }
+    void dragEnterEvent(QDragEnterEvent* e) override { if (e->source() && e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); } // the numbers mean nothing in another program
     // A drop on the line between two tiles makes room there.
     [[nodiscard]] int gap(QPoint p) const {
         const int n = at(p), y = p.y() - (n - 1) * step(), edge = step() / 6;
@@ -537,7 +572,7 @@ void ScrolledText::resizeEvent(QResizeEvent* e) { QScrollArea::resizeEvent(e); f
 void ScrolledText::fit() { setFixedHeight(std::clamp(label_->heightForWidth(viewport()->width()), 24, most_)); }
 
 Trash::Trash(QWidget* parent) : QLabel(parent) { setPixmap(uiIcon("trash").pixmap(20, 20)); setAcceptDrops(true); }
-void Trash::dragEnterEvent(QDragEnterEvent* e) { if (e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }
+void Trash::dragEnterEvent(QDragEnterEvent* e) { if (e->source() && e->mimeData()->hasFormat(kMime)) e->acceptProposedAction(); }
 void Trash::dropEvent(QDropEvent* e) {
     const auto [kind, what] = read(e->mimeData());
     e->acceptProposedAction();
@@ -620,6 +655,8 @@ QString helpFor(QWidget* w, QPoint at, bool full) {
             return tip.isEmpty() && !full ? QString() : tip.startsWith("<b>") ? tip : titled(plainName(a->text()), tip);
         }
         if (auto* m = qobject_cast<QMenuBar*>(w)) { const QAction* a = m->actionAt(at); return a && full ? a->whatsThis() : QString(); }
+        if (const auto* h = qobject_cast<QHeaderView*>(w); h && h->model()) // the heading of a column can have its own
+            if (const int i = h->logicalIndexAt(at); i >= 0) if (const QString tip = h->model()->headerData(i, h->orientation(), Qt::ToolTipRole).toString(); !tip.isEmpty()) return titled(h->model()->headerData(i, h->orientation()).toString(), tip);
         if (auto* v = qobject_cast<QAbstractItemView*>(w)) row = v->indexAt(at).data(Qt::ToolTipRole).toString();
         // A cell that is being typed in: the name of its column, and what the table is for.
         if (const auto* cell = qobject_cast<QLineEdit*>(w); cell && cell->parentWidget())

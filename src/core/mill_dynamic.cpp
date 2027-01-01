@@ -656,13 +656,18 @@ private:
     bool start(double wide, double round) {
         Layer s;
         double ring = 0.05 * r;
-        if (m.entry == RoughEntry::Hole) { s.way = Layer::Way::Down; s.slow = true; s.at = {m.holeX, m.holeY}; }
+        const Point hole{m.holeX, m.holeY};
+        const bool down = m.entry == RoughEntry::Hole && within(grown(room, -0.02), hole); // the operation can have rooms that the hole is not in
+        all.noHole = all.noHole || (m.entry == RoughEntry::Hole && !down);
+        if (down) { s.way = Layer::Way::Down; s.slow = true; s.at = hole; }
         else {
             s.way = Layer::Way::Spiral;
-            const double normal = m.spiralDiameter > 0 ? m.spiralDiameter / 2 : p.tool.mill.centre ? 0.3 * d : 0.48 * d;
+            const double normal = m.spiralDiameter > 0 ? std::min(m.spiralDiameter / 2, 0.48 * d) : p.tool.mill.centre ? 0.3 * d : 0.48 * d; // a wider one leaves a core
             s.ring = ring = std::min(normal, 0.9 * wide);
             if (!p.tool.mill.centre && ring < 0.4 * d) return false;
-            s.at = middle(grown(room, -0.98 * wide).front());
+            const Region deep = grown(room, -0.98 * wide);
+            s.at = middle(deep.front());
+            if (!within(deep, s.at)) s.at = nearestOn(loops({deep.front()})[0], s.at); // a room that bends has its middle outside itself
         }
         // As far as it pays to go all the way round. What is outside takes more time for each square millimetre.
         std::optional<Opening> best;

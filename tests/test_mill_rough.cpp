@@ -138,6 +138,56 @@ TEST(MillRough, WideStepsLeaveNothing) {
         EXPECT_NEAR(removed(r[0]), want, want * 0.01) << step;
     }
 }
+TEST(MillRough, TheRidgesOfACornerRadiusAreTaken) {
+    // The rings end with one that is nearer to the next than the tool is wide, but not as near as its flat bottom.
+    Tool t = mill(20, MillForm::Bull);
+    t.mill.corner = 3;
+    for (const RoughWay way : {RoughWay::Rings, RoughWay::Inwards, RoughWay::Rows}) {
+        Operation o = rough({rectangleOf(-40, -29.9, 40, 29.9)}, 4);
+        o.mill.way = way;
+        o.mill.sideStep = 10;
+        const auto r = calculate(plate({t}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        for (double x = -25; x <= 25; x += 2.5) for (double y = -19; y <= 19; y += 0.5) EXPECT_FALSE(r[0].solidAfter->contains({x, y, -3.8})) << x << " " << y << " " << static_cast<int>(way);
+    }
+}
+TEST(MillRough, WithoutAWallTheRingsFollowTheEdge) {
+    // A round flat with its edge open, on stock of the same size, a little larger and a lot larger.
+    for (const double radius : {30.0, 38.0, 50.0}) {
+        Operation o = rough({ring(30)}, 1);
+        o.mill.open = o.mill.shapes[0];
+        o.mill.sideStep = 4;
+        Job j = bar({mill(16)}, {o});
+        j.work.part = j.work.stock = cylinderStock(100, 2 * radius, 0, 0, 0);
+        const auto r = calculate(j);
+        ASSERT_EQ(r[0].error, "") << radius;
+        EXPECT_LT(millMoves(r[0].path), 400) << radius;
+        for (double x = 0; x < 29.5; x += 0.5) EXPECT_FALSE(r[0].solidAfter->contains({x, 0, -0.5})) << x << " " << radius;
+        // Each ring as far from the one before as the stepover, and never a whole radius.
+        std::vector<double> rings;
+        Point3 at{};
+        for (const auto& m : r[0].path.stations[0].moves) { if (m.kind == MoveKind::Arc && m.to.z < 0) rings.push_back(std::hypot(m.to.x, m.to.y)); at = m.to; }
+        std::ranges::sort(rings);
+        for (std::size_t i = 1; i < rings.size(); ++i) EXPECT_LT(rings[i] - rings[i - 1], 4.2) << radius;
+        EXPECT_GT(rings.size(), 6u);
+    }
+}
+TEST(MillRough, NarrowPlacesWithoutAWallAreCutToo) {
+    // An arm that is narrower than the rings leave room for, on a flat with all its sides open.
+    Tool t = mill(25, MillForm::Shoulder);
+    t.mill.corner = 0.8;
+    Operation o = rough({polygon({{-45, -25}, {5, -25}, {5, -5}, {45, -5}, {45, 5}, {5, 5}, {5, 25}, {-45, 25}})}, 1);
+    o.mill.open = o.mill.shapes[0];
+    o.mill.sideStep = 17.5;
+    for (const RoughWay way : {RoughWay::Rings, RoughWay::Inwards}) {
+        o.mill.way = way;
+        const auto r = calculate(plate({t}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        for (double x = -44; x <= 44; x += 2) for (const double y : {-4.0, 0.0, 4.0}) EXPECT_FALSE(r[0].solidAfter->contains({x, y, -0.5})) << x << " " << y << " " << static_cast<int>(way);
+    }
+}
 TEST(MillRough, OpenSideIsEnteredFromOutside) {
     // Drawn to the edge of the plate: that side is open when it is asked for.
     Operation o = rough({rectangleOf(10, -15, 50, 15)}, 5);
@@ -227,6 +277,22 @@ TEST(MillRough, FacesTheWholeStock) {
         EXPECT_NEAR(removed(b[0]), kPi * 2500 * 2, kPi * 2500 * 2 * 0.01) << static_cast<int>(way);
     }
 }
+TEST(MillRough, AFaceMillIsAsWideAsItsFlatBottom) { // not as its teeth, which lean
+    Operation o = rough({}, 1);
+    o.depthOfCut = 1;
+    o.mill.area = RoughArea::Face;
+    o.mill.way = RoughWay::Rows;
+    o.mill.sideStep = 42;
+    for (const Job& j : {plate({mill(50, MillForm::Face)}, {o}), bar({mill(50, MillForm::Face)}, {o})}) {
+        const auto r = calculate(j);
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        const double want = j.blocks.empty() || !j.blocks[0] ? kPi * 2500 : 100 * 80;
+        EXPECT_NEAR(removed(r[0]), want, want * 0.01);
+    }
+    o.mill.sideStep = 55;
+    EXPECT_NE(all(calculate(plate({mill(50, MillForm::Face)}, {o}))[0].problems).find("leaves ridges"), std::string::npos);
+}
 TEST(MillRough, FlatOnTheSideInDepths) {
     // 60 long from the front, down to 40 from the centre. The chord is wider the deeper it goes.
     Operation o = rough({rectangleOf(0, -40, 60, 40)}, 10);
@@ -248,7 +314,9 @@ TEST(MillRough, RestOfALargerTool) {
     rest.toolId = 1;
     rest.mill.before = 20;
     rest.mill.sideStep = 3;
-    const auto r = calculate(plate({mill(20), mill(6)}, {first, rest}));
+    Tool other = mill(6);
+    other.number = 9;
+    const auto r = calculate(plate({mill(20), other}, {first, rest}));
     ASSERT_EQ(r[0].error, "");
     ASSERT_EQ(r[1].error, "");
     EXPECT_EQ(all(r[1].problems), "");
@@ -256,7 +324,7 @@ TEST(MillRough, RestOfALargerTool) {
     // It only works in the corners.
     for (const auto& m : r[1].path.stations[0].moves) if (m.to.z < 0) { EXPECT_GT(std::abs(m.to.x), 15); EXPECT_GT(std::abs(m.to.y), 5); }
     rest.mill.before = 0;
-    EXPECT_LT(r[1].cuttingTime, 0.5 * calculate(plate({mill(20), mill(6)}, {first, rest}))[1].cuttingTime);
+    EXPECT_LT(r[1].cuttingTime, 0.5 * calculate(plate({mill(20), other}, {first, rest}))[1].cuttingTime);
 }
 TEST(MillRough, WaysDown) {
     Operation o = rough({rectangleOf(-30, -6, 30, 6)}, 6);

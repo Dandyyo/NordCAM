@@ -73,7 +73,7 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
     if (o.process == Process::MillRough) {
         const Mill& k = t.mill;
         const bool wide = k.form == MillForm::Face || k.form == MillForm::HighFeed || k.form == MillForm::Shoulder, ball = k.form == MillForm::Ball || k.form == MillForm::Lollipop;
-        const double flat = t.largest() - 2 * (ball ? 0 : k.corner);
+        const double flat = ball ? t.largest() : k.form == MillForm::Face ? t.diameter : t.largest() - 2 * k.corner;
         const auto two = [](double v) { return std::floor(v * 100 + 1e-6) / 100; };
         o.depthOfCut = two(std::min(k.cut > 0 ? k.cut : 1e9, wide ? k.cut : ball ? t.diameter / 5 : t.diameter / 2));
         o.mill.sideStep = two(std::min((wide ? 0.7 : ball ? 0.2 : 0.5) * t.largest(), 0.95 * flat));
@@ -111,7 +111,7 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         if (k.form == MillForm::Chamfer) o.mill.chamferBelow = std::min(0.5, 0.1 * t.diameter);
         o.depthOfCut = std::round(std::min(k.cut > 0 ? k.cut : 1e9, k.form == MillForm::Face || k.form == MillForm::HighFeed || k.form == MillForm::Slot ? k.cut : t.diameter / 2) * 100) / 100;
         if (k.form == MillForm::CornerRound) o.depth = k.corner;
-        o.mill.ramp = !k.centre;
+        o.mill.ramp = !k.centre && k.form != MillForm::Slot && k.form != MillForm::Dovetail && k.form != MillForm::CornerRound; // these come in from the side, at their depth
         o.mill.rampAngle = std::clamp(k.ramp, 0.1, 30.0);
         suggestMillOperation(o, t, machine, material);
         return;
@@ -318,6 +318,7 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
     auto* hint = new QLabel;
     hint->setWordWrap(true);
     pl->addWidget(hint);
+    const auto say = [hint](const QString& text, bool important = true) { setLook(hint, important ? "warning" : "dim"); hint->setText(text); };
     // The last row is empty, to write a new place in.
     auto holes = std::make_shared<std::vector<Hole>>(m.holes);
     auto from = std::make_shared<std::vector<ModelPart>>(m.from); // one for each of them
@@ -352,7 +353,7 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         kept->note.clear();
         if (ok && c == 2 && lock && !liesIn(*lock, use.plane(), v, use.tilt())) {
             kept->note = Text::tr("The process is locked to a coordinate plane at C%1°, so the places cannot have another angle. Several angles are under Rotation.").arg(num(use.angle(), 4));
-            hint->setText(kept->note);
+            say(kept->note);
             QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
             return;
         }
@@ -372,11 +373,12 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
     const auto look = [=] {
         const bool around = use.plane() == MillPlane::Around, tilted = use.plane() == MillPlane::Tilted;
         list->setHorizontalHeaderLabels({around ? Text::tr("X (from Z0)") : "X", "Y", "C " + kDeg});
-        hint->setText(around ? Text::tr("X goes from Z0 and into the part, Y is to the side of the centre line, and C is the angle of each hole. An empty X takes the row away.")
-                             : Text::tr("X and Y are measured from the centre line. X points up in the lathe plane. An empty X takes the row away."));
-        if (tilted) hint->setText(Text::tr("X and Y are measured from the zero point in the tilted plane: X points outwards and back, and Y to the side. The easiest way is to take the holes from the selection. An empty X takes the row away."));
-        if (!machine.turns()) hint->setText(Text::tr("X and Y are measured from the zero point. An empty X takes the row away."));
-        if (!kept->note.isEmpty()) hint->setText(kept->note);
+        QString text = around ? Text::tr("X goes from Z0 and into the part, Y is to the side of the centre line, and C is the angle of each hole. An empty X takes the row away.")
+                              : Text::tr("X and Y are measured from the centre line. X points up in the lathe plane. An empty X takes the row away.");
+        if (tilted) text = Text::tr("X and Y are measured from the zero point in the tilted plane: X points outwards and back, and Y to the side. The easiest way is to take the holes from the selection. An empty X takes the row away.");
+        if (!machine.turns()) text = Text::tr("X and Y are measured from the zero point. An empty X takes the row away.");
+        if (holes->empty()) text = Text::tr("With an empty table, the holes that are selected when you press Do It are made.") + " " + text;
+        if (!kept->note.isEmpty()) say(kept->note); else say(text, false);
     };
     auto groups = std::make_shared<std::vector<HoleGroup>>();
     struct Before { std::vector<Hole> holes; std::vector<ModelPart> from; bool changed{false}; }; // the other kinds of holes are added to the same ones
@@ -390,14 +392,14 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         fill();
         kept->note.clear();
         kept->note = use.chosen(g, add);
-        if (!kept->note.isEmpty()) hint->setText(kept->note);
+        if (!kept->note.isEmpty()) say(kept->note);
         keep(false);
     };
     const auto pick = [=](bool add) {
         auto r = at.pick(use.side());
         found->hide();
-        if (!r) { hint->setText(r.error()); return; }
-        if (const QString e = keepLocked(*r, use.lock()); !e.isEmpty()) { hint->setText(e); return; }
+        if (!r) { say(r.error()); return; }
+        if (const QString e = keepLocked(*r, use.lock()); !e.isEmpty()) { say(e); return; }
         *groups = *r;
         *before = add ? Before{*holes, *from, kept->as.modelChanged} : Before{};
         // With several kinds of holes, the one that the tool fits is the likely one.
@@ -449,6 +451,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         if (i == op.toolId || toolFits(op.process, t)) tool->addItem(toolIcon(t), QStringLiteral("T%1.%2  %3").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')).arg(QString::fromStdString(t.name)), i);
     }
     tool->setCurrentIndex(std::max(0, tool->findData(op.toolId)));
+    explainTools(tool, tools, machine.turns());
     const auto toolNow = [tools, tool] { return tools[static_cast<std::size_t>(std::clamp(tool->currentData().toInt(), 0, static_cast<int>(tools.size()) - 1))]; };
     auto* side = named(new QComboBox, "side");
     side->addItems({Text::tr("Main spindle"), Text::tr("Second spindle")});
@@ -466,7 +469,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     f->addRow(Text::tr("Tool"), tool);
     if (machine.turns()) f->addRow(Text::tr("Spindle"), side);
     const AimRows aim = aimRows(w, f, op, machine, at, side);
-    if (machine.turns()) { f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else { tilt->setParent(w); tilt->hide(); side->setParent(w); side->hide(); plane->setParent(w); plane->hide(); }
+    if (machine.turns()) { f->addRow(Text::tr("The tool comes"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else { tilt->setParent(w); tilt->hide(); side->setParent(w); side->hide(); plane->setParent(w); plane->hide(); }
     f->addRow(Text::tr("Work"), work);
     f->addRow(Text::tr("Comment"), comment);
     auto* top = named(takes(number(m.top, -5000, 5000), Takes::Z), "top");
@@ -490,13 +493,16 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     follows->setChecked(m.depthOfHole);
     follows->setToolTip(Text::tr("Holes from a model are made as deep as they are there, at the full diameter. Holes with other depths become operations of their own. The number over this is for points and circles, which have no depth, and it is used for all of them when you type it."));
     past->setToolTip(Text::tr("A hole that goes through the part in the model gets this much more at the full diameter, so the tip comes all the way out."));
+    auto* tipAt = named(new QLabel, "tipDepth");
+    setLook(tipAt, "dim");
+    f->addRow(QString(), tipAt);
     f->addRow(follows);
     f->addRow(Text::tr("Past a hole that goes through"), past);
     f->addRow(Text::tr("The depth is"), to);
     f->addRow(Text::tr("Diameter at the surface"), mouth);
     const StartRows starts = drillStartRows(f, op);
     f->addRow(Text::tr("Down for each turn"), turn);
-    f->addRow(Text::tr("Direction"), climb);
+    f->addRow(Text::tr("Milling direction"), climb);
     f->addRow(Text::tr("Each peck"), peck);
     f->addRow(Text::tr("Wait at the bottom"), dwell);
     f->addRow(Text::tr("Clearance"), clear);
@@ -549,10 +555,14 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
             return g.diameter > 0 && !cone && !spiral && std::abs(d - g.diameter) > 0.01 ? Text::tr("The hole is ⌀%1 in the model, and the tool is ⌀%2.").arg(len(g.diameter), len(d)) : QString();
         }, aimNow});
 
-    const FormPage rotation = rotationPage(op, machine);
+    const FormPage rotation = rotationPage(op, machine, [=, read = places.read] { Operation n = op; n.side = static_cast<Side>(std::max(0, side->currentIndex())); read(n.mill); return n; });
     const SpeedPage data = speedPage(op, toolNow, machine, material, coolantRows, tapping, false, at.kept);
     const auto follow = data.follow, suggested = data.suggest;
 
+    const auto tellTip = [=] { // how deep the other end of the point is
+        const double point = tipLength(toolNow()), deepest = depth->value() + (to->currentIndex() == 1 ? 0 : point);
+        tipAt->setText(to->currentIndex() == 1 ? Text::tr("The full diameter goes down to %1.").arg(lenUnit(std::max(0.0, deepest - point))) : Text::tr("The point goes %1 deeper, to %2.").arg(lenUnit(point), lenUnit(deepest)));
+    };
     *look = [=] {
         const Tool t = toolNow();
         const auto k = static_cast<HoleWork>(work->currentIndex());
@@ -572,6 +582,8 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         f->setRowVisible(follows, model);
         f->setRowVisible(past, model && follows->isChecked());
         f->setRowVisible(mouth, !spiral && (cone || (tip && to->currentIndex() == 1 && t.kind == ToolKind::Drill)));
+        f->setRowVisible(tipAt, !spiral && !cone && tip);
+        tellTip();
         const QSignalBlocker quiet(mouth);
         mouth->setMaximum(t.largest());
         mouth->setValue(diameterAtDepth(t, depth->value()));
@@ -582,7 +594,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     QObject::connect(depth, &QDoubleSpinBox::valueChanged, w, *look);
     QObject::connect(follows, &QCheckBox::toggled, w, [=, look = look.get()] { fromHole(); (*look)(); });
     QObject::connect(past, &QDoubleSpinBox::valueChanged, w, fromHole);
-    QObject::connect(mouth, &QDoubleSpinBox::valueChanged, w, [=](double v) { const QSignalBlocker quiet(depth); depth->setValue(depthForDiameter(toolNow(), v)); if (!cone(toolNow())) follows->setChecked(false); });
+    QObject::connect(mouth, &QDoubleSpinBox::valueChanged, w, [=](double v) { { const QSignalBlocker quiet(depth); depth->setValue(depthForDiameter(toolNow(), v)); } if (!cone(toolNow())) follows->setChecked(false); tellTip(); });
     QObject::connect(to, &QComboBox::activated, w, [=] { follows->setChecked(false); });
     for (auto* b : {work, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, *look);
     QObject::connect(plane, &QComboBox::activated, w, [=](int i) { if (i == 1 && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); });

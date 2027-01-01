@@ -36,7 +36,7 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 | `{X}` `{Y}` `{Z}` `{F}` | Bokstav og verdi, skrives alltid | `X52.4` |
 | `{x}` `{y}` `{z}` `{f}` | Bokstav og verdi, bare når verdien er endret | `X52.4` eller ingenting |
 | `{G0}` til `{G3}` | Koden, bare når den ikke alt er aktiv | `G0` |
-| `{navn?tekst}` | Teksten skrives bare når verdien er satt | |
+| `{navn?tekst}` | Teksten skrives bare når verdien er satt. 0 og tom tekst teller som ikke satt. | `{comment?( }` |
 | `{?navn}` først på linjen | Linjen skrives bare når verdien er satt. 0 og tom tekst teller som ikke satt. | `{?css}G96S{speed}` |
 | `{!navn}` først på linjen | Linjen skrives bare når verdien *ikke* er satt | `{!css}G97S{rpm}` |
 
@@ -49,7 +49,7 @@ En mal er teksten mellom `[[` og `]]`. Den skrives til programmet slik den står
 | Navn | Betydning |
 |---|---|
 | `name` | Navnet på maskinen |
-| `extension` | Filendelsen, `EIA` |
+| `extension` | Filendelsen som navnet på programmet får når det foreslås, `EIA` |
 | `line_ending` | Linjeskift. `"\r\n"` for Mazak. |
 | `decimals` | Største antall desimaler i millimeter |
 | `decimals_inch` | Største antall desimaler i tommer. 5, så matingen blir nøyaktig nok. Ikke prøvd på maskinen. |

@@ -56,14 +56,21 @@ QIcon toolIcon(const Tool& t) {
             for (Polyline& part : s) for (Point& q : part) q.z = std::min(q.z, end);
         }
         const Box b = *bounds(s);
-        const double k = 74.0 / std::max({b.zMax - b.zMin, b.xMax - b.xMin, 0.1});
+        // What holds it tells an inside tool from an outside one: a shank above, or a bar behind.
+        const bool held = t.groove() || (t.inside() && !t.onAxis());
+        const double k = (held && !t.groove() ? 56.0 : 74.0) / std::max({b.zMax - b.zMin, b.xMax - b.xMin, 0.1});
+        const QPointF middle = !held ? QPointF(48, 48) : t.facing() ? QPointF(48, 40) : t.groove() ? QPointF(30, 48) : QPointF(36, 40);
         p.setPen(QPen(kDark, 3));
+        if (held) {
+            p.setBrush(kMetal);
+            p.drawRect(t.facing() ? QRectF(46, 30, 46, 48) : t.kind == ToolKind::Groove ? QRectF(25, 8, 52, 42) : t.groove() ? QRectF(25, 48, 67, 38) : QRectF(40, 34, 52, 44));
+        }
         p.setBrush(t.kind == ToolKind::Drill ? kMetal : kInsert);
         QPolygonF poly;
         for (const Polyline& part : s) {
         if (t.milling() && &part != &s[0]) p.setBrush(kMetal);
         poly.clear();
-        for (Point q : part) poly << QPointF(48 + (q.z - (b.zMin + b.zMax) / 2) * k, 48 - (q.x - (b.xMin + b.xMax) / 2) * k);
+        for (Point q : part) poly << middle + QPointF((q.z - (b.zMin + b.zMax) / 2) * k, -(q.x - (b.xMin + b.xMax) / 2) * k);
         p.drawPolygon(poly);
         }
         if (!t.groove() && !t.onAxis()) { p.setBrush(kDark); p.drawEllipse(poly.boundingRect().center(), 7, 7); }

@@ -1,5 +1,6 @@
 // Chucks and jaws in the document: the form for both spindles, with a picture of how the work is held.
 #include "dialogs.hpp"
+#include "measure_picture.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include <QCheckBox>
@@ -25,27 +26,28 @@ struct Text { Q_DECLARE_TR_FUNCTIONS(Chucks) };
 
 struct Shown { Held held; Region stock; };
 
-// The section beside the end view, both on the same scale.
-class ChuckPicture : public QWidget {
+// The section above the end view, both on the same scale. Without the chuck it is the stock alone.
+class ChuckPicture : public MeasurePicture {
 public:
     std::function<Shown()> value;
+    std::function<bool()> inch;
     ChuckPicture() { setMinimumSize(250, 330); }
-    void paintEvent(QPaintEvent*) override {
+protected:
+    void draw(QPainter& p) override {
         const auto [h, stock] = value();
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
         const auto box = bounds(stock);
-        if (!h.on || !box) { p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, h.on ? QString() : Text::tr("The chuck is off.")); return; }
-        double radius = std::max(h.diameter / 2, box->xMax);
+        if (!box) { p.setPen(Qt::white); p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, h.on ? QString() : Text::tr("The chuck is off.")); return; }
+        double radius = std::max(h.on ? h.diameter / 2 : 0.0, box->xMax);
         for (const HeldJaw& j : h.jaws) radius = std::max(radius, j.outer);
-        const double back = std::min(h.back(), box->zMin), total = box->zMax - back;
-        const double half = height() / 2.0, k = std::min((width() - 16) / total, (half - 12) / (2 * radius)), left = (width() - total * k) / 2;
-        const auto at = [&](Point q, double side) { return QPointF(left + (q.z - back) * k, half / 2 - side * q.x * k); };
-        const auto fill = [&](const Region& r, const QColor& c, bool below = true) {
+        const double back = h.on ? std::min(h.back(), box->zMin) : box->zMin, total = box->zMax - back;
+        // Room for the measures: above the jaws, and to the right of the work.
+        const double over = h.on ? 30 : 20, aside = h.on ? 56 : 24, half = height() / 2.0, middle = (half + over) / 2;
+        const double k = std::min((width() - 10 - aside) / total, (half - over - 8) / (2 * radius)), left = 10 + (width() - 10 - aside - total * k) / 2;
+        const auto at = [&](Point q, double side) { return QPointF(left + (q.z - back) * k, middle - side * q.x * k); };
+        const auto fill = [&](const Region& r, const QColor& c) {
             p.setPen(QPen(QColor("#33424f"), 1));
             p.setBrush(c);
             for (const double side : {1.0, -1.0}) {
-                if (side < 0 && !below) continue;
                 QPainterPath path;
                 for (const Polyline& l : r) { QPolygonF q; for (const Point c2 : l) q << at(c2, side); path.addPolygon(q); path.closeSubpath(); }
                 p.drawPath(path);
@@ -53,24 +55,32 @@ public:
         };
         const QColor metal("#9aa7b2"), jaw("#d9a441"), work("#8fb4d6");
         fill(stock, work);
-        fill(h.body(), metal);
+        if (h.on) fill(h.body(), metal);
         // The first jaw is shown up, and the jaw that is nearest straight across is shown down.
-        if (!h.jaws.empty()) {
+        if (h.on && !h.jaws.empty()) {
             const auto draw = [&](const HeldJaw& j, double side) { p.setPen(QPen(QColor("#33424f"), 1)); p.setBrush(jaw); for (const Polyline& l : unite(h.jaw(j, false), {})) { QPolygonF q; for (const Point c : l) q << at(c, side); p.drawPolygon(q); } };
             draw(h.jaws.front(), 1);
             if (h.jaws.size() > 1) draw(*std::ranges::min_element(h.jaws, {}, [&](const HeldJaw& j) { return std::abs(std::abs(std::remainder(j.angle - h.jaws.front().angle, 360.0)) - 180); }), -1);
         }
-        p.setPen(QPen(theme().error, 1.5));
+        p.setPen(QPen(theme().dark ? theme().error : theme().error.lighter(160), 1.5)); // the picture is dark in both themes
         const double z0 = left - back * k;
-        if (z0 > 0 && z0 < width()) { p.drawLine(QPointF(z0, 4), QPointF(z0, half - 4)); p.drawText(QPointF(std::min(z0 + 3, width() - 20.0), 14), "Z0"); }
+        if (z0 > 0 && z0 < width()) { p.drawLine(QPointF(z0, 20), QPointF(z0, half - 4)); p.drawText(QPointF(std::min(z0 + 3, width() - 20.0), h.on ? half - 6 : 16), "Z0"); }
+        if (h.on && !h.jaws.empty()) {
+            const HeldJaw& first = h.jaws.front();
+            const double end = box->zMax, edge = h.workRadius > 0 ? h.workRadius : box->xMax;
+            const auto mm = [&](double v) { return len(v, inch && inch()); };
+            if (h.step > 0) measure(p, at({h.front - h.step, first.outer}, 1), at({h.front, first.outer}, 1), 10, mm(h.step), "grip");
+            if (first.grip > 0) measure(p, at({h.front, first.grip}, -1), at({h.front, first.grip}, 1), -std::max(0.0, end - h.front) * k - 22, QStringLiteral("⌀") + mm(2 * first.grip), "diameter");
+            if (end - h.front > 0.01) measure(p, at({h.front, edge}, -1), at({end, edge}, -1), -14, mm(end - h.front), "front");
+        }
         // End view, from the side of the tool. The angles go from X+, which is up.
+        p.save();
         p.translate(width() / 2.0, half * 1.5);
         p.setPen(QPen(QColor("#33424f"), 1));
         const auto circle = [&](double r, const QColor& c) { p.setBrush(c); p.drawEllipse(QPointF(0, 0), r * k, r * k); };
-        circle(h.diameter / 2, metal);
-        circle(h.bore / 2, QColor("#5d6a75"));
+        if (h.on) { circle(h.diameter / 2, metal); circle(h.bore / 2, QColor("#5d6a75")); }
         int n = 0;
-        for (const HeldJaw& j : h.jaws) {
+        if (h.on) for (const HeldJaw& j : h.jaws) {
             p.save();
             p.rotate(-j.angle);
             p.setBrush(jaw);
@@ -88,7 +98,9 @@ public:
             p.drawText(QRectF(-12, -j.outer * k + 1, 24, 14), Qt::AlignCenter, QString::number(++n));
             p.restore();
         }
-        circle(h.workRadius > 0 ? h.workRadius : box->xMax, work);
+        circle(h.on && h.workRadius > 0 ? h.workRadius : box->xMax, work);
+        if (!h.on && box->xMin > 0.001) circle(box->xMin, theme().sky);
+        p.restore();
     }
 };
 } // namespace
@@ -114,6 +126,7 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
     auto* stack = new QStackedWidget;
     all->addLayout(choice);
     all->addWidget(stack);
+    std::vector<std::function<void()>> pages;
     for (int side = 0; side < machine.spindles; ++side) {
         const auto s = static_cast<std::size_t>(side);
         auto* pick = new QRadioButton(side ? Text::tr("Second spindle") : Text::tr("Main spindle"));
@@ -207,13 +220,15 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             tick->setObjectName(QByteArray(name) + "On");
             auto* b = takes(box(name, lo, hi), QByteArray(name) == "front" ? Takes::Z : QByteArray(name) == "diameter" ? Takes::Diameter : Takes::Radius);
             one->addRow(label, rowWidget({tick, b}));
-            QObject::connect(tick, &QCheckBox::toggled, page, [=](bool v) { change([&](Chucking& c) { c.*field = v ? std::optional(b->value()) : std::nullopt; }); });
+            QObject::connect(tick, &QCheckBox::toggled, page, [=](bool v) { change([&](Chucking& c) { c.*field = v ? std::optional(b->specialValueText().isEmpty() ? b->value() : 0.0) : std::nullopt; }); });
             QObject::connect(b, &QDoubleSpinBox::valueChanged, page, [=](double v) { change([&](Chucking& c) { c.*field = v; }); });
             return [=](const Chucking& c, const Held& h) {
                 const auto& v = c.*field;
                 tick->setChecked(v.has_value());
                 b->setEnabled(v.has_value());
-                b->setValue(v ? *v : h.on ? worked(h) : 0.0);
+                const bool known = v || h.on; // else the field is empty: a zero would look like a measure
+                b->setSpecialValueText(known ? QString() : QStringLiteral(" "));
+                b->setValue(v ? *v : known ? worked(h) : b->minimum());
             };
         };
         auto* grip = box("grip", 0.5, 500);
@@ -233,7 +248,18 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         further->setObjectName("further");
         for (const auto& [b, by] : {std::pair{closer, -1.0}, {further, 1.0}}) {
             b->setToolTip(Text::tr("Moves all the jaws 1 mm"));
-            QObject::connect(b, &QPushButton::clicked, page, [=] { const Held h = held().held; if (!h.on || h.jaws.empty()) return; change([&](Chucking& c) { c.inner = std::max(0.0, c.inner.value_or(h.jaws.front().inner) + by); }); });
+            QObject::connect(b, &QPushButton::clicked, page, [=] {
+                const Held h = held().held;
+                if (!h.on || h.jaws.empty()) return;
+                change([&](Chucking& c) {
+                    std::optional<double> shared = c.inner; // of the jaws that do not have a place of their own
+                    for (std::size_t i = 0; i < h.jaws.size(); ++i) {
+                        if (c.each && i < c.places.size() && c.places[i].radius) c.places[i].radius = std::max(0.0, *c.places[i].radius + by);
+                        else if (!shared) shared = h.jaws[i].inner;
+                    }
+                    if (shared) c.inner = std::max(0.0, *shared + by);
+                });
+            });
         }
         one->addRow(rowWidget({closer, further}));
         plain(one, Text::tr("Largest spindle speed"), fastest, &Chucking::maxRpm);
@@ -284,7 +310,15 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
 
         auto* picture = new ChuckPicture;
         picture->value = held;
+        const auto inch = [grip] { return static_cast<const LengthBox*>(grip)->inch(); }; // also while the unit of the document is being changed
+        const auto withUnit = [inch](double v) { return len(v, inch()) + (inch() ? " in" : " mm"); };
+        picture->inch = inch;
+        for (const char* name : {"grip", "front", "diameter"}) picture->explains(page->findChild<QDoubleSpinBox*>(name), name);
         last->addWidget(picture, 1);
+        auto* out = new QLabel;
+        out->setObjectName("stickOut");
+        out->setWordWrap(true);
+        two->addRow(out); // here is room for it
         auto* note = new QLabel;
         note->setObjectName("note");
         note->setWordWrap(true);
@@ -323,22 +357,32 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             for (QWidget* x : std::initializer_list<QWidget*>{chuck, jaws, draw, step, grip, closer, further, count, angle, length, width, height, outside, gap, top, each, table}) x->setEnabled(c.on);
             for (const char* name : {"frontOn", "diameterOn", "innerOn"}) page->findChild<QCheckBox*>(name)->setEnabled(c.on);
             for (const char* name : {"front", "diameter", "inner"}) if (!c.on) page->findChild<QDoubleSpinBox*>(name)->setEnabled(false);
+            closer->setText(Text::tr("Closer to the centre") + " (" + withUnit(1) + ")");
+            further->setText(Text::tr("Further out") + " (" + withUnit(1) + ")");
+            const auto size = bounds(held().stock);
+            const double beyond = size && h.on && !h.jaws.empty() ? size->zMax - h.front : 0, thick = size ? 2 * (h.workRadius > 0 ? h.workRadius : size->xMax) : 0;
+            out->setText(beyond > 0.01 && thick > 0 ? Text::tr("The stock sticks %1 out of the jaws (%2 × the diameter).").arg(withUnit(beyond), num(beyond / thick, 1)) : QString());
+            out->setVisible(!out->text().isEmpty());
             QString t;
+            if (!c.on) t = Text::tr("The chuck is off.") + " ";
             if (h.on && !h.jaws.empty()) {
                 const auto [least, most] = std::ranges::minmax(h.jaws, {}, &HeldJaw::grip);
                 if (h.workRadius <= 0) t = Text::tr("The jaws do not reach the workpiece.");
-                else if (h.workRadius - least.grip > 0.5) t = Text::tr("The jaws go %1 into the workpiece.").arg(lenUnit(h.workRadius - least.grip));
-                else if (most.grip - h.workRadius > 0.5) t = Text::tr("There are %1 of air between a jaw and the workpiece.").arg(lenUnit(most.grip - h.workRadius));
-                if (!t.isEmpty()) t = "<span style='color:#d9822b'>" + t + "</span>";
+                else if (h.workRadius - least.grip > 0.5) t = Text::tr("The jaws go %1 into the workpiece.").arg(withUnit(h.workRadius - least.grip));
+                else if (most.grip - h.workRadius > 0.5) t = Text::tr("There are %1 of air between a jaw and the workpiece.").arg(withUnit(most.grip - h.workRadius));
+                if (!t.isEmpty()) t = "<span style='color:" + theme().warn.name() + "'>" + t + "</span>";
                 else t = c.shape() ? Text::tr("The jaws are drawn. The step that is chosen decides how far out they stand.") : Text::tr("The measures are typical ones. Correct them after your own chuck and jaws.");
-            } else if (machine.standardChuck(side) == nullptr) t = Text::tr("No chuck is chosen for this spindle in the machine definition (MDD).");
+            } else if (machine.standardChuck(side) == nullptr) t += Text::tr("No chuck is chosen for this spindle in the machine definition (MDD).");
             note->setText(t);
             picture->update();
             *busy = false;
         };
         (*refresh)();
+        pages.push_back(*refresh);
         stack->addWidget(page);
     }
     choice->addStretch(1);
-    return {w, [state] { return *state; }};
+    Sheet<std::array<Chucking, 2>> sheet{w, [state] { return *state; }};
+    sheet.again = [pages] { for (const auto& f : pages) f(); };
+    return sheet;
 }

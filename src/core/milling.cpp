@@ -254,6 +254,14 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
     if (around) for (const Hole& h : m.holes) if (std::abs(h.y) > stock.radius) { path.warnings.emplace_back("A hole lies beside the workpiece."); break; }
 
     const bool ccw = m.climb == (tool.rotation == Rotation::Cw);
+    // In a hole wider than two tools something stands in the middle, unless there was a hole before.
+    const double core = spiral ? ring - d / 2 : 0;
+    const auto coreStands = [&](const MillStation& s, const Hole& h) {
+        if (core < 0.1) return false;
+        if (!stock.solid) return true;
+        return stock.solid->touched({{0, 0}, {0, core}, {0.1, core}}, millFrame(m, machine.turns() ? s.angle : 0), {{h.x, h.y, begin + 0.1}, {h.x, h.y, path.bottom + 0.1}}) > 0.05;
+    };
+    bool leaves = false;
     for (MillStation& s : path.stations) {
         Pen pen{s.moves};
         for (std::size_t i = 0; i < s.holes.size(); ++i) {
@@ -271,7 +279,8 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
                     z = std::max(path.bottom, path.retract - down * k / 3);
                     pen.arc(third(k % 3, z), c, ccw, m.feed);
                 }
-                pen.feed(at(path.bottom), m.feed);
+                if (coreStands(s, h)) { leaves = true; pen.rapid({pen.at.x, pen.at.y, between}); } // straight up along the wall, not through the core
+                else pen.feed(at(path.bottom), m.feed);
             } else if (m.work == HoleWork::ChipBreak || m.work == HoleWork::Peck) {
                 double z = path.retract;
                 while (z > path.bottom + 1e-9) {
@@ -291,6 +300,7 @@ std::expected<Toolpath, std::string> makeMillPath(const Operation& op, const Too
         // No cycle for these: the one for deep holes goes back to where it started, and not out of the hole.
         if (spiral || (inside && m.work == HoleWork::Peck)) s.holes.clear();
     }
+    if (leaves) path.warnings.emplace_back("The hole is more than twice as wide as the tool, so a core is left in the middle. Use a larger tool, or Rough (mill).");
     // Half of the travel to each side of the centre line, or the whole one from the zero point of a milling machine.
     if (machine.turns() && machine.travel[1] > 0) for (const Hole& h : m.holes) if (std::abs(h.y) + (spiral ? ring : 0) > machine.travel[1] / 2) { path.warnings.emplace_back("Y is outside the travel of the machine."); break; }
     return path;
@@ -419,7 +429,14 @@ void finishMillPath(Toolpath& path, const Operation& op, std::vector<MillMove> m
     if (!cutsTurning(op)) {
         path.stations = repeated(m, moves, machine);
         // Half of the travel to each side of the centre line.
-        if (machine.turns() && machine.travel[1] > 0) for (const MillMove& k : moves) if (std::abs(k.to.y) > machine.travel[1] / 2) { path.warnings.emplace_back("Y is outside the travel of the machine."); break; }
+        if (machine.turns() && machine.travel[1] > 0) {
+            Point3 at{};
+            for (const MillMove& k : moves) {
+                const std::vector<Point3> line = millPoints(at, k, 0.05); // an arc goes further out than its ends
+                at = k.to;
+                if (std::ranges::any_of(line, [&](Point3 p) { return std::abs(p.y) > machine.travel[1] / 2 + 1e-6; })) { path.warnings.emplace_back("Y is outside the travel of the machine."); break; }
+            }
+        }
         return;
     }
     if (m.plane == MillPlane::Front) {

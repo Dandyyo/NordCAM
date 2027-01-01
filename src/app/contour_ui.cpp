@@ -109,9 +109,8 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     auto* height = choice({Text::tr("On the surface"), Text::tr("At the bottom of the cut"), Text::tr("Somewhere else"), Text::tr("Automatic")}, static_cast<int>(m.height), "height");
     height->setItemData(3, Text::tr("A face or an edge on a model is the bottom, and the cut starts at the surface of the stock. Geometry lies on the surface."), Qt::ToolTipRole);
     auto *top = named(takes(number(m.top, -5000, 5000), Takes::Z), "top"), *depth = named(takes(number(op.depth, 0.01, 5000), Takes::Length), "millDepth"), *step = named(number(op.depthOfCut, 0.01, 1000), "depthOfCut"), *last = named(number(m.lastCut, 0, 1000), "lastCut"), *floor = named(number(m.floorStock, 0, 1000), "floorStock");
-    QStringList typed;
-    for (const double d : m.depths) typed << len(d);
-    auto* depths = named(new QLineEdit(typed.join("; ")), "depths");
+    auto* depths = named(new LengthsEdit(m.depths), "depths");
+    last->setSpecialValueText(Text::tr("like the others"));
     depths->setPlaceholderText(Text::tr("shared evenly"));
     depths->setToolTip(Text::tr("Your own depths from the surface, with a semicolon between them, such as 5; 9; 12. The last one is the bottom. With a minus sign they are above it."));
     auto* spiral = tick(Text::tr("Down in a spiral all the way round, and once more at the bottom"), m.spiral, "spiral");
@@ -119,7 +118,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     below->setToolTip(Text::tr("How far the tip goes under the chamfer. It moves the cut up along the edge, away from the tip."));
     last->setToolTip(Text::tr("0 makes it as deep as the others."));
     f->addRow(Text::tr("Side of the shape"), side);
-    f->addRow(Text::tr("Direction"), way);
+    f->addRow(Text::tr("Milling direction"), way);
     f->addRow(Text::tr("The shape lies"), height);
     f->addRow(m.plane == MillPlane::Tilted ? Text::tr("Surface, along the tool") : m.plane == MillPlane::Around ? Text::tr("Surface, from the centre") : Text::tr("Surface, Z"), top);
     auto* above = aboveRow(f, m);
@@ -135,9 +134,11 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     auto* column = new QVBoxLayout;
     both->addLayout(column, 1);
     column->addWidget(picture, 1);
-    auto* says = named(new QLabel, "millSays");
-    says->setWordWrap(true);
-    column->addWidget(says);
+    auto *says = named(new QLabel, "millSays"), *warns = named(new QLabel, "millWarns"), *help = helpText("millHelp");
+    for (QLabel* l : {says, warns}) l->setWordWrap(true);
+    setLook(warns, "warning");
+    for (QLabel* l : {says, warns, help}) column->addWidget(l);
+    const WorkedHeights heights(top, depth, at.made);
 
     // The wall, and the way in and out
     auto* second = new QWidget;
@@ -177,10 +178,10 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     down->addRow(Text::tr("Clearance"), clear);
     right->addStretch(1);
 
-    const FormPage rotation = rotationPage(op, machine);
+    const FormPage rotation = rotationPage(op, machine, [=] { Operation n = op; if (const auto& made = heights.made()) n = *made; head.read(n); return n; });
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true, at.kept);
 
-    const auto list = [=] { return typedDepths(depths->text()); };
+    const auto list = [=] { return depths->lengths(); };
     const auto read = [=] {
         Operation n = op;
         head.read(n);
@@ -194,6 +195,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         o.climb = way->currentIndex() == 0;
         o.height = static_cast<MillTop>(height->currentIndex());
         o.top = top->value(); o.above = above->value();
+        heights.read(n);
         o.lastCut = last->value(); o.floorStock = floor->value(); o.depths = list(); o.spiral = spiral->isChecked();
         if (!o.depths.empty() && !o.spiral) n.depth = o.depths.back() + o.floorStock;
         o.sideCuts = cuts->value(); o.sideStep = apart->value(); o.nullCuts = nulls->value(); o.overlap = over->value();
@@ -208,7 +210,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         f->setRowVisible(chamfer, bevel);
         f->setRowVisible(below, bevel);
         for (QWidget* x : std::initializer_list<QWidget*>{above, depth, step, last, depths, floor, spiral}) f->setRowVisible(x, !flat);
-        depth->setEnabled(!own);
+        depth->setEnabled(!own && !heights.counts());
         step->setEnabled(!own);
         last->setEnabled(!own && !n.mill.spiral);
         floor->setEnabled(!own);
@@ -218,21 +220,33 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         for (QWidget* x : std::initializer_list<QWidget*>{cuts, stock, corners, inner, comp}) x->setEnabled(!n.onLine);
         angle->setEnabled(ramp->isChecked());
         ramp->setEnabled(!n.mill.spiral && !flat);
-        picture->levels = millLevels(n, k);
+        Operation cut = n; // with the depth that it gets
+        if (heights.counts()) cut.depth = depth->value();
+        picture->levels = millLevels(cut, k);
         picture->stock = n.finishStock; picture->floor = n.mill.floorStock; picture->above = flat ? 0 : n.mill.above; picture->radius = wallRadius(k, n.mill); picture->step = n.mill.sideStep; picture->cuts = n.mill.sideCuts;
         picture->spiral = n.mill.spiral; picture->onLine = n.onLine; picture->chamfer = flat ? n.mill.chamfer : 0; picture->below = n.mill.chamferBelow;
         picture->update();
         QString line;
         if (flat) line = Text::tr("The tip goes %1 down, and the centre is %2 from the shape.").arg(lenUnit(picture->levels.back()), lenUnit(picture->radius));
         else if (n.mill.spiral) line = Text::tr("%1 rounds down, %2 for each.").arg(picture->levels.size()).arg(lenUnit(picture->levels.front() + n.mill.above));
-        else line = Text::tr("%1 depths, %2 for the first one.").arg(picture->levels.size()).arg(lenUnit(picture->levels.front() + n.mill.above));
-        says->setText(line + " " + Text::tr("Select the shape in the workspace: connected geometry, or faces and edges of a model. The markers there set the start, the end and the side."));
+        else line = Text::tr("%n depths, %1 for the first one.", nullptr, static_cast<int>(picture->levels.size())).arg(lenUnit(picture->levels.front() + n.mill.above));
+        says->setText(line + " " + Text::tr("%1 rpm, %2 mm/min.").arg(num(n.rpm, 0), num(n.mill.feed, 0)));
+        const QString steep = ramp->isEnabled() && ramp->isChecked() ? rampText(k, n.mill.rampAngle) : QString();
+        warns->setText(steep);
+        warns->setVisible(!steep.isEmpty());
+        help->setText((heights.counts() ? Text::tr("The depth is from the surface of the stock to the selected place.") + " " : QString())
+                      + Text::tr("Select the shape in the workspace: connected geometry, or faces and edges of a model. The markers there set the start, the end and the side."));
     };
+    const auto ask = [=] { heights.ask(read()); look(); };
     for (auto* b : {above, depth, step, last, floor, chamfer, below, apart, stock}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
     for (auto* b : {cuts, nulls}) QObject::connect(b, &QSpinBox::valueChanged, w, look);
-    for (auto* b : {side, height}) QObject::connect(b, &QComboBox::currentIndexChanged, w, look);
+    QObject::connect(side, &QComboBox::currentIndexChanged, w, look);
+    for (auto* b : {height, head.aim.plane}) if (b) QObject::connect(b, &QComboBox::currentIndexChanged, w, ask);
+    for (auto* b : {head.aim.tilt, head.aim.angle}) if (b) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, ask);
+    QObject::connect(angle, &QDoubleSpinBox::valueChanged, w, look);
+    QObject::connect(tabs, &QTabWidget::currentChanged, w, look); // the speed is on another of them
     for (auto* b : {spiral, ramp, comp}) QObject::connect(b, &QCheckBox::toggled, w, look);
-    QObject::connect(depths, &QLineEdit::editingFinished, w, look);
+    QObject::connect(depths, &QLineEdit::editingFinished, w, ask);
     QObject::connect(head.tool, &QComboBox::activated, w, [=, last = head.tool->currentIndex()](int i) mutable {
         if (std::exchange(last, i) == i) return;
         Operation n = read();
@@ -241,10 +255,12 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         step->setValue(n.depthOfCut);
         chamfer->setValue(n.mill.chamfer);
         ramp->setChecked(n.mill.ramp);
+        angle->setValue(n.mill.rampAngle);
+        below->setValue(n.mill.chamferBelow);
         data.suggest();
-        look();
+        ask();
     });
-    look();
+    ask();
 
     tabs->addTab(first, Text::tr("Shape and depth"));
     tabs->addTab(second, Text::tr("Wall and entry"));
@@ -252,6 +268,6 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
     explainNumbers(w, op.process);
     Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
-    sheet.again = data.follow; // the tool can change while this is open
+    sheet.again = [=] { data.follow(); ask(); }; // the tool and the selection can change while this is open
     return sheet;
 }

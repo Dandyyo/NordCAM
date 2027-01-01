@@ -117,6 +117,8 @@ std::vector<MillStation> repeated(const Milling& m, const std::vector<MillMove>&
     return out;
 }
 
+constexpr const char* kStraightDown = "With G41 or G42 the tool goes straight down beside the shape at each depth after the first, because there is no room for another way.";
+
 std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const Tool& tool, const Reach& stock, const Machine& machine) {
     const Milling& m = op.mill;
     using enum MillForm;
@@ -162,6 +164,17 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
         if (lines.empty() && k == 0) return std::unexpected("There is no room for the tool along this shape.");
         for (Profile& p : lines) rails.push_back({closed ? startingAt(p, start) : std::move(p), k == 0});
         if (k == 0 && lines.size() > 1) path.notes.emplace_back("The tool does not get all the way along the shape, so it is cut in parts.");
+    }
+
+    // A narrow place can be gone from the way of the centre altogether.
+    if (!op.onLine && closed && !chamfer && path.notes.empty() && path.warnings.empty()) {
+        Polyline line = toPolyline(op.line, 0.01);
+        line.pop_back();
+        if (area({line}) < 0) std::ranges::reverse(line);
+        const double off = wall + op.finishStock;
+        const Region shape{std::move(line)};
+        const Region missed = op.within ? subtract(shape, grown(grown(shape, -off), off)) : subtract(grown(grown(shape, off), -off), shape);
+        if (area(grown(missed, -0.3 * wall)) > 0.01) path.notes.emplace_back("The tool is too large for a part of the area. A smaller one can take the rest.");
     }
 
     // The way in and out. What is not given is made as large as there is room for.
@@ -218,6 +231,7 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
         const auto k = std::ranges::find_if(plunged, [&](const auto& q) { return distance(q.first, p) < 1e-6; });
         return k == plunged.end() ? path.retract : std::min(path.retract, k->second + 0.5);
     };
+    const auto opens = [&](Point p, double z) { if (const auto k = std::ranges::find_if(plunged, [&](const auto& q) { return distance(q.first, p) < 1e-6; }); k == plunged.end()) plunged.emplace_back(p, z); else k->second = std::min(k->second, z); };
     const auto rapidOver = [&](Point p) {
         const double over = path.retract < path.safe - 1e-6 ? path.safe : path.retract;
         if (moves.empty()) { go(MoveKind::Rapid, {p.z, p.x, path.safe}, 0); cleared = opened(p); }
@@ -235,7 +249,7 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
         const double z = pieces.front().from;
         if (cleared < 1e8 && cleared > z) { go(MoveKind::Rapid, {at.x, at.y, std::max(z, std::min(cleared, at.z))}, 0); }
         go(MoveKind::Feed, {at.x, at.y, z}, m.plungeFeed);
-        if (const auto k = std::ranges::find_if(plunged, [&](const auto& q) { return distance(q.first, first) < 1e-6; }); k == plunged.end()) plunged.emplace_back(first, z); else k->second = std::min(k->second, z);
+        opens(first, z);
         for (std::size_t i = 0; i < pieces.size(); ++i) {
             const Piece& p = pieces[i];
             MillMove k{p.s.center ? MoveKind::Arc : MoveKind::Feed, {p.s.b.z, p.s.b.x, p.to}, {}, p.s.ccw, m.feed};
@@ -261,7 +275,8 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
         const Profile& p = rail.p;
         const double all = lengthOf(p);
         const int again = rail.finish ? m.nullCuts : 0;
-        const Profile in = leadFor(op.entry, p.front().a, directionAt(p.front(), 0), false);
+        // Deeper down nothing is cut beside the shape yet, so the ramp goes on from the shape itself.
+        const Profile in = ramp && !comp && from < begin - 1e-9 ? Profile{} : leadFor(op.entry, p.front().a, directionAt(p.front(), 0), false);
         const auto finish = [&](std::vector<Piece>& out, Point end, Point way) { add(out, leadFor(op.exit, end, way, true), to, to, true); };
         const double ramped = ramp ? (from - to) / std::tan(radians(m.rampAngle)) : 0;
         std::vector<Piece> out;
@@ -274,6 +289,13 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
             add(out, stretch(p, down, until), to, to);
             finish(out, out.back().s.b, directionAt(out.back().s, 1));
             run(std::move(out));
+            if (ramp && comp && !in.empty() && to > path.bottom + 1e-9) { // G41 and G42 need the entry at the next depth too, so what stands where it starts is taken now
+                const Point next = in.front().a;
+                if (fits({{{at.x, at.y}, next, {}, false}}, wall)) {
+                    go(MoveKind::Feed, {next.z, next.x, to}, m.feed);
+                    opens(next, to);
+                } else if (!std::ranges::contains(path.notes, kStraightDown)) path.notes.emplace_back(kStraightDown);
+            }
             return;
         }
         if (ramped > 0) { // forth and back until it is down, and from the start again
@@ -292,7 +314,7 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
         run(std::move(out));
         for (int i = 0; i < again; ++i) {
             std::vector<Piece> once;
-            add(once, in, to, to, true);
+            if (!ramp) add(once, in, to, to, true);
             add(once, p, to, to);
             finish(once, p.back().b, directionAt(p.back(), 1));
             run(std::move(once));

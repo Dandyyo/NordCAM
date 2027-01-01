@@ -351,10 +351,12 @@ TEST(Way, StockThatIsInTheWayOfTheHolderIsCutAwayOnTheWayIn) {
     Operation a;
     a.process = Process::Groove; a.feed = 0.1; a.depthOfCut = 1; a.limits.zStart = -15; a.limits.zEnd = -36;
     Operation o;
-    o.process = Process::Contour; o.toolId = 1; o.feed = 0.2; o.reverse = true; o.limits.zEnd = -50; o.clearance = 2;
+    o.process = Process::Contour; o.toolId = 1; o.feed = 0.2; o.reverse = true; o.limits.zEnd = -35; o.clearance = 2; // it starts in the recess
     j.operations = {a, o};
     const auto r = calculate(j);
     EXPECT_EQ(told(r[1]), "");
+    const auto& moves = r[1].path.moves;
+    EXPECT_TRUE(std::ranges::any_of(moves, [](const Move& m) { return m.kind != MoveKind::Rapid && m.to.x > 18 && m.to.z < -17; })) << "the bar in front is cut on the way in";
 }
 TEST(Way, RoughingAndContourInAHole) {
     // A hole with a shoulder, worked from the front.

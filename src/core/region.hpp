@@ -22,6 +22,8 @@ Region strip(const std::vector<Polyline>& lines, double radius); // everything t
 std::vector<Polyline> clipped(const std::vector<Polyline>& lines, const Region& r, bool inside = true);
 Region rectangle(const Box& b);
 std::optional<Box> bounds(const Region& r);
+// The radius of the hole along the axis in front of z, past the cone that the point of a drill left there.
+std::optional<double> holeInFront(const Region& stock, double z);
 double area(const Region& r);
 bool strictlyInside(const Region& r, Point p);
 

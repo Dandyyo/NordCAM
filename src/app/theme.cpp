@@ -35,6 +35,8 @@ bool systemDark(const QApplication& app) {
 class NumberBoxes : public QProxyStyle {
 public:
     NumberBoxes() : QProxyStyle("Fusion") {}
+    // No pictures from the desktop on OK and Cancel. They are different on each computer.
+    int styleHint(StyleHint hint, const QStyleOption* o, const QWidget* w, QStyleHintReturn* r) const override { return hint == SH_DialogButtonBox_ButtonsHaveIcons ? 0 : QProxyStyle::styleHint(hint, o, w, r); }
     void drawComplexControl(ComplexControl what, const QStyleOptionComplex* o, QPainter* p, const QWidget* w) const override {
         const auto* s = qstyleoption_cast<const QStyleOptionSpinBox*>(o);
         if (what != CC_SpinBox || !s) return QProxyStyle::drawComplexControl(what, o, p, w);

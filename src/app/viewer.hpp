@@ -69,6 +69,7 @@ public:
     void hideStock();
     void setFinished(const std::array<nc::Region, 2>& parts); // what the stock is coloured against; empty = not at all
     [[nodiscard]] const nc::Comparison& comparison(std::size_t spindle) const { return compared_[spindle]; }
+    void showLeft(std::size_t spindle, nc::Point p, const QString& text); // a place on the edge of the stock, as that spindle sees it
     // The active chuck turns red when the tool is inside it. Outside the simulation they can be seen through.
     void showChucks(const std::array<nc::Held, 2>& held, double length, bool section, int hit = -1, bool translucent = false);
     void showStockOutlines(const std::array<nc::Region, 2>& stocks, double length, const std::array<std::optional<nc::Box3>, 2>& boxes = {}); // thin lines, outside the simulation
@@ -105,7 +106,9 @@ public:
     [[nodiscard]] bool atSecond() const { return atSecond_; }
     [[nodiscard]] int drawings() const { return drawings_; } // how many times it was drawn, for tests
     [[nodiscard]] QString graphics() const;                  // the graphics card that draws, and its driver
+    [[nodiscard]] QStringList cubeTexts() const;             // for tests: X+, Y+, Z+ and then the other sides
     [[nodiscard]] std::size_t chuckParts() const { return chucks_.size(); } // for tests
+    [[nodiscard]] Bnd_Box chuckBox(std::size_t k) const { Bnd_Box b; chucks_[k]->BoundingBox(b); return b; }
     void zoom(double factor);
     void setDrawing(bool on);            // clicks give points in the active plane
     [[nodiscard]] bool drawing() const { return drawing_; }
@@ -121,6 +124,8 @@ public:
     std::function<bool()> mayTake;                      // whether there is a field to fill in
     std::function<QString(const nc::cad::Reading&, bool second)> taking; // what the click would give, shown at the mouse
     void takeOnce();
+    [[nodiscard]] bool takingOnce() const { return once_; }
+    void endTaking() { once_ = false; setTaking(false); redraw(); }
     void setSnap(double grid) { grid_ = grid; }
     void setMulti(bool on) { multi_ = on; } // clicks add to the selection without Ctrl
     void setPreview(const std::vector<nc::Segment>& lines);
@@ -146,7 +151,7 @@ public:
     void clearSelection();
     void select(const std::vector<int>& geometry, bool add = false);
     void selectBodies(const std::vector<Uid>& uids);
-    bool saveImage(const QString& file, bool onWhite = false);
+    bool saveImage(const QString& file, bool onWhite = false, bool everything = false); // `everything`: what fitAll() shows, and then the view is as it was
     [[nodiscard]] QString markerHint(QPoint p) const; // what the handle at a place does, or nothing
     [[nodiscard]] QPoint markerHandle(bool end, nc::MarkerGrip g) const; // for tests
     [[nodiscard]] std::optional<QPoint> otherArrow() const;
@@ -180,6 +185,7 @@ protected:
     void hideEvent(QHideEvent*) override;
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
+    bool event(QEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
@@ -214,6 +220,7 @@ private:
     void chooseInside(QPoint a, QPoint b, bool add);
     int flatLayer_{0}, pathLayer_{0}, lineLayer_{0}; // the handles, over the toolpaths, over the line between the markers
     Handle(AIS_InteractiveObject) cube_;    // the directions, in the corner
+    void nameCube(bool turns);
     void drawMarkers();
     void drawWays();
     void drawHandles(); // in the size they have on the screen
@@ -228,6 +235,7 @@ private:
     void drawDimensions(const State& s);
     void showDimension(const Dimension& d, const Measure& m, const nc::cad::Plane& plane, const Quantity_Color& c, std::vector<Object>& to);
     void colourDimensions();
+    void dropDimensions(); // none of them is selected
     [[nodiscard]] int dimensionAt(QPoint px, bool lines) const;
     void showCoordinates(std::optional<nc::Point> p);
     Object label(const QString& text, const gp_Pnt& at, const Quantity_Color& c, double height);
@@ -273,6 +281,7 @@ private:
     struct ShownDim { Dimension d; Measure m; nc::cad::Plane plane; std::vector<Object> objects; };
     std::vector<ShownDim> dims_;        // the visible ones
     std::vector<int> dimPicked_;
+    int wheel_{0};                      // what is left of the wheel; a touchpad sends it in small pieces
     int dragged_{0}, activePlane_{0};
     std::vector<Object> coordinate_;
     std::optional<nc::Point> moved_;
@@ -281,7 +290,10 @@ private:
     std::array<nc::Point, 2> markerEnds_{};     // where they are drawn, also outside the shape
     OffsetChoice offset_;
     std::map<Offset, nc::Point> circles_;       // the middle of each circle
+    [[nodiscard]] int dots(int n) const { return qRound(n * devicePixelRatioF()); } // the numbers in the code are for a screen at 100 %
     [[nodiscard]] double pixels(int n) const; // as a length in the workspace
+    void setScale();
+    void fitWindow();
     std::optional<nc::Point> place_;
     bool markerSub_{false};
     double markerLength_{0};

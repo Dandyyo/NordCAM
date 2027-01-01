@@ -2,6 +2,7 @@
 #include "mill_form.hpp"
 #include "core/milling.hpp"
 #include "icons.hpp"
+#include "report.hpp"
 #include "theme.hpp"
 #include <QAbstractSpinBox>
 #include <QRegularExpression>
@@ -29,7 +30,9 @@ QDoubleSpinBox* number(double v, double lo, double hi, const QString& unit = QSt
 class AnglePicture : public QWidget {
 public:
     std::vector<double> angles;
+    std::function<void()> before; // the places can be others than the last time it was seen
     AnglePicture() { setMinimumSize(210, 210); }
+    void showEvent(QShowEvent* e) override { if (before) before(); QWidget::showEvent(e); }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
@@ -61,6 +64,48 @@ QDoubleSpinBox* millNumber(double v, double lo, double hi, const QString& unit, 
     b->setButtonSymbols(QAbstractSpinBox::NoButtons);
     b->setKeyboardTracking(false);
     return b;
+}
+struct WorkedHeights::State {
+    QDoubleSpinBox *top, *depth;
+    std::function<std::optional<Operation>(const Operation&)> make;
+    std::optional<Operation> made{};
+    std::optional<double> typedTop{}, typedDepth{};
+};
+WorkedHeights::WorkedHeights(QDoubleSpinBox* top, QDoubleSpinBox* depth, std::function<std::optional<Operation>(const Operation&)> made) : s_(std::make_shared<State>(State{top, depth, std::move(made)})) {}
+const std::optional<Operation>& WorkedHeights::made() const { return s_->made; }
+bool WorkedHeights::counts() const { return s_->typedDepth.has_value(); }
+void WorkedHeights::read(Operation& o) const {
+    if (s_->typedTop) o.mill.top = *s_->typedTop;
+    if (s_->typedDepth) o.depth = *s_->typedDepth;
+}
+void WorkedHeights::ask(const Operation& now) const {
+    s_->made = s_->make ? s_->make(now) : std::nullopt;
+    const bool worked = s_->made && s_->made->mill.height == MillTop::Auto && s_->made->features.empty() && now.mill.depths.empty();
+    const auto show = [](QDoubleSpinBox* box, std::optional<double>& typed, const std::optional<double>& value) {
+        const QSignalBlocker quiet(box);
+        if (value) { if (!typed) typed = box->value(); box->setValue(*value); }
+        else if (typed) { box->setValue(*typed); typed.reset(); }
+    };
+    show(s_->top, s_->typedTop, worked ? std::optional(s_->made->mill.top) : std::nullopt);
+    show(s_->depth, s_->typedDepth, worked ? std::optional(s_->made->depth) : std::nullopt);
+}
+void explainTools(QComboBox* list, const std::vector<Tool>& tools, bool turns) {
+    for (int i = 0; i < list->count(); ++i) list->setItemData(i, toolAbout(tools[static_cast<std::size_t>(std::clamp(list->itemData(i).toInt(), 0, static_cast<int>(tools.size()) - 1))], turns), Qt::ToolTipRole);
+    const auto now = [list] { list->setToolTip(list->currentData(Qt::ToolTipRole).toString()); };
+    QObject::connect(list, &QComboBox::currentIndexChanged, list, now);
+    now();
+}
+QLabel* helpText(const char* name) {
+    auto* l = named(new QLabel, name);
+    l->setWordWrap(true);
+    l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    l->setMinimumWidth(250);
+    setLook(l, "dim");
+    return l;
+}
+QString rampText(const Tool& t, double angle) {
+    if (!t.milling() || t.mill.ramp <= 0 || angle <= t.mill.ramp + 1e-6) return {};
+    return Text::tr("The ramp is steeper than the %1° that the tool can take.").arg(num(t.mill.ramp, 2));
 }
 std::vector<double> millAngles(const Milling& m) {
     std::vector<double> out;
@@ -98,6 +143,8 @@ AimRows aimRows(QWidget* owner, QFormLayout* f, const Operation& op, const Machi
     auto known = std::make_shared<std::vector<NamedAim>>();
     const auto fill = [=, name = m.aimName, own = m.ownAim, kind = m.aimPlane](bool first) {
         const QString now = plane->currentText();
+        const int chosen = plane->currentData().toInt();
+        const bool front = !first && chosen >= 0 && chosen < static_cast<int>(known->size()) && (*known)[static_cast<std::size_t>(chosen)].plane == MillPlane::Front;
         const QSignalBlocker quiet(plane);
         plane->clear();
         plane->addItem(Text::tr("Automatic, from the selection"), Picked);
@@ -109,7 +156,12 @@ AimRows aimRows(QWidget* owner, QFormLayout* f, const Operation& op, const Machi
         }
         plane->addItem(Text::tr("Own angle on the side (B90)"), Side90);
         plane->addItem(Text::tr("Own angle, tilted"), Leaning);
-        if (!first) { plane->setCurrentIndex(std::max(0, plane->findText(now))); return; }
+        if (!first) { // the other spindle has coordinate systems of its own, but there is only one front
+            int to = plane->findText(now);
+            if (const auto same = std::ranges::find(*known, MillPlane::Front, &NamedAim::plane); to < 0 && front && same != known->end()) to = plane->findData(static_cast<int>(same - known->begin()));
+            plane->setCurrentIndex(std::max(0, to));
+            return;
+        }
         if (!own) return;
         auto is = std::ranges::find(*known, name, &NamedAim::name);
         if (is == known->end() && kind == MillPlane::Front) is = std::ranges::find(*known, kind, &NamedAim::plane); // there is only one front
@@ -159,14 +211,6 @@ QDoubleSpinBox* aboveRow(QFormLayout* f, const Milling& m) {
     f->addRow(Text::tr("Start above the surface"), above);
     return above;
 }
-std::vector<double> typedDepths(const QString& text) {
-    std::vector<double> out;
-    for (const QString& s : text.split(';', Qt::SkipEmptyParts)) {
-        if (const auto v = sumOf(s)) { out.push_back(typedLength(*v)); continue; }
-        for (const QString& one : s.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts)) if (const auto v = sumOf(one)) out.push_back(typedLength(*v));
-    }
-    return out;
-}
 void suggestMillOperation(Operation& o, const Tool& tool, const Machine& machine, int material) {
     Tool t = tool;
     const CutData* own = tool.dataFor(material, static_cast<int>(o.process));
@@ -191,6 +235,7 @@ HeadRows headRows(QWidget* owner, QFormLayout* f, const Operation& op, const std
         if (i == op.toolId || toolFits(op.process, t)) tool->addItem(toolIcon(t), QStringLiteral("T%1.%2  %3").arg(t.number).arg(t.suffix, 2, 10, QLatin1Char('0')).arg(QString::fromStdString(t.name)), i);
     }
     tool->setCurrentIndex(std::max(0, tool->findData(op.toolId)));
+    explainTools(tool, tools, machine.turns());
     auto* side = named(new QComboBox, "side");
     side->addItems({Text::tr("Main spindle"), Text::tr("Second spindle")});
     side->setCurrentIndex(static_cast<int>(op.side));
@@ -225,6 +270,7 @@ void explainNumbers(QWidget* form, Process p) {
         {"holeDepth", thread ? Text::tr("How long the thread is, measured from the surface.") : Text::tr("How deep the hole is, measured from the surface. A drill is measured to where it has its full diameter, unless it says to the tip.")},
         {"millDepth", model ? Text::tr("How far down the tool may go, measured from the highest place.") : Text::tr("How deep the cut is, measured from the surface.")},
         {"depthOfCut", holes ? Text::tr("How far down the tool goes for each turn around the hole.") : model ? Text::tr("How far down it is from one level to the next on the steep places.") : Text::tr("The most that is taken in each layer. All of the depth is shared evenly, so the layers can be a little thinner.")},
+        {"lastCut", Text::tr("0 makes it as deep as the others.")},
         {"peck", Text::tr("How deep each peck goes. Between them the tool goes up to get rid of the chips.")},
         {"dwell", Text::tr("How long the tool waits at the bottom before it goes out. 0 does not wait.")},
         {"clearance", Text::tr("How far over the surface the tool goes from rapid to feed. On its way to the next place it goes this far over the workpiece.")},
@@ -256,7 +302,7 @@ void explainNumbers(QWidget* form, Process p) {
         else if (b->objectName().endsWith("Line")) b->setToolTip(Text::tr("The length of the straight line at the other end of the arc."));
     }
 }
-FormPage rotationPage(const Operation& op, const Machine& machine) {
+FormPage rotationPage(const Operation& op, const Machine& machine, const std::function<Operation()>& now) {
     const Milling& m = op.mill;
     auto* turning = new QWidget;
     auto* tl = new QHBoxLayout(turning);
@@ -277,7 +323,7 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     even->setChecked(m.even);
     auto* step = named(number(m.stepAngle(), -360, 360, kDeg, 4), "stepAngle");
     auto *cx = named(number(m.centreX, -5000, 5000), "centreX"), *cy = named(number(m.centreY, -5000, 5000), "centreY");
-    auto* angles = new QLabel;
+    auto* angles = named(new QLabel, "angles");
     angles->setWordWrap(true);
     angles->setMinimumWidth(230);
     tf->addRow(Text::tr("C axis"), turns);
@@ -301,12 +347,26 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
                       : Text::tr("Everything in this operation is done at every place, with the C axis locked. The angles are seen from the front, against the clock. Check the direction on the machine the first time."));
         step->setEnabled(!n.even);
         if (n.even) { const QSignalBlocker quiet(step); step->setValue(n.stepAngle()); }
-        picture->angles = millAngles(n);
+        // The C that the program gets: the angle of each hole or shape, and the rotation on top of it.
+        const Operation o = now();
+        std::vector<double> own;
+        if (atPlaces(o.process)) for (const Hole& h : o.mill.holes) own.push_back(h.angle); else own = {o.mill.shapeAngle};
+        if (own.empty()) own = {0};
+        std::vector<double> all;
+        for (const double a : millAngles(n)) for (const double b : own) {
+            double c = std::remainder(a + b, 360.0);
+            if (c < -1e-6) c += 360;
+            if (std::ranges::none_of(all, [&](double d) { return std::abs(std::remainder(c - d, 360.0)) < 1e-6; })) all.push_back(c);
+        }
+        picture->angles = all;
         QStringList l;
-        for (const double a : picture->angles) l << num(a, 3) + kDeg;
-        angles->setText(l.size() > 24 ? l.mid(0, 24).join("  ") + "  …" : l.join("  "));
+        for (const double a : all) l << (machine.turns() ? "C" : "") + num(o.side == Side::Sub && a > 0 ? 360 - a : a, 3) + kDeg; // the C axis of the second spindle counts the other way
+        QString text = l.size() > 24 ? l.mid(0, 24).join("  ") + "  …" : l.join("  ");
+        if (atPlaces(op.process) && own.size() > 1 && n.count > 1) text = Text::tr("%1 holes at %2 places make %3.").arg(own.size()).arg(n.count).arg(own.size() * static_cast<std::size_t>(n.count)) + "\n" + text;
+        angles->setText(text);
         picture->update();
     };
+    picture->before = turned;
     for (auto* b : {start, step}) QObject::connect(b, &QDoubleSpinBox::valueChanged, turning, turned);
     QObject::connect(count, &QSpinBox::valueChanged, turning, turned);
     QObject::connect(turns, &QComboBox::currentIndexChanged, turning, turned);
@@ -336,6 +396,10 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     g3->addRow(Text::tr("Feed straight down"), down);
     g3->setRowVisible(down, plunge);
     g3->addRow(dataButtons(suggestion, kept));
+    auto* fast = named(new QLabel, "speedNote"); // one number for all materials can be far too much for this one
+    fast->setWordWrap(true);
+    setLook(fast, "warning");
+    g3->addRow(fast);
     if (machine.millRpm > 0) { auto* l = new QLabel(Text::tr("The milling spindle turns %1 rpm at most (MDD).").arg(num(machine.millRpm, 0))); l->setWordWrap(true); g3->addRow(l); }
     auto* cool = new QGroupBox(Text::tr("Coolant"));
     const auto coolants = coolantRows(new QFormLayout(cool));
@@ -355,6 +419,15 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
         const Tool own = kept.of(t);
         suggestion->setText(dataOffer(own, material, op.process));
         suggestion->setToolTip(dataSource(own, material, op.process));
+        const CutData* d = own.dataFor(material, static_cast<int>(op.process));
+        Tool bare = own;
+        bare.data.clear();
+        bare.mill.speed = 0;
+        Operation careful = op;
+        suggestMillOperation(careful, bare, machine, material);
+        const bool general = d ? d->material < 0 : own.milling() && own.mill.speed > 0, much = general && rpm->value() > 2 * careful.rpm;
+        g3->setRowVisible(fast, much);
+        if (much) fast->setText(Text::tr("The speed in the tool is for all materials. It is more than twice the estimate for %1, which is %2.").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name, speedText(std::round(careful.rpm * std::numbers::pi * own.largest() / 1000))));
     };
     QObject::connect(vc, &QDoubleSpinBox::valueChanged, data, [=](double v) { // the chip keeps its thickness
         const double keep = each->value(), d = std::max(0.01, toolNow().largest());

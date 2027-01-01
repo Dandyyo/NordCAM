@@ -38,6 +38,7 @@ std::optional<Point> meeting(const Segment& a, const Segment& b) {
     return a.a + u * ((w.z * v.x - w.x * v.z) / d);
 }
 void moveNearest(Segment& s, Point corner) { (distance(s.a, corner) < distance(s.b, corner) ? s.a : s.b) = corner; }
+void moveCorner(Segment& s, Point corner, Point to) { (distance(s.a, corner) > distance(s.b, corner) ? s.b : s.a) = to; } // the end at the corner, also when `to` is nearer to the other one
 struct Corner { Point at, u, v; double la, lb; };
 std::optional<Corner> corner(const Segment& a, const Segment& b) {
     const auto c = meeting(a, b);
@@ -62,23 +63,13 @@ bool filletCorner(Segment& a, Segment& b, double r, Segment& arc) {
     if (!c || r <= 0) return false;
     const double half = std::acos(std::clamp(c->u.z * c->v.z + c->u.x * c->v.x, -1.0, 1.0)) / 2;
     const double t = r / std::tan(half);
-    if (t >= c->la || t >= c->lb) return false;
+    if (t > c->la + 1e-9 || t > c->lb + 1e-9) return false; // just as large leaves nothing of the line
     const Point bis = c->u + c->v;
     const Point centre = c->at + bis * (r / std::sin(half) / length(bis));
     const Point p = c->at + c->u * t, q = c->at + c->v * t;
-    moveNearest(a, c->at); moveNearest(b, c->at);
-    moveNearest(a, p); moveNearest(b, q);
+    moveCorner(a, c->at, p); moveCorner(b, c->at, q);
     const Point e = p - centre, f = q - centre;
     arc = {p, q, centre, e.z * f.x - e.x * f.z > 0};
-    return true;
-}
-bool chamferCorner(Segment& a, Segment& b, double size, Segment& edge) {
-    const auto c = corner(a, b);
-    if (!c || size <= 0 || size >= c->la || size >= c->lb) return false;
-    const Point p = c->at + c->u * size, q = c->at + c->v * size;
-    moveNearest(a, c->at); moveNearest(b, c->at);
-    moveNearest(a, p); moveNearest(b, q);
-    edge = {p, q, {}, false};
     return true;
 }
 

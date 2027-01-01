@@ -7,7 +7,7 @@ namespace nc {
 using namespace clearing;
 
 namespace {
-constexpr const char* kNothingLeft = "There is nothing left here that the tool can reach.";
+constexpr const char* kNothingLeft = "There is nothing left here that the tool can reach. A few tenths of a millimetre on a wall are too little to be seen.";
 Polyline hullOf(std::vector<Point> p) { // against the clock
     std::ranges::sort(p, {}, [](Point q) { return std::pair{q.z, q.x}; });
     Polyline out;
@@ -181,8 +181,9 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     for (std::size_t i = 0; i < levels.size(); ++i) deepest = std::max(deepest, levels[i] - (i ? levels[i - 1] : top - begin));
     if (deepest > edges + 0.01) path.warnings.emplace_back("The cuts are deeper than the cutting edges of the tool are long.");
     else if (!typed && op.depthOfCut > edges + 0.01) path.notes.emplace_back("The depth of cut is limited to the length of the cutting edges.");
-    const double round = tool.mill.form == Ball || tool.mill.form == Lollipop ? r : std::min(r, tool.mill.corner), flat = std::max(r - round, 0.4 * r);
-    if (m.sideStep > 2 * (r - round) && round < r) path.warnings.emplace_back("The stepover is wider than the flat bottom of the tool, and leaves ridges.");
+    const Nose nose = Nose::of(tool); // a lead angle or a taper makes the tool wider than its flat bottom
+    const double flat = std::max(nose.flat, 0.4 * std::min(r, tool.diameter / 2));
+    if (nose.flat > 0 && m.sideStep > 2 * nose.flat + 1e-9) path.warnings.emplace_back("The stepover is wider than the flat bottom of the tool, and leaves ridges.");
 
     std::vector<MillMove> moves;
     Point3 at{};
@@ -227,7 +228,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     std::vector<Step> steps;
     Region seen;
     double from = begin;
-    bool narrow = false, cut = false, small = false;
+    bool narrow = false, cut = false, small = false, noHole = false;
     std::vector<double> heights;
     for (const double depth : levels) heights.push_back(top - depth);
     const auto overShapes = [&](double z) {
@@ -290,6 +291,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         path.engagement = std::max(path.engagement, layers.most);
         path.engagementLimit = layers.limit;
         narrow = narrow || layers.left;
+        noHole = noHole || layers.noHole;
         const auto shape = [&](const Profile& p, double feed, bool heavy = false, double up = 0) {
             const std::size_t first = moves.size();
             along(p, z + up, z + up);
@@ -429,6 +431,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     if (!cut) return std::unexpected(standing ? kNothingLeft : m.before > 0 ? "The tool before this one left nothing that this one can reach." : "There is no room for the tool in this area.");
     go(MoveKind::Rapid, {at.x, at.y, path.safe}, 0);
     if (model) { path.bottom = path.safe; for (const MillMove& k : moves) path.bottom = std::min(path.bottom, k.to.z); }
+    if (noHole) path.notes.emplace_back("The hole to go down in is not in every part of the area, so the tool goes down in a spiral in the others.");
     if (narrow) path.notes.emplace_back("The tool is too large for a part of the area. A smaller one can take the rest.");
     if (small) path.notes.emplace_back("There is no room for the whole entry or exit along a part of the wall, so it is smaller or left out there.");
     finishMillPath(path, op, std::move(moves), machine);

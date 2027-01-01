@@ -438,8 +438,15 @@ struct Writer {
             std::vector<Point3> out;
             const int steps = std::max(2, static_cast<int>(std::ceil(turn / (2 * std::acos(std::max(0.5, 1 - kClose / std::max(radius, kClose)))))));
             for (int i = 1; radius > 1e-6 && turn > 1e-6 && i <= steps; ++i) { const double a = turn * i / steps; out.push_back(p + d * (radius * std::sin(a)) + up * (radius * (1 - std::cos(a)))); }
-            if (l.length > 1e-6) out.push_back((out.empty() ? p : out.back()) + (d * std::cos(turn) + up * std::sin(turn)) * (l.length * k));
-            if (std::ranges::all_of(out, [&](Point3 q) { return on.free(flat(q), q.z); })) { if (!exit) std::ranges::reverse(out); return out; }
+            const auto clear = [&](Point3 q) { return on.free(flat(q), q.z); };
+            bool can = std::ranges::all_of(out, clear);
+            const Point3 end = out.empty() ? p : out.back(), line = (d * std::cos(turn) + up * std::sin(turn)) * (l.length * k);
+            const int parts = l.length > 1e-6 ? std::max(1, static_cast<int>(std::ceil(l.length * k / std::max(0.1, on.r / 10)))) : 0;
+            for (int i = 1; i <= parts && can; ++i) can = clear(end + line * (static_cast<double>(i) / parts)); // something thin can stand on the way
+            if (!can) continue;
+            if (parts) out.push_back(end + line);
+            if (!exit) std::ranges::reverse(out);
+            return out;
         }
         return {};
     }
@@ -734,6 +741,11 @@ std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const 
         box = {box.zMin - more, box.zMax + more, box.xMin - more, box.xMax + more};
         s.grid = Grid::over(box, std::clamp(stock.solid->step() / 2, 0.15, 1.0));
         s.stock = stockTop(*stock.solid, f, s.grid);
+        const std::vector<double> places = placeAngles(m);
+        for (std::size_t k = 1; k < places.size(); ++k) { // the same moves are made at every place, so the highest of them counts
+            const std::vector<double> there = stockTop(*stock.solid, placeFrame(m, places[k], machine), s.grid);
+            for (std::size_t i = 0; i < there.size(); ++i) s.stock[i] = std::max(s.stock[i], there[i]);
+        }
         s.known = true;
         for (const double z : s.stock) s.most = std::max(s.most, z);
         s.over = m.onlyLeft ? m.leftOver : 0;

@@ -127,7 +127,8 @@ bool Editor::read() {
     if (!f.open(QIODevice::ReadOnly)) { statusBar()->showMessage(f.errorString()); return false; }
     known_ = f.readAll();
     crlf_ = known_.contains("\r\n");
-    text_->setPlainText(QString::fromUtf8(known_));
+    latin_ = !known_.isValidUtf8(); // older programs, with letters from Windows
+    text_->setPlainText(latin_ ? QString::fromLatin1(known_) : QString::fromUtf8(known_));
     text_->document()->setModified(false);
     return true;
 }
@@ -160,7 +161,7 @@ bool Editor::save() {
     QSaveFile f(file_);
     QString t = text_->toPlainText();
     if (crlf_) t.replace("\n", "\r\n");
-    const QByteArray bytes = t.toUtf8();
+    const QByteArray bytes = latin_ ? t.toLatin1() : t.toUtf8();
     if (!f.open(QIODevice::WriteOnly) || f.write(bytes) < 0 || !f.commit()) {
         QMessageBox::warning(this, tr("Editor"), f.errorString());
         return false;

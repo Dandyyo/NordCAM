@@ -9,7 +9,7 @@ struct PlayPicture {
     nc::Region stock;
     nc::Threads threads;
     std::shared_ptr<const nc::Solid> solid;
-    bool chuckHit{false}, holderHit{false};
+    bool chuckHit{false}, otherHit{false}, holderHit{false}; // otherHit: the chuck of the other spindle, when both hold the part
     SolidBlocks blocks; // the surface of the solid where it is not drawn yet
 };
 

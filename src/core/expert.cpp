@@ -1,4 +1,5 @@
 #include "core/expert.hpp"
+#include "core/offset.hpp"
 #include <algorithm>
 
 namespace nc {
@@ -38,6 +39,12 @@ Element locus(const Item& n, double r, bool ccw) {
     e.p = n.p;
     e.radius = n.ccw == ccw ? std::abs(n.r - r) : n.r + r;
     return e;
+}
+// Half an end point is enough when the line is known.
+void halfEnd(Item& i, const ExpertRow& r) {
+    if (i.arc || !i.known || i.end) return;
+    if (r.epH && std::abs(i.d.z) > 1e-9) i.end = i.p + i.d * ((*r.epH - i.p.z) / i.d.z);
+    else if (r.epV && std::abs(i.d.x) > 1e-9) i.end = i.p + i.d * ((*r.epV - i.p.x) / i.d.x);
 }
 bool settleArcEnds(Item& i, Point s, Point e, double r, bool major) {
     const double c = distance(s, e);
@@ -91,10 +98,8 @@ ExpertResult solveExpert(const std::vector<ExpertRow>& rows) {
             else if (i.start && i.end && distance(*i.start, *i.end) > 1e-9) { i.p = *i.start; i.d = (*i.end - *i.start) * (1 / distance(*i.start, *i.end)); i.known = true; }
             else if (i.end && r.lpH && r.lpV) { const Point q{*r.lpH, *r.lpV}; if (distance(q, *i.end) > 1e-9) { i.p = q; i.d = (*i.end - q) * (1 / distance(*i.end, q)); i.known = true; } }
             else if (r.angle && (i.start || i.end)) { i.p = i.start ? *i.start : *i.end; i.known = true; }
-            if (i.known && i.start && r.angle && r.length) i.end = *i.start + i.d * *r.length;
-            // Half an end point is enough when the line is known.
-            if (i.known && !i.end && r.epH && std::abs(i.d.z) > 1e-9) i.end = i.p + i.d * ((*r.epH - i.p.z) / i.d.z);
-            if (i.known && !i.end && r.epV && std::abs(i.d.x) > 1e-9) i.end = i.p + i.d * ((*r.epV - i.p.x) / i.d.x);
+            if (i.known && i.start && !full && r.angle && r.length) i.end = *i.start + i.d * *r.length; // a loaded line has all of them, and then the end point decides
+            halfEnd(i, r);
         } else {
             i.arc = true;
             i.ccw = r.type == RowType::Ccw;
@@ -148,8 +153,8 @@ ExpertResult solveExpert(const std::vector<ExpertRow>& rows) {
                 const auto c = intersections(locus(*a, me.r, me.ccw), l);
                 if (c.size() == 1) { me.p = c[0]; me.known = true; }
                 else if (c.size() > 1) {
-                    if (r.pick && *r.pick < static_cast<int>(c.size())) { me.p = c[static_cast<std::size_t>(*r.pick)]; me.known = true; }
-                    else if (!out.askRow) { out.askRow = me.row; out.choices = c; }
+                    if (r.pickCentre && *r.pickCentre < static_cast<int>(c.size())) { me.p = c[static_cast<std::size_t>(*r.pickCentre)]; me.known = true; }
+                    else if (!out.askRow) { out.askRow = me.row; out.askCentre = true; out.choices = c; }
                 }
             } else if (me.start && me.end && ka && me.r <= 0) {
                 // Tangent at the start and through the end point.
@@ -165,7 +170,7 @@ ExpertResult solveExpert(const std::vector<ExpertRow>& rows) {
                 const auto c = intersections(locus(*a, me.r, me.ccw), locus(*b, me.r, me.ccw));
                 if (c.size() == 1) { me.p = c[0]; me.known = true; }
                 else if (c.size() > 1) {
-                    if (r.pick && *r.pick < static_cast<int>(c.size())) { me.p = c[static_cast<std::size_t>(*r.pick)]; me.known = true; }
+                    if (r.pickCentre && *r.pickCentre < static_cast<int>(c.size())) { me.p = c[static_cast<std::size_t>(*r.pickCentre)]; me.known = true; }
                     else {
                         // The arc that turns the shorter way is nearly always meant.
                         const auto turn = [&](Point q) {
@@ -182,6 +187,7 @@ ExpertResult solveExpert(const std::vector<ExpertRow>& rows) {
                     }
                 }
             }
+            halfEnd(me, r);
             moved |= me.known;
         }
     }
@@ -214,7 +220,14 @@ ExpertResult solveExpert(const std::vector<ExpertRow>& rows) {
     for (std::size_t i = 0; i < usable; ++i) {
         const std::optional<Point> a = v[i].start ? v[i].start : i > 0 ? joint[i - 1] : out.closed ? joint[usable - 1] : std::nullopt;
         const std::optional<Point> b = joint[i];
+        if (!b) { out.status[v[i].row] = RowStatus::Floating; out.prompt[v[i].row] = "This feature is settled when the next one is entered."; }
         if (!a || !b) { if (!out.base.empty()) break; continue; }
+        if (v[i].arc && std::max(std::abs(distance(*a, v[i].p) - v[i].r), std::abs(distance(*b, v[i].p) - v[i].r)) > 0.01) {
+            out.status[v[i].row] = RowStatus::Incomplete;
+            out.prompt[v[i].row] = "The start or the end is not on this circle.";
+            out.closed = false;
+            break;
+        }
         if (distance(*a, *b) < 1e-9 && !v[i].arc) continue;
         out.base.push_back({*a, *b, v[i].arc ? std::optional(v[i].p) : std::nullopt, v[i].ccw});
         if (v[i].corner) out.corners.push_back({out.base.size() - 1, *v[i].corner, v[i].fillet});
@@ -251,7 +264,7 @@ std::vector<ExpertRow> toExpert(const OrderedShape& s) {
         ExpertRow r;
         r.epH = p.back().b.z;
         r.epV = p.back().b.x;
-        if (p.front().center) { r.type = p.front().ccw ? RowType::Ccw : RowType::Cw; r.angle = p.front().radius(); r.lpH = p.front().center->z; r.lpV = p.front().center->x; }
+        if (p.front().center) { r.type = p.front().ccw ? RowType::Ccw : RowType::Cw; r.angle = lengthOf(p) > kPi * p.front().radius() * (1 + 1e-9) ? -p.front().radius() : p.front().radius(); r.lpH = p.front().center->z; r.lpV = p.front().center->x; }
         else { double d = degreesOf(p.back().b - p.front().a); if (d < -1e-9) d += 360; r.angle = d; r.length = distance(p.front().a, p.back().b); }
         rows.push_back(r);
     }

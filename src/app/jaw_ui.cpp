@@ -61,25 +61,47 @@ public:
         p.drawPolygon(side);
         p.setPen(QPen(theme().error, 1.2, Qt::DashDotLine));
         p.drawLine(QPointF(8, axis), QPointF(width() - 8, axis));
-        p.setPen(palette().color(QPalette::WindowText));
+        // The step that holds the work is in the accent colour, with its measures.
+        QPolygonF holds;
+        for (const auto& s : slices) if (s.to > before + 1e-6 && s.from < step.depth - 1e-6) holds << at(s.from, s.wallFrom) << at(s.to, s.wallTo);
+        holds << at(step.depth, held + 1 < j.steps.size() ? j.steps[held + 1].diameter / 2 : j.inner / 2);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(theme().accent, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(holds);
+        const QColor quiet = palette().color(QPalette::WindowText);
+        const QFontMetricsF font(p.font());
+        std::vector<double> taken; // how far to the left each line of depths is written
         double front = 0;
         for (std::size_t i = 0; i < j.steps.size(); ++i) {
             const JawStep& s = j.steps[i];
+            const QPen thin(i == held ? theme().accent : theme().dim, 1, Qt::DotLine);
             const double y = at(0, s.diameter / 2).y();
-            p.setPen(QPen(theme().dim, 1, Qt::DotLine));
+            p.setPen(thin);
             p.drawLine(QPointF(at((front + s.depth) / 2, 0).x(), y), QPointF(width() - 62, y));
-            p.setPen(palette().color(QPalette::WindowText));
+            p.setPen(i == held ? theme().accent : quiet);
             p.drawText(QRectF(width() - 60, y - 9, 58, 18), Qt::AlignVCenter | Qt::AlignLeft, "⌀" + len(s.diameter));
+            // The depth from the front stands below the centre line, on a line of its own when it would touch the one before.
+            const QString deep = len(s.depth);
+            const double x = at(s.depth, 0).x(), wide = font.horizontalAdvance(deep) / 2;
+            std::size_t line = 0;
+            while (line < taken.size() && x + wide + 6 > taken[line]) ++line;
+            if (line == taken.size()) taken.push_back(0);
+            taken[line] = x - wide;
+            p.setPen(thin);
+            p.drawLine(QPointF(x, at(0, i + 1 < j.steps.size() ? j.steps[i + 1].diameter / 2 : j.inner / 2).y()), QPointF(x, axis + 3 + static_cast<double>(line) * font.height()));
+            p.setPen(i == held ? theme().accent : quiet);
+            p.drawText(QRectF(x - 40, axis + 3 + static_cast<double>(line) * font.height(), 80, font.height()), Qt::AlignCenter, deep);
             front = s.depth;
         }
+        const double below = axis + 6 + static_cast<double>(taken.size()) * font.height(); // where the picture from the front begins
         // From the front.
         Held h;
         h.drawn = j;
         h.jawWidth = j.width;
         const double inner = j.inner / 2;
         for (int i = 0; i < count; ++i) h.jaws.push_back({.angle = 360.0 * i / count, .grip = step.diameter / 2, .inner = inner, .outer = outer, .end = j.endRadius});
-        const double room = height() - top, m = std::min(room / 2 - 6, width() / 2.0 - 6) / std::hypot(outer, j.width / 2);
-        p.translate(width() / 2.0, top + room / 2);
+        const double room = height() - below, m = std::min(room / 2 - 6, width() / 2.0 - 6) / std::hypot(outer, j.width / 2);
+        p.translate(width() / 2.0, below + room / 2);
         for (const HeldJaw& one : h.jaws) {
             p.save();
             p.rotate(-one.angle);
@@ -133,6 +155,7 @@ public:
         middle->addLayout(form);
         name_ = new QLabel;
         name_->setObjectName("jawName");
+        name_->setTextFormat(Qt::PlainText);
         form->addRow(Text::tr("Name"), name_);
         comment_ = new QLineEdit;
         comment_->setObjectName("jawComment");
@@ -158,12 +181,13 @@ public:
         field("shapeChamfer", Text::tr("Chamfer outside at the front"), &JawShape::chamfer, 0, 200, Text::tr("45 degrees, on the outer edge at the front."));
         auto* nose = field("shapeNose", Text::tr("Width of the inner end"), &JawShape::noseWidth, 0, 1000, Text::tr("Narrower than the jaw gives a pointed jaw, with more room for the tool."));
         nose->setSpecialValueText(Text::tr("As wide as the jaw"));
-        field("shapeNoseAngle", Text::tr("Angle of the pointed sides"), &JawShape::noseAngle, 1, 90, Text::tr("Between the side and the middle of the jaw, on each side."), QStringLiteral("°"));
+        angle_ = field("shapeNoseAngle", Text::tr("Angle of the pointed sides"), &JawShape::noseAngle, 1, 90, Text::tr("Between the side and the middle of the jaw, on each side. It counts only when the inner end is narrower than the jaw."), QStringLiteral("°"));
 
         middle->addWidget(new QLabel(Text::tr("Steps, from the front and in")));
         table_ = new QTableWidget(0, 4);
         table_->setObjectName("jawSteps");
         table_->setHorizontalHeaderLabels({Text::tr("Depth"), Text::tr("Diameter"), Text::tr("Angle"), Text::tr("Corner radius")});
+        for (const auto& [c, text] : {std::pair{0, Text::tr("From the front of the jaw to the bottom of the step.")}, {1, Text::tr("At the bottom of the step.")}, {2, Text::tr("Of the wall. Positive when it is wider at the front.")}, {3, Text::tr("In the corner at the bottom of the step.")}}) table_->horizontalHeaderItem(c)->setToolTip(text);
         table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         table_->setSelectionBehavior(QAbstractItemView::SelectRows);
         table_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -217,7 +241,7 @@ public:
 private:
     void fill() {
         busy_ = true;
-        name_->setText(QString::fromStdString(shape_.name).toHtmlEscaped());
+        name_->setText(QString::fromStdString(shape_.name));
         comment_->setText(QString::fromStdString(shape_.comment));
         comment_->setCursorPosition(0);
         for (const auto& [b, f] : fields_) b->setValue(shape_.*f);
@@ -238,6 +262,7 @@ private:
         use_->setEnabled(p.isEmpty());
         more_->setEnabled(shape_.steps.size() < kMaxJawSteps);
         less_->setEnabled(shape_.steps.size() > 1);
+        angle_->setEnabled(shape_.noseWidth > 0 && shape_.noseWidth < shape_.width - 1e-9);
         picture_->update();
     }
     void refreshFiles() {
@@ -261,8 +286,9 @@ private:
         for (const QChar c : name) if (QStringLiteral("\\/:*?\"<>|").contains(c) || c.unicode() < 32) name.clear();
         if (name.isEmpty()) { QMessageBox::warning(this, Text::tr("Save the jaw"), Text::tr("Give the jaw a name without any of these characters: \\ / : * ? \" < > |")); return; }
         const QString file = name + ".ncamjaw";
-        // Another file than the one that was opened is not written over without asking.
-        if (name.toStdString() != saved_.name && jawFiles().contains(file, Qt::CaseInsensitive) && QMessageBox::question(this, Text::tr("Save the jaw"), Text::tr("There is a jaw called %1 already. Replace it?").arg(name)) != QMessageBox::Yes) return;
+        // Only the file that this jaw was read from, as it was then, is written over without asking. The copy in the part can be older than the file.
+        const auto there = loadJaw(file);
+        if (!(there && name.toStdString() == saved_.name && *there == saved_) && jawFiles().contains(file, Qt::CaseInsensitive) && QMessageBox::question(this, Text::tr("Save the jaw"), Text::tr("There is a jaw called %1 already. Replace it?").arg(name)) != QMessageBox::Yes) return;
         if (const QString e = saveJaw(file, shape_); !e.isEmpty()) { QMessageBox::warning(this, Text::tr("Save the jaw"), e); return; }
         shape_.name = name.toStdString();
         saved_ = shape_;
@@ -278,6 +304,7 @@ private:
     QLineEdit* comment_;
     QTableWidget* table_;
     QPushButton *more_, *less_, *use_;
+    QDoubleSpinBox* angle_{nullptr};
     JawPicture* picture_;
 };
 } // namespace

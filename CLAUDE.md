@@ -22,7 +22,7 @@ CAM-system for dreiing på Mazak Integrex i-450H S, til eget bruk. Brukeren er m
 ## Mapper
 - `src/core/` – geometri, verktøy, verktøybaner, simulering og post. Uten Qt og Open CASCADE.
 - `src/cad/` – modeller, STEP/STL og 3D-nett (Open CASCADE).
-- `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`, inn- og utkjøringen `way_ui.cpp`, bakkedialogen `chuck_ui.cpp`, og vinduet for å tegne bakker `jaw_ui.cpp`. Valg med musen er `viewer_pick.cpp` og `pick_ui.cpp`, og gjenkjenningen av hull, lommer og konturer er `src/cad/pick.cpp`. Posten i vinduet er `post_ui.cpp`, det den husker om programmene `posted.cpp`, og autolagring og tidligere versjoner `part_files.cpp`. Tallene og tastene i simuleringen er `sim_ui.cpp`.
+- `src/app/` – vinduet (Qt Widgets). Verktøydialogen er `tool_ui.cpp`, prosessdialogen `dialogs.cpp`, inn- og utkjøringen `way_ui.cpp`, bakkedialogen `chuck_ui.cpp`, og vinduet for å tegne bakker `jaw_ui.cpp`. Bildene med mål er `measure_picture.cpp` (felles), `tool_ui.cpp` og `turn_picture.cpp`. Valg med musen er `viewer_pick.cpp` og `pick_ui.cpp`, og gjenkjenningen av hull, lommer og konturer er `src/cad/pick.cpp`. Posten i vinduet er `post_ui.cpp`, det den husker om programmene `posted.cpp`, og autolagring og tidligere versjoner `part_files.cpp`. Tallene og tastene i simuleringen er `sim_ui.cpp`.
 - `posts/` – postprosessorene.
 - `mdd/` – maskindefinisjonene (MDD). Bygget kopierer dem til mappen ved siden av programmet, men aldri over en som ligger der.
 - `jaws/` – eksempler på tegnede bakker (`.ncamjaw`). Kopieres på samme måte som MDD.
@@ -53,6 +53,7 @@ Vindustestene kjøres på skjulte skjermer, flere samtidig, og skjermbildene hav
 ```
 tools/vindustest.sh                      # alle, mørkt tema
 tools/vindustest.sh -t light toolDialog  # én test, lyst tema
+tools/vindustest.sh -p 10                # med teksten like stor som på PC-en (KDE, 10 punkt)
 ```
 Mangler pakkene (for eksempel i en skyøkt), lager `tools/oppsett.sh` byggemiljøet. Kjør så `source ~/.nordcam-miljo/aktiver` i hvert nytt skall.
 GitHub bygger og tester på Linux og Windows bare når `.github/workflows/bygg.yml` startes. Runner starter den ved utgivelse, med `release` slått på. Windows prøves ikke ellers, så feil der kan dukke opp først da. Uten `release` tester den bare, også på en gren: `gh api -X POST repos/dandyyo/nordcam/actions/workflows/bygg.yml/dispatches -f ref=<gren>`.

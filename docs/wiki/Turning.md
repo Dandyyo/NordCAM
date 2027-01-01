@@ -20,11 +20,12 @@ Double-click an empty place in the process list to choose one. You can also open
 The model must be aligned with the spindle, with the front at Z0.
 
 - **The whole model**: click it three times. Outside tools follow the outside, and inside tools follow the hole.
+- **A hole with a bottom** that is drilled first: the cone of the drill is cut too. The back of the bar then often meets the cone on the other side, and the program says that the holder hits the workpiece. Take the cone first with a flat drill or an end mill, or stop in front of it with **End Z**.
 - **Only some faces**: click the faces, with Ctrl for more. The markers are set around them. See [Select on a model](Geometry-and-models#select-on-a-model).
 - The operation remembers the model. If the model changes, the shape is calculated again, but start and end in Z stay until you press **Redo**.
 - The model also becomes the finished part, unless you have already chosen one.
 
-A shape that starts behind the front leaves the material in front of it alone.
+A shape that starts behind the front leaves the material in front of it alone. If some of it still stands there when the tool comes, it is cut with the feed, and the operation gets a yellow sign.
 
 ## Markers
 
@@ -51,11 +52,11 @@ The blue line between the markers is what will be cut. **White is the start, bla
 - **With a number**: right-click and choose **Move the start point to…** or **Move the end point to…**. A positive number goes past the end of the line, and a negative one stops before it.
 - **Past the centre**: in facing, a number on the end point says how far the tool goes past the centre line.
 - Limits you type in **Start Z** and **End Z** go before the markers. **End Z** is where the tip of the insert stops.
-- A contour stops at the end marker. If the marker is in the corner at a shoulder, the shoulder is not cut. Move the marker up to include it.
+- A contour stops at the end marker. If the marker is in the corner at a shoulder, the shoulder is not cut. Move the marker up to include it. Where the shape goes down into a neck between the markers, the insert follows it as far as its angle allows, and the operation tells what is left.
 - Facing without a limit stops at the front face.
 - When there is stock outside a limit where the cuts of **Rough** start, the first cut is deeper than the depth of cut, and the operation turns red. Turn it off first, or move the limit.
 
-The insert must be able to cut in the direction you choose. Otherwise material is left standing.
+The insert must be able to cut in the direction you choose. Otherwise material is left standing. When the insert leans forward (a small lead angle), the cuts of **Rough** stop before a shoulder where the whole edge would have cut. **Rough** does not tell you, so look at the workpiece in the simulation.
 
 ## Side of the shape
 
@@ -105,6 +106,8 @@ Toolpaths are drawn where the insert **touches the part**, so a finishing cut li
 ## Threads
 
 Choose the thread form and a standard thread, or type your own measures. The diameter is the major diameter outside, and the hole inside. **Calculate** fills in the depth.
+
+With **Diameter from the selected shape**, the window reads the shape as soon as it is selected. It tells which standard thread it is, such as M20x1.5, where the bottom of the thread gets, and the core. When no standard thread has this pitch, it says so in yellow. **Cutting speed** and **Spindle speed** follow each other, and the spindle speed follows the diameter until you type it yourself.
 
 The thread cycle returns to the X where it started, so the start must be clear of the stock. Left-hand turned threads are not supported.
 

@@ -38,7 +38,7 @@ struct CutData {
     double feed{0};             // mm for each turn, or for each tooth of a milling tool; 0 = not given
     double depth{0}, side{0};   // the cut it was used in: how deep, and how far sideways when milling; 0 = not given
     bool tried{false};          // on the machine
-    std::string note;
+    std::string note{};
     friend bool operator==(const CutData&, const CutData&) = default;
 };
 
@@ -136,6 +136,9 @@ struct Tool {
     // Empty when the tool can be used, otherwise an error text.
     [[nodiscard]] std::string problem() const;
 };
+
+// The same number and suffix on tools that cut in different ways. Two that only are held at different angles are one tool.
+[[nodiscard]] bool mixedUp(const Tool& a, const Tool& b);
 
 inline constexpr double kTolerance = 0.001;
 Polyline circle(double radius, double tolerance = kTolerance);

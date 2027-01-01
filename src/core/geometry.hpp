@@ -93,7 +93,6 @@ std::vector<Profile> chain(std::vector<Segment> parts, double tolerance = 1e-4);
 bool isClosed(const Profile& p, double tolerance = 1e-4);
 // Edits of the corner between two lines; false when it cannot be done.
 bool filletCorner(Segment& a, Segment& b, double radius, Segment& arc);
-bool chamferCorner(Segment& a, Segment& b, double size, Segment& edge);
 bool joinCorner(Segment& a, Segment& b); // trim or extend both to where they meet
 
 } // namespace nc

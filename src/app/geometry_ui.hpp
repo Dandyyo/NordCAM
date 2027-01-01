@@ -21,6 +21,7 @@ struct Input {
     std::map<QString, QString> texts;
     std::vector<nc::Point> points;
     bool typed{false};          // the points were typed instead of selected
+    bool last{false};           // the form closes after this
     double operator[](const char* key) const { const auto i = values.find(key); return i == values.end() ? 0 : i->second; }
     [[nodiscard]] QString text(const char* key) const { const auto i = texts.find(key); return i == texts.end() ? QString() : i->second; }
 };
@@ -34,6 +35,7 @@ struct Form {
     bool stays{true};           // has the button that keeps the dialog open
 };
 // A dialog with fields and two buttons: create and close (Enter), create and stay (Shift+Enter).
+// A form that does not stay has one button instead: OK.
 class FormPalette : public Palette {
     Q_OBJECT
 public:
@@ -43,11 +45,15 @@ public:
     void set(const QString& key, double value);
     void setText(const QString& key, const QString& text);
     void setPoint(int index, nc::Point p);
+    [[nodiscard]] nc::Point point(int index) const; // what stands in the fields
     void setTyped(bool on);
     bool apply(bool stay);
+    [[nodiscard]] Input values() const; // of the fields, without the points
     [[nodiscard]] QString problem() const { return problem_->text(); }
 signals:
+    void applied();             // made with Enter, just before the dialog closes
     void finished();            // done with the dialog, back to the main palette
+    void changed();             // a number, a tick or a choice
 protected:
     void keyPressEvent(QKeyEvent*) override;
 private:
@@ -71,7 +77,8 @@ public:
     bool finish();
     [[nodiscard]] const std::vector<nc::ExpertRow>& rows() const { return rows_; }
 signals:
-    void choose(const std::vector<nc::Point>& answers, int row);
+    void choose(const std::vector<nc::Point>& answers, int row, bool centre);
+    void settled();             // no question is open any more
 public slots:
     void pick(int row, int answer);
 protected:
@@ -79,6 +86,8 @@ protected:
     bool eventFilter(QObject* o, QEvent* e) override;
 private:
     void solve();
+    void headings();
+    void headAngle();
     void fill();
     void addRow();
     void edited(int row, int column);
@@ -90,7 +99,8 @@ private:
     std::vector<QToolButton*> types_;
     std::vector<nc::ExpertRow> rows_;
     std::vector<std::vector<int>> order_; // columns of each row, oldest entry first
-    std::vector<int> loaded_;
+    std::vector<int> loaded_;             // the features that the rows replace, and what they were
+    bool air_{false}, rapid_{false};
     bool filling_{false};
 };
 
@@ -166,6 +176,8 @@ private:
     std::function<void(std::vector<int>)> done_;
     Draw draw_{Draw::None};
     std::vector<nc::Point> clicked_;
+    nc::Point typedLast_;       // what the form had for the line that is drawn: only another point is a new one
     Input drawInput_;
     bool manyDims_{false};
+    bool expertAsks_{false};            // the question that is open is from the Geometry Expert
 };

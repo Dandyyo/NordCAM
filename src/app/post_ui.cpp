@@ -18,6 +18,7 @@
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStatusBar>
@@ -59,7 +60,6 @@ void MainWindow::buildPost() {
     auto* form = new QFormLayout;
     postChoice_ = new QComboBox;
     postChoice_->setObjectName("postChoice");
-    postChoice_->addItems(QDir(postDir()).entryList({"*.lua"}, QDir::Files));
     postFile_ = new QLineEdit;
     postFile_->setObjectName("postFile");
     postFile_->setMinimumWidth(320);
@@ -89,6 +89,7 @@ void MainWindow::buildPost() {
     post_->body()->addWidget(postOff_);
     postNotes_ = new ScrolledText(170);
     postNotes_->setObjectName("postNotes");
+    connect(postNotes_->findChild<QLabel*>(), &QLabel::linkActivated, this, &MainWindow::showNoted);
     connect(postWhich_, &QComboBox::currentIndexChanged, this, [this] { postSome_.reset(); });
     for (const auto& again : {&MainWindow::showPostNotes, &MainWindow::showProgram}) connect(postWhich_, &QComboBox::currentIndexChanged, this, again);
     connect(operations_, &TileList::selectionChanged, this, [this] {
@@ -111,9 +112,15 @@ void MainWindow::buildPost() {
     });
     postEarlier_ = button(tr("Earlier programs…"), [this] { earlierPrograms(); });
     postEarlier_->setObjectName("earlierPrograms");
-    button(tr("Open in editor"), [this] { if (!QFile::exists(postFile_->text())) return error(tr("Make the program first.")); edit(postFile_->text()); });
-    button(tr("Print…"), [this] { QPrinter p; QPrintDialog d(&p, this); if (d.exec() == QDialog::Accepted) postText_->print(&p); });
-    button(tr("Edit the post processor…"), [this] { edit(postDir() + "/" + postChoice_->currentText()); });
+    postOpen_ = button(tr("Open in editor"), [this] { edit(postFile_->text()); });
+    postOpen_->setObjectName("postOpen");
+    postPrint_ = button(tr("Print…"), [this] { QPrinter p; QPrintDialog d(&p, this); if (d.exec() == QDialog::Accepted) postText_->print(&p); });
+    button(tr("Edit the post processor…"), [this] {
+        const QString f = postDir() + "/" + doc_.state().setup.post;
+        if (!QFile::exists(f)) return error(tr("Could not read the post processor: %1").arg(QDir::toNativeSeparators(f)));
+        edit(f);
+    });
+    postPrint_->setObjectName("postPrint");
     post_->body()->addLayout(row);
     connect(postChoice_, &QComboBox::textActivated, this, [this](const QString& t) { doc_.edit(tr("Post processor"), [&](State& s) { s.setup.post = t; }); });
     connect(post_, &Palette::visibilityChanged, this, [this](bool on) {
@@ -140,34 +147,72 @@ void MainWindow::showPostNotes() {
     const auto counts = [&](const Operation& o) { return !o.off && (!chosen || std::ranges::contains(*chosen, o.tile)); };
     postNotes_->setVisible(std::ranges::any_of(s.operations, counts));
     if (waiting_ || results_.size() != s.operations.size()) return postNotes_->setText(tr("Calculating") + "…");
-    QStringList red, yellow, holders, own, free;
+    // What is said of several operations comes once.
+    struct Note { bool red; QString text; std::vector<int> tiles; std::map<int, double> moves; };
+    std::vector<Note> notes;
+    QStringList holders, own, free;
     std::set<int> tools;
     for (std::size_t i = 0; i < s.operations.size(); ++i) {
         const Operation& o = s.operations[i];
         if (!counts(o)) continue;
         const QString n = QString::number(o.tile);
-        const auto line = [&](const QColor& c, const QString& text) { return QStringLiteral("<span style='color:%1'>▲</span> ").arg(c.name()) + tr("Operation %1: %2").arg(n, text.toHtmlEscaped()); };
-        if (!results_[i].error.empty()) red << line(theme().error, coreText(results_[i].error));
-        for (const auto& p : results_[i].problems) red << line(theme().error, coreText(p));
-        for (const auto& p : results_[i].path.notes) yellow << line(theme().warn, coreText(p));
+        const auto note = [&](bool red, const QString& text, std::optional<double> move = {}) {
+            auto at = std::ranges::find_if(notes, [&](const Note& k) { return k.red == red && k.text == text; });
+            if (at == notes.end()) at = notes.insert(notes.end(), {red, text, {}, {}});
+            if (at->tiles.empty() || at->tiles.back() != o.tile) at->tiles.push_back(o.tile);
+            if (move) at->moves.emplace(o.tile, *move); // the first place
+        };
+        if (!results_[i].error.empty()) note(true, coreText(results_[i].error));
+        for (const Problem& p : results_[i].problems) note(true, coreText(p), p.move >= 0 && steps(i) > 0 ? std::optional(std::clamp(p.move, 0.001, static_cast<double>(steps(i)))) : std::nullopt);
+        for (const auto& p : results_[i].path.notes) note(false, coreText(p));
         if (o.process == Process::Code || !o.textBefore.empty() || !o.textAfter.empty()) own << n;
         if (usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size())) if (const Tool& t = s.tools[static_cast<std::size_t>(o.toolId)]; t.holderShape().empty() && tools.insert(t.number).second) holders << "T" + QString::number(t.number);
         if (machine_.turns() && usesTool(o.process)) if (const std::size_t k = o.side == Side::Sub ? 1 : 0; !s.setup.chucking[k].on) if (const QString name = k ? tr("the chuck on the second spindle") : tr("the chuck on the main spindle"); !free.contains(name)) free << name;
     }
-    QStringList lines = red + yellow; // what is wrong comes first
+    std::ranges::stable_partition(notes, &Note::red); // what is wrong comes first
+    const auto triangle = [](const QColor& c) { return QStringLiteral("<span style='color:%1'>▲</span> ").arg(c.name()); };
+    QStringList lines;
+    for (const Note& k : notes) {
+        QStringList numbers; // each of them goes to the operation, and a problem to its place in the simulation too
+        for (const QString& part : rangesOf(k.tiles).split('_')) {
+            const auto move = k.moves.find(part.section('-', 0, 0).toInt());
+            numbers << QStringLiteral("<a href='%1%2' style='color:%3'>%1</a>").arg(part, move == k.moves.end() ? QString() : QStringLiteral(":%1").arg(move->second, 0, 'f', 6), theme().accent.name());
+        }
+        lines << triangle(k.red ? theme().error : theme().warn) + tr("Operation %1: %2").arg(numbers.join(", "), k.text.toHtmlEscaped());
+    }
     if (lines.isEmpty()) lines << tr("No operation has a warning.");
     if (!holders.isEmpty()) free << tr("the holder of %1").arg(holders.join(", "));
     if (!own.isEmpty()) free << tr("your own G-code in operation %1").arg(own.join(", "));
-    if (!free.isEmpty()) lines << QStringLiteral("<span style='color:%1'>").arg(theme().dim.name()) + tr("Not checked: %1.").arg(free.join(", ")) + "</span>";
+    if (!free.isEmpty()) lines << triangle(theme().warn) + tr("Not checked: %1.").arg(free.join(", ").toHtmlEscaped()); // a collision there would not be found
     postNotes_->setText(lines.join("<br>"));
     post_->grow();
 }
+// "4-14", or "4:12.5" with the place of the problem in that operation.
+void MainWindow::showNoted(const QString& link) {
+    const QString tiles = link.section(':', 0, 0), move = link.section(':', 1);
+    const int first = tiles.section('-', 0, 0).toInt(), last = tiles.section('-', -1).toInt(), i = operationAt(first);
+    if (i < 0) return;
+    std::set<int> these;
+    for (const Operation& o : doc_.state().operations) if (o.tile >= first && o.tile <= last && !o.off) these.insert(o.tile);
+    if (postWhich_->currentIndex() == 0) operations_->select(these); // else the selection is what goes in the program
+    operations_->reveal(first);
+    if (!move.isEmpty()) showProblem({static_cast<std::size_t>(i), move.toDouble()});
+}
 
 // ---- The program file ----------------------------------------------------------------------------------
+// The name is suggested before the post is run, so the ending is read from the line in the file.
+QString MainWindow::programEnding() const {
+    static const QRegularExpression line(R"re(^\s*extension\s*=\s*["'](\w+)["'])re", QRegularExpression::MultilineOption);
+    QFile f(postDir() + "/" + doc_.state().setup.post);
+    const auto m = line.match(f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString());
+    return "." + (m.hasMatch() ? m.captured(1) : QStringLiteral("EIA"));
+}
 QString MainWindow::askProgram(const QString& now, bool copy) {
     const QFileInfo i(now);
     const bool there = i.isAbsolute() && i.dir().exists();
-    return askFile(true, tr("Save the NC program"), tr("NC programs (*.EIA *.nc *.txt);;All files (*)"), now.isEmpty() ? doc_.state().setup.name + ".EIA" : i.fileName(), there ? i.path() : QString(), !copy);
+    QString filter = tr("NC programs (*.EIA *.nc *.txt);;All files (*)");
+    if (const QString e = programEnding(); !filter.contains("*" + e, Qt::CaseInsensitive)) filter.replace("(*.EIA", "(*" + e + " *.EIA");
+    return askFile(true, tr("Save the NC program"), filter, now.isEmpty() ? doc_.state().setup.name + programEnding() : i.fileName(), there ? i.path() : QString(), !copy);
 }
 std::pair<std::vector<int>, bool> MainWindow::toPost(bool selectedOnly) const {
     std::vector<int> tiles;
@@ -186,11 +231,20 @@ void MainWindow::chooseProgram(const std::optional<QString>& file) {
 // Where it was written the last time, or beside the part with its name.
 QString MainWindow::suggestedProgram() const {
     if (const auto last = lastProgram(); last && QFileInfo(last->file).dir().exists()) return last->file;
-    return (doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + fileName(doc_.state().setup.name + ".EIA");
+    return (doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + fileName(doc_.state().setup.name + programEnding());
 }
 void MainWindow::fillPost() {
-    postChoice_->setCurrentText(doc_.state().setup.post);
-    postSend_->setEnabled(!QSettings().value("sendFolder").toString().isEmpty());
+    // A post can have been copied into the folder after the window was built, and one that is not here is shown all the same.
+    const QString chosen = doc_.state().setup.post;
+    QStringList posts = QDir(postDir()).entryList({"*.lua"}, QDir::Files), shown;
+    if (!posts.contains(chosen)) posts << chosen;
+    for (int i = 0; i < postChoice_->count(); ++i) shown << postChoice_->itemText(i);
+    if (shown != posts) { postChoice_->clear(); postChoice_->addItems(posts); }
+    postChoice_->setCurrentText(chosen);
+    const QString folder = QSettings().value("sendFolder").toString();
+    postSend_->setEnabled(!folder.isEmpty());
+    postSend_->setToolTip((folder.isEmpty() ? tr("Choose the folder of the machine under File > Preferences first.") : tr("It is copied to %1").arg(QDir::toNativeSeparators(folder))).toHtmlEscaped());
+    setBalloon(postSend_, "<b>" + postSend_->text() + "</b><br>" + postSend_->toolTip());
     showProgram();
 }
 // The name of the file, and what there is to know about it. Some of the operations get a file of their own.
@@ -204,6 +258,7 @@ void MainWindow::showProgram() {
     const QString all = postAll_ ? *postAll_ : suggestedProgram(), file = whole ? all : postSome_ ? *postSome_ : excerptName(all, tiles);
     if (postFile_->text() != file) postFile_->setText(file);
     postEarlier_->setEnabled(!programVersions(file).empty());
+    showText(file);
     const auto known = postedTo(file);
     const QString when = known ? whenText(known->at) : QString();
     bool look = true;
@@ -237,6 +292,19 @@ void MainWindow::showProgram() {
     postState_->setText(text.join(" "));
     setLook(postState_, look ? "warning" : "dim");
     post_->grow();
+}
+// The text is always that of the file whose name is above it. It is read again only when the file is another one than last time.
+void MainWindow::showText(const QString& file) {
+    const QFileInfo i(file);
+    const bool there = !file.isEmpty() && i.isFile();
+    if (const TextOf now{there ? file : QString(), there ? i.lastModified() : QDateTime(), there ? i.size() : 0}; now != textOf_) {
+        textOf_ = now;
+        QFile f(file);
+        const QByteArray all = there && f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        postText_->setPlainText(all.isValidUtf8() ? QString::fromUtf8(all) : QString::fromLatin1(all)); // older programs have letters from Windows
+    }
+    postOpen_->setEnabled(there);
+    postPrint_->setEnabled(!postText_->document()->isEmpty());
 }
 std::optional<Posted> MainWindow::lastProgram() const {
     if (!doc_.path.isEmpty()) return lastProgramOf(doc_.path);
@@ -372,9 +440,9 @@ bool MainWindow::post(const QString& file, bool selectedOnly) {
     const auto made = program(selectedOnly);
     if (!made) return false;
     const auto& [r, what] = *made;
-    postText_->setPlainText(QString::fromStdString(r.text));
     const QString written = writeProgram(file, r.text, what);
     if (written.isEmpty()) return false;
+    textOf_ = {}; // some disks have a clock that is too coarse to tell two programs apart
     if (written != file) (what.excerpt ? postSome_ : postAll_) = written;
     statusBar()->showMessage(tr("Saved %1").arg(QDir::toNativeSeparators(written)), 5000);
     bool sent = true;
@@ -421,8 +489,8 @@ bool MainWindow::putBack(const QString& file, const QString& earlier) {
     if (!keepVersion(file, kindOf(file)) && QMessageBox::warning(this, "NordCAM", tr("The program from before could not be kept. Replace it anyway?"), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return false;
     QSaveFile out(file);
     if (!out.open(QIODevice::WriteOnly) || out.write(all) < 0 || !out.commit()) { error(QDir::toNativeSeparators(file) + "\n" + out.errorString()); return false; }
-    postText_->setPlainText(QString::fromUtf8(all));
     if (const auto p = postedTo(file); p && programFile(file) == ProgramFile::Same) rememberPosted(*p); // now it is the last one again
+    textOf_ = {};
     checkAgain();
     showProgram();
     return true;

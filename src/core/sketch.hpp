@@ -90,6 +90,7 @@ struct Sketch {
     std::expected<std::vector<int>, std::string> chamfer(int connector, double size, ChamferBy by);
 
 private:
+    void through(int arc, Point on);
     void replaceCorner(int connector, int a, int b, Point onA, Point onB, int middle);
 };
 

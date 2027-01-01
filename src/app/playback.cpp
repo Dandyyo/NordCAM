@@ -65,6 +65,7 @@ PlayPicture Playback::at(const Job& job, const std::vector<OperationResult>& res
     } else {
         const Point tip = positionAt(r.path, moves);
         out.chuckHit = held.on && chuckHits(tool, tip, held.swept());
+        if (const Held& other = r.held[1 - side]; r.together && other.on) out.otherHit = chuckHits(tool, tip, seenFromOther(other.swept(), r.lengths[side]));
         out.holderHit = holderHits(tool, tip, out.threads.cuts.empty() ? out.stock : out.threads.solid);
     }
     return out;

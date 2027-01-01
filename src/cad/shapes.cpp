@@ -127,10 +127,11 @@ Result<TopoDS_Shape> meshToSolid(const Handle(Poly_Triangulation)& mesh) {
     return checked(unify.Shape());
 }
 
-Result<TopoDS_Face> faceFrom(const std::vector<Profile>& loops) {
+Result<TopoDS_Shape> faceFrom(const std::vector<Profile>& loops) {
     std::vector<TopoDS_Wire> wires;
-    std::size_t outer = 0;
-    double largest = 0;
+    std::vector<double> size;
+    std::vector<Region> rooms;
+    std::vector<Profile> shapes;
     for (const Profile& loop : loops) {
         if (loop.empty()) continue;
         if (distance(loop.front().a, loop.back().b) > 1e-4) return std::unexpected("The outline is not closed.");
@@ -150,24 +151,38 @@ Result<TopoDS_Face> faceFrom(const std::vector<Profile>& loops) {
             }
             if (!wire.IsDone()) return std::unexpected("The outline is not connected.");
         }
-        const Polyline p = toPolyline(loop, 0.05);
-        double a = 0;
-        for (std::size_t i = 0; i + 1 < p.size(); ++i) a += p[i].z * p[i + 1].x - p[i].x * p[i + 1].z;
-        if (std::abs(a) > largest) { largest = std::abs(a); outer = wires.size(); }
+        Polyline p = toPolyline(loop, 0.05);
+        p.pop_back();
+        const double a = area({p});
+        if (std::abs(a) < 1e-9) continue;
+        bool again = false; // drawn twice
+        for (std::size_t k = 0; k < rooms.size() && !again; ++k) again = std::abs(size[k] - std::abs(a)) < 1e-3 * size[k] && std::ranges::all_of(p, [&](Point q) { return distanceTo(shapes[k], q) < 1e-3; });
+        if (again) continue;
+        shapes.push_back(loop);
+        if (a < 0) std::ranges::reverse(p);
+        size.push_back(std::abs(a));
+        rooms.push_back({std::move(p)});
         wires.push_back(wire.Wire());
     }
-    if (wires.empty() || largest < 1e-9) return std::unexpected("There is no closed outline.");
+    if (wires.empty()) return std::unexpected("There is no closed outline.");
     const gp_Pln plane(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0));
-    TopoDS_Face face = BRepBuilderAPI_MakeFace(plane, wires[outer], true).Face();
+    // Shapes inside each other are material and hole in turn. Those beside each other are faces of their own.
+    const auto within = [&](std::size_t i, std::size_t k) { return size[k] > size[i] && std::ranges::any_of(rooms[i][0], [&](Point q) { return strictlyInside(rooms[k], q); }); };
+    std::vector<int> depth(wires.size(), 0);
+    for (std::size_t i = 0; i < wires.size(); ++i) for (std::size_t k = 0; k < wires.size(); ++k) depth[i] += within(i, k);
+    TopoDS_Compound all;
+    BRep_Builder make;
+    make.MakeCompound(all);
+    std::vector<TopoDS_Shape> faces;
     for (std::size_t i = 0; i < wires.size(); ++i) {
-        if (i == outer) continue;
-        const TopoDS_Face hole = BRepBuilderAPI_MakeFace(plane, wires[i], true).Face();
-        BRepAlgoAPI_Cut cut(face, hole);
-        TopExp_Explorer e(cut.Shape(), TopAbs_FACE);
-        if (!e.More()) return std::unexpected("The outline is not valid.");
-        face = TopoDS::Face(e.Current());
+        if (depth[i] % 2) continue;
+        TopoDS_Shape face = BRepBuilderAPI_MakeFace(plane, wires[i], true).Face();
+        for (std::size_t k = 0; k < wires.size(); ++k) if (depth[k] == depth[i] + 1 && within(k, i)) face = BRepAlgoAPI_Cut(face, BRepBuilderAPI_MakeFace(plane, wires[k], true).Face()).Shape();
+        const std::size_t before = faces.size();
+        for (TopExp_Explorer e(face, TopAbs_FACE); e.More(); e.Next()) { faces.push_back(e.Current()); make.Add(all, e.Current()); }
+        if (faces.size() == before) return std::unexpected("The outline is not valid.");
     }
-    return face;
+    return faces.size() == 1 ? faces[0] : TopoDS_Shape(all);
 }
 
 template <class F> std::optional<Profile> asArc(const F& at, double t0, double t1) {
@@ -206,13 +221,20 @@ Result<Profile> readCurve(const BRepAdaptor_Curve& curve, bool reversed) {
     if (curve.GetType() == GeomAbs_Line) return Profile{{at(t0), at(t1), {}, false}};
     // Sections of tori and spheres come back as splines; find the arc again.
     if (auto arc = asArc(at, t0, t1)) return std::move(*arc);
-    bool straight = true;
-    const Point a = at(t0), b = at(t1);
+    // Seen from the side a flat curve is a line. It may turn back, and then it reaches past its own ends.
+    constexpr int kLook = 96;
+    const auto place = [&](double k) { return at(t0 + (t1 - t0) * std::clamp(k / kLook, 0.0, 1.0)); };
+    const auto farthest = [&](Point from) {
+        double best = 0;
+        for (int i = 1; i <= kLook; ++i) if (distance(place(i), from) > distance(place(best), from) + 1e-9) best = i;
+        for (double step = 0.5; step > 1e-7; step /= 2) for (const double k : {best - step, best + step}) if (distance(place(k), from) > distance(place(best), from)) best = k;
+        return std::clamp(best, 0.0, static_cast<double>(kLook));
+    };
+    const double p = farthest(place(0)), q = farthest(place(p));
+    const Point a = place(std::min(p, q)), b = place(std::max(p, q));
     const double len = distance(a, b);
-    for (int i = 1; straight && i < 24; ++i) {
-        const Point p = at(t0 + (t1 - t0) * i / 24) - a;
-        straight = len > 1e-9 && std::abs(p.z * (b.x - a.x) - p.x * (b.z - a.z)) / len < 1e-4;
-    }
+    bool straight = len > 1e-9;
+    for (int i = 0; straight && i <= kLook; ++i) { const Point d = place(i) - a; straight = std::abs(d.z * (b.x - a.x) - d.x * (b.z - a.z)) / len < 1e-4; }
     if (straight) return Profile{{a, b, {}, false}};
     const GCPnts_QuasiUniformDeflection pts(curve, 0.001);
     const int n = pts.IsDone() ? pts.NbPoints() : 0;
@@ -471,7 +493,6 @@ Result<TurnProfile> turningProfile(const TopoDS_Shape& s, double degrees) {
 
 Result<TurnEnvelope> turningEnvelope(const TopoDS_Shape& s, int sections) {
     TurnEnvelope out;
-    std::vector<std::future<Result<TurnProfile>>> jobs;
     // Corners are the outermost points, so every corner angle gets its own section.
     // The small offset keeps the plane from running exactly along an edge.
     std::vector<double> angles;
@@ -487,33 +508,65 @@ Result<TurnEnvelope> turningEnvelope(const TopoDS_Shape& s, int sections) {
     std::ranges::sort(angles);
     angles.erase(std::unique(angles.begin(), angles.end(), [](double a, double b) { return b - a < 0.002; }), angles.end());
     const std::size_t workers = std::max(1u, std::thread::hardware_concurrency() / 2);
-    std::vector<Result<TurnProfile>> profiles;
-    for (std::size_t i = 0; i < angles.size(); ++i) {
-        const double angle = angles[i];
-        // Each task gets its own copy; shapes cache data and are not thread safe.
-        jobs.push_back(std::async(std::launch::async, [copy = TopoDS_Shape(BRepBuilderAPI_Copy(s).Shape()), angle] { return turningProfile(copy, angle); }));
-        if (jobs.size() >= workers || i + 1 == angles.size()) {
-            for (auto& j : jobs) profiles.push_back(j.get());
-            jobs.clear();
-            tell(0.95 * static_cast<double>(i + 1) / static_cast<double>(angles.size()));
-        }
-    }
     std::string error;
-    for (const auto& p : profiles) {
-        if (!p) { error = p.error(); continue; }
-        Region one;
-        for (const Profile& loop : p->loops) {
-            Polyline line = toPolyline(loop, 0.001);
-            line.pop_back();
-            one.push_back(std::move(line));
-            for (const Segment& g : loop) {
-                const auto known = [&](const Segment& k) { return distance(*k.center, *g.center) < 1e-3 && std::abs(k.radius() - g.radius()) < 1e-3; };
-                if (g.center && std::ranges::none_of(out.arcs, known)) out.arcs.push_back(g);
+    const auto cutAt = [&](const std::vector<double>& where, double from, double to) {
+        std::vector<std::future<Result<TurnProfile>>> jobs;
+        std::vector<Result<TurnProfile>> profiles;
+        for (std::size_t i = 0; i < where.size(); ++i) {
+            // Each task gets its own copy; shapes cache data and are not thread safe.
+            jobs.push_back(std::async(std::launch::async, [copy = TopoDS_Shape(BRepBuilderAPI_Copy(s).Shape()), angle = where[i]] { return turningProfile(copy, angle); }));
+            if (jobs.size() >= workers || i + 1 == where.size()) {
+                for (auto& j : jobs) profiles.push_back(j.get());
+                jobs.clear();
+                tell(from + (to - from) * static_cast<double>(i + 1) / static_cast<double>(where.size()));
             }
         }
-        out.part = unite(out.part, normalized(one));
-        out.length = std::max(out.length, p->length);
-        out.maxDiameter = std::max(out.maxDiameter, p->maxDiameter);
+        for (const auto& p : profiles) {
+            if (!p) { error = p.error(); continue; }
+            Region one;
+            for (const Profile& loop : p->loops) {
+                Polyline line = toPolyline(loop, 0.001);
+                line.pop_back();
+                one.push_back(std::move(line));
+                for (const Segment& g : loop) {
+                    const auto known = [&](const Segment& k) { return distance(*k.center, *g.center) < 1e-3 && std::abs(k.radius() - g.radius()) < 1e-3; };
+                    if (g.center && std::ranges::none_of(out.arcs, known)) out.arcs.push_back(g);
+                }
+            }
+            out.part = unite(out.part, normalized(one));
+            out.length = std::max(out.length, p->length);
+            out.maxDiameter = std::max(out.maxDiameter, p->maxDiameter);
+        }
+    };
+    cutAt(angles, 0, 0.8);
+    // The outermost place of a round edge beside the axis has no corner, and each height reaches farthest at an angle of its own. So
+    // there are more sections where such an edge stands outside of what is found.
+    struct Place { Point at; double angle; };
+    std::vector<Place> beyond;
+    TopTools_IndexedMapOfShape edges;
+    for (TopExp_Explorer k(s, TopAbs_SOLID); k.More(); k.Next()) TopExp::MapShapes(k.Current(), TopAbs_EDGE, edges);
+    for (int i = 1; i <= edges.Extent(); ++i) {
+        const TopoDS_Edge e = TopoDS::Edge(edges(i));
+        if (BRep_Tool::Degenerated(e) || !BRep_Tool::IsGeometric(e)) continue;
+        const BRepAdaptor_Curve c(e);
+        if (c.GetType() == GeomAbs_Line) continue;
+        for (int k = 0; k <= 128; ++k) {
+            const gp_Pnt p = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / 128);
+            const double a = std::atan2(p.Y(), p.X()) * 180.0 / std::numbers::pi;
+            beyond.push_back({{p.Z(), std::hypot(p.X(), p.Y())}, a < 0 ? a + 360.0 : a});
+        }
+    }
+    std::ranges::sort(beyond, std::ranges::greater{}, [](const Place& p) { return p.at.x; });
+    for (int round = 0; round < 12 && !out.part.empty(); ++round) {
+        const Region known = inflate(out.part, 0.02);
+        std::erase_if(beyond, [&](const Place& p) { return strictlyInside(known, p.at); });
+        if (beyond.empty()) break;
+        const std::size_t step = std::max<std::size_t>(1, beyond.size() / 8);
+        std::vector<double> more;
+        std::vector<Place> rest;
+        for (std::size_t i = 0; i < beyond.size(); ++i) if (i % step == 0) more.push_back(beyond[i].angle); else rest.push_back(beyond[i]);
+        beyond = std::move(rest);
+        cutAt(more, 0.8 + 0.0125 * round, 0.8125 + 0.0125 * round);
     }
     if (out.part.empty()) return std::unexpected(error.empty() ? "The model does not cross the lathe plane." : error);
     // Slivers between sections are thinner than any tool can follow.
@@ -657,7 +710,7 @@ Handle(Poly_Triangulation) revolvedMesh(const Region& r, double startDeg, double
             if (!face) continue;
             const BRepMesh_IncrementalMesh mesh(*face, 0.5);
             TopLoc_Location loc;
-            const auto flat = BRep_Tool::Triangulation(*face, loc);
+            const auto flat = BRep_Tool::Triangulation(TopoDS::Face(*face), loc);
             if (flat.IsNull()) continue;
             {
                 const double t = radians(deg);
@@ -909,7 +962,7 @@ Result<Extracted> project(const std::vector<TopoDS_Shape>& picked, const Plane& 
     });
 }
 TopoDS_Shape toShape(const Segment& s, const Plane& plane) {
-    if (!s.center && distance(s.a, s.b) < 1e-7) return BRepBuilderAPI_MakeVertex(plane.at(s.a)).Vertex();
+    if (distance(s.a, s.b) < 1e-7 && (!s.center || s.radius() < 1e-7)) return BRepBuilderAPI_MakeVertex(plane.at(s.a)).Vertex();
     if (s.center) {
         Polyline mid;
         appendPoints(s, s.radius() * 0.3, mid);
