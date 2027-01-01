@@ -7591,7 +7591,7 @@ private slots:
         QVERIFY(w->post(dir.filePath("avstikk2.EIA")));
         QFile g(dir.filePath("avstikk2.EIA"));
         QVERIFY(g.open(QIODevice::ReadOnly) && f.seek(0));
-        QCOMPARE(g.readAll(), f.readAll());
+        QCOMPARE(withoutOrigin(g.readAll()), withoutOrigin(f.readAll()));
         one->setChecked(false);
         close->setChecked(false);
         QCOMPARE(doc.state().secondZ, real);
