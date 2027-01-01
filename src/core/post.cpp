@@ -147,6 +147,8 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     set(L, "comp_edge", path.tableRadius > 0 && !centre);
     set(L, "comp_radius", path.tableRadius * u);
     set(L, "dwell", m.dwell);
+    set(L, "check", m.toolCheck);
+    set(L, "check_tolerance", m.checkTolerance * u);
     set(L, "pitch", (op.process == Process::MillThread ? op.pitch : tool ? tool->pitchMax : 0) * u);
     lua_newtable(L);
     int n = 0;
@@ -224,6 +226,11 @@ int buildJob(lua_State* L) {
     set(L, "machine", job->machine.name);
     set(L, "spindles", job->machine.spindles);
     set(L, "spindle_distance", job->machine.spindleDistance * u);
+    lua_newtable(L);
+    set(L, "before", job->machine.toolCheck.before);
+    set(L, "code", job->machine.toolCheck.code);
+    set(L, "after", job->machine.toolCheck.after);
+    lua_setfield(L, -2, "check");
     lua_newtable(L); // the prelude fills in the normal home position of the post
     set(L, "x_on", job->home.xOn);
     set(L, "z_on", job->home.zOn);
@@ -449,6 +456,10 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
         return std::unexpected("The machine has only one spindle (MDD).");
     for (const Operation& op : job.operations) if (usesTool(op.process)) // the others have no coolant to choose
         if (const std::string c = missingCoolant(job.machine, op); !c.empty()) return std::unexpected("The coolant is not in the machine definition (MDD): " + c);
+    if (const ToolCheck& c = job.machine.toolCheck; std::ranges::any_of(job.operations, [](const Operation& o) { return mills(o.process) && o.mill.toolCheck; })) {
+        if (!c.on) return std::unexpected("The machine has no tool check (MDD).");
+        if (c.code.empty()) return std::unexpected("The code for the tool check is missing (MDD).");
+    }
     Limits_ limits;
 #if LUA_VERSION_NUM >= 505
     State state(lua_newstate(allocate, &limits, 0));

@@ -236,6 +236,31 @@ G53Z{home.z}
 M1
 ]],
 
+  -- Instead of mill_end when the tool is checked. The codes of the check are in the machine definition (MDD), and E is how much
+  -- the tool may differ. The lines are those of a program that runs on the machine: the milling spindle and the coolant off,
+  -- to the third reference point (G30P3), B0, the check, and then home.
+  mill_check = [[
+{spindle.unclamp}
+G69
+G10.9X1.
+( TOOL BREAKAGE DETECTION )
+{milling.stop}
+{coolant_off}
+G30P3G91X0.Y0.
+G30P3G91Z0.
+G90G0B0.
+G0G43
+G98G0
+{check.before}
+{check.code}E{check.tolerance}
+{check.after}
+{milling.stop}
+G0G53X{home.x}Y0.
+G53Z{home.z}
+{coolant_off}
+M1
+]],
+
   -- Moves the part to the other spindle, both standing still. The order is the one in the manual (13-174 and 18-4),
   -- with the two spindles swapped for the way back. The tool goes all the way home first.
   -- The spindle that has the part is the selected one. The C axis of the second spindle is called U.

@@ -526,6 +526,7 @@ TEST(Post, EverythingIsInTheManual) {
     wall.line = {{{10, -10}, {10, 10}, {}, false}};
     wall.depth = 2;
     wall.mill.compensation = true;
+    wall.mill.toolCheck = true;
     Tool end;
     end.kind = ToolKind::Mill;
     end.diameter = 8;
@@ -541,7 +542,7 @@ TEST(Post, EverythingIsInTheManual) {
             if type(v) == 'table' and k ~= 'moves' and k ~= 'stations' and k ~= 'spindle' and k ~= 'from' and k ~= 'to' and k ~= 'chucks' then walk(v, path .. k .. '.') end
           end end end
         local function op(o) walk(o, '') for _, m in ipairs(o.mill and {} or o.moves) do walk(m, 'move.') end for _, s in ipairs(o.mill and o.mill.stations or {}) do for _, m in ipairs(s.moves) do walk(m, 'mill_move.') end end for _, c in ipairs(o.job.chucks) do walk(c, 'chuck.') end return '' end
-        return { tool_change = op, same_tool = op, transfer = op, cycles = { drill = 'G81' }, hole_cycle = op, mill_start = op, mill_position = op, spindles = {{open='a',close='b',sync='c',sync_off='d'},{open='a',close='b',sync='c',sync_off='d'}},
+        return { tool_change = op, same_tool = op, transfer = op, cycles = { drill = 'G81' }, hole_cycle = op, mill_start = op, mill_position = op, mill_check = op, spindles = {{open='a',close='b',sync='c',sync_off='d'},{open='a',close='b',sync='c',sync_off='d'}},
           program_end = function(job) walk(job, '') local l = {} for k in pairs(seen) do l[#l+1] = k end return table.concat(l, '\n') end })";
     const auto out = runPost(probe, "probe", j, r);
     ASSERT_TRUE(out) << out.error();

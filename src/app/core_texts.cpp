@@ -218,6 +218,8 @@
     QT_TRANSLATE_NOOP("Core", "The W position for the transfer must be negative, and not longer than the distance between the spindles (MDD)."),
     QT_TRANSLATE_NOOP("Core", "The chuck is not in the machine definition (MDD)."),
     QT_TRANSLATE_NOOP("Core", "The machine has only one spindle (MDD)."),
+    QT_TRANSLATE_NOOP("Core", "The machine has no tool check (MDD)."),
+    QT_TRANSLATE_NOOP("Core", "The code for the tool check is missing (MDD)."),
     QT_TRANSLATE_NOOP("Core", "This machine cannot turn."),
     QT_TRANSLATE_NOOP("Core", "A milling tool cannot be used for turning."),
     QT_TRANSLATE_NOOP("Core", "The diameter must be positive."),

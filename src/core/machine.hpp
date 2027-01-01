@@ -27,6 +27,14 @@ struct ChuckType {
     [[nodiscard]] bool fits(int spindle) const { return spindle == 0 ? main : second; }
     friend bool operator==(const ChuckType&, const ChuckType&) = default;
 };
+// The sensor that the milling tools are measured against, to find a broken one. The program has `before`, the line with `code` and
+// E, which is how much the tool may differ, and then `after`.
+struct ToolCheck {
+    bool on{false};             // the machine has one
+    std::string before, code, after;
+    double tolerance{0.5};      // what a new process starts with, mm
+    friend bool operator==(const ToolCheck&, const ToolCheck&) = default;
+};
 enum class MachineKind { MillTurn, Lathe, Mill };
 struct Machine {
     std::string name;
@@ -45,6 +53,7 @@ struct Machine {
     int toolPlaces{0};
     double tableX{0}, tableY{0};       // of a milling machine
     std::string post{};                 // chosen together with this machine; a file in the folder posts
+    ToolCheck toolCheck{};
     [[nodiscard]] bool turns() const { return kind != MachineKind::Mill; }
     [[nodiscard]] bool mills() const { return kind != MachineKind::Lathe; }
     [[nodiscard]] const ChuckType* chuck(const std::string& id) const;

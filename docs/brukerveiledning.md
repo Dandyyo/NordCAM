@@ -506,6 +506,18 @@ I **Kontur (fres)**, **Grovfres** og **Dynamisk (fres)** velger du under **Rotas
 
 Ingenting av dette er prøvd på maskinen. G12.1 er et tilleggsvalg i styringen. Har maskinen det ikke, kan posten skrive korte linjer i stedet, se [C-aksen dreier i kuttet](postprosessor.md#c-aksen-dreier-i-kuttet).
 
+### Verktøysjekk
+
+Alle freseprosessene har **Verktøysjekk** under **Fart og kjøling**. Med **Sjekk om verktøyet er brukket etterpå** måles verktøyet i måleføleren på maskinen, og maskinen stopper med alarm når det avviker for mye.
+
+- **Største avvik (E)** er hvor mye verktøyet kan avvike. Nye prosesser starter med tallet i [MDD](#maskindefinisjon-mdd), 0,5 mm fra start.
+- Bruker flere operasjoner etter hverandre samme verktøy, kommer sjekken én gang, etter den siste av dem. Det holder å krysse av i én. Har flere av dem hvert sitt avvik, brukes det minste.
+- Kommer verktøyet tilbake etter et annet, sjekkes det på nytt der operasjonene har haken.
+- Verktøyet kjører hjem med fresespindelen og kjølingen av og B på 0, blir målt, og kjører hjem igjen før verktøybyttet.
+- Sjekken vises ikke i simuleringen, og er ikke med i **Total tid**.
+
+Linjene og det styringen gjør med E, står i [postprosessor.md](postprosessor.md#verktøysjekk). E virker bare når bit 1 i parameter K281 er 1 på maskinen. Tørrkjør første gang.
+
 ### Låse til et koordinatplan
 
 Alle de seks freseprosessene har **Koordinatplan** rett under **Spindel**. Det bestemmer hvor verktøyet kommer fra:
@@ -771,7 +783,7 @@ Venstre velger, dobbeltklikk tar det som hører sammen, Ctrl eller Shift + venst
 
 ## Maskindefinisjon (MDD)
 
-**Dokument → Rediger MDD…** har spindlene, chuckene og kjølingen til maskinen.
+**Dokument → Rediger MDD…** har spindlene, chuckene, kjølingen og verktøysjekken til maskinen.
 
 **Spindler** er én eller to, med avstanden mellom spindelnesene når motspindelen står hjemme (1500 mm på i-450H S). Med én spindel er motspindelen og Utility borte fra valgene.
 
@@ -792,6 +804,8 @@ Med konstant skjærehastighet er det **Største turtall** i prosessen (G92) som 
 | Lavtrykk, innvendig spyling | M51 | |
 
 M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan endres i tabellen. Endringene gjelder alle deler som bruker samme MDD. Er en kode eller et trykktrinn skrevet feil, blir ruten rød, og under tabellen står hva som er galt.
+
+**Verktøysjekk** slår på [sjekken](#verktøysjekk) i freseprosessene, og har kodene for den: `M283` før, `G136B1J9M1Q52` for selve sjekken og `M284` etter. E skal ikke stå i koden, for den kommer fra operasjonen. **Største avvik (E)** er det nye prosesser starter med. En MDD for Integrex i-450H S fra en eldre versjon får dette av seg selv.
 
 **Akser og spindel** har vandring, ilgang, det største turtallet til spindlene, verktøyholder og magasin. Ilgangen brukes bare til tiden. Turtallene og vandringen i Y brukes i kontrollene, og resten er foreløpig til å slå opp i.
 

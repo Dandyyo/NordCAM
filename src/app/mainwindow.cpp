@@ -2181,7 +2181,7 @@ Operation MainWindow::freshProcess(const State& s, Process kind, int toolId, boo
     if (kind == Process::Rough) o.finishStock = 0.2;
     if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
     o.clearance = usualClearance(s, kind);
-    if (mills(kind)) { o.depth = 10; o.peck = 3; o.depthOfCut = 1; }
+    if (mills(kind)) { o.depth = 10; o.peck = 3; o.depthOfCut = 1; o.mill.checkTolerance = machine_.toolCheck.tolerance; }
     if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
     if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
     if (kind == Process::MillThread) o.threadFromShape = false;

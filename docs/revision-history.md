@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [63](#rev-63) | 2027-01-01 | Milling tools can be checked for breakage before the tool change | Yes | PR 52 |
 | [62](#rev-62) | 2027-01-01 | Windows that show the measures and work out the numbers | No | PR 51 |
 | [61](#rev-61) | 2027-01-01 | All the code read through, and 108 errors corrected | Yes | PR 51 |
 | [60](#rev-60) | 2027-01-01 | The way in and out of a turned cut: automatic around the work, or chosen | Yes | PR 50 |
@@ -68,6 +69,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 63
+2027-01-01 · [PR 52](https://github.com/Dandyyo/NordCam/pull/52)
+
+- **Added:** Every milling process has a tick for a tool check, and a field for the largest difference, which is E on the G136 line. Operations in a row with the same tool share one check, after the last of them. A tool that comes back later is checked again.
+- **Added:** The codes of the check are in the machine definition: M283, G136 and M284 for the Integrex i-450H S. A definition of that machine from before gets them by itself.
+- **Added:** The Mazak post has a block `mill_check`. The milling spindle and the coolant go off, the tool goes home and B goes to 0 before the check, and the tool goes home again afterwards. Operations without the tick give the same program as before.
+
+The lines are built like those in a program that runs on the machine, but they have not been tried from NordCAM, so dry-run them. The control only uses E when bit 1 of parameter K281 is 1.
+
+**Files saved with this revision cannot be opened in an older one.** They answer that the file was made with a newer version. Older files open as before. Own copies of the Mazak post need the new block before they can write a check.
 
 ## Rev. 62
 2027-01-01 · [PR 51](https://github.com/Dandyyo/NordCam/pull/51)

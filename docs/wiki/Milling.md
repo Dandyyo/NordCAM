@@ -240,6 +240,19 @@ In **Contour (mill)**, **Rough (mill)** and **Dynamic (mill)**, choose **C axis:
 > [!WARNING]
 > G12.1 is an option of the control, and its code is written from the manual. If the machine gives an alarm, set `polar = false` in the post to get short lines instead. In the dry run, check which way C turns, that the second place is where it should be, and that work in the front of the second spindle is not mirrored.
 
+## Tool check
+
+Every milling process has **Tool check** under **Speed and coolant**. With **Check for a broken tool afterwards**, the tool is measured against the sensor of the machine, and the machine stops with an alarm when it differs too much.
+
+- **Largest difference (E)** is how much the tool may differ. New processes start with the number in the [machine definition](Document-and-machine#machine-definition-mdd), 0.5 mm from the start.
+- Operations in a row with the same tool get one check, after the last of them. Ticking one of them is enough. When they have different numbers, the smallest one counts.
+- A tool that comes back after another one is checked again, where its operations are ticked.
+- The tool goes home with the milling spindle and the coolant off and B at 0, is measured, and goes home again before the tool change.
+- The check is not shown in the simulation, and it is not in the total time.
+
+> [!IMPORTANT]
+> The control only uses E when bit 1 of parameter K281 is 1. Otherwise it uses parameter K20, and it also does that when E is larger than K20.
+
 ## Tilted planes
 
 ![Milling a flat with the B axis tilted 40°](images/tilted-milling.png)

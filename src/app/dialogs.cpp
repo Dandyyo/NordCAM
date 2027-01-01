@@ -1699,10 +1699,48 @@ Sheet<Machine> machineEditor(const Machine& m) {
     af->addRow(Text::tr("Table, length"), bx);
     af->addRow(Text::tr("Table, width"), by);
     tabs->insertTab(0, axisTab, Text::tr("Axes and spindle"));
+    auto* checkTab = new QWidget;
+    auto* cf = new QFormLayout(checkTab);
+    auto* checks = new QCheckBox(Text::tr("The machine can check the milling tools"));
+    checks->setObjectName("toolCheck");
+    checks->setChecked(m.toolCheck.on);
+    const auto codeBox = [](const char* id, const std::string& now) { auto* b = new QLineEdit(QString::fromStdString(now)); b->setObjectName(id); return b; };
+    auto *before = codeBox("checkBefore", m.toolCheck.before), *code = codeBox("checkCode", m.toolCheck.code), *after = codeBox("checkAfter", m.toolCheck.after);
+    auto* differ = number(m.toolCheck.tolerance, 0.001, 99);
+    differ->setObjectName("checkTolerance");
+    differ->setToolTip(Text::tr("What a new process starts with. It can be changed in each operation."));
+    auto* checkWrong = new QLabel;
+    checkWrong->setObjectName("checkProblem");
+    checkWrong->setWordWrap(true);
+    setLook(checkWrong, "problem");
+    auto* checkNote = new QLabel(Text::tr("Gives every milling operation a tick for the tool check, and a field for E. The check comes after the last operation with the tool, before the next tool change. The tool goes home first, with the spindle and the coolant off and B at 0, and home again afterwards. That part is in the post processor."));
+    checkNote->setWordWrap(true);
+    cf->addRow(checks);
+    cf->addRow(Text::tr("Code before the check"), before);
+    cf->addRow(Text::tr("The check, without E"), code);
+    cf->addRow(Text::tr("Code after the check"), after);
+    cf->addRow(Text::tr("Largest difference (E)"), differ);
+    cf->addRow(checkWrong);
+    cf->addRow(checkNote);
+    const auto plainCode = [](const QLineEdit* b) { return b->text().remove(' ').toUpper(); };
+    const auto checkCodes = [=] {
+        static const QRegularExpression codes(QStringLiteral("^(M\\d+)*$")), line(QStringLiteral("^G\\d+(\\.\\d+)?([A-DF-Z]-?(\\d+\\.?\\d*|\\.\\d+))*$"));
+        for (QWidget* b : std::initializer_list<QWidget*>{before, code, after, differ}) b->setEnabled(checks->isChecked());
+        QStringList troubles;
+        for (const QLineEdit* b : {before, after}) if (!codes.match(plainCode(b)).hasMatch()) troubles << Text::tr("%1: the code must be M and a number.").arg(b->text());
+        if (!line.match(plainCode(code)).hasMatch()) troubles << Text::tr("The check must be a G code with its numbers, and without E. E comes from the operation.");
+        checkWrong->setText(troubles.join('\n'));
+        checkWrong->setVisible(checks->isChecked() && !troubles.isEmpty());
+    };
+    QObject::connect(checks, &QCheckBox::toggled, checkTab, checkCodes);
+    for (QLineEdit* b : {before, code, after}) QObject::connect(b, &QLineEdit::textChanged, checkTab, checkCodes);
+    checkCodes();
+    tabs->addTab(checkTab, Text::tr("Tool check"));
     const auto suit = [=] {
         const int k = kind->currentIndex();
         const bool mill = k == static_cast<int>(MachineKind::Mill), lathe = k == static_cast<int>(MachineKind::Lathe);
         tabs->setTabVisible(tabs->indexOf(chuckTab), !mill);
+        tabs->setTabVisible(tabs->indexOf(checkTab), !lathe);
         form->setRowVisible(spindles, !mill);
         form->setRowVisible(between, !mill);
         for (QWidget* b : {static_cast<QWidget*>(rpm), static_cast<QWidget*>(taper)}) af->setRowVisible(b, !lathe);
@@ -1820,6 +1858,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
         n.spindles = spindles->currentIndex() + 1;
         n.spindleDistance = between->value();
         n.toolChange = change->value();
+        n.toolCheck = {checks->isChecked(), plainCode(before).toStdString(), plainCode(code).toStdString(), plainCode(after).toStdString(), differ->value()};
         for (int r = 0; r < chucks->rowCount(); ++r) {
             const auto value = [&](int c) { return chucks->item(r, c)->data(Qt::UserRole).toDouble(); };
             const auto ticked = [&](int c) { return chucks->item(r, c)->checkState() == Qt::Checked; };

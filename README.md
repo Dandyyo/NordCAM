@@ -25,6 +25,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 - **Pictures with measures**: the windows for tools, turning processes, stock and chucks draw what the numbers mean. Click a measure to go to its field.
 - **Simulation**: material removal in 3D, with threads as real helices. Run everything or one operation, stop where you want, and compare the result with the finished part.
 - **Collision checks**: tool and holder against the stock, chuck and jaws. An operation that hits something turns red.
+- **Tool check**: milling tools can be measured for breakage before the tool change, with the largest difference set in each operation.
 - **Two spindles**: a stock, chuck and jaws for each, and part transfer between them. You can draw your own jaws.
 - **More machines**: the machine definition is a file. Templates for a lathe with one spindle and a 3-axis Fanuc mill are included.
 - **Millimetres or inches**: for the document, and for each tool.
@@ -62,7 +63,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 NordCAM starts in Norwegian. For English, choose **Fil → Innstillinger… → Språk → English**.
 
 > [!NOTE]
-> Release 0.2.0 ends at [revision 20](docs/revision-history.md#rev-20). Milling, drawn jaws, dynamic grooving, centre drills and simulating one operation are newer, and need a [build from source](#building) until the next release.
+> Release 0.3.0 has everything up to [revision 63](docs/revision-history.md#rev-63). Newer revisions need a [build from source](#building) until the next release.
 
 ## Documentation
 
