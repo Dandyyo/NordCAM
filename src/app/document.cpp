@@ -2,12 +2,16 @@
 #include "cad/pick.hpp"
 #include "cad/triangles.hpp"
 #include "core/milling.hpp"
+#include "core/finished.hpp"
 #include "core/offset.hpp"
 #include "core/relief.hpp"
 #include "units.hpp"
 #include <BRepBndLib.hxx>
+#include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
+#include <TopoDS_Compound.hxx>
 #include <gp_Quaternion.hxx>
 #include <numbers>
 #include "core/turning.hpp"
@@ -55,6 +59,13 @@ nc::Job State::job() const {
     j.operations = operations;
     for (const Operation& o : operations) if (mills(o.process) && o.model)
         if (std::ranges::none_of(j.models, [&](const ModelAt& m) { return m.id == o.model && m.side == o.side; })) if (const Body* b = body(o.model)) j.models.push_back({o.model, o.side, milledModel(*this, *b, o.side)});
+    for (const bool k : {false, true}) {
+        const Side side = k ? Side::Sub : Side::Main;
+        if (std::ranges::none_of(operations, [&](const Operation& o) { return !o.off && o.side == side && (mills(o.process) || o.process == Process::Drill); })) continue;
+        // A part that comes over from the other spindle is the one that is drawn there.
+        const Work& w = work(k).part.empty() && j.second.stock.empty() ? work(!k) : work(k);
+        if (const Body* b = w.partFrom == Source::Model ? body(w.partId) : nullptr) j.finished[k ? 1 : 0] = finishedModel(*this, *b, side);
+    }
     return j;
 }
 QString Setup::size() const {
@@ -348,6 +359,9 @@ struct Milled { TopoDS_Shape shape; gp_Trsf at; double tolerance; std::shared_pt
 std::mutex modelsKnown;
 std::deque<std::pair<TopoDS_Shape, Turned>> turnedModels;
 std::deque<Milled> milledModels;
+struct FinishedAt { TopoDS_Shape shape; gp_Trsf place; double tolerance; std::shared_ptr<const FinishedModel> model; };
+std::deque<FinishedAt> finishedModels;
+bool samePlace(const gp_Trsf& a, const gp_Trsf& b) { for (int i = 1; i <= 3; ++i) for (int k = 1; k <= 4; ++k) if (std::abs(a.Value(i, k) - b.Value(i, k)) > 1e-9) return false; return true; }
 template <class T> void remember(std::deque<T>& all, T one) {
     const std::scoped_lock lock(modelsKnown);
     all.push_front(std::move(one));
@@ -375,13 +389,19 @@ Turned knownTurned(const TopoDS_Shape& shape) {
     return {};
 }
 double milledTolerance(const State& s) { return std::clamp(s.setup.tolerance, 0.001, 0.05); }
-std::optional<std::shared_ptr<const ModelMesh>> knownMilled(const State& s, const Body& b, Side side) { // without triangles when none could be made
+std::optional<std::shared_ptr<const ModelMesh>> knownMilled(const TopoDS_Shape& shape, const gp_Trsf& at, double tolerance) { // without triangles when none could be made
     const std::scoped_lock lock(modelsKnown);
-    const gp_Trsf at = s.spindleFrame(side == Side::Sub).Inverted();
-    const auto same = [&](const gp_Trsf& t) { for (int i = 1; i <= 3; ++i) for (int k = 1; k <= 4; ++k) if (std::abs(t.Value(i, k) - at.Value(i, k)) > 1e-9) return false; return true; };
-    for (const Milled& m : milledModels) if (m.shape.IsEqual(b.shape) && m.tolerance == milledTolerance(s) && same(m.at)) return m.mesh;
+    for (const Milled& m : milledModels) if (m.shape.IsEqual(shape) && m.tolerance == tolerance && samePlace(m.at, at)) return m.mesh;
     return std::nullopt;
 }
+std::shared_ptr<const ModelMesh> trianglesOf(const TopoDS_Shape& shape, const gp_Trsf& at, double tolerance) {
+    if (auto m = knownMilled(shape, at, tolerance)) return *m;
+    auto made = cad::triangles(shape, at, tolerance);
+    std::shared_ptr<const ModelMesh> mesh = made ? std::make_shared<const ModelMesh>(std::move(*made)) : nullptr;
+    remember(milledModels, {shape, at, tolerance, mesh});
+    return mesh;
+}
+gp_Trsf seenFrom(const State& s, Side side) { return s.spindleFrame(side == Side::Sub).Inverted(); }
 } // namespace
 cad::Result<Profile> latheProfile(const State& s, const std::vector<int>& features, Side side) {
     if (features.empty()) return std::unexpected("Select the shape to machine.");
@@ -407,15 +427,36 @@ Turned turnedModel(const TopoDS_Shape& shape) {
     return made;
 }
 bool turnedModelReady(const TopoDS_Shape& shape) { return knownTurned(shape) != nullptr; }
-std::shared_ptr<const ModelMesh> milledModel(const State& s, const Body& b, Side side) {
-    if (auto m = knownMilled(s, b, side)) return *m;
-    const gp_Trsf at = s.spindleFrame(side == Side::Sub).Inverted();
-    auto made = cad::triangles(b.shape, at, milledTolerance(s));
-    std::shared_ptr<const ModelMesh> mesh = made ? std::make_shared<const ModelMesh>(std::move(*made)) : nullptr;
-    remember(milledModels, {b.shape, at, milledTolerance(s), mesh});
-    return mesh;
+std::shared_ptr<const ModelMesh> milledModel(const State& s, const Body& b, Side side) { return trianglesOf(b.shape, seenFrom(s, side), milledTolerance(s)); }
+bool milledModelReady(const State& s, const Body& b, Side side) { return knownMilled(b.shape, seenFrom(s, side), milledTolerance(s)).has_value(); }
+// Only what is solid: a file can have loose surfaces too, such as a thread that is drawn as a cylinder around its hole.
+static TopoDS_Shape solidsOf(const TopoDS_Shape& shape) {
+    if (!TopExp_Explorer(shape, TopAbs_SOLID).More() || !TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SOLID).More()) return shape;
+    TopoDS_Compound all;
+    BRep_Builder make;
+    make.MakeCompound(all);
+    for (TopExp_Explorer e(shape, TopAbs_SOLID); e.More(); e.Next()) make.Add(all, e.Current());
+    return all;
 }
-bool milledModelReady(const State& s, const Body& b, Side side) { return knownMilled(s, b, side).has_value(); }
+// The triangles are made by the calculation. The same model gives the same answer, so nothing is calculated again for it.
+std::shared_ptr<const FinishedModel> finishedModel(const State& s, const Body& b, Side side) {
+    gp_Trsf at = seenFrom(s, b.second ? Side::Sub : Side::Main);
+    if (b.second != (side == Side::Sub)) { // the part has been moved over, and is seen from its other end; see seenFromOther()
+        gp_Trsf turn, over;
+        turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), std::numbers::pi);
+        over.SetTranslation(gp_Vec(0, 0, -(b.second ? s.setup.second.length : s.setup.partLength)));
+        at = over * turn * at;
+    }
+    const double tolerance = milledTolerance(s);
+    // A model at the second spindle moves together with it, and then nothing is new.
+    const gp_Trsf place = at * b.shape.Location().Transformation();
+    const std::scoped_lock lock(modelsKnown);
+    for (const FinishedAt& m : finishedModels) if (m.shape.IsPartner(b.shape) && m.shape.Orientation() == b.shape.Orientation() && m.tolerance == tolerance && samePlace(m.place, place)) return m.model;
+    auto model = std::make_shared<const FinishedModel>([shape = b.shape, at, tolerance] { return trianglesOf(solidsOf(shape), at, tolerance); });
+    finishedModels.push_front({b.shape, place, tolerance, model});
+    if (finishedModels.size() > 4) finishedModels.pop_back();
+    return model;
+}
 cad::Result<Workpiece> seatedModel(const State& s, const Body& b) {
     const auto e = turnedModel(b.shape);
     if (!*e) return std::unexpected(e->error());
@@ -1113,7 +1154,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f.range("grooveRough", o.grooveRough, kGrooveRoughs); f("roll", o.rollRadius); f("thinChips", o.thinChips); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
     f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
     f("code", o.code);
-    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("off", o.off); f("simulationStop", o.simulationStop); f("before", o.textBefore); f("after", o.textAfter);
+    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("off", o.off); f("simulationStop", o.simulationStop); f("mayCutPart", o.mayCutPart); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
     f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("within", o.within); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
@@ -1678,3 +1719,4 @@ QString Document::open(const QString& file, const QString& part, bool saved) {
 }
 
 QString coreText(const std::string& s) { return QCoreApplication::translate("Core", s.c_str()); }
+QString coreText(const Problem& p) { const QString t = coreText(static_cast<const std::string&>(p)); return p.length > 0 ? t.arg(lenUnit(std::round(p.length * 100) / 100)) : t; }

@@ -86,11 +86,14 @@ MillPlaceNow millPosition(const Toolpath& path, double moves);
 double millMinutes(const Toolpath& path, std::size_t move, double rapid = 20); // for one move, rapid in m/min
 std::vector<Point3> millPoints(Point3 from, const MillMove& m, double tolerance = 0.005); // without `from`
 
+// How many of the moves are done when the edges come to a place; 0 when they never do.
+double movesUntil(const Operation& op, const Tool& tool, const Toolpath& path, Point3 place);
+
 // A stock that is fine enough for the threads that are milled in it.
 Solid stockSolid(const Job& job, const std::function<Solid(int rays)>& make);
 struct MillRun {
     std::shared_ptr<const Solid> stock;
-    std::vector<std::string> problems;
+    std::vector<Problem> problems;
     double cuttingTime{0}, rapidTime{0}; // minutes; the first includes the second
     double removed{0};                   // mm3
 };

@@ -97,4 +97,4 @@ Type **Depth to the tip** or **Diameter at the front** for a centre drill, and t
 The rapid stops the **Clearance** before that depth. In **Holes**, only holes made by turning operations count, so a hole made with the milling spindle on the centre line is not seen. On a large part a thin drill cannot be followed in the simulation, and the operation says so. With pecks that go all the way out, the drill still leaves the hole for every peck. The code has not been tried on the machine, so dry-run it the first time.
 
 > [!NOTE]
-> Drilling into the finished part gives no alarm. Check the diameter and depth of the hole yourself.
+> Drilling into the finished part is found when the finished part is a model. When it is drawn, check the diameter and depth of the hole yourself.

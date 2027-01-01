@@ -2,6 +2,10 @@
 #include <QtGlobal>
 
 [[maybe_unused]] static const char* const texts[] = {
+    QT_TRANSLATE_NOOP("Core", "The tool cuts %1 into the finished part."),
+    QT_TRANSLATE_NOOP("Core", "The chamfer is larger than on the finished part, or the finished part has none."),
+    QT_TRANSLATE_NOOP("Core", "The rounding is larger than on the finished part, or the finished part has none."),
+    QT_TRANSLATE_NOOP("Core", "The centre hole is larger than on the finished part, or the finished part has none."),
     QT_TRANSLATE_NOOP("Core", "Both chucks hold the part here. Only a cut-off on the spindle that gives the part can come before anything else."),
     QT_TRANSLATE_NOOP("Core", "Both chucks hold the part after this transfer, so a cut-off has to come next."),
     QT_TRANSLATE_NOOP("Core", "The cut-off does not go all the way through, and both chucks hold the part. Give a smaller end diameter."),

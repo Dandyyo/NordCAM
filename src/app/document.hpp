@@ -227,6 +227,7 @@ bool turnedModelReady(const TopoDS_Shape& shape);
 // A model in triangles, for milling directly on it, seen from the spindle. The last ones are remembered.
 std::shared_ptr<const nc::ModelMesh> milledModel(const State& s, const Body& b, nc::Side side);
 bool milledModelReady(const State& s, const Body& b, nc::Side side);
+std::shared_ptr<const nc::FinishedModel> finishedModel(const State& s, const Body& b, nc::Side side);
 // The outline of a model seen from the spindle it stands at.
 nc::cad::Result<nc::Workpiece> seatedModel(const State& s, const Body& b);
 // The line on a model that a tool follows, seen from one spindle.
@@ -303,3 +304,5 @@ QStringList jawFiles();
 std::optional<nc::JawShape> loadJaw(const QString& name); // nothing when it is missing or cannot be used
 QString saveJaw(const QString& name, const nc::JawShape& j); // an error text or nothing
 QString coreText(const std::string& s); // translated message from the core
+inline QString coreText(const char* s) { return coreText(std::string(s)); }
+QString coreText(const nc::Problem& p); // with the length in it

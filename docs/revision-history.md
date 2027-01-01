@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [50](#rev-50) | 2027-01-01 | Milling and drilling are checked against the finished part, and a problem leads to its place in the simulation | No | PR 50 |
 | [49](#rev-49) | 2027-01-01 | Programs changed by hand are not written over, and a program that is older than the part is marked | Yes | PR 49 |
 | [48](#rev-48) | 2027-01-01 | Unsaved work comes back after a crash, earlier versions and recent parts | No | PR 48 |
 | [47](#rev-47) | 2027-01-01 | Yellow warnings, and the largest speed of the spindle, the chuck and the clamping | No | PR 47 |
@@ -55,6 +56,14 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 50
+2027-01-01 · [PR 50](https://github.com/Dandyyo/NordCam/pull/50)
+
+- **Added:** Milling and drilling are checked against the finished part when that is a model. The operation turns red, and says how deep the tool goes into it. The limit is 0.1 mm, 0.15 mm around the cylinder with the C axis turning, and 0.7 % of the diameter for drills wider than 14 mm. Until now only turning was checked.
+- **Added:** **It is meant to cut into the finished part** in **Operation data…**, for what is not drawn in the model. A chamfer, a rounding or a centre hole that is not drawn only gives a yellow sign.
+- **Added:** **Show** beside a red message in the simulation goes to the move where it happens, and **Previous** and **Next** go to the other places in the program. They are also red triangles on the slider. **Show the problem in the simulation** is in the menu of the operation.
+- **Note:** Threads and taps are not checked against the model. The holder is checked against the stock and the chuck, but not against the finished part.
 
 ## Rev. 49
 2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)

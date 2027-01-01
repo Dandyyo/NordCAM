@@ -30,10 +30,18 @@ struct Threads {
     friend bool operator==(const Threads&, const Threads&) = default;
 };
 
+// What is wrong with an operation, and where. In the text %1 is a length.
+struct Problem : std::string {
+    Problem(const char* text, double at = -1, double size = 0) : std::string(text), move(at), length(size) {}
+    Problem(std::string text, double at = -1, double size = 0) : std::string(std::move(text)), move(at), length(size) {}
+    double move{-1};              // how many of the moves are done when it happens; below 0 when it is not at one place
+    double length{0};
+};
+
 struct Simulation {
     Region stock;                 // after the operation; threads as they look in the cutting plane
     Threads threads;
-    std::vector<std::string> problems;
+    std::vector<Problem> problems;
     double removed{0};            // mm3
     double cuttingTime{0};        // minutes, without tool changes
     double rapidTime{0};          // the part of it that is rapid moves
@@ -71,7 +79,7 @@ struct OperationResult {
     Workpiece before;             // setup frame of the operation
     Region stockAfter;            // setup frame of the operation
     Threads threadsBefore, threadsAfter;
-    std::vector<std::string> problems;
+    std::vector<Problem> problems;
     std::string error;
     double cuttingTime{0}, rapidTime{0};
     bool together{false};         // both chucks hold the part during the operation, and the second spindle is where it took hold
@@ -90,7 +98,7 @@ class Progress;
 // far it is, and stop it: then Progress::Stopped is thrown.
 std::vector<OperationResult> calculate(const Job& job, Progress* progress = nullptr);
 // What is inside the chuck or the jaws on the way along the path.
-struct ChuckHit { bool insert{false}, holder{false}; };
+struct ChuckHit { bool insert{false}, holder{false}; double insertAt{-1}, holderAt{-1}; }; // in which move
 ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck);
 bool chuckHits(const Tool& tool, Point tip, const Region& chuck); // at one place
 // Whether a turning tool can go straight on from one operation to the next, first in Z and then in X, or has to go home in between.

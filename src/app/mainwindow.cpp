@@ -482,10 +482,11 @@ void MainWindow::buildCam() {
     connect(cam_, &Palette::visibilityChanged, this, [this] { updateButtons(); });
 }
 
-// Shows where the operations start.
+// Shows where the operations start, and where something is wrong.
 class MarkedSlider : public QSlider {
 public:
-    std::function<std::vector<std::pair<int, bool>>()> marks;
+    struct Mark { int at; enum Kind { Start, Stop, Wrong } kind; };
+    std::function<std::vector<Mark>()> marks;
     MarkedSlider() : QSlider(Qt::Horizontal) {}
 protected:
     void paintEvent(QPaintEvent* e) override {
@@ -494,11 +495,18 @@ protected:
         initStyleOption(&o);
         const int handle = style()->pixelMetric(QStyle::PM_SliderLength, &o, this), room = width() - handle;
         QPainter p(this);
-        for (const auto& [at, stop] : marks()) {
+        p.setRenderHint(QPainter::Antialiasing);
+        for (const auto& [at, kind] : marks()) {
             if (at < minimum() || at > maximum()) continue;
             const int x = handle / 2 + QStyle::sliderPositionFromValue(minimum(), maximum(), at, room);
-            p.setPen(QPen(stop ? theme().error : theme().dim, stop ? 2 : 1));
-            p.drawLine(x, 0, x, stop ? height() : 4);
+            if (kind == Mark::Wrong) { // the same triangle as beside the text
+                p.setPen(Qt::NoPen);
+                p.setBrush(theme().error);
+                p.drawPolygon(QPolygonF{{x - 4.0, height() - 0.5}, {x + 4.0, height() - 0.5}, {x + 0.0, height() - 7.5}});
+                continue;
+            }
+            p.setPen(QPen(kind == Mark::Stop ? theme().error : theme().dim, kind == Mark::Stop ? 2 : 1));
+            p.drawLine(x, 0, x, kind == Mark::Stop ? height() : 4);
         }
     }
 };
@@ -584,20 +592,23 @@ void MainWindow::buildSim() {
     sim_->body()->addLayout(which);
     auto* marked = new MarkedSlider;
     marked->marks = [this] {
-        std::vector<std::pair<int, bool>> at;
-        for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) if (steps(i) > 0) at.emplace_back(startOf(i), stopsBefore(i));
+        std::vector<MarkedSlider::Mark> at;
+        for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) if (steps(i) > 0) at.push_back({startOf(i), stopsBefore(i) ? MarkedSlider::Mark::Stop : MarkedSlider::Mark::Start});
+        for (const ProblemPlace p : problemPlaces()) if (!onlyTile_ || operationAt(onlyTile_) == static_cast<int>(p.operation)) at.push_back({startOf(p.operation) + static_cast<int>(p.move), MarkedSlider::Mark::Wrong});
         return at;
     };
     slider_ = marked;
     slider_->setObjectName("simWhere");
     slider_->setMinimumWidth(420);
-    setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time. The lines are where the operations start, and the red ones are optional stops."));
+    setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time. The lines are where the operations start, and the red ones are optional stops. A red triangle is where something is wrong."));
     connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; playOn(); });
     sim_->body()->addWidget(slider_);
     simText_ = new QLabel;
     simText_->setObjectName("simText");
     simText_->setWordWrap(true);
     simText_->setMaximumWidth(620);
+    simText_->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    connect(simText_, &QLabel::linkActivated, this, [this](const QString& to) { showProblem({static_cast<std::size_t>(to.section(':', 0, 0).toULongLong()), to.section(':', 1).toDouble()}); });
     sim_->body()->addWidget(simText_);
     difference_ = new QLabel;
     difference_->setObjectName("difference");
@@ -1508,6 +1519,11 @@ void MainWindow::operationData(int tile) {
     f->addRow(lock);
     f->addRow(tr("Comment"), comment);
     f->addRow(tr("Stop after the operation"), stop);
+    auto* meant = new QCheckBox(tr("It is meant to cut into the finished part"));
+    meant->setObjectName("mayCutPart");
+    meant->setChecked(o.mayCutPart);
+    setBalloon(meant, tr("<b>It is meant to cut into the finished part</b><br>Milling and drilling are checked against the finished part when that is a model. Tick here when the operation makes something that is not drawn in the model, and the warning goes away for this operation."));
+    if (mills(o.process) || o.process == Process::Drill) f->addRow(meant); else { meant->setParent(w); meant->hide(); }
     f->addRow(tr("Lines before"), before);
     f->addRow(tr("Lines after"), after);
     data_->body()->addWidget(w);
@@ -1517,7 +1533,7 @@ void MainWindow::operationData(int tile) {
         if (k < 0) return;
         Operation n = doc_.state().operations[static_cast<std::size_t>(k)];
         const Operation was = n;
-        n.lockData = lock->isChecked(); n.comment = comment->text().toStdString(); n.stop = stop->currentIndex(); n.textBefore = before->toPlainText().toStdString(); n.textAfter = after->toPlainText().toStdString();
+        n.lockData = lock->isChecked(); n.mayCutPart = meant->isChecked(); n.comment = comment->text().toStdString(); n.stop = stop->currentIndex(); n.textBefore = before->toPlainText().toStdString(); n.textAfter = after->toPlainText().toStdString();
         if (!(n == was)) doc_.edit(tr("Operation data"), [&](State& s) { s.operations[static_cast<std::size_t>(k)] = n; });
     };
     data_->open();
@@ -1694,6 +1710,7 @@ void MainWindow::operationMenu(int tile, QPoint at) {
             m.addAction(tr("Activate all"), this, [this] { std::set<int> all; for (const Operation& p : doc_.state().operations) all.insert(p.tile); activate(all, true); });
         m.addAction(tr("Simulate only this operation"), this, [=, this] { simulateOnly(tile); })->setEnabled(!o.off);
         m.addAction(tr("Simulate to this operation"), this, [=, this] { simulateTo(tile); })->setEnabled(!o.off);
+        if (const auto all = problemPlaces(); !waiting_) if (const auto p = std::ranges::find(all, static_cast<std::size_t>(i), &ProblemPlace::operation); p != all.end()) m.addAction(tr("Show the problem in the simulation"), this, [this, to = *p] { simulateOnly(0); showProblem(to); });
         m.addAction(o.simulationStop ? tr("Take away the optional stop") : tr("Optional stop in the simulation before this one"), this, [=, this] { stopBefore(sel.contains(tile) ? sel : std::set{tile}, !o.simulationStop); });
         m.addAction(tr("Toolpath to geometry"), this, [=, this] { operationToGeometry(tile); })->setEnabled(!o.off);
         m.addAction(tr("Redo the selected operations"), this, [this] { doIt(true); })->setEnabled(redoIt_->isEnabled());
@@ -1979,6 +1996,7 @@ void MainWindow::addProcess(State& s, const State& from, ProcessTile p) {
     Operation& o = p.op;
     o.features.clear(); o.shape.clear(); o.shapeArcs.clear(); o.line.clear();
     o.model = o.step = o.link = 0;
+    o.mayCutPart = false;
     o.beyondA = o.beyondB = 0;
     if (p.hasTool) { // the same tool when it is here already; its number and place are not a part of what it is
         o.toolId = adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]);
@@ -2480,6 +2498,7 @@ bool MainWindow::doIt(bool redo) {
         // With several shapes the same tool does all of them before the next process.
         for (std::size_t k = 0; k < (follows ? std::max<std::size_t>(1, todo.size()) : 1); ++k) {
             Operation o = p.op;
+            o.mayCutPart = false; // it is for one operation, and the form of a process does not show it
             o.link = link;
             o.step = step;
             o.features.clear();
@@ -2555,6 +2574,7 @@ bool MainWindow::doIt(bool redo) {
             last = o.tile;
             if (was) {
                 o.simulationStop = was->simulationStop;
+                o.mayCutPart = was->mayCutPart;
                 o.off = was->off;
                 o.stop = was->stop; o.textBefore = was->textBefore; o.textAfter = was->textAfter;
                 if (was->lockData) { o.lockData = true; o.css = was->css; o.cuttingSpeed = was->cuttingSpeed; o.rpm = was->rpm; o.maxRpm = was->maxRpm; o.feed = was->feed; o.mill.feed = was->mill.feed; o.mill.plungeFeed = was->mill.plungeFeed; o.mill.linkFeed = was->mill.linkFeed; o.coolants = was->coolants; o.comment = was->comment; }
@@ -2653,7 +2673,7 @@ void MainWindow::openOperation(int tile) {
         p.op.model = p.op.step = 0;
         p.op.line.clear();
         p.op.beyondA = p.op.beyondB = 0; // the markers have them
-        p.op.off = false; // Redo asks the operation itself
+        p.op.off = p.op.mayCutPart = false; // Redo asks the operation itself
         list.push_back(std::move(p));
     }
     const Uid model = surface ? surface->model : shapes.size() == 1 ? shapes[0].model : 0;
@@ -3123,6 +3143,23 @@ void MainWindow::setPlayback(int position) {
     played_ = slider_->value();
     showPlayback();
 }
+// Where the problems are that happen at one place, in the order of the program. The start itself belongs to the operation before.
+static MainWindow::ProblemPlace placeOf(std::size_t operation, const Problem& p, std::size_t steps) { return {operation, std::clamp(p.move, 0.001, static_cast<double>(steps))}; }
+std::vector<MainWindow::ProblemPlace> MainWindow::problemPlaces() const {
+    std::vector<ProblemPlace> at;
+    for (std::size_t i = 0; i < results_.size() && i < job_.operations.size(); ++i) for (const Problem& p : results_[i].problems) if (p.move >= 0 && steps(i) > 0) at.push_back(placeOf(i, p, steps(i)));
+    std::ranges::sort(at);
+    return at;
+}
+void MainWindow::showProblem(ProblemPlace p) {
+    if (waiting_ || p.operation >= results_.size()) return; // the places are from before the change
+    playButton_->setChecked(false);
+    if (onlyTile_ && operationAt(onlyTile_) != static_cast<int>(p.operation)) simulateOnly(0);
+    const double place = startOf(p.operation) + p.move;
+    setPlayback(static_cast<int>(place));
+    played_ = place; // inside a move
+    showPlayback();
+}
 // The chucks, and what is in them, while nothing is simulated.
 void MainWindow::showSetting() {
     if (sim_->isVisible()) return;
@@ -3214,6 +3251,20 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
     // Every message has a line of its own.
     const auto red = [](const QString& text) { return "<br><span style='color:" + theme().error.name() + "'>▲</span> " + text; };
     const auto yellow = [](const QString& text) { return "<br><span style='color:" + theme().warn.name() + "'>▲</span> " + text; };
+    const auto link = [](ProblemPlace to, const QString& text) { return QStringLiteral("<a href='%1:%2' style='color:%3'>%4</a>").arg(to.operation).arg(to.move, 0, 'f', 6).arg(theme().accent.name(), text); };
+    const auto wrong = [&] {
+        QString t;
+        for (const Problem& p : r.problems) t += red(coreText(p)) + (p.move >= 0 && steps(i) > 0 ? " " + link(placeOf(i, p, steps(i)), tr("Show")) : QString());
+        return t;
+    };
+    const auto others = [&]() -> QString { // the way to them
+        const std::vector<ProblemPlace> all = problemPlaces();
+        const auto before = std::ranges::lower_bound(all, ProblemPlace{i, n - 1e-4}), after = std::ranges::upper_bound(all, ProblemPlace{i, n + 1e-4});
+        QStringList ways;
+        if (before != all.begin()) ways << link(*(before - 1), tr("Previous"));
+        if (after != all.end()) ways << link(*after, tr("Next"));
+        return ways.isEmpty() ? QString() : "<br>" + tr("%n place(s) with a problem:", nullptr, static_cast<int>(all.size())) + "&nbsp; " + ways.join("&nbsp; ");
+    };
     viewer_->setMeeting(op.process == Process::Transfer || r.together);
     if (op.process == Process::Transfer) {
         const double length = r.lengths[other], in = n <= 1 ? n : op.keepHold ? 1 : 2 - n;
@@ -3230,10 +3281,9 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         show(home + (length - home) * in, -1);
         viewer_->showTool(nullptr, {}, false, 0);
         viewer_->lookAtSpindle(shownSub_);
-        QString t = QStringLiteral("%1. %2").arg(op.tile).arg(processName(op.process));
-        for (const auto& p : r.problems) t += red(coreText(p));
+        QString t = QStringLiteral("%1. %2").arg(op.tile).arg(processName(op.process)) + wrong();
         for (const auto& p : r.path.notes) t += yellow(coreText(p));
-        simText_->setText(t);
+        simText_->setText(t + others());
         return;
     }
     const Tool* tool = findTool(job_, op);
@@ -3262,12 +3312,12 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         if (machine_.turns()) t += "   C" + num(c - 360 * std::floor(c / 360 + 1e-9), 3) + "°";
         if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
     }
-    for (const auto& p : r.problems) t += red(coreText(p));
+    t += wrong();
     for (const auto& p : r.path.notes) t += yellow(coreText(p));
     if (tool->holderShape().empty()) t += yellow(tr("The holder is not checked; its measures are missing in the tool."));
     if (r.path.engagementLimit > 0) t += "<br>" + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
     if (mills(op.process) && compare_->isChecked()) t += yellow(tr("The comparison is only for what is turned."));
-    simText_->setText(t);
+    simText_->setText(t + others());
 }
 
 bool MainWindow::stockToModel() {

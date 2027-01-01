@@ -146,10 +146,10 @@ void MainWindow::showPostNotes() {
         const Operation& o = s.operations[i];
         if (!counts(o)) continue;
         const QString n = QString::number(o.tile);
-        const auto line = [&](const QColor& c, const std::string& text) { return QStringLiteral("<span style='color:%1'>▲</span> ").arg(c.name()) + tr("Operation %1: %2").arg(n, coreText(text).toHtmlEscaped()); };
-        if (!results_[i].error.empty()) red << line(theme().error, results_[i].error);
-        for (const auto& p : results_[i].problems) red << line(theme().error, p);
-        for (const auto& p : results_[i].path.notes) yellow << line(theme().warn, p);
+        const auto line = [&](const QColor& c, const QString& text) { return QStringLiteral("<span style='color:%1'>▲</span> ").arg(c.name()) + tr("Operation %1: %2").arg(n, text.toHtmlEscaped()); };
+        if (!results_[i].error.empty()) red << line(theme().error, coreText(results_[i].error));
+        for (const auto& p : results_[i].problems) red << line(theme().error, coreText(p));
+        for (const auto& p : results_[i].path.notes) yellow << line(theme().warn, coreText(p));
         if (o.process == Process::Code || !o.textBefore.empty() || !o.textAfter.empty()) own << n;
         if (usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size())) if (const Tool& t = s.tools[static_cast<std::size_t>(o.toolId)]; t.holderShape().empty() && tools.insert(t.number).second) holders << "T" + QString::number(t.number);
         if (machine_.turns() && usesTool(o.process)) if (const std::size_t k = o.side == Side::Sub ? 1 : 0; !s.setup.chucking[k].on) if (const QString name = k ? tr("the chuck on the second spindle") : tr("the chuck on the main spindle"); !free.contains(name)) free << name;

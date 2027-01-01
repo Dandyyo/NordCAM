@@ -448,7 +448,7 @@ TEST(MillStart, AtTheSurfaceWhenItIsGone) {
     EXPECT_NEAR(r[2].path.retract, 7, 0.01); // the stock on the walls stands all the way up
     ASSERT_FALSE(r[1].problems.empty());
     EXPECT_NE(r[1].problems[0].find("nothing left"), std::string::npos);
-    EXPECT_EQ(r[2].problems, std::vector<std::string>{});
+    EXPECT_TRUE(r[2].problems.empty());
     ASSERT_EQ(r[3].error, "");
     ASSERT_FALSE(r[3].problems.empty());
     EXPECT_NE(r[3].problems[0].find("hole for the thread is missing"), std::string::npos);
@@ -471,7 +471,7 @@ TEST(MillStart, AHigherWallBesideTheCutDoesNotCount) {
         job.operations = {o};
         const auto r = calculate(job);
         ASSERT_EQ(r[0].error, "");
-        EXPECT_EQ(r[0].problems, std::vector<std::string>{}) << static_cast<int>(p);
+        EXPECT_TRUE(r[0].problems.empty()) << static_cast<int>(p);
         EXPECT_NEAR(r[0].path.retract, -18, 1e-9) << static_cast<int>(p);
     }
 }

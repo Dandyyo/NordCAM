@@ -265,7 +265,7 @@ QString reportHtml(const State& s, const ReportData& d) {
         if (ready) {
             const OperationResult& r = d.results[k];
             if (!r.error.empty()) name += "<br><span class=\"bad\">" + esc(coreText(r.error)) + "</span>";
-            for (const std::string& p : r.problems) name += "<br><span class=\"bad\">" + esc(coreText(p)) + "</span>";
+            for (const Problem& p : r.problems) name += "<br><span class=\"bad\">" + esc(coreText(p)) + "</span>";
         }
         rows.push_back({QString::number(o.tile), t ? toolId(*t) : QString(), name, detailsOf(o), speedOf(o),
                         !t ? QString() : o.process == Process::Thread ? QString() : mills(o.process) ? feedText(o.mill.feed) + "/" + Text::tr("min") : feedText(o.feed) + "/" + Text::tr("rev"), coolantText(d.job.machine, o).toHtmlEscaped(),

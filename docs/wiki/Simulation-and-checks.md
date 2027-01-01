@@ -21,7 +21,8 @@ The **M1** button turns on the stops. The list beside it chooses the operations 
 
 | Checked | How |
 |---|---|
-| Insert into the finished part | The operation turns red. Drilling into it is not reported. |
+| Insert into the finished part | The operation turns red. |
+| Milling and drilling into the finished part | The operation turns red when the finished part is a model, and says how deep. See [below](#milling-and-drilling-against-the-model). |
 | Holder into the stock | Checked with the measures in the tool dialog |
 | Insert and holder into chuck and jaws | When the chuck is turned on in the document |
 | Milling where the stock stands higher than the surface | The work starts up at the stock. The operation tells you. |
@@ -38,6 +39,20 @@ An operation with a **red** sign has something wrong. After a collision or a spe
 Hold the mouse over the operation to read it. When there is a toolpath, it is also written below the slider in the simulation. **Post** lists all of them before you make the program, with the red ones first.
 
 **Not checked:** the milling head, the rest of the way to and from tool changes, and tools without holder measures. **Post** lists the holders, the chucks that are turned off and your own G-code.
+
+### Find the place
+
+A red message in the simulation has **Show**, which goes to the move where it happens. When there are several such places in the program, **Previous** and **Next** go from one to the other, and the red triangles on the slider are the places. A problem with the whole operation, such as a speed that is too high, has no place and no **Show**. **Post** has the list of everything. **Show the problem in the simulation** is also in the menu of the operation. Each kind of problem is shown where it happens the first time in the operation. Milling into the finished part is shown where it is deepest.
+
+### Milling and drilling against the model
+
+- The finished part has to be a model. Right-click it and choose **Use as finished part**.
+- The limit is 0.1 mm, and 0.15 mm when a shape is milled around the cylinder with the C axis turning. For drills wider than 14 mm it is 0.7 % of the diameter, because a hole for a thread is often drawn a little narrower than the drill for it.
+- The bottom of a hole is often drawn flat, so the point of a drill and the lead of a reamer may go deeper.
+- A chamfer, a rounding or a centre hole that is not drawn, or is drawn smaller, gives a yellow sign. When an operation is meant to cut something else that is not drawn, tick **It is meant to cut into the finished part** in **Operation data…**.
+- Threads and taps are not checked, because they are seldom drawn the way they are cut.
+- After a transfer the part is checked against the same model, as long as the second spindle has no stock of its own.
+- A coarse STL file has flats in its round holes, and a hole that is right can then be reported. Use a STEP file or a finer mesh.
 
 ## Compare with the finished part
 

@@ -1,4 +1,5 @@
 #include "core/simulate.hpp"
+#include "core/finished.hpp"
 #include "core/milling.hpp"
 #include "core/progress.hpp"
 #include "core/turning.hpp"
@@ -246,7 +247,7 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
                 // Skin left by the discretisation is not a collision.
                 if (area(inflate(hit, -0.01)) > 0.005) {
                     rapidHit = true;
-                    out.problems.emplace_back("Rapid move through the stock.");
+                    out.problems.emplace_back("Rapid move through the stock.", static_cast<double>(n));
                 }
             }
         } else if (m.kind == MoveKind::Thread) {
@@ -280,7 +281,7 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
         }
         if (!body.empty() && moved && n > 0 && !bodyHit && area(inflate(intersect(solid(), sweepAlong(line, body)), -0.01)) > 0.005) {
             bodyHit = true;
-            out.problems.emplace_back("The threading insert hits the workpiece beside the tooth.");
+            out.problems.emplace_back("The threading insert hits the workpiece beside the tooth.", static_cast<double>(n));
         }
         if (!holder.empty() && !holderHit) {
             Region hit = holderOverlap(holder, line, solid());
@@ -288,7 +289,7 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
             if (!hit.empty() && !pending.empty()) hit = subtract(unite(hit, {}), unite(pending, {}));
             if (solidHit(hit)) {
                 holderHit = true;
-                out.problems.emplace_back("The tool holder hits the workpiece.");
+                out.problems.emplace_back("The tool holder hits the workpiece.", static_cast<double>(n));
             }
         }
         const double time = moveMinutes(op, at, m, rapid);
@@ -298,7 +299,18 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
         before = &path.moves[n];
     }
     flush();
-    if (!gouge.empty() && area(gouge) > 0.002) out.problems.emplace_back("The tool cuts into the finished part.");
+    if (!gouge.empty() && area(gouge) > 0.002) { // the first move that takes a good part of it
+        double where = -1, most = 0;
+        Point from_ = path.moves.front().to;
+        for (std::size_t n = 0; n < path.moves.size() && most < 0.002; ++n) {
+            const Move& m = path.moves[n];
+            Polyline line{from_ + toCentre};
+            appendPoints(Segment{from_ + toCentre, m.to + toCentre, m.center ? std::optional(*m.center + toCentre) : std::nullopt, m.ccw}, 0.002, line);
+            from_ = m.to;
+            if (m.kind == MoveKind::Feed || m.kind == MoveKind::Arc) if (const double a = area(intersect(gouge, unite(swept(line), {}))); a > most) { most = a; where = static_cast<double>(n); }
+        }
+        out.problems.emplace_back("The tool cuts into the finished part.", where);
+    }
     out.removed = std::max(0.0, revolvedVolume(stockIn) - revolvedVolume(out.stock));
     if (cutThread && to > 1e11 && out.removed < 1e-6) out.problems.emplace_back("The thread does not touch the workpiece. Check the diameter.");
     return out;
@@ -315,14 +327,16 @@ ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck) {
     for (const Point p : shape) reach = std::min(reach, p.z);
     for (const Polyline& l : holder) for (const Point p : l) holderReach = std::min(holderReach, p.z);
     Point at = path.moves.front().to;
+    double n = -1;
     for (const Move& m : path.moves) {
+        n += 1;
         Polyline line{at + toCentre};
         appendPoints(Segment{at + toCentre, m.to + toCentre, m.center ? std::optional(*m.center + toCentre) : std::nullopt, m.ccw}, 0.01, line);
         at = m.to;
         double low = 1e9;
         for (const Point p : line) low = std::min(low, p.z);
-        if (!out.insert && low + reach < box->zMax) out.insert = solidHit(intersect(chuck, sweepAlong(line, shape)));
-        if (!out.holder && low + holderReach < box->zMax) out.holder = solidHit(holderOverlap(holder, line, chuck));
+        if (!out.insert && low + reach < box->zMax && solidHit(intersect(chuck, sweepAlong(line, shape)))) { out.insert = true; out.insertAt = n; }
+        if (!out.holder && low + holderReach < box->zMax && solidHit(holderOverlap(holder, line, chuck))) { out.holder = true; out.holderAt = n; }
     }
     return out;
 }
@@ -477,6 +491,19 @@ private:
     std::chrono::steady_clock::time_point begun_;
     std::optional<Telling> stage_;
 };
+// How deep a tool goes into the part where it breaks an edge that is not drawn broken, or makes a centre hole that is not drawn.
+double edgeBreak(const Operation& op, const Tool& tool) {
+    if (!tool.centre.empty()) return tool.centreProfile().back().z + 0.1;
+    if (!tool.milling()) return 0;
+    if (tool.mill.form == MillForm::CornerRound) return tool.mill.corner + 0.1;
+    if (tool.mill.form == MillForm::Chamfer) return op.process == Process::Holes ? tool.largest() / 2 : op.mill.chamfer + 0.1;
+    return 0;
+}
+void tellCut(OperationResult& r, const Operation& op, const Tool& tool, const std::optional<CutInto>& cut) {
+    if (!cut) return;
+    if (cut->depth > edgeBreak(op, tool)) r.problems.emplace_back("The tool cuts %1 into the finished part.", cut->move, cut->depth);
+    else r.path.notes.emplace_back(!tool.centre.empty() ? "The centre hole is larger than on the finished part, or the finished part has none." : tool.mill.form == MillForm::CornerRound ? "The rounding is larger than on the finished part, or the finished part has none." : "The chamfer is larger than on the finished part, or the finished part has none.");
+}
 } // namespace
 std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
     std::vector<OperationResult> out;
@@ -486,6 +513,7 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
     std::array<Place, 2> at{Place{job.work, job.work.stock, {}, job.partLength}, Place{job.second, job.second.stock, {}, job.secondLength}};
     std::array<std::shared_ptr<const Solid>, 2> solid;
     for (const std::size_t s : {0u, 1u}) if (job.blocks[s] && !at[s].stock.empty()) solid[s] = std::make_shared<const Solid>(stockSolid(job, [&](int rays) { return Solid::block(*job.blocks[s], rays); }));
+    std::array<std::optional<Solid>, 2> finished; // the part as it is to be, in the same rays
     std::array<std::optional<Held>, 2> held;
     std::array<Region, 2> chuck;
     const std::array<Region, 2> expected{job.work.stock, secondStock(job)};
@@ -595,7 +623,7 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             if (auto path = makeMillPath(op, *tool, reach, job.machine)) {
                 r.path = std::move(*path);
                 std::ranges::copy(doubts(op, *tool), std::back_inserter(r.path.notes));
-                r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
+                for (const std::string& text : r.path.warnings) r.problems.emplace_back(text);
                 if (job.machine.millRpm > 0 && op.rpm > job.machine.millRpm + 0.5) r.problems.emplace_back("The spindle speed is higher than the milling spindle can turn (MDD).");
                 course.tries();
                 MillRun run = mill(op, *tool, r.path, r.solidBefore, 0, 1e12, job.machine.rapid);
@@ -603,14 +631,19 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
                 r.problems.insert(r.problems.end(), run.problems.begin(), run.problems.end());
                 r.cuttingTime = run.cuttingTime;
                 r.rapidTime = run.rapidTime;
+                // A thread is not in a model as it is cut, and then the hole or the boss has another diameter.
+                if (const auto& drawn = job.finished[side]; drawn && !op.mayCutPart && op.process != Process::MillThread && !(tool->milling() && tool->mill.form == MillForm::Tap)) if (const ModelMesh* mesh = drawn->mesh()) {
+                    if (!finished[side] || !finished[side]->sameRays(*r.solidBefore)) finished[side] = r.solidBefore->through(*mesh);
+                    tellCut(r, op, *tool, cutInto(op, *tool, r.path, *r.solidBefore, *r.solidAfter, *finished[side], *drawn));
+                }
                 const ChuckHit hit = millChuckHit(op, *tool, r.path, chuck[side]);
-                if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");
-                if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.");
+                if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.", hit.insertAt);
+                if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.", hit.holderAt);
             } else r.error = path.error();
         } else if (auto path = makeToolpath(op, *tool, w)) {
             r.path = std::move(*path);
             std::ranges::copy(doubts(op, *tool), std::back_inserter(r.path.notes));
-            r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
+            for (const std::string& text : r.path.warnings) r.problems.emplace_back(text);
             course.tries();
             // Without an offset the nose is meant to cut into the shape.
             const double beside = op.past(tool->noseRadius);
@@ -618,10 +651,13 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             Simulation s = simulate(op, *tool, r.path, !on ? w.part : op.onLine && op.process == Process::Contour ? Region{} : inflate(w.part, -beside), w.stock, r.threadsBefore, 0, 1e12, job.machine.rapid);
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
+            // A hole may be drilled before the inside is drawn, so this is only for a part that comes from a model.
+            if (job.finished[side] && op.process == Process::Drill && !op.mayCutPart) tellCut(r, op, *tool, drilledInto(op, *tool, r.path, w.stock, s.stock, w.part));
             if (job.chucking[side].on && !job.machine.chuck(job.chucking[side].chuck)) r.problems.emplace_back("The chuck is not in the machine definition (MDD).");
             // At a tool change Z is in place before X on the way in, and X goes home first on the way out.
             const Polyline in = homeward(r.path.moves.front().to, w.stock, chuck[side]), away = homeward(r.path.moves.back().to, w.stock, chuck[side]);
-            if (wayHits(*tool, in, w.stock) || wayHits(*tool, away, s.stock)) r.problems.emplace_back("The rapid move between the cut and the tool change goes through the stock.");
+            const bool hitsIn = wayHits(*tool, in, w.stock);
+            if (hitsIn || wayHits(*tool, away, s.stock)) r.problems.emplace_back("The rapid move between the cut and the tool change goes through the stock.", hitsIn ? 0.0 : static_cast<double>(r.path.moves.size()));
             Toolpath way;
             way.moves.push_back({MoveKind::Rapid, in.back(), {}, false, 0});
             way.moves.insert(way.moves.end(), r.path.moves.begin(), r.path.moves.end());
@@ -630,10 +666,12 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             r.together = together.has_value();
             if (r.together) { // the other chuck is on the part too
                 const ChuckHit there = chuckHit(*tool, way, seenFromOther(chuck[other], here.length));
-                hit = {hit.insert || there.insert, hit.holder || there.holder};
+                if (!hit.insert) { hit.insert = there.insert; hit.insertAt = there.insertAt; }
+                if (!hit.holder) { hit.holder = there.holder; hit.holderAt = there.holderAt; }
             }
-            if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");
-            if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.");
+            const auto inPath = [&](double n) { return std::clamp(n - 1, 0.0, static_cast<double>(r.path.moves.size())); }; // the way starts with the one in
+            if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.", inPath(hit.insertAt));
+            if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.", inPath(hit.holderAt));
             // With both chucks closed the spindles turn together, so the lowest of them counts.
             RpmLimit limit = rpmLimit(job.machine, job.chucking, static_cast<int>(side));
             if (r.together) if (const RpmLimit there = rpmLimit(job.machine, job.chucking, static_cast<int>(other)); there.by != RpmLimit::By::Nothing && (limit.by == RpmLimit::By::Nothing || there.rpm < limit.rpm)) limit = there;

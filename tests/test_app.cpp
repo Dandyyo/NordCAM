@@ -23,7 +23,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRep_Builder.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -33,6 +35,8 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <QMenuBar>
 #include <QScrollBar>
 #include <QMessageBox>
@@ -3364,6 +3368,181 @@ private slots:
         shot("fresflate_ferdig");
         w->simPalette()->close();
     }
+    // Milling and drilling into the model: how deep, where it happens, and when it is meant.
+    void problemsLeadToTheirPlace() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 50; s.setup.faceAllowance = 0;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool drill; drill.number = drill.tile = 42; drill.kind = ToolKind::Drill; drill.diameter = 8; drill.edgeLength = 60; drill.name = "D8 DRILL";
+            s.tools = {end, drill};
+            const auto cut = [](const TopoDS_Shape& from, const TopoDS_Shape& what) { return BRepAlgoAPI_Cut(from, what).Shape(); };
+            TopoDS_Shape b = cut(BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -50}, gp_Dir(0, 0, 1)), 45, 50).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(-20, -15, -10), gp_Pnt(20, 15, 5)).Shape());
+            s.addBody("Lokk", cut(b, BRepPrimAPI_MakeCylinder(gp_Ax2({0, 32, -20}, gp_Dir(0, 0, 1)), 4, 30).Shape()));
+        });
+        w->selectBody(doc.state().bodies.back().uid);
+        QVERIFY(w->usePart());
+        const auto pocket = [](double depth) {
+            Operation o;
+            o.process = Process::MillRough; o.depth = depth; o.depthOfCut = 5; o.finishStock = 0; o.rpm = 3000;
+            o.mill.feed = 600; o.mill.sideStep = 5;
+            const std::array<Point, 5> c{{{-20, -15}, {20, -15}, {20, 15}, {-20, 15}, {-20, -15}}};
+            Profile box;
+            for (std::size_t i = 1; i < c.size(); ++i) box.push_back({c[i - 1], c[i], {}, false});
+            o.mill.shapes = {box};
+            return o;
+        };
+        Operation holes;
+        holes.process = Process::Holes; holes.toolId = 1; holes.depth = 20; holes.rpm = 2000; holes.mill.feed = 200; holes.mill.holes = {{0, 32}};
+        const auto use = [&](std::vector<Operation> all) {
+            doc.edit("operations", [&](State& s) { s.operations.clear(); for (int i = 1; Operation o : all) { o.tile = i++; s.operations.push_back(o); } });
+            w->waitForPaths();
+        };
+        const auto said = [&](std::size_t i) { const OperationResult& r = w->results()[i]; QStringList t{coreText(r.error)}; for (const Problem& p : r.problems) t << coreText(p); return t.join("\n").trimmed(); };
+        use({pocket(10), holes});
+        QCOMPARE(said(0), QString());
+        QCOMPARE(said(1), QString());
+        QVERIFY(w->problemPlaces().empty());
+        // Too deep, and beside the hole.
+        Operation beside = holes;
+        beside.mill.holes = {{2, 32}};
+        use({pocket(11.5), beside});
+        QVERIFY2(said(0).contains("1,5 mm inn i den ferdige delen") || said(0).contains("1.5 mm inn i den ferdige delen"), qPrintable(said(0)));
+        QVERIFY2(said(1).contains("2 mm inn i den ferdige delen"), qPrintable(said(1)));
+        const auto places = w->problemPlaces();
+        QCOMPARE(places.size(), 2u);
+        const auto sliderAt = [&](MainWindow::ProblemPlace p) { double n = p.move; for (std::size_t i = 0; i < p.operation; ++i) n += millMoves(w->results()[i].path); return n; };
+        auto* v = w->viewer();
+        v->clearSelection();
+        v->setView(gp_Dir(0.6, -0.5, 1), gp_Dir(1, 0, 0));
+        v->fitAll();
+        auto* text = w->simPalette()->findChild<QLabel*>("simText");
+        w->setPlayback(0);
+        QVERIFY(text->text().contains("2 steder med problemer:") && text->text().contains(">Neste<") && !text->text().contains(">Forrige<"));
+        // What the link does.
+        const auto follow = [&](const QString& name) {
+            const auto m = QRegularExpression("<a href='([^']*)'[^>]*>" + name + "</a>").match(text->text());
+            if (!m.hasMatch()) return false;
+            emit text->linkActivated(m.captured(1));
+            return true;
+        };
+        QVERIFY(follow("Neste"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[0])) < 1e-3);
+        QVERIFY2(text->text().contains("inn i den ferdige delen") && text->text().contains(">Vis<"), qPrintable(text->text()));
+        shot("problem_vises");
+        QVERIFY(follow("Neste"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[1])) < 1e-3);
+        QVERIFY(!text->text().contains(">Neste<"));
+        QVERIFY(follow("Forrige"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[0])) < 1e-3);
+        // From the menu of the operation, also while only another one is simulated.
+        w->simulateOnly(1);
+        const auto menu = [&](const QString& name, int tile) {
+            bool found = false;
+            QTimer::singleShot(200, this, [&] {
+                auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!m) return;
+                for (QAction* a : m->actions()) if (a->text().section('\t', 0, 0) == name) { found = true; a->trigger(); break; }
+                m->close();
+            });
+            QTest::mouseClick(w->operationList()->canvas(), Qt::RightButton, {}, w->operationList()->centre(tile));
+            return found;
+        };
+        QVERIFY(menu("Vis problemet i simuleringen", 2));
+        QVERIFY(std::abs(w->played() - sliderAt(places[1])) < 1e-3);
+        // While only one is simulated the slider has its own problems, and the way to the other one goes out of it.
+        w->simulateOnly(2);
+        QVERIFY(follow("Forrige"));
+        QVERIFY(std::abs(w->played() - sliderAt(places[0])) < 1e-3);
+        // The post says how deep too.
+        w->postPalette()->open();
+        auto* notes = w->postPalette()->findChild<ScrolledText*>("postNotes");
+        QVERIFY(notes && notes->text().contains("inn i den ferdige delen") && !notes->text().contains("%1"));
+        w->postPalette()->close();
+        // It is meant.
+        QVERIFY(menu("Operasjonsdata…", 1));
+        QCheckBox* meant = nullptr;
+        for (auto* c : w->findChildren<QCheckBox*>("mayCutPart")) if (c->isVisible()) meant = c;
+        QVERIFY(meant && !meant->isChecked());
+        shot("operasjonsdata_meningen");
+        meant->setChecked(true);
+        w->commitForms();
+        w->waitForPaths();
+        QVERIFY(doc.state().operations[0].mayCutPart);
+        QCOMPARE(said(0), QString());
+        QCOMPARE(w->problemPlaces().size(), 1u);
+        // It is for that operation, and not for new ones that are made from it.
+        w->openOperation(1);
+        QVERIFY(!doc.state().processes.empty() && !doc.state().processes[0].op.mayCutPart);
+        doc.undo();
+        const QString file = dir.filePath("meningen.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(doc.state().operations[0].mayCutPart && !doc.state().operations[1].mayCutPart);
+        w->simPalette()->close();
+        for (Palette* q : w->findChildren<Palette*>()) q->close();
+    }
+    // The model stands at the main spindle, and the work goes on at the second one.
+    void theFinishedPartAfterATransfer() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 50; s.setup.faceAllowance = 0;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool drill; drill.number = drill.tile = 42; drill.kind = ToolKind::Drill; drill.diameter = 8; drill.edgeLength = 60; drill.name = "D8 DRILL";
+            s.tools = {end, drill};
+            const auto round = [](double x, double y, double z, double r, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, z}, gp_Dir(0, 0, 1)), r, l).Shape(); };
+            // The pocket is in the back, 10 deep, and there is a hole of 20 beside it that goes through.
+            TopoDS_Shape b = BRepAlgoAPI_Cut(round(0, 0, -50, 45, 50), BRepPrimAPI_MakeBox(gp_Pnt(-20, -15, -60), gp_Pnt(20, 15, -40)).Shape()).Shape();
+            b = BRepAlgoAPI_Cut(b, round(0, 30, -60, 10, 80)).Shape();
+            // A thread that is drawn as a loose surface around the hole is not a part of it.
+            TopoDS_Compound all;
+            BRep_Builder make;
+            make.MakeCompound(all);
+            make.Add(all, b);
+            const TopoDS_Shape thread = round(0, 30, -50, 12, 50);
+            for (TopExp_Explorer e(thread, TopAbs_FACE); e.More(); e.Next()) if (BRepAdaptor_Surface(TopoDS::Face(e.Current())).GetType() == GeomAbs_Cylinder) make.Add(all, e.Current());
+            s.addBody("Bakside", all);
+        });
+        w->selectBody(doc.state().bodies.back().uid);
+        QVERIFY(w->usePart());
+        const auto run = [&](double depth, double x) {
+            Operation pocket;
+            pocket.process = Process::MillRough; pocket.depth = depth; pocket.depthOfCut = 5; pocket.finishStock = 0; pocket.rpm = 3000; pocket.side = Side::Sub;
+            pocket.mill.feed = 600; pocket.mill.sideStep = 5;
+            const std::array<Point, 5> c{{{-20, -15}, {20, -15}, {20, 15}, {-20, 15}, {-20, -15}}};
+            Profile box;
+            for (std::size_t i = 1; i < c.size(); ++i) box.push_back({c[i - 1], c[i], {}, false});
+            pocket.mill.shapes = {box};
+            Operation hole;
+            hole.process = Process::Holes; hole.toolId = 1; hole.depth = 20; hole.rpm = 2000; hole.mill.feed = 200; hole.mill.holes = {{x, -30}}; hole.side = Side::Sub;
+            Operation over;
+            over.process = Process::Transfer; over.transferW = -500;
+            doc.edit("operations", [&](State& s) { s.operations = {over, pocket, hole}; for (int i = 1; Operation& o : s.operations) o.tile = i++; });
+            w->waitForPaths();
+        };
+        const auto said = [&](std::size_t i) { const OperationResult& r = w->results()[i]; QStringList t{coreText(r.error)}; for (const Problem& p : r.problems) if (p.contains("into the finished part")) t << coreText(p); return t.join("\n").trimmed(); };
+        run(10, 0);
+        QCOMPARE(said(0), QString());
+        QCOMPARE(said(1), QString());
+        QCOMPARE(said(2), QString());
+        run(11.5, 7);
+        QVERIFY2(said(1).contains("1.5 mm inn i den ferdige delen"), qPrintable(said(1)));
+        QVERIFY2(said(2).contains("1 mm inn i den ferdige delen"), qPrintable(said(2)));
+        // Both spindles have work to check against the same model, and nothing is new when only the picture of them changes.
+        doc.edit("main", [&](State& s) { Operation o = s.operations[2]; o.side = Side::Main; o.tile = 4; o.mill.holes = {{0, 30}}; s.operations.insert(s.operations.begin(), o); });
+        w->waitForPaths();
+        QCOMPARE(said(0), QString());
+        const Job job = doc.state().job();
+        QVERIFY(job.finished[0] && job.finished[1] && job.finished[0] != job.finished[1]);
+        doc.setClose(true);
+        QVERIFY(doc.state().job() == job);
+        doc.setClose(false);
+        QVERIFY(doc.state().job() == job);
+        // A stock of its own on the second spindle is another part.
+        doc.edit("own", [](State& s) { s.setup.second.on = true; });
+        QVERIFY(!doc.state().job().finished[1]);
+        // A model that stands at the second spindle follows it.
+        doc.edit("second", [](State& s) { s.work(true).partFrom = Source::Model; s.work(true).partId = s.bodies.back().uid; s.bodies.back().second = true; (void)s.refreshPart(true); });
+        doc.edit("operations", [](State& s) { s.operations.clear(); });
+    }
     void clearingOnTheModel() {
         // The front of a bar: a block with a pocket in it, and a slope down on one side of it.
         doc.edit("part", [&](State& s) {
@@ -4450,7 +4629,9 @@ private slots:
         QCOMPARE(s.post, QString("fanuc-3-axis.lua"));
         QVERIFY(s.block.on && !s.diameters);
         QCOMPARE(doc.state().activePlane, 1);
-        doc.edit("part", [](State& n) { n.addBody("Plate", BRepPrimAPI_MakeBox(gp_Pnt(-40, -20, -25), gp_Pnt(40, 20, 0)).Shape()); n.partFrom = Source::Model; n.partId = n.bodies[0].uid; n.refreshPart(); });
+        TopoDS_Shape plate = BRepPrimAPI_MakeBox(gp_Pnt(-40, -20, -25), gp_Pnt(40, 20, 0)).Shape();
+        for (const double x : {-30.0, 30.0}) for (const double y : {12.0, -12.0}) plate = BRepAlgoAPI_Cut(plate, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, -30), gp_Dir(0, 0, 1)), 5, 40).Shape()).Shape();
+        doc.edit("part", [&](State& n) { n.addBody("Plate", plate); n.partFrom = Source::Model; n.partId = n.bodies[0].uid; n.refreshPart(); });
         QCoreApplication::processEvents(); // the document is opened again after a change of machine
         w->openSetup();
         const auto box = [&](const char* n) { return w->setupPalette()->findChild<QDoubleSpinBox*>(n); };
@@ -4484,7 +4665,11 @@ private slots:
 
         // Four holes, and the plate stays a plate in the simulation.
         const int drill = 25;
-        doc.edit("tool", [&](State& n) { Tool t; t.number = t.tile = drill; t.kind = ToolKind::Drill; t.name = "D10"; t.diameter = 10; t.pointAngle = 140; t.edgeLength = 50; t.fitHolder(); n.tools.push_back(t); });
+        doc.edit("tool", [&](State& n) {
+            Tool t; t.number = t.tile = drill; t.kind = ToolKind::Drill; t.name = "D10"; t.diameter = 10; t.pointAngle = 140; t.edgeLength = 50; t.fitHolder(); n.tools.push_back(t);
+            gp_Trsf toCorner; toCorner.SetTranslation(gp_Vec(42, -22, 25)); // where the stock is now
+            n.bodies[0].shape = plate.Moved(toCorner);
+        });
         w->placeProcess(Process::Holes, 1, drill);
         QVERIFY(!w->processPalette()->findChild<QComboBox*>("plane")->isVisible());
         doc.edit("holes", [](State& n) { Operation& o = n.processes[0].op; o.depth = 27; for (const double x : {12.0, 72.0}) for (const double y : {-10.0, -34.0}) o.mill.holes.push_back({x, y, 0}); o.mill.top = 26; });
@@ -4496,6 +4681,10 @@ private slots:
         shot("fres_simulering");
         QVERIFY(w->viewer()->solidBlocks() > 0);
         w->simPalette()->close();
+        // The same holes 2 mm beside those of the model are told.
+        doc.edit("beside", [](State& n) { for (auto& h : n.operations[0].mill.holes) h.x += 2; });
+        w->waitForPaths();
+        QVERIFY(w->results()[0].problems.size() == 1 && std::abs(w->results()[0].problems[0].length - 2) < 0.15);
         doc.edit("again", [](State& n) { n.operations.clear(); n.processes.clear(); });
 
         // Turning is not offered, and an operation that is there says why it cannot be used.

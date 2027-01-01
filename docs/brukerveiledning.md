@@ -113,7 +113,7 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 
 - **Banene** tegnes der skjæret berører delen, så et slettekutt ligger på geometrien. NC-koden og koordinatene i simuleringen gjelder fortsatt målepunktet på verktøyet, og på buer og skråflater er det et annet sted. Grovstikking tegnes for målepunktet.
 - **Side av formen**: de store sirklene ved formen velger om verktøyet går utenfor, med nesesentrum på formen eller innenfor. Sirkelen lengst fra materialet er den vanlige. På plan skjærer verktøyet neseradien forbi formen når den midterste er valgt, og dobbelt så mye når den innerste er valgt. Du får en melding om det. På en lukket form, som en ring, er utenfor alltid bort fra ringen. Er formen kort på skjermen, står sirklene lenger ut, så markørene ikke dekker dem. En modell og en lukket form har materiale bak flaten, så utvendig og innvendig kan du der velge siden flaten vender mot og på formen.
-- **Boring** inn i den ferdige delen gir ingen alarm. Kontroller selv diameter og dybde på hullet.
+- **Boring** inn i den ferdige delen blir oppdaget når den ferdige delen er en modell, se [Fresing og boring mot den ferdige delen](#fresing-og-boring-mot-den-ferdige-delen). Er den tegnet, må du kontrollere diameter og dybde på hullet selv.
 - **75° holdere for C-skjær**: velg C-skjær og så holder **K** for planing (DCKNR) eller **R** for utvendig langsdreiing (DCRNR). R virker også innvendig. Skjæret snus da til 100°-hjørnet, slik det sitter i holderen. Verktøy som er lagret med 80°-hjørnet fra før, endres først når du velger holderen på nytt.
 - **Målt til** i verktøydialogen sier hva verktøyet er målt til på maskinen. **Neseradien** er det vanlige. **Krysningspunktet** er de ytterste punktene i X og Z, og brukes når verktøyet står i en vinkel der du ikke får målt på nesen. Punktet er merket i bildet. **Velg det samme som på maskinen**, ellers blir målene feil.
 - Heller skjæret framover (liten innstillingsvinkel), stopper grovkuttene før en skulder der hele eggen ville ha skåret, og du får en melding om det. Det gjelder utvendig, innvendig og på plan.
@@ -438,7 +438,20 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 
 Hold musen over operasjonen for å lese teksten. Har den en verktøybane, står teksten også under glidebryteren i **Simulering**. **Post** viser en liste over alle merkene før du lager programmet, med de røde først, og hva som ikke er kontrollert: verktøy uten holdermål, chuck som er slått av, og egen G-kode.
 
+**Finne stedet:** Den røde teksten under glidebryteren i **Simulering** har **Vis**, som går til bevegelsen der det skjer. Er det flere slike steder i programmet, går **Forrige** og **Neste** fra den ene til den andre. De røde trekantene på glidebryteren er stedene. **Vis problemet i simuleringen** ligger også på høyreklikk på operasjonen. Hver type feil vises der den skjer første gang i operasjonen. Fresing i den ferdige delen vises der den er dypest. En feil som gjelder hele operasjonen, for eksempel for høyt turtall, har ikke noe sted og derfor ikke **Vis**. **Post** har listen over alt.
+
 Programmet merker også tall som ser ut som skrivefeil i dreiing og boring: mating over 0,8 ganger neseradien (aldri over 1,2 mm), over 10 % av diameteren til boret eller over 15 % av bredden på stikkskjæret, og skjæredybde over to tredeler av skjærlengden i Grov. Grensene er anslag.
+
+### Fresing og boring mot den ferdige delen
+
+Er den ferdige delen en modell, blir en operasjon rød når fresen eller boret tar noe av den, og teksten sier hvor dypt.
+
+- Grensen er 0,1 mm, og 0,15 mm når en form freses rundt sylinderen mens C-aksen dreier. For bor over 14 mm er den 0,7 % av diameteren, for et hull til en gjenge er ofte tegnet litt trangere enn boret til det.
+- Bunnen av et hull er ofte tegnet flat, så spissen på boret og innløpet på brotsjen får gå dypere.
+- En fas, en avrunding eller et senterhull som ikke er tegnet, eller som er tegnet mindre, gir gult merke. Skal operasjonen kutte noe annet som ikke er tegnet, krysser du av for **Det er meningen at den skjærer i den ferdige delen** i **Operasjonsdata…**.
+- Gjenger og gjengetapper kontrolleres ikke, for de er sjelden tegnet slik de blir skåret.
+- Etter en overføring kontrolleres delen mot den samme modellen, så lenge den andre spindelen ikke har eget emne.
+- En grov STL-fil har flater i de runde hullene, og da kan et hull som er riktig, bli meldt. Bruk en STEP-fil eller et finere nett.
 
 ### Jobbrapport
 

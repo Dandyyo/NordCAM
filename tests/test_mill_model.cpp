@@ -57,7 +57,7 @@ Profile box(double x0, double x1, double y0, double y1) { return {{{x0, y0}, {x1
 Reach block(const Solid* s) { Reach r; r.front = 0; r.radius = 50; r.back = -20; r.block = Box3{-40, 40, -30, 30, -20, 0}; r.solid = s; r.model = &model(); return r; }
 const Solid& whole() { static const Solid s = Solid::block({-40, 40, -30, 30, -20, 0}); return s; }
 Toolpath path(const Operation& o, const Tool& t, const Solid& s = whole()) { auto p = makeMillPath(o, t, block(&s), fanucMill()); if (!p) { ADD_FAILURE() << p.error(); return {}; } return *p; }
-std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+std::string all(const auto& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
 
 // The stock as heights, which the tool cuts as it goes. It tells what every move takes.
 struct Heights {

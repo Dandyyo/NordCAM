@@ -89,7 +89,7 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
             p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear(); p.op.line.clear();
             p.op.model = p.op.step = p.op.link = 0;
             p.op.beyondA = p.op.beyondB = 0;
-            p.op.off = false;
+            p.op.off = p.op.mayCutPart = false;
             if (!o.features.empty() || o.model || !o.shape.empty()) p.op.limits = {}; // they came from the shape it was made on
             p.op.toolId = p.hasTool && o.toolId >= 0 && o.toolId < static_cast<int>(from.tools.size()) ? adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]) : 0;
             out.insert(p.tile);

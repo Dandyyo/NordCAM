@@ -59,7 +59,7 @@ std::string post(const Job& j, const std::string& from = {}, const std::string& 
     std::erase(t, '\r');
     return t;
 }
-std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+std::string all(const auto& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
 // Everything the program does in the cut, as places on the part. It reads the lines between the codes that turn the C axis on and off.
 struct Read { double low{1e9}, high{-1e9}, longest{0}; int lines{0}; };
 double word(const std::string& line, char letter, double old) { const auto i = line.find(letter); return i == std::string::npos ? old : std::stod(line.substr(i + 1)); }

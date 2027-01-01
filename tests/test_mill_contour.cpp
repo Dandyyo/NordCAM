@@ -68,7 +68,7 @@ std::string post(const Job& j, const char* file) {
     std::erase(t, '\r');
     return t;
 }
-std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+std::string all(const auto& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
 double removed(const OperationResult& r) { return r.solidBefore->volume() - r.solidAfter->volume(); }
 double deepest(const OperationResult& r) { double z = 0; for (const auto& s : r.path.stations) for (const auto& m : s.moves) z = std::min(z, m.to.z); return z; }
 } // namespace

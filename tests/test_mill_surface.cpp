@@ -123,7 +123,7 @@ Left leaves(const Operation& o, const Tool& t, const Toolpath& path, const Box& 
 int count(const Toolpath& p, MoveKind k) { return static_cast<int>(std::ranges::count(p.stations[0].moves, k, &MillMove::kind)); }
 template <class F> void eachCut(const Toolpath& p, F&& f) { Point3 at = p.stations[0].moves[0].to; for (const MillMove& m : p.stations[0].moves) { if (m.kind != MoveKind::Rapid) f(at, m); at = m.to; } }
 double cutLength(const Toolpath& p) { double l = 0; eachCut(p, [&](Point3 at, const MillMove& m) { for (const Point3 q : millPoints(at, m)) { l += distance(at, q); at = q; } }); return l; }
-std::string all(const std::vector<std::string>& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
+std::string all(const auto& v) { std::string t; for (const auto& s : v) t += s + "\n"; return t; }
 } // namespace
 
 namespace {

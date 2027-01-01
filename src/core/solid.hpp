@@ -2,6 +2,7 @@
 // material starts and ends. A place on a ray is exact, and the distance between the rays is the fineness of the picture.
 #pragma once
 #include "core/operation.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -32,6 +33,32 @@ public:
     // The longest piece of a ray that the profile would take on that way, but nothing is removed.
     [[nodiscard]] double touched(const Polyline& half, const Frame& f, const std::vector<Point3>& path) const;
     void removeRevolved(const Region& r, std::uint8_t tag);
+    // A closed model, in the same rays as this one. A ray that goes in and does not come out again is left empty.
+    [[nodiscard]] Solid through(const ModelMesh& m) const;
+    [[nodiscard]] bool sameRays(const Solid& s) const { return o_ == s.o_ && n_ == s.n_ && h_ == s.h_; }
+    // Every place where `after` ends and `before` did not, more than `least` inside `part`, and how far it is to the end of
+    // the part along the ray. All three have the same rays.
+    template <class F> static void eachCut(const Solid& before, const Solid& after, const Solid& part, double least, F&& f) {
+        if (before.empty() || after.empty() || part.empty()) return;
+        for (int a = 0; a < 3; ++a) for (int c = 0; c < after.n_[static_cast<std::size_t>((a + 2) % 3)]; ++c) {
+            const auto row = [&](const Solid& s) -> const std::shared_ptr<Row>& { return (*s.rows_[static_cast<std::size_t>(a)])[static_cast<std::size_t>(c)]; };
+            if (row(before) == row(after)) continue; // nothing was cut there
+            const double q = after.place((a + 2) % 3, c);
+            for (std::size_t b = 0; b < row(after)->size(); ++b) {
+                const Ray &r = (*row(after))[b], &old = (*row(before))[b], &whole = (*row(part))[b];
+                if (!whole.count) continue;
+                for (const End* e = r.begin(); e < r.end(); ++e) {
+                    const End* in = whole.begin();
+                    while (in < whole.end() && in[1].at <= e->at) in += 2;
+                    if (in >= whole.end()) break;
+                    const double most = static_cast<double>(std::min(e->at - in->at, in[1].at - e->at));
+                    if (most <= least || std::any_of(old.begin(), old.end(), [&](const End& o) { return o.at == e->at; })) continue;
+                    const double p = after.place((a + 1) % 3, static_cast<int>(b));
+                    f(a == 0 ? Point3{e->at, p, q} : a == 1 ? Point3{q, e->at, p} : Point3{p, q, e->at}, most);
+                }
+            }
+        }
+    }
     [[nodiscard]] Solid flipped(double length) const;     // seen from the other spindle
     // The surface is made in blocks, so that only what was changed has to be made again. Several threads can make blocks at
     // the same time. A quarter can be left out for a look inside: x > 0, and y above or below 0.

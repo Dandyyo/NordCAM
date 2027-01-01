@@ -234,6 +234,7 @@ struct Operation {
     bool off{false};            // deactivated: it stays in the list, and nothing else sees it
     bool simulationStop{false}; // the simulation waits before this one; the program is not changed
     bool lockData{false};       // Redo keeps speed, feed, coolant and comment
+    bool mayCutPart{false};     // milling and drilling: what it takes of the finished part is meant
     int stop{0};                // 0 none, 1 optional stop, 2 program stop, after the operation
     std::string textBefore, textAfter;
     friend bool operator==(const Operation&, const Operation&) = default;
@@ -334,6 +335,8 @@ struct Home {
     friend bool operator==(const Home&, const Home&) = default;
 };
 
+class FinishedModel;
+
 struct Job {
     std::string name{"PART"};
     std::string comment;
@@ -356,6 +359,7 @@ struct Job {
     std::vector<Tool> tools;
     std::vector<Operation> operations;
     std::vector<ModelAt> models; // the ones that the operations mill directly
+    std::array<std::shared_ptr<const FinishedModel>, 2> finished; // the finished part when it is a model, seen from each spindle
     friend bool operator==(const Job&, const Job&) = default;
 };
 

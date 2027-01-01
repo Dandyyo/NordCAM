@@ -374,6 +374,57 @@ Solid Solid::block(const Box3& b, int rays) {
     }
     return s;
 }
+Solid Solid::through(const ModelMesh& m) const {
+    Solid s;
+    if (empty()) return s;
+    s.o_ = o_; s.n_ = n_; s.h_ = h_; s.m_ = m_; s.stamps_ = stamps_;
+    const Telling quiet(Teller{}); // it is only a moment
+    inParallel(3, [&](int a) {
+        const int u = (a + 1) % 3, v = (a + 2) % 3, nb = n_[idx(u)], nc = n_[idx(v)];
+        struct Cross { int ray; float at; std::array<std::int8_t, 3> normal; };
+        std::vector<Cross> all;
+        // Beside the rays by less than can be seen, so that none of them runs along an edge or through a corner. Two triangles
+        // that meet see a ray on the same side of their edge, because it is worked out from the same end for both.
+        const double du = 1.7e-7, dv = 1.1e-7;
+        for (const auto& t : m.triangles) {
+            std::array<Point3, 3> p{};
+            for (std::size_t k = 0; k < 3; ++k) p[k] = m.nodes[idx(t[k])];
+            double u0 = kInf, u1 = -kInf, v0 = kInf, v1 = -kInf;
+            for (const Point3& q : p) { u0 = std::min(u0, coord(q, u)); u1 = std::max(u1, coord(q, u)); v0 = std::min(v0, coord(q, v)); v1 = std::max(v1, coord(q, v)); }
+            const int b0 = std::max(0, static_cast<int>(std::ceil((u0 - o_[idx(u)]) / h_ - 1e-3))), b1 = std::min(nb - 1, static_cast<int>(std::floor((u1 - o_[idx(u)]) / h_ + 1e-3)));
+            const int c0 = std::max(0, static_cast<int>(std::ceil((v0 - o_[idx(v)]) / h_ - 1e-3))), c1 = std::min(nc - 1, static_cast<int>(std::floor((v1 - o_[idx(v)]) / h_ + 1e-3)));
+            if (b0 > b1 || c0 > c1) continue;
+            const std::array<std::int8_t, 3> normal = packed(unit(cross(p[1] - p[0], p[2] - p[0])));
+            for (int c = c0; c <= c1; ++c) for (int b = b0; b <= b1; ++b) {
+                const double x = place(u, b) + du, y = place(v, c) + dv;
+                std::array<double, 3> e{};
+                int over = 0;
+                for (std::size_t k = 0; k < 3; ++k) { // the edge across from corner k
+                    const std::size_t i = (k + 1) % 3, j = (k + 2) % 3;
+                    const bool turned = t[i] > t[j];
+                    const Point3 &from = p[turned ? j : i], &to = p[turned ? i : j];
+                    const double fu = coord(from, u), fv = coord(from, v), w = (coord(to, u) - fu) * (y - fv) - (coord(to, v) - fv) * (x - fu);
+                    e[k] = turned ? -w : w;
+                    over += (w >= 0) != turned ? 1 : 0;
+                }
+                const double sum = e[0] + e[1] + e[2];
+                if ((over != 0 && over != 3) || sum == 0) continue;
+                all.push_back({c * nb + b, static_cast<float>((e[0] * coord(p[0], a) + e[1] * coord(p[1], a) + e[2] * coord(p[2], a)) / sum), normal});
+            }
+        }
+        std::ranges::sort(all, [](const Cross& x, const Cross& y) { return std::pair{x.ray, x.at} < std::pair{y.ray, y.at}; });
+        auto rows = std::make_shared<Rows>(idx(nc));
+        for (auto& r : *rows) r = std::make_shared<Row>(idx(nb));
+        std::vector<End> ends;
+        for (std::size_t i = 0, next = 0; i < all.size(); i = next) {
+            ends.clear();
+            for (next = i; next < all.size() && all[next].ray == all[i].ray; ++next) ends.push_back({all[next].at, all[next].normal, 0});
+            if (ends.size() % 2 == 0) (*(*rows)[idx(all[i].ray / nb)])[idx(all[i].ray % nb)].set(ends.data(), ends.size());
+        }
+        s.rows_[idx(a)] = std::move(rows);
+    });
+    return s;
+}
 void Solid::removeRevolved(const Region& r, std::uint8_t tag) {
     const auto b = bounds(r);
     if (!b || empty()) return;

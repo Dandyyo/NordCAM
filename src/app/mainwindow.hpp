@@ -59,6 +59,9 @@ public:
     void waitForPaths();
     void calculateAgain() { recalculate(true); }
     void setPlayback(int position);
+    struct ProblemPlace { std::size_t operation{0}; double move{0}; auto operator<=>(const ProblemPlace&) const = default; }; // it can be inside a move
+    void showProblem(ProblemPlace p);
+    [[nodiscard]] std::vector<ProblemPlace> problemPlaces() const;
     void simulateOnly(int tile);          // one operation, on the part as it is when it starts; 0 = all of them
     void simulateTo(int tile);            // to where the operation starts
     void stopBefore(const std::set<int>& tiles, bool on); // optional stops of the simulation
