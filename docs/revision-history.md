@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [45](#rev-45) | 2027-01-01 | The start and end markers follow the way the tool goes, also inside and in facing | Yes | PR NNN |
 | [44](#rev-44) | 2026-12-31 | A small window shows how far the calculation has come | No | PR 44 |
 | [43](#rev-43) | 2026-12-31 | The lock to a coordinate plane holds for all drilling and threading | Yes | PR 43 |
 | [42](#rev-42) | 2026-12-31 | Locking the milling processes to a coordinate plane | Yes | PR 42 |
@@ -50,6 +51,29 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 45
+2027-01-01 · [PR NNN](https://github.com/Dandyyo/NordCam/pull/NNN)
+
+**White is now always where the tool starts, and black is where it ends.** Inside and in facing the markers used to follow the way the shape was drawn, which was often the other way. Operations that are calculated again there can cut more or less than before, so look at the blue line before you post, and dry-run the program. The new code has not been tried on the machine.
+
+- **Fixed:** In facing, the start is at the outside and the end is at the centre. They were the other way round.
+- **Fixed:** Inside, the start is at the opening of the hole. On a closed shape, such as the section of a ring, the markers stood where the drawing began, the circles for the side were on the wrong side of the line, and the part to cut could not go past the first point of the drawing.
+- **Fixed:** A contour inside a closed shape could stop at the start marker instead of the end marker.
+- **Fixed:** Facing with the nose centre on the shape or inside it goes from the outside in, like other facing, and the entry and the exit are at the right ends. Saved operations keep the way they had.
+- **Fixed:** A contour stopped after the first few millimetres, or part of the way, when the chamfer at its end was smaller than the nose radius of the insert, or when the end marker was at a shoulder behind a relief or a neck.
+- **Fixed:** Facing that started past the end of a line inside the part cut away everything outside it. Only the length that is asked for is cut now.
+- **Fixed:** A finishing cut across a front with a groove in it took the widest part of the face. It takes the part with the markers now.
+- **Fixed:** On a ring that was drawn open at the back, the markers were on the wrong side when the hole and the outside were not equally long.
+- **Changed:** A closed shape is cut on one side to begin with: the outside, the hole or the front face. It used to be the whole way round. Drag the markers on around the shape to include more. Outside or inside is chosen in the process, not with the circles.
+- **Changed:** In a hole in a model or a closed shape, the end marker stands where the smallest diameter ends. A room behind it that is more than 6 mm larger in diameter is left for the other side.
+- **Changed:** Facing a ring goes on to the centre when the stock is solid there, as it already did on models. A finishing cut stops at the hole when the stock has one, also on models. It used to go on through the air to the centre.
+- **Changed:** When one marker is dragged past the other, the other one moves on to the next corner. The marker you hold stays what it is.
+- **Changed:** When the cut is turned around with the arrow, white and black change places, so white is still the start.
+- **Changed:** The marker nearest to the mouse is the one that is taken, and the circles and arrows are moved to a free place when they would lie on top of each other or outside the picture.
+- **Added:** **Put the markers back** in the right-click menu of the shape.
+- **Added:** In milling, the black marker of a closed shape can be dragged away from the white one, to mill only a part of the shape.
+- Operations in older files get their markers turned the right way when the file is opened. A contour on a closed shape that stopped at the wrong marker is then cut all the way, so look at it before you post.
 
 ## Rev. 44
 2026-12-31 · [PR 44](https://github.com/Dandyyo/NordCam/pull/44)

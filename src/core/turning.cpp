@@ -43,8 +43,8 @@ Polyline negated(Polyline p) {
 }
 
 
-// Keep the longest run of the polyline inside the window.
-Polyline clip(const Polyline& line, const Window& w) {
+// Keep the longest run of the polyline inside the window, or the one with the most between two places along it.
+Polyline clip(const Polyline& line, const Window& w, double from = 0, double to = 0) {
     Polyline best, run;
     double bestLen = -1, runLen = 0;
     const auto flush = [&] {
@@ -70,7 +70,11 @@ Polyline clip(const Polyline& line, const Window& w) {
         const Point p = lerp(a, b, t0);
         const Point q = lerp(a, b, t1);
         if (run.empty()) run.push_back(p);
-        if (distance(run.back(), q) > 1e-7) { runLen += distance(run.back(), q); run.push_back(q); }
+        if (distance(run.back(), q) > 1e-7) {
+            const double within = std::min(std::max(p.z, q.z), to) - std::max(std::min(p.z, q.z), from);
+            runLen += distance(run.back(), q) + 1e3 * std::max(0.0, within);
+            run.push_back(q);
+        }
         if (t1 < 1) flush();
     }
     flush();
@@ -663,6 +667,11 @@ private:
         while (last > 0 && line[last - 1].x > top && line[last - 1].z < near) --last;
         if (last == 0 || last == line.size()) return;
         const Point a = line[last - 1], b = line[last];
+        // A shoulder rises steeper than 45 degrees. A taper, a crown or a neck in front of it is on the way to the marker.
+        std::size_t wall = last;
+        while (wall < line.size() && line[wall].x - line[wall - 1].x < std::max(1e-6, line[wall - 1].z - line[wall].z)) ++wall;
+        // The nose never came down to the marker, or it goes past a taper and over a chamfer that is smaller than itself.
+        if (a.x > top || (wall == line.size() && line.back().x < line[line.size() - 2].x - 1e-6)) { line.resize(wall); return; }
         line.resize(last);
         if (const Point q = lerp(a, b, std::clamp((top - 1e-3 - a.x) / (b.x - a.x), 0.0, 1.0)); a.x < top - 1e-3 && distance(a, q) > 1e-3) line.push_back(q);
     }
@@ -715,8 +724,20 @@ private:
             w.vMin = corner;
         }
         if (op_.limits.zEnd == std::nullopt && op_.approach != Approach::Face) w.uEnd = pb.zMin;
-        Polyline line = clip(chain(forbidden_), w);
-        if (op_.endByMarker && op_.approach != Approach::Face) stopAtMarker(line);
+        if (op_.approach != Approach::Face) {
+            Polyline line = clip(chain(forbidden_), w);
+            if (op_.endByMarker) stopAtMarker(line);
+            return line;
+        }
+        // A groove splits the face, and then the part with the markers is the one that is cut.
+        const auto [inner, outer] = std::minmax({std::abs(op_.markerA.x), std::abs(op_.markerB.x)});
+        const Polyline line = op_.endByMarker && outer > inner + 1e-6 ? clip(chain(forbidden_), w, inner, outer) : clip(chain(forbidden_), w);
+        // The cut stops at the hole in the stock, and does not go on through the air to the centre. One that comes from there needs the room.
+        if (op_.reverse || op_.limits.xMin) return line;
+        if (const auto s = bounds(intersect(stock_, rectangle({0, kFar, -kFar, kFar}))); s && s->zMin > r_) {
+            w.uEnd = std::max(w.uEnd, s->zMin);
+            if (Polyline shorter = clip(line, w); shorter.size() > 1) return shorter;
+        }
         return line;
     }
 

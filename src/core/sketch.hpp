@@ -9,6 +9,7 @@
 
 namespace nc {
 
+enum class Approach;
 enum class Kind { Point, Line, Circle, Curve };
 enum class PointState { Plain, Terminator, Connector };
 
@@ -105,13 +106,18 @@ struct Markers {
 };
 bool wholeWay(const Profile& p, const Markers& m);  // a closed shape with both at the same place
 Markers inOrder(const Profile& p, Markers m);       // the start comes first; a marker inside the shape loses nothing
+// The same places on a line that may run the other way now; nothing is lost of what is past the shape.
+Markers markersOn(const Profile& p, const Markers& m);
 Profile markedLine(const Profile& p, const Markers& m); // what is cut, with the parts outside the shape
 // The outline of the material for that cut. Beyond a marker that is outside the shape there is nothing more of it.
 Profile markedMaterial(const Profile& p, const Markers& m);
 // A marker dragged to a place: on the profile, or past its own end of it. Less than `snap` past the end is the end.
 // Held at its circle it stays on its own line or arc, and can leave it there; held at its square it goes to the
 // line or arc that is nearest, and stands at the end of it.
+// The start stays the start: on an open line the other marker goes out of the way, to the end of the line or arc that
+// the moved one stands on. `m` is where they were when the mouse took hold.
 enum class MarkerGrip { Free, Circle, Square };
+Markers placeMarker(const Profile& p, Markers m, bool end, Point at);
 Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap, MarkerGrip grip = MarkerGrip::Free);
 // "Move Start/End Point to": how far past (+) or inside (-) the end of its own line or arc a marker is.
 double markerNumber(const Profile& p, const Markers& m, bool end);
@@ -119,8 +125,11 @@ std::expected<Markers, std::string> moveMarker(const Profile& p, Markers m, bool
 // The material a cutting shape stands for, seen from its spindle. `profile` is in that frame.
 struct CutShape { Region region; std::vector<Segment> arcs; };
 std::expected<CutShape, std::string> cutShape(Profile profile, bool inside, const Region& stock);
+std::expected<CutShape, std::string> cutShape(Profile line, Approach way, const Region& stock); // an open one runs as cuttingLine() makes it
 Profile frontFirst(Profile p, bool inside); // starts at the front face
-Profile cuttingLine(Profile p, bool inside); // the same, without a closing line along the centre
+// The line a turning tool follows, in the direction it goes: outside and inside from the front, and across the front from
+// the outside in. A closed shape is opened along the centre line, or else at its back.
+Profile cuttingLine(Profile p, Approach way);
 
 // ---- Constructions; several answers mean that the user has to choose ------
 std::vector<Point> intersections(const Element& a, const Element& b);

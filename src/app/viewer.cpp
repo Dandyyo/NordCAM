@@ -1,4 +1,5 @@
 #include "viewer.hpp"
+#include "core/offset.hpp"
 #include "panels.hpp"
 #include "theme.hpp"
 #include "units.hpp"
@@ -498,41 +499,83 @@ void Viewer::drawMarkers() {
         context_->Display(below, 0, -1, false);
         markers_.push_back(below);
         const auto way = [](Point a, Point b) { return (b - a) * (1 / std::max(1e-9, distance(a, b))); };
-        // The shape runs from the front, so away from the work is to the right. A closed one runs the way it was drawn.
+        // The tool is to the right of a cut that is turned outside, and to the left in a hole and on the front. A closed shape
+        // to mill runs the way it was drawn.
         double turns = 0; // twice its area, positive when the work is to the left
         if (isClosed(markerShape_, 1e-3)) { const Polyline all = toPolyline(markerShape_, 0.02); for (std::size_t i = 1; i < all.size(); ++i) turns += all[i - 1].z * all[i].x - all[i - 1].x * all[i].z; }
-        const double away = turns < 0 ? -1.0 : 1.0;
+        const double away = (offset_.turning ? *offset_.turning != Approach::Outside : turns < 0) ? -1.0 : 1.0;
+        const Offset beside = offset_.turning == Approach::Inside ? Offset::Inner : Offset::Outer; // the circle on that side
+        // On a short piece everything would lie on top of each other, so each finds a free place. The start stands where it is.
+        struct Taken { Point a, b; double reach; };
+        std::vector<Taken> taken;
+        const auto free = [&](Point q, int r) {
+            return std::ranges::none_of(taken, [&](const Taken& t) {
+                const Point d = t.b - t.a;
+                const double l = d.z * d.z + d.x * d.x, k = l < 1e-12 ? 0.0 : std::clamp(((q.z - t.a.z) * d.z + (q.x - t.a.x) * d.x) / l, 0.0, 1.0);
+                return distance(q, lerp(t.a, t.b, k)) < t.reach + pixels(r);
+            });
+        };
+        struct Stand { Point p, d, ring, square; };
+        std::array<Stand, 2> stands;
+        for (const std::size_t i : {0U, 1U}) {
+            const Point p = markerEnds_[i], d = cut.size() < 2 ? Point{-1, 0} : i ? way(cut[cut.size() - 2], cut.back()) : way(cut[0], cut[1]), out = Point{d.x, -d.z} * away;
+            stands[i] = {p, d, p + out * pixels(42), p - out * pixels(42)};
+        }
+        const std::size_t first = offset_.reverse ? 1 : 0;
+        Stand &begin = stands[first], &stop = stands[1 - first];
+        const Point go = offset_.reverse ? begin.d * -1.0 : begin.d;
+        taken = {{begin.p, begin.p, pixels(6)}, {stop.p, stop.p, pixels(6)}, {begin.ring, begin.ring, pixels(12)}, {begin.square, begin.square, pixels(12)}, {begin.ring + go * pixels(24), begin.ring + go * pixels(70), pixels(14)}};
+        // The other arrow stands behind the circle, or in front of the blue one when it would be outside the picture there.
+        int w = 0, h = 0;
+        view_->Window()->Size(w, h);
+        const Point turnFrom = begin.ring + go * (QRect(0, 0, w, h).contains(pixel(markerAt(begin.ring - go * pixels(70)))) ? -pixels(20) : pixels(134));
+        if (offset_.turns) taken.push_back({turnFrom - go * pixels(4), turnFrom - go * pixels(50), pixels(14)});
         if (cut.size() > 1 && !offset_.can.empty()) { // beside the middle of the longest straight piece
             std::size_t k = 1;
             for (std::size_t i = 2; i < cut.size(); ++i) if (distance(cut[i - 1], cut[i]) > distance(cut[k - 1], cut[k]) + 1e-6) k = i;
             const Point d = way(cut[k - 1], cut[k]), out = Point{d.x, -d.z} * away;
             // On a short piece the arrows and the squares of the markers are in the way, so the circles stand outside them.
             const double half = distance(cut[k - 1], cut[k]) / 2, beyond = pixels(half < pixels(95) ? 84 : 36), into = pixels(half < pixels(36) ? 78 : 36);
+            const auto place = [&](Offset c, double t, double more) { return lerp(cut[k - 1], cut[k], t) + out * (c == Offset::On ? 0.0 : c == beside ? beyond + more : -into - more); };
+            constexpr std::array along{0.5, 0.6, 0.4, 0.7, 0.3, 0.8, 0.2};
+            const auto open = [&](Point q) { return free(q, 18); };
+            const auto clear = std::ranges::find_if(along, [&](double t) { return std::ranges::all_of(offset_.can, [&](Offset c) { const Point q = place(c, t, 0); return open(q) && distance(q, stop.ring) > pixels(30) && distance(q, stop.square) > pixels(30); }); });
             for (const Offset c : offset_.can) {
-                const Point at = lerp(cut[k - 1], cut[k], 0.5) + out * (c == Offset::Outer ? beyond : c == Offset::Inner ? -into : 0.0);
-                circles_[c] = at;
+                Point q = place(c, clear == along.end() ? 0.5 : *clear, 0);
+                if (clear == along.end()) for (int more = 0; more <= 100 && !open(q); more += 10) for (const double t : along) if (const Point there = place(c, t, pixels(more)); open(there)) { q = there; break; }
+                circles_[c] = q;
                 const bool now = c == offset_.now;
-                disc(at, 16, now ? white : black);
-                disc(at, 13, now ? blue : white);
-                if (now) disc(at, 5, white);
+                disc(q, 16, now ? white : black);
+                disc(q, 13, now ? blue : white);
+                if (now) disc(q, 5, white);
+                taken.push_back({q, q, pixels(16)});
             }
         }
-        for (const int i : {1, 0}) { // the start is on top
-            const Point p = markerEnds_[static_cast<std::size_t>(i)], d = cut.size() < 2 ? Point{-1, 0} : i ? way(cut[cut.size() - 2], cut.back()) : way(cut[0], cut[1]);
-            const Point out = Point{d.x, -d.z} * away, ring = p + out * pixels(42), square = p - out * pixels(42);
-            const bool start = (i == 0) != offset_.reverse;
+        // The end goes on along the cut first, away from the start.
+        const bool whole = wholeWay(markerShape_, marker_), dragged = (drag_ == Drag::Start || drag_ == Drag::End) && grip_ == MarkerGrip::Circle;
+        const bool held = dragged && (endTurned() || (drag_ == Drag::End) == (first == 0)); // the circle of the end is under the mouse
+        const Point on = offset_.reverse ? stop.d * -1.0 : stop.d, side{-on.x, on.z};
+        for (Point* q : {&stop.ring, &stop.square}) {
+            if (held && q == &stop.ring) { *q = stop.p - gripOffset_; taken.push_back({*q, *q, pixels(12)}); continue; }
+            const Point from = *q;
+            for (int k = 4; k <= 140 && !free(*q, 14); k += 4)
+                for (const auto& [f, g] : {std::pair{1.0, 0.0}, {0.7, 0.7}, {0.7, -0.7}, {0.0, 1.0}, {0.0, -1.0}, {-1.0, 0.0}}) if (const Point there = from + (on * f + side * g) * pixels(k); free(there, 14)) { *q = there; break; }
+            taken.push_back({*q, *q, pixels(12)});
+        }
+        for (const std::size_t i : {1 - first, first}) { // the start is on top
+            const auto& [p, d, ring, square] = stands[i];
+            const bool start = i == first;
             const Quantity_Color in = start ? white : black, rim = start ? black : white;
             stem(p, ring, 3, rim); stem(p, square, 3, rim);
             stem(p, ring, 1, in); stem(p, square, 1, in);
             if (start) {
-                const Point go = offset_.reverse ? d * -1.0 : d;
                 arrow(ring + go * pixels(20), go, blue, white);
-                if (offset_.turns) { arrow(ring - go * pixels(20), go * -1.0, black, yellow); handles_.push_back({Drag::Turn, {}, ring - go * pixels(48), 26}); }
+                if (offset_.turns) { arrow(turnFrom, go * -1.0, black, yellow); handles_.push_back({Drag::Turn, {}, turnFrom - go * pixels(28), 26}); }
             }
             disc(p, 6, rim); disc(p, 4, in);
             disc(ring, 12, rim); disc(ring, 9, in);
             box(square, 12, rim); box(square, 9, in);
-            const Drag which = i ? Drag::End : Drag::Start;
+            const Drag which = (whole ? !start : i == 1) ? Drag::End : Drag::Start;
             handles_.push_back({which, MarkerGrip::Circle, ring, 18});
             handles_.push_back({which, MarkerGrip::Square, square, 18});
             handles_.push_back({which, MarkerGrip::Free, p, 16});
@@ -544,9 +587,14 @@ void Viewer::drawMarkers() {
     }
     redraw();
 }
+// The end of a cut that goes all the way round is where it starts. In one that is turned around, it is the first marker that moves.
+bool Viewer::endTurned() const { return drag_ == Drag::End && offset_.reverse && wholeWay(markerShape_, grabbed_); }
 const Viewer::Handle_* Viewer::handleAt(QPoint p) const {
-    const auto h = std::ranges::find_if(handles_, [&](const Handle_& k) { return (pixel(markerAt(k.at)) - p).manhattanLength() < k.reach; });
-    return h == handles_.end() ? nullptr : &*h;
+    const auto away = [&](Point q) { return (pixel(markerAt(q)) - p).manhattanLength(); };
+    const Handle_* best = nullptr; // the nearest, and of two at one place the one on top
+    for (const Handle_& h : handles_) if (away(h.at) < h.reach && (!best || away(h.at) < away(best->at))) best = &h;
+    if (best && std::ranges::any_of(circles_, [&](const auto& c) { return away(c.second) < std::min(20, away(best->at)); })) return nullptr;
+    return best;
 }
 QPoint Viewer::markerHandle(bool end, MarkerGrip g) const {
     for (const Handle_& h : handles_) if (h.drag == (end ? Drag::End : Drag::Start) && h.grip == g) return onScreen(markerAt(h.at));
@@ -560,7 +608,7 @@ QString Viewer::markerHint(QPoint q) const {
     const QPoint p = pixel(QPointF(q));
     if (const Handle_* h = handleAt(p)) {
         if (h->drag == Drag::Turn) return tr("<b>The other way</b><br>Click to cut in this direction instead. The blue arrow shows the direction now.");
-        const bool start = (h->drag == Drag::Start) != offset_.reverse;
+        const bool start = (h->drag == Drag::Start) != (offset_.reverse && !wholeWay(markerShape_, marker_));
         if (h->grip == MarkerGrip::Square) return start ? tr("<b>Start line</b><br>Drag the square to the line or arc where the cut should start.") : tr("<b>End line</b><br>Drag the square to the line or arc where the cut should end.");
         return start ? tr("<b>Start point</b><br>Drag the circle along the line to choose exactly where the cut starts. It can go past the end of the line. Right-click on the shape to type a number.")
                      : tr("<b>End point</b><br>Drag the circle along the line to choose exactly where the cut ends. It can go past the end of the line. Right-click on the shape to type a number.");
@@ -1136,6 +1184,7 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
     if (const Handle_* h = handleAt(pressed_)) {
         drag_ = h->drag;
         grip_ = h->grip;
+        grabbed_ = marker_;
         if (drag_ != Drag::Turn) gripOffset_ = markerEnds_[drag_ == Drag::End ? 1 : 0] - h->at;
     } else if (std::ranges::any_of(circles_, [&](const auto& c) { return close(markerAt(c.second), 20); })) drag_ = Drag::Circle;
     else if (!measuring_) {
@@ -1170,7 +1219,9 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
         if (const auto q = onMarkers(p)) {
             const Point at = *q;
             // The square goes to the line under the mouse; the circle moves as far as the mouse does.
-            marker_ = dragMarker(markerShape_, marker_, drag_ == Drag::End, grip_ == MarkerGrip::Circle ? at + gripOffset_ : at, pixels(8), grip_);
+            const bool turned = endTurned();
+            marker_ = dragMarker(turned ? reversed(markerShape_) : markerShape_, grabbed_, drag_ == Drag::End, grip_ == MarkerGrip::Circle ? at + gripOffset_ : at, pixels(8), grip_);
+            if (turned) marker_ = {marker_.b, marker_.a, marker_.beyondB, marker_.beyondA};
             drawMarkers();
         }
     } else if (drag_ == Drag::Dimension) {
