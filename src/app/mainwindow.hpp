@@ -43,6 +43,9 @@ public:
 
     // Everything below works without a dialog, so tests can drive it.
     void openPath(const QString& file);   // part or model
+    void openVersion(const QString& version); // an earlier version of the part that is open
+    void earlierVersions();                // asks which one to open
+    bool write(const QString& file);       // the part, with what is in the file now kept as an earlier version
     bool importModel(const QString& file);
     bool exportModel(const QString& file);
     bool usePart();                       // the selected model, or the current workgroup
@@ -144,6 +147,7 @@ private:
     void buildCam();
     void buildSim();
     void buildPost();
+    void fillPost();
     void refresh();
     void refreshTiles();
     void showPostNotes();
@@ -189,6 +193,8 @@ private:
     void openFile();
     bool save(bool as);
     void saveCopy();
+    void fillRecent(QMenu* menu);
+
     void print();
     void operationToGeometry(int tile);
     void applyState(const QString& what, State next, const std::string& e);

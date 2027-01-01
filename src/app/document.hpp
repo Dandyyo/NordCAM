@@ -5,6 +5,8 @@
 #include "core/milling.hpp"
 #include "core/simulate.hpp"
 #include "core/sketch.hpp"
+#include <QByteArray>
+#include <QJsonObject>
 #include <QObject>
 #include <array>
 #include <memory>
@@ -180,19 +182,27 @@ public:
     void reset();
     QString save(const QString& file); // empty on success, else an error text
     QString load(const QString& file);
+    QString restore(const QString& file, const QString& part); // an older copy of the part: it counts as changed until it is saved
+    [[nodiscard]] QByteArray contents(const QJsonObject& more = {}) const; // the file as it would be written now
+    [[nodiscard]] bool changedOnDisk() const; // by something else, since it was opened or saved here
     QString saveDefault(const QString& file); // setup and tools for new parts
     void begin(const QString& defaults);     // a new part, from the defaults when they exist
     // The machine definition decides where the second spindle is. It is not a step to undo.
     void setMachine(const nc::Machine& m);
     void setClose(bool on); // neither is this
-    QString path;
+    [[nodiscard]] QByteArray onDisk() const { return onDisk_; } // a sum of what the file held then
+    QString path; // with the whole folder
+    QString savedWith; // the version of NordCAM that saved the file
     int opened{0}; // counts the parts that have been opened or started
+    int saves{0};  // and how many times one has been saved
 
 signals:
     void changed();
 
 private:
     void push(const QString& what, std::shared_ptr<const State> next);
+    QString open(const QString& file, const QString& part, bool saved);
+    QByteArray onDisk_;
     std::vector<std::shared_ptr<const State>> history_;
     std::vector<QString> names_;
     std::size_t at_{0};

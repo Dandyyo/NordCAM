@@ -3,6 +3,7 @@
 #include "editor.hpp"
 #include "graphics_card.hpp"
 #include "mainwindow.hpp"
+#include "part_files.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include "core/offset.hpp"
@@ -49,6 +50,7 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
+#include <QListWidget>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTranslator>
@@ -100,12 +102,16 @@ class AppTest : public QObject {
     // An unexpected message box would block the test for ever.
     void closeBoxes(QStringList* seen) {
         auto* t = new QTimer(this);
-        connect(t, &QTimer::timeout, this, [seen] {
-            if (auto* b = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) { *seen << b->text(); b->reject(); }
+        connect(t, &QTimer::timeout, this, [this, seen] {
+            if (auto* b = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                *seen << b->text();
+                if (auto* yes = b->button(answer)) yes->click(); else b->reject();
+            }
         });
         t->start(50);
     }
     QStringList boxes;
+    QMessageBox::StandardButton answer{QMessageBox::NoButton}; // what the boxes are answered with; else with escape
     static Segment line(double z0, double d0, double z1, double d1) { return {{z0, d0 / 2}, {z1, d1 / 2}, {}, false}; }
     void draw(const Profile& p) { doc.edit("draw", [&](State& n) { n.pen().shape(p); }); }
 
@@ -136,6 +142,7 @@ private slots:
         QVERIFY(nb.load(NORDCAM_QM));
         if (qgetenv("NORDCAM_LANG") != "en") qApp->installTranslator(&nb); // English for pictures to the wiki
         applyTheme(*qApp, qEnvironmentVariable("NORDCAM_THEME", "dark"));
+        for (const char* old : {"/recovery", "/versions"}) QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + old).removeRecursively(); // from a run that was stopped
         // The tests change the MDD, so they have a folder of their own.
         machineDir() = dir.filePath("mdd");
         QVERIFY(QDir().mkpath(machineDir()));
@@ -164,6 +171,7 @@ private slots:
             w->waitForPaths(); // the toolpaths of the last test are not to be seen in this one
         }
         boxes.clear();
+        answer = QMessageBox::NoButton;
     }
     void cleanup() { QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; "))); }
 
@@ -2156,6 +2164,17 @@ private slots:
         QCOMPARE(doc.state().processes[3].tile, 4);
         QCOMPARE(doc.state().tools.size(), 2u);
         QVERIFY(!w->insertGroup("Grov og slett", 99).isEmpty());
+        { // from a newer program: it says so, and does not look empty
+            QFile bad(QFileInfo(w->groupFolder()).filePath() + "/Ny.ncamproc");
+            QVERIFY(bad.open(QIODevice::WriteOnly) && bad.write(R"({"format":"nordcam","version":99})") > 0);
+            bad.close();
+            w->newProcess(1);
+            auto* b = w->findChild<QToolButton*>("group_Ny");
+            QVERIFY(b && b->isEnabled() && b->toolTip().contains("nyere"));
+            QVERIFY(w->insertGroup("Ny", 1).contains("nyere"));
+            QVERIFY(bad.remove());
+            w->newPalette()->close();
+        }
         QSettings().remove("processGroups");
     }
     // A new part has no tools; the first process leads to one.
@@ -5754,6 +5773,287 @@ private slots:
         shot("overskrifter");
         bad.removeDuplicates();
         QVERIFY2(bad.isEmpty(), qPrintable("\n" + bad.join("\n")));
+    }
+
+    // ---- Files ----
+    // What is not saved is kept beside the part, and comes back when NordCAM was stopped.
+    void unsavedWorkComesBack() {
+        const QString part = dir.filePath("aksel.ncam");
+        doc.edit("part", [](State& s) { s.setup.name = "AKSEL"; s.setup.partLength = 50; });
+        QVERIFY(w->write(part));
+        QFile before(part);
+        QVERIFY(before.open(QIODevice::ReadOnly));
+        const QByteArray saved = before.readAll();
+        QVERIFY(Recovery::left().empty());
+        // All the buttons are there in a window of this size, also with the arrow beside Open.
+        for (auto* b : w->findChild<QToolBar*>()->findChildren<QToolButton*>()) if (b->defaultAction()) QVERIFY2(b->isVisible(), qPrintable(b->text()));
+        QString left;
+        {
+            Recovery r(doc);
+            QVERIFY(!r.timer.isActive());
+            doc.edit("longer", [](State& s) { s.setup.partLength = 77; });
+            QVERIFY(r.timer.isActive() && r.timer.interval() <= 180000);
+            doc.edit("longer", [](State& s) { s.setup.partLength = 78; });
+            r.keep();
+            QVERIFY(QFile::exists(r.file()));
+            QVERIFY(Recovery::left().empty()); // it belongs to a program that is running
+            QFile now(part);
+            QVERIFY(now.open(QIODevice::ReadOnly) && now.readAll() == saved); // the part itself is not touched
+            QVERIFY(doc.modified() && doc.path == part);
+            left = r.file() + ".left.ncam";
+            QVERIFY(QFile::copy(r.file(), left)); // as after a crash
+            doc.undo();
+            doc.undo();
+            QVERIFY(!doc.modified() && QFile::exists(r.file()) && !r.timer.isActive()); // it can still be done again
+            doc.redo();
+            QVERIFY(QFile::exists(r.file()) && r.timer.isActive());
+            r.keep();
+            QCOMPARE(doc.save(dir.filePath("aksel2.ncam")), QString());
+            QVERIFY(doc.canRedo() && !QFile::exists(r.file())); // nothing to keep any more
+            doc.redo();
+            r.keep();
+            QVERIFY(QFile::exists(r.file()));
+        }
+        doc.reset();
+        Recovery r(doc);
+        {
+            const auto all = Recovery::left();
+            QCOMPARE(all.size(), 1u); // the other one went when its program ended
+            QCOMPARE(all[0].name, QString("aksel.ncam"));
+            QVERIFY(all[0].at.secsTo(QDateTime::currentDateTime()) < 60);
+            QVERIFY(Recovery::left().empty()); // another NordCAM that starts now does not ask about the same
+        }
+        // Asked at the start: escape is to be asked again.
+        QVERIFY(!offerRecovery(w.get(), r));
+        QCOMPARE(boxes.size(), 1);
+        QVERIFY(boxes[0].contains("aksel.ncam"));
+        boxes.clear();
+        QCOMPARE(Recovery::left().size(), 1u);
+        {
+            Document other; // somebody else saves the part before the work is brought back
+            QCOMPARE(other.load(part), QString());
+            other.edit("length", [](State& s) { s.setup.partLength = 33; });
+            QCOMPARE(other.save(part), QString());
+        }
+        QCOMPARE(r.bring(Recovery::left().at(0)), QString());
+        QVERIFY(doc.changedOnDisk());
+        QCOMPARE(doc.state().setup.partLength, 78.0);
+        QCOMPARE(doc.path, part);
+        QVERIFY(doc.modified());
+        QVERIFY(QFile::exists(r.file()) && !QFile::exists(left)); // kept at once under the new program
+        answer = QMessageBox::Save; // over what the other one saved
+        QVERIFY(w->write(part));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QVERIFY(!QFile::exists(r.file()));
+        QCOMPARE(doc.load(part), QString());
+        QCOMPARE(doc.state().setup.partLength, 78.0);
+    }
+    void earlierVersionsOfThePart() {
+        const QString part = dir.filePath("flens.ncam");
+        QVERIFY(versionsOf(part).empty());
+        for (const double length : {10.0, 20.0, 30.0}) {
+            doc.edit("length", [&](State& s) { s.setup.partLength = length; });
+            QVERIFY(w->write(part));
+            QFile f(part); // as if it was saved on another day
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime(QDate(2026, 12, static_cast<int>(length)), QTime(14, 32, 5)), QFileDevice::FileModificationTime));
+        }
+        const auto all = versionsOf(part);
+        QCOMPARE(all.size(), 2u);
+        QCOMPARE(all[0].saved, QDateTime(QDate(2026, 12, 20), QTime(14, 32, 5)));
+        QTimer::singleShot(300, this, [this] {
+            auto* d = QApplication::activeModalWidget();
+            auto* list = d ? d->findChild<QListWidget*>("versions") : nullptr;
+            if (!list) return;
+            list->setCurrentRow(1);
+            QTest::qWait(50);
+            shot("tidligere_versjoner");
+            qobject_cast<QDialog*>(d)->accept();
+        });
+        w->earlierVersions();
+        QCOMPARE(doc.state().setup.partLength, 10.0);
+        QCOMPARE(doc.path, part);
+        QVERIFY(doc.modified()); // the part is as it was until it is saved
+        {
+            Document file;
+            QCOMPARE(file.load(part), QString());
+            QCOMPARE(file.state().setup.partLength, 30.0);
+        }
+        QVERIFY(w->write(part));
+        QCOMPARE(versionsOf(part).size(), 3u); // and the one that was there is kept
+        // The ten last, and the last one of each of the ten last days.
+        std::vector<QDateTime> times;
+        for (int i = 0; i < 14; ++i) times.push_back(QDateTime(QDate(2026, 12, 31), QTime(20 - i, 0)));
+        for (int day = 30; day > 10; --day) for (int h : {16, 8}) times.push_back(QDateTime(QDate(2026, 12, day), QTime(h, 0)));
+        const auto keep = worthKeeping(times);
+        QCOMPARE(std::ranges::count(keep, true), 19);
+        QVERIFY(keep[9] && !keep[10] && keep[14] && !keep[15] && keep[16] && keep[30] && !keep[32]);
+    }
+    // The earlier versions that are worth something are not pushed out.
+    void earlierVersionsAreNotLost() {
+        const QString part = dir.filePath("bolt.ncam");
+        const auto save = [&](double length, QTime at) {
+            doc.edit("length", [&](State& s) { s.setup.partLength = length; });
+            QVERIFY(w->write(part));
+            QFile f(part);
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime(QDate(2026, 12, 10), at), QFileDevice::FileModificationTime));
+        };
+        const auto lengths = [&] {
+            std::vector<double> out;
+            for (const PartVersion& v : versionsOf(part)) { Document d; if (d.load(v.file).isEmpty()) out.push_back(d.state().setup.partLength); }
+            return out;
+        };
+        for (int i = 1; i <= 3; ++i) save(i, QTime(8 + i, 0));
+        for (int i = 0; i < 12; ++i) save(3, QTime(12 + i / 2, 30 * (i % 2)));
+        QCOMPARE(lengths(), (std::vector<double>{3, 2, 1})); // saving again without a change keeps nothing
+        for (int i = 4; i <= 12; ++i) save(i, QTime(18, i));
+        QCOMPARE(lengths().size(), 10u);
+        QCOMPARE(lengths().back(), 2.0);
+        // An old file that is put back is kept too, as the newest.
+        save(13, QTime(7, 0));
+        save(14, QTime(7, 1));
+        QCOMPARE(lengths().front(), 13.0);
+        QCOMPARE(lengths()[1], 12.0);
+        // The oldest one goes when the part is saved first, and is opened all the same.
+        const double oldest = lengths().back();
+        const QString file = versionsOf(part).back().file;
+        doc.edit("length", [](State& s) { s.setup.partLength = 99; });
+        answer = QMessageBox::Save;
+        w->openVersion(file);
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QVERIFY(!QFile::exists(file));
+        QCOMPARE(doc.state().setup.partLength, oldest);
+        // Somebody else saves the part: bringing an older version in does not hide that.
+        Document other;
+        QCOMPARE(other.load(part), QString());
+        QCOMPARE(other.state().setup.partLength, 99.0);
+        other.edit("length", [](State& s) { s.setup.partLength = 33; });
+        QCOMPARE(other.save(part), QString());
+        answer = QMessageBox::Discard;
+        w->openVersion(versionsOf(part).front().file);
+        boxes.clear();
+        QVERIFY(doc.changedOnDisk());
+        // Started from a folder with a short name, the part is still found from another one.
+        const QString here = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(dir.path()));
+        Document d;
+        const QString e = d.load("bolt.ncam");
+        QVERIFY(QDir::setCurrent(here));
+        QCOMPARE(e, QString());
+        QCOMPARE(QFileInfo(d.path), QFileInfo(part));
+        QVERIFY(QFileInfo(d.path).isAbsolute());
+    }
+    void partsThatWereOpen() {
+        QSettings().remove("recentParts");
+        const QStringList names{"a.ncam", "b & c.ncam"};
+        for (const QString& n : names) QVERIFY(w->write(dir.filePath(n)));
+        w->openPath(dir.filePath(names[0]));
+        QCOMPARE(recentParts().size(), 2);
+        QCOMPARE(QFileInfo(recentParts()[0]).fileName(), names[0]);
+        auto* menu = w->findChild<QMenu*>("recentParts");
+        emit menu->aboutToShow();
+        QCOMPARE(menu->actions().size(), 2);
+        QVERIFY(menu->actions()[1]->text().contains("b && c"));
+        menu->popup(w->mapToGlobal(QPoint(60, 90)));
+        QTest::qWait(50);
+        shot("siste_deler");
+        menu->close();
+        menu->actions()[1]->trigger();
+        QCOMPARE(QFileInfo(doc.path).fileName(), names[1]);
+        QVERIFY(QFile::remove(dir.filePath(names[0])));
+        rememberPart(dir.filePath("borte/c.ncam"));
+        emit menu->aboutToShow();
+        QCOMPARE(menu->actions().size(), 3);
+        menu->actions()[0]->trigger(); // on a disk that is away: it stays in the list
+        menu->actions()[2]->trigger(); // deleted
+        QCOMPARE(boxes.size(), 2);
+        boxes.clear();
+        QCOMPARE(recentParts().size(), 2);
+        QCOMPARE(QFileInfo(doc.path).fileName(), names[1]);
+        for (int i = 0; i < 12; ++i) rememberPart(dir.filePath(QString("part%1.ncam").arg(i)));
+        QCOMPARE(recentParts().size(), 10);
+        QSettings().remove("recentParts");
+    }
+    // The toolpaths of the part before are not there while the new ones are worked out.
+    void toolpathsOfThePartBefore() {
+        const auto make = [&](double r, const QString& file) {
+            doc.reset();
+            doc.edit("part", [&](State& s) {
+                s.tools = testTools(); s.setup.stockDiameter = 2 * r + 3; s.setup.partLength = 60; s.part = {{{0, 0}, {0, r}, {-60, r}, {-60, 0}}};
+                Operation a; a.process = Process::Contour; a.tile = 1; a.toolId = 1;
+                s.operations = {a};
+            });
+            w->waitForPaths();
+            QVERIFY(w->write(file));
+        };
+        const QString small = dir.filePath("liten.ncam"), large = dir.filePath("stor.ncam");
+        make(20, small);
+        make(90, large);
+        w->operationList()->select({1});
+        w->simPalette()->open();
+        QVERIFY(!w->results().empty() && w->playbackLength() > 0);
+        w->postPalette()->open();
+        auto *which = w->findChild<QComboBox*>("postWhich"), *choice = w->findChild<QComboBox*>("postChoice");
+        auto* name = w->findChild<QLineEdit*>("postFile");
+        auto* play = w->findChild<QToolButton*>("play");
+        int round = 0;
+        for (const QString& f : {small, small, large, small}) { // also when it is the same one again
+            which->setCurrentIndex(1);
+            w->operationList()->select({1});
+            play->setChecked(true);
+            name->setText("noe annet");
+            if (++round == 4) doc.edit("slow", [](State& s) { s.setup.partLength = 61; }); // the part before is still being worked out
+            answer = QMessageBox::Discard;
+            w->openPath(f);
+            QVERIFY(w->results().empty() && w->playbackLength() == 0 && w->viewer()->shownPaths() == 0);
+            QCOMPARE(bounds(w->shownStock())->xMax, f == small ? 21.5 : 91.5); // the stock of the new part
+            QVERIFY(!play->isChecked() && w->operationList()->selection().empty());
+            QCOMPARE(which->currentIndex(), 0);
+            QCOMPARE(choice->currentText(), doc.state().setup.post);
+            QVERIFY(name->text().startsWith(dir.path()));
+            w->waitForPaths();
+            QCOMPARE(w->results().size(), 1u);
+            QVERIFY(w->results()[0].error.empty() && w->playbackLength() > 0);
+            QVERIFY(!play->isChecked());
+        }
+        w->simPalette()->close();
+        w->postPalette()->close();
+    }
+    void changedByAnotherWindow() {
+        const QString part = dir.filePath("delt.ncam");
+        QVERIFY(w->write(part));
+        QVERIFY(!doc.changedOnDisk());
+        Document other;
+        QCOMPARE(other.load(part), QString());
+        other.edit("length", [](State& s) { s.setup.partLength = 33; });
+        QCOMPARE(other.save(part), QString());
+        QVERIFY(doc.changedOnDisk());
+        QVERIFY(!w->write(part)); // the question is answered with escape
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QCOMPARE(other.load(part), QString());
+        QCOMPARE(other.state().setup.partLength, 33.0);
+    }
+    // A program that does not know what is in the file must not guess.
+    void filesFromANewerProgram() {
+        doc.edit("op", [](State& s) { Operation o; o.process = Process::Code; o.tile = 1; o.code = "M0"; s.operations = {o}; });
+        const QByteArray good = doc.contents();
+        const auto with = [&](const QByteArray& from, const QByteArray& to) {
+            QByteArray b = good;
+            if (b.replace(from, to) == good) return QString("not found");
+            QFile f(dir.filePath("ny.ncam"));
+            if (!f.open(QIODevice::WriteOnly)) return f.errorString();
+            f.write(b);
+            f.close();
+            Document d;
+            return d.load(f.fileName());
+        };
+        QVERIFY(good.contains("\"version\":3"));
+        QCOMPARE(with("\"version\":3", "\"version\":2"), QString());
+        QVERIFY(with("\"version\":3", "\"version\":4").contains("nyere"));
+        QVERIFY(good.contains("\"process\":6"));
+        QVERIFY(with("\"process\":6", "\"process\":99").contains("kjenner"));
     }
 
     void workgroupCommands() {

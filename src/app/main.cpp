@@ -1,11 +1,13 @@
 #include "graphics_card.hpp"
 #include "mainwindow.hpp"
+#include "part_files.hpp"
 #include "theme.hpp"
 #include <QApplication>
 #include <QIcon>
 #include <QLibraryInfo>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QTranslator>
 #include <clocale>
 #include <functional>
@@ -38,6 +40,7 @@ int main(int argc, char** argv) {
 
     adoptOldMachines(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mdd");
     Document document;
+    Recovery recovery(document);
     QTranslator own, qt;
     std::unique_ptr<MainWindow> window;
     // The window is rebuilt when the language or the colours change; the document lives on.
@@ -53,12 +56,14 @@ int main(int argc, char** argv) {
         applyTheme(app, themeChoice());
         const QByteArray geometry = window ? window->saveGeometry() : QByteArray();
         window = std::make_unique<MainWindow>(document);
+        QObject::connect(&recovery, &Recovery::failed, window.get(), [&](const QString& why) { window->statusBar()->showMessage(Recovery::tr("The changes that are not saved could not be kept in case of a crash: %1").arg(why)); });
         QObject::connect(window.get(), &MainWindow::appearanceChanged, &app, [&] { build(); }, Qt::QueuedConnection);
         if (!geometry.isEmpty()) window->restoreGeometry(geometry);
         window->show();
     };
     build();
     const QStringList args = QCoreApplication::arguments();
+    if (offerRecovery(window.get(), recovery)) { window->viewer()->fitAll(); return QApplication::exec(); }
     if (args.size() > 1 && !args[1].startsWith('-')) window->openPath(args[1]);
     return QApplication::exec();
 }

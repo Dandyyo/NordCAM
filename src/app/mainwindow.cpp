@@ -6,6 +6,7 @@
 #include "core/turning.hpp"
 #include "editor.hpp"
 #include "icons.hpp"
+#include "part_files.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include <BRep_Tool.hxx>
@@ -17,6 +18,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -44,8 +46,10 @@
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolTip>
+#include <QVersionNumber>
 #include <QtConcurrentRun>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -618,12 +622,15 @@ void MainWindow::buildPost() {
     post_->place({330, 170});
     auto* form = new QFormLayout;
     postChoice_ = new QComboBox;
+    postChoice_->setObjectName("postChoice");
     postChoice_->addItems(QDir(postDir()).entryList({"*.lua"}, QDir::Files));
     postFile_ = new QLineEdit;
+    postFile_->setObjectName("postFile");
     postFile_->setMinimumWidth(320);
     auto* browse = new QPushButton(tr("Browse…"));
     connect(browse, &QPushButton::clicked, this, [this] { if (const QString f = askFile(true, tr("Save the NC program"), tr("NC programs (*.EIA *.nc *.txt);;All files (*)"), doc_.state().setup.name + ".EIA"); !f.isEmpty()) postFile_->setText(f); });
     postWhich_ = new QComboBox;
+    postWhich_->setObjectName("postWhich");
     postWhich_->addItems({tr("All operations"), tr("Selected operations")});
     postSend_ = new QCheckBox(tr("Also copy to the folder of the machine"));
     form->addRow(tr("Post processor"), postChoice_);
@@ -662,10 +669,13 @@ void MainWindow::buildPost() {
     connect(post_, &Palette::visibilityChanged, this, [this](bool on) {
         if (!on) return;
         commitForms();
-        postChoice_->setCurrentText(doc_.state().setup.post);
-        if (postFile_->text().isEmpty()) postFile_->setText((doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + fileName(doc_.state().setup.name + ".EIA"));
-        postSend_->setEnabled(!QSettings().value("sendFolder").toString().isEmpty());
+        fillPost();
     });
+}
+void MainWindow::fillPost() {
+    postChoice_->setCurrentText(doc_.state().setup.post);
+    if (postFile_->text().isEmpty()) postFile_->setText((doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + fileName(doc_.state().setup.name + ".EIA"));
+    postSend_->setEnabled(!QSettings().value("sendFolder").toString().isEmpty());
 }
 
 void MainWindow::buildPalettes() {
@@ -795,6 +805,11 @@ void MainWindow::buildMenus() {
     auto* file = menuBar()->addMenu(tr("&File"));
     file->addAction(uiIcon("new"), tr("New…"), QKeySequence::New, this, &MainWindow::newPart);
     auto* open = file->addAction(uiIcon("open"), tr("Open…"), QKeySequence::Open, this, &MainWindow::openFile);
+    auto* recent = file->addMenu(tr("Recent parts"));
+    recent->setObjectName("recentParts");
+    connect(recent, &QMenu::aboutToShow, this, [this, recent] { fillRecent(recent); });
+    auto* versions = file->addAction(tr("Earlier versions…"), this, &MainWindow::earlierVersions);
+    connect(file, &QMenu::aboutToShow, this, [this, versions] { versions->setEnabled(!versionsOf(doc_.path).empty()); });
     file->addAction(tr("Close"), QKeySequence::Close, this, [this] { if (confirmDiscard()) doc_.begin(defaultsFile()); });
     file->addSeparator();
     auto* keep = file->addAction(uiIcon("save"), tr("Save"), QKeySequence::Save, this, [this] { save(false); });
@@ -823,6 +838,7 @@ void MainWindow::buildMenus() {
     redo_->setIconText(tr("Redo"));
     QAction* first = bar_->actions().constFirst();
     bar_->insertActions(first, {open, keep, undo_, redo_});
+    if (auto* b = qobject_cast<QToolButton*>(bar_->widgetForAction(open))) { b->setMenu(recent); b->setPopupMode(QToolButton::MenuButtonPopup); }
     bar_->insertSeparator(first);
     edit->addSeparator();
     edit->addAction(tr("Delete"), QKeySequence::Delete, this, &MainWindow::deleteSelected);
@@ -894,7 +910,7 @@ void MainWindow::buildMenus() {
     });
     // What the balloons say about the menus. A test finds the ones that are missing.
     const std::vector<std::pair<QString, QString>> about{
-        {tr("New…"), tr("Starts a new part with your default settings.")}, {tr("Open…"), tr("Opens a part, or imports a model.")}, {tr("Close"), tr("Closes the part and starts an empty one.")},
+        {tr("New…"), tr("Starts a new part with your default settings.")}, {tr("Open…"), tr("Opens a part, or imports a model.")}, {tr("Recent parts"), tr("The last ten parts that were opened or saved.")}, {tr("Earlier versions…"), tr("The part as it was before each time it was saved. Opens one of them.")}, {tr("Close"), tr("Closes the part and starts an empty one.")},
         {tr("Save"), tr("Saves the part in its file.")}, {tr("Save as…"), tr("Saves the part in another file, and goes on with that one.")}, {tr("Save copy"), tr("Saves a copy beside the file. You go on with the one you have.")},
         {tr("Save as the default for new parts"), tr("The machine, tools, stock and settings you have now are what new parts start with.")},
         {tr("Import model…"), tr("Brings a STEP, STL, IGES or BREP model into the part.")}, {tr("Export model…"), tr("Saves the selected model, or the only one that is seen, as STEP, STL or BREP.")},
@@ -1000,8 +1016,7 @@ void MainWindow::newPart() {
     if (f.isEmpty()) return;
     doc_.begin(defaultsFile());
     doc_.edit(tr("New part"), [&](State& s) { s.setup.name = QFileInfo(f).completeBaseName(); });
-    if (const QString e = doc_.save(f); !e.isEmpty()) return error(e);
-    openSetup();
+    if (write(f)) openSetup();
 }
 void MainWindow::openFile() {
     if (!confirmDiscard()) return;
@@ -1025,8 +1040,76 @@ bool MainWindow::save(bool as) {
     QString f = doc_.path;
     if (as || f.isEmpty()) f = askFile(true, tr("Save"), partFilter(), doc_.state().setup.name + ".ncam");
     if (f.isEmpty()) return false;
+    return write(f);
+}
+// What is already in the file is kept among the earlier versions.
+bool MainWindow::write(const QString& f) {
+    const bool asked = QFileInfo(f) == QFileInfo(doc_.path) && doc_.changedOnDisk();
+    if (asked && QMessageBox::question(this, "NordCAM", tr("%1 has been changed by another program or another window since it was opened here. Save over it? What is there now is kept in File, Earlier versions.").arg(QFileInfo(f).fileName()), QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Save) return false;
+    const bool kept = keepVersion(f);
+    if (!kept && asked && QMessageBox::warning(this, "NordCAM", tr("What is there now could not be kept among the earlier versions. Save over it anyway?"), QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Save) return false;
     if (const QString e = doc_.save(f); !e.isEmpty()) { error(e); return false; }
+    rememberPart(f);
+    if (!kept) statusBar()->showMessage(tr("The part is saved, but the one from before could not be kept among the earlier versions."), 10000);
     return true;
+}
+void MainWindow::fillRecent(QMenu* menu) {
+    menu->clear();
+    for (int n = 1; const QString& f : recentParts()) {
+        const QFileInfo i(f);
+        QString text = i.completeBaseName() + "  –  " + QDir::toNativeSeparators(i.path());
+        // Whether it is still there is not asked before it is chosen: a network disk that is away can take a long time to answer.
+        menu->addAction((n < 10 ? "&" + QString::number(n) + "  " : QString()) + text.replace('&', "&&"), this, [this, f] {
+            if (const QFileInfo i(f); !i.exists()) {
+                if (i.dir().exists()) { forgetPart(f); return error(tr("%1 is not there any more.").arg(QDir::toNativeSeparators(f))); }
+                return error(tr("The folder %1 is not there now.").arg(QDir::toNativeSeparators(i.path())));
+            }
+            if (confirmDiscard()) openPath(f);
+        });
+        ++n;
+    }
+    if (menu->isEmpty()) menu->addAction(tr("No parts yet"))->setEnabled(false);
+}
+void MainWindow::earlierVersions() {
+    const auto all = versionsOf(doc_.path);
+    if (all.empty()) return;
+    QDialog d(this);
+    d.setWindowTitle(tr("Earlier versions of %1").arg(QFileInfo(doc_.path).completeBaseName()));
+    auto* list = new QListWidget;
+    list->setObjectName("versions");
+    list->setAccessibleName(tr("Earlier versions"));
+    for (const PartVersion& v : all) list->addItem(QLocale().toString(v.saved, "dd.MM.yyyy  HH:mm:ss"));
+    auto* text = new QLabel;
+    text->setWordWrap(true);
+    text->setAlignment(Qt::AlignTop);
+    text->setFixedWidth(230);
+    setLook(text, "note");
+    connect(list, &QListWidget::currentRowChanged, text, [text, &all](int r) { text->setText(r < 0 ? QString() : shortText(all[static_cast<std::size_t>(r)].file)); });
+    auto* about = new QLabel(tr("The part as it was before each time it was saved. The one you open becomes the part when you save, and the one you have now is then kept here. Until then the file of the part is not changed."));
+    about->setWordWrap(true);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Open"));
+    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
+    auto* grid = new QGridLayout(&d);
+    grid->addWidget(about, 0, 0, 1, 2);
+    grid->addWidget(list, 1, 0);
+    grid->addWidget(text, 1, 1);
+    grid->addWidget(buttons, 2, 0, 1, 2);
+    d.resize(560, 420);
+    list->setCurrentRow(0);
+    if (d.exec() != QDialog::Accepted || list->currentRow() < 0) return;
+    openVersion(all[static_cast<std::size_t>(list->currentRow())].file);
+}
+void MainWindow::openVersion(const QString& version) {
+    // The part may be saved first, and the oldest version goes when there is a new one.
+    const QTemporaryDir aside;
+    const QString file = aside.filePath("version.ncam");
+    if (!QFile::copy(version, file)) return error(tr("Could not read %1").arg(QDir::toNativeSeparators(version)));
+    if (!confirmDiscard()) return;
+    if (const QString e = doc_.restore(file, doc_.path); !e.isEmpty()) return error(e);
+    viewer_->fitAll();
 }
 void MainWindow::saveCopy() {
     if (doc_.path.isEmpty()) { save(true); return; }
@@ -1042,7 +1125,10 @@ void MainWindow::saveCopy() {
 void MainWindow::openPath(const QString& f) {
     if (!f.endsWith(".ncam", Qt::CaseInsensitive)) { importModel(f); return; }
     if (const QString e = doc_.load(f); !e.isEmpty()) return error(e);
+    rememberPart(f);
     viewer_->fitAll();
+    if (const QString now = QCoreApplication::applicationVersion(); QVersionNumber::fromString(doc_.savedWith) > QVersionNumber::fromString(now) && !now.isEmpty())
+        error(tr("The part was last saved with NordCAM %1, and this is %2. What is new in it is lost if you save the part here.").arg(doc_.savedWith, now));
 }
 bool MainWindow::importModel(const QString& f) {
     const Wait wait;
@@ -1116,9 +1202,26 @@ void followTool(State& s, int tool, const Tool& before, const Machine& machine) 
 
 // ---- Keeping everything up to date ----------------------------------------------
 void MainWindow::refresh() {
-    if (opened_ != doc_.opened) { // nothing of the part that was here before stays behind
+    const bool another = opened_ != doc_.opened;
+    if (another) { // nothing of the part that was here before stays behind
         opened_ = doc_.opened;
+        playButton_->setChecked(false);
+        settlePlayback();
+        results_.clear();
+        took_.clear();
+        playback_.forget();
+        calculated_ = false;
+        showRange();
         for (auto& m : marked_) m.reset();
+        reopened_.clear();
+        reopenedSurface_.reset();
+        geometry_->closeAll();
+        committing_ = true; // what is in them is not for this part
+        new_->close();
+        committing_ = false;
+        for (TileList* l : {tools_, processes_, operations_}) { const QSignalBlocker quiet(l); l->select({}); }
+        postWhich_->setCurrentIndex(0);
+        report_->partChanged();
         operations_->setInsertAt(0);
         onlyTile_ = 0;
         postFile_->clear();
@@ -1156,6 +1259,13 @@ void MainWindow::refresh() {
     report_->refresh();
     for (Manager* m : {groupManager_, toolManager_, processManager_, operationManager_}) m->refresh();
     viewer_->show(doc_.state());
+    if (another) {
+        viewer_->showPaths({}, doc_.state(), {});
+        job_ = doc_.state().job(); // for the picture of the stock; the paths are worked out below
+        job_.machine = machine_;
+        if (sim_->isVisible()) showPicture(0, 0, {});
+    }
+    if (post_->isVisible()) fillPost();
     showSetting();
     updateMarkers();
     recalculate();
@@ -1823,7 +1933,8 @@ void MainWindow::newProcess(int tile) {
         Document d;
         QStringList what;
         QIcon icon;
-        if (d.load(groupFolder() + "/" + name + ".ncamproc").isEmpty()) for (const ProcessTile& p : d.state().processes) {
+        const QString bad = d.load(groupFolder() + "/" + name + ".ncamproc");
+        if (bad.isEmpty()) for (const ProcessTile& p : d.state().processes) {
             if (!p.hasProcess) continue;
             if (what.isEmpty()) icon = processIcon(p.op.process);
             what << processName(p.op.process) + (p.hasTool ? "  " + QString::fromStdString(d.state().tools[static_cast<std::size_t>(p.op.toolId)].name) : QString());
@@ -1832,12 +1943,12 @@ void MainWindow::newProcess(int tile) {
         b->setObjectName("group_" + name);
         b->setIcon(icon);
         b->setIconSize({24, 24});
-        b->setText(name + QStringLiteral("  (%1)").arg(what.size()));
+        b->setText(name + "  (" + (bad.isEmpty() ? QString::number(what.size()) : tr("cannot be read")) + ")");
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         b->setAutoRaise(true);
-        b->setToolTip(what.join("\n") + "\n\n" + tr("Right-click to change the group."));
+        b->setToolTip((bad.isEmpty() ? what.join("\n") : bad) + "\n\n" + tr("Right-click to change the group."));
         b->setContextMenuPolicy(Qt::CustomContextMenu);
-        b->setEnabled(!what.isEmpty());
+        b->setEnabled(!what.isEmpty() || !bad.isEmpty());
         connect(b, &QToolButton::clicked, this, [this, name, tile] { new_->close(); error(insertGroup(name, tile)); }, Qt::QueuedConnection);
         connect(b, &QWidget::customContextMenuRequested, this, [this, b, name, tile](QPoint p) { groupMenu(name, tile, b->mapToGlobal(p)); });
         l->addWidget(b, row + k / 2, (k % 2) * 2, 1, 2);
@@ -2743,10 +2854,11 @@ void MainWindow::properties() {
                 const Point move = Point{in["h"], in["v"] / k} - e.p;
                 if (length(move) > 1e-9) s.sketch.apply({e.id}, [move](Point p) { return p + move; });
                 Element* o = s.sketch.find(e.id);
+                if (!o) return tr("The geometry is not there any more.");
                 if (e.kind == Kind::Line) o->angle = radians(in["a"]);
                 if (e.kind == Kind::Circle) { if (in["r"] <= 0) return tr("The radius must be positive."); o->radius = in["r"]; }
             }
-            for (const int id : in["all"] != 0 ? sel.geometry : std::vector<int>{e.id}) { Element* o = s.sketch.find(id); o->depth = in["d"]; o->air = in["air"] != 0; o->rapid = in["rapid"] != 0; }
+            for (const int id : in["all"] != 0 ? sel.geometry : std::vector<int>{e.id}) if (Element* o = s.sketch.find(id)) { o->depth = in["d"]; o->air = in["air"] != 0; o->rapid = in["rapid"] != 0; }
             return QString();
         });
     }, free ? QString() : tr("Connected features are changed in Geometry Expert, or after they are disconnected."), false});
@@ -2982,7 +3094,7 @@ void MainWindow::showResults() {
     // Only the paths of the selected operations, so that nothing is in the way when none is.
     viewer_->showPaths(paths_->isChecked() && !chosen.empty() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
     if (sim_->isVisible()) showPlayback(); else showSetting();
-    if (report_->isVisible()) report_->refresh();
+    if (report_->isVisible()) report_->partSeen();
 }
 int MainWindow::playbackLength() const {
     std::size_t n = 0;

@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1334,9 +1335,45 @@ std::expected<QString, QString> createMachine(const QString& name, Machine from)
     return file;
 }
 
-QString Document::save(const QString& file) {
+namespace {
+// The lowest version of the file that an older program can read right. Count it up when a field comes that changes the NC code:
+// a program that does not know the field would skip it in silence, and make another program for the machine.
+constexpr int kFileVersion = 3;
+QByteArray sumOf(const QByteArray& b) { return QCryptographicHash::hash(b, QCryptographicHash::Sha1); }
+
+// A model as text. Writing a large one takes time, and models are seldom changed, so the last ones are remembered.
+struct ShapeText { TopoDS_Shape shape; QByteArray text; };
+std::mutex shapeTextLock;
+std::deque<ShapeText> shapeTexts; // the one used last is first
+std::size_t shapeTextsKept = 16;
+void keepTexts(std::size_t models) { // room for all the models of a part, and for some of them as they were before
+    const std::lock_guard hold(shapeTextLock);
+    shapeTextsKept = std::max<std::size_t>(16, models + 8);
+}
+void rememberText(const TopoDS_Shape& shape, QByteArray text) {
+    const std::lock_guard hold(shapeTextLock);
+    shapeTexts.push_front({shape, std::move(text)});
+    while (shapeTexts.size() > shapeTextsKept) shapeTexts.pop_back();
+}
+QByteArray textOf(const TopoDS_Shape& shape) {
+    {
+        const std::lock_guard hold(shapeTextLock);
+        if (const auto i = std::ranges::find_if(shapeTexts, [&](const ShapeText& t) { return t.shape.IsEqual(shape); }); i != shapeTexts.end()) {
+            std::rotate(shapeTexts.begin(), i, i + 1);
+            return shapeTexts.front().text;
+        }
+    }
+    QByteArray text = qCompress(QByteArray::fromStdString(cad::toText(shape))).toBase64();
+    rememberText(shape, text);
+    return text;
+}
+} // namespace
+QByteArray Document::contents(const QJsonObject& more) const {
     State s = state();
-    QJsonObject root{{"format", "nordcam"}, {"version", 2}};
+    QJsonObject root = more;
+    root["format"] = "nordcam";
+    root["version"] = kFileVersion;
+    root["savedWith"] = QCoreApplication::applicationVersion();
     root["setup"] = QJsonObject{{"name", s.setup.name}, {"number", s.setup.programNumber}, {"stockDiameter", s.setup.stockDiameter},
         {"stockBore", s.setup.stockBore}, {"face", s.setup.faceAllowance}, {"back", s.setup.backAllowance}, {"length", s.setup.partLength}, {"post", s.setup.post}, {"mdd", s.setup.machine},
         {"comment", s.setup.comment}, {"material", s.setup.material}, {"diameters", s.setup.diameters}, {"clearance", s.setup.clearance}, {"tolerance", s.setup.tolerance}, {"inch", s.setup.inch}, {"cutterCentre", s.setup.cutterCentre}, {"block", json(s.setup.block)}};
@@ -1356,8 +1393,9 @@ QString Document::save(const QString& file) {
     root["home"] = home.o;
     root["chucking"] = chucking;
     QJsonArray bodies, geometry, planes, arcs, tools, operations, processes, groups, dimensions;
+    keepTexts(s.bodies.size());
     for (const Body& b : s.bodies)
-        bodies.append(QJsonObject{{"uid", b.uid}, {"name", b.name}, {"visible", b.visible}, {"second", b.second}, {"material", b.material}, {"colour", b.colour}, {"comment", b.comment}, {"shape", QString::fromLatin1(qCompress(QByteArray::fromStdString(cad::toText(b.shape))).toBase64())}});
+        bodies.append(QJsonObject{{"uid", b.uid}, {"name", b.name}, {"visible", b.visible}, {"second", b.second}, {"material", b.material}, {"colour", b.colour}, {"comment", b.comment}, {"shape", QString::fromLatin1(textOf(b.shape))}});
     for (Element& e : s.sketch.items) {
         Writer w;
         fields(w, e);
@@ -1385,14 +1423,26 @@ QString Document::save(const QString& file) {
     root["second"] = QJsonObject{{"on", own.on}, {"diameter", own.diameter}, {"bore", own.bore}, {"face", own.face}, {"back", own.back}, {"length", own.length}, {"ownLength", own.ownLength}, {"block", json(own.block)},
         {"partFrom", static_cast<int>(s.second.partFrom)}, {"partId", s.second.partId}, {"stockFrom", static_cast<int>(s.second.stockFrom)}, {"stockId", s.second.stockId},
         {"part", json(s.second.part)}, {"arcs", secondArcs}, {"stock", json(s.second.stock)}};
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+QString Document::save(const QString& file) {
     QSaveFile f(file); // the old file survives if anything goes wrong
     if (!f.open(QIODevice::WriteOnly)) return f.errorString();
-    f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    const QByteArray all = contents();
+    f.write(all);
     if (!f.commit()) return f.errorString();
-    path = file;
+    path = QFileInfo(file).absoluteFilePath(); // the folder that the program was started from is another one next time
+    onDisk_ = sumOf(all);
+    savedWith = QCoreApplication::applicationVersion();
+    ++saves;
     saved_ = history_[at_];
     emit changed();
     return {};
+}
+bool Document::changedOnDisk() const {
+    if (path.isEmpty() || onDisk_.isEmpty()) return false;
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) && sumOf(f.readAll()) != onDisk_;
 }
 QString Document::saveDefault(const QString& file) {
     Document d;
@@ -1448,15 +1498,24 @@ void bringUpToDate(const State& s, Operation& o) {
     refreshShape(s, o);
 }
 } // namespace
-QString Document::load(const QString& file) {
+QString Document::load(const QString& file) { return open(file, file, true); }
+QString Document::restore(const QString& file, const QString& part) { return open(file, part, false); }
+QString Document::open(const QString& file, const QString& part, bool saved) {
     QFile f(file);
     if (!f.open(QIODevice::ReadOnly)) return f.errorString();
     QJsonParseError error;
-    const QJsonObject root = QJsonDocument::fromJson(f.readAll(), &error).object();
+    const QByteArray all = f.readAll();
+    const QJsonObject root = QJsonDocument::fromJson(all, &error).object();
     if (error.error != QJsonParseError::NoError) return error.errorString();
     if (root["format"].toString() != "nordcam") return tr("This is not a NordCAM file.");
     const int version = root["version"].toInt();
-    if (version > 2) return tr("The file was made with a newer version of NordCAM.");
+    const QString with = root["savedWith"].toString();
+    if (version > kFileVersion) return tr("The file was made with a newer version of NordCAM.") + (with.isEmpty() ? QString() : " (" + with + ")") + "\n" + tr("Update NordCAM on this computer to open it.");
+    for (const auto* list : {"operations", "processes"}) for (const auto v : root[QLatin1String(list)].toArray()) {
+        const QJsonObject o = v.toObject();
+        const int process = (o.contains("op") ? o["op"].toObject() : o)["process"].toInt();
+        if (process < 0 || process >= kProcesses) return tr("The file has a kind of operation that this version of NordCAM does not know.") + "\n" + tr("Update NordCAM on this computer to open it.");
+    }
     auto s = std::make_shared<State>();
     const QJsonObject u = root["setup"].toObject();
     s->setup = {u["name"].toString(), u["number"].toInt(1), u["stockDiameter"].toDouble(100), u["stockBore"].toDouble(), u["face"].toDouble(),
@@ -1477,10 +1536,13 @@ QString Document::load(const QString& file) {
         for (const auto v : o["places"].toArray()) { const QJsonObject p = v.toObject(); if (c.places.size() < kMaxJaws) fields(Reader{p}, c.places.emplace_back()); }
         if (o.contains("drawn")) c.drawn = jawShape(o["drawn"].toObject());
     }
+    keepTexts(static_cast<std::size_t>(root["bodies"].toArray().size()));
     for (const auto v : root["bodies"].toArray()) {
         const QJsonObject o = v.toObject();
-        auto shape = cad::fromText(qUncompress(QByteArray::fromBase64(o["shape"].toString().toLatin1())).toStdString());
+        QByteArray text = o["shape"].toString().toLatin1();
+        auto shape = cad::fromText(qUncompress(QByteArray::fromBase64(text)).toStdString());
         if (!shape) return coreText(shape.error());
+        rememberText(*shape, std::move(text));
         s->bodies.push_back({o["uid"].toInt(), o["name"].toString(), *shape, o["visible"].toBool(true), o["second"].toBool(),
             o["material"].toInt(-1), o["colour"].toString(), o["comment"].toString()});
     }
@@ -1599,8 +1661,17 @@ QString Document::load(const QString& file) {
     history_ = {s};
     names_ = {QString()};
     at_ = 0;
-    saved_ = s;
-    path = file;
+    saved_ = saved ? s : nullptr;
+    const QString full = part.isEmpty() ? QString() : QFileInfo(part).absoluteFilePath();
+    // What others have written in the part since it was opened is still unseen when only an older copy of it is brought in.
+    if (const QJsonObject kept = root["recovery"].toObject(); saved) onDisk_ = sumOf(all);
+    else if (kept.contains("disk")) onDisk_ = QByteArray::fromHex(kept["disk"].toString().toLatin1());
+    else if (full != path) {
+        QFile now(full);
+        onDisk_ = !full.isEmpty() && now.open(QIODevice::ReadOnly) ? sumOf(now.readAll()) : QByteArray();
+    }
+    path = full;
+    savedWith = with;
     ++opened;
     emit changed();
     return {};

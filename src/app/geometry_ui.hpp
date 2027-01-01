@@ -106,6 +106,7 @@ public:
     [[nodiscard]] ExpertPalette* expert() const { return expert_; }
     void press(const QString& tool);     // any button of any geometry palette, by its picture name
     void back();                         // the Return button
+    void closeAll();                     // another part is opened
     void openForm(const Form& f);
     bool take(Take how);
     bool connectSelected();

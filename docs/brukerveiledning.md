@@ -32,6 +32,18 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 
 Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
 
+### Filene til delen
+
+Delen lagres i én fil av typen `.ncam`, med modeller, verktøy og operasjoner.
+
+- **Siste deler** i **Fil**-menyen, og pilen ved **Åpne**, har de ti siste delene. Er filen slettet, går den ut av listen når du velger den. Er disken borte, blir den stående til disken er tilbake.
+- **Etter et krasj eller strømbrudd:** Det du ikke har lagret, skrives til en egen fil senest to minutter etter endringen. Delen selv røres ikke. Neste gang NordCAM starter, kan du hente endringene tilbake. De er ikke lagret i delen før du lagrer. Det du holder på å skrive i en dialog, er ikke med før dialogen er lukket.
+- **Fil → Tidligere versjoner…** har delen slik den var før hver gang du lagret. De ti siste beholdes, og den siste fra hver av de ti siste dagene. Lagrer du igjen uten å ha endret noe, kommer det ingen ny. Den du åpner, blir delen når du lagrer, og den du hadde, havner i den samme listen. Listen følger navnet og mappen til filen. Flytter du filen, starter den på nytt.
+- Er delen endret av et annet vindu eller program siden du åpnet den, spør NordCAM før den lagres over.
+- Er filen laget i en nyere NordCAM, med noe som endrer NC-koden og som denne ikke kjenner, blir den ikke åpnet. Det gjelder også biblioteket og prosessgruppene. Ellers blir delen åpnet, og NordCAM sier fra at det som er nytt i den, går tapt hvis du lagrer den her. Oppdater alle PC-ene som deler en mappe, samtidig.
+
+Kopiene ligger i datamappen til brukeren: `~/.local/share/NordCAM/NordCAM` på Linux og `%APPDATA%\NordCAM\NordCAM` på Windows, i mappene `recovery` og `versions`. De er på samme PC, så ta sikkerhetskopi av delene dine et annet sted også.
+
 ### Mens operasjonene regnes
 
 Alle operasjonene regnes på nytt når noe er endret. Dreiing er ferdig med en gang, mens fresing kan ta noen sekunder, og fresing direkte på en modell lenger. Er det mer enn omtrent et halvt sekund igjen, viser et lite vindu operasjonen, hva som gjøres med den, og hvor langt alt sammen er kommet i prosent. Prosenten står også nederst i listen over operasjonene.
@@ -372,7 +384,7 @@ Høyreklikk på en operasjon og velg **Deaktiver**, for å prøve programmet ute
 - De neste operasjonene regnes ut som om den ikke fantes. Er en grovoperasjon deaktivert, møter sletteverktøyet hele emnet, så se etter røde advarsler.
 - **Post** viser hvilke operasjoner som er deaktivert og ikke kommer med i programmet.
 - **Aktiver** slår den på igjen, og **Aktiver alle** tar alle på én gang. **Redo** på en deaktivert operasjon endrer den, men slår den ikke på.
-- Valget lagres i delen og kan angres. Versjoner av NordCAM fra før dette valget fantes, leser den som aktiv.
+- Valget lagres i delen og kan angres.
 
 ### Simulere én operasjon, og stoppe underveis
 

@@ -1,0 +1,55 @@
+#pragma once
+#include "document.hpp"
+#include <QDateTime>
+#include <QLockFile>
+#include <QObject>
+#include <QTimer>
+#include <memory>
+#include <utility>
+#include <vector>
+
+// The files around a part: what was not saved when the program stopped, the ones from before the last save, and the last parts.
+
+// Changes that are not saved are also kept in a file of their own, so a crash or a power cut takes only the last minutes.
+// The part itself is not touched. The file is gone as soon as the part is saved, or closed without being saved. It stays
+// when everything is undone, because the work can still be done again.
+class Recovery : public QObject {
+    Q_OBJECT
+public:
+    explicit Recovery(Document& doc, QObject* parent = nullptr);
+    ~Recovery() override;
+    void keep(); // now, when there is something to keep
+    [[nodiscard]] QString file() const { return file_; }
+    // What a NordCAM that stopped has left behind, the newest first. It is locked for as long as it is held here.
+    struct Left { QString file, part, name; QDateTime at; std::shared_ptr<QLockFile> lock; };
+    [[nodiscard]] static std::vector<Left> left();
+    QString bring(const Left& l); // opens it; empty on success, else an error text
+    static void drop(const Left& l);
+    QTimer timer; // from the first change that is not kept
+signals:
+    void failed(const QString& why); // the first time it cannot be kept; it goes on trying
+
+private:
+    void look();
+    void notKept(const QString& why);
+    Document& doc_;
+    QString file_;
+    std::unique_ptr<QLockFile> lock_;
+    bool dirty_{false}, told_{false};
+    std::pair<int, int> keptOf_{-1, -1}; // the part that the file is about, and how many times one had been saved by then
+};
+// Asks what to do with what was left behind. True when it was opened.
+bool offerRecovery(QWidget* parent, Recovery& recovery);
+
+// The part as it was each time before it was saved.
+struct PartVersion { QString file; QDateTime saved; };
+bool keepVersion(const QString& part); // before something else is written there; false when it could not be kept
+std::vector<PartVersion> versionsOf(const QString& part); // the newest first
+// Which of them to keep: the ten last, and the last one from each of the ten last days.
+std::vector<bool> worthKeeping(const std::vector<QDateTime>& newestFirst);
+
+QStringList recentParts();
+void rememberPart(const QString& part);
+void forgetPart(const QString& part);
+
+QString whenText(const QDateTime& t); // "14:32", with the date when it is not from today

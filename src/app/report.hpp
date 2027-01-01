@@ -27,6 +27,8 @@ public:
     std::function<QString(const QString& title, const QString& filter, const QString& name)> askFile;
     void refresh();             // what is typed belongs to the document, and the page follows everything
     void commit();              // what was typed
+    void partChanged() { picture_ = {}; later_ = true; } // the picture waits until the new part is seen
+    void partSeen() { later_ = false; refresh(); }
     [[nodiscard]] QString html() const { return html_; }
 signals:
     void problem(const QString& text);
@@ -40,5 +42,6 @@ private:
     QTextBrowser* page_;
     QString html_;
     QImage picture_;
+    bool later_{false}; // the view is not of this part yet
     class QCheckBox* withPicture_;
 };

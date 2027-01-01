@@ -2,6 +2,18 @@
 
 ![The document palette](images/document.png)
 
+## The files of a part
+
+A part is one `.ncam` file, with its models, tools and operations.
+
+- **File → Recent parts**, and the arrow beside **Open**, have the last ten parts. A file that is deleted leaves the list when you choose it. One on a disk that is away stays until the disk is back.
+- **After a crash or a power cut:** what you have not saved is written to a file of its own, two minutes after the change at the latest. The part itself is not touched. The next time NordCAM starts, you can get the changes back. What you are typing in a dialog counts when the dialog is closed.
+- **File → Earlier versions…** has the part as it was before each time you saved it: the last ten, and the last one from each of the last ten days. Saving again without a change does not make a new one. The one you open becomes the part when you save. The list follows the name and the folder of the file, so it starts again when the file is moved.
+- When another window or program has changed the part since you opened it, NordCAM asks before it saves over it.
+- A file from a newer NordCAM is not opened when it has something that changes the NC code and that this one does not know. This also goes for the library and the process groups. Otherwise the part is opened, and NordCAM says that what is new in it is lost if you save it here. Update all the computers that share a folder at the same time.
+
+The copies are in your user folder, in `recovery` and `versions`: `~/.local/share/NordCAM/NordCAM` on Linux and `%APPDATA%\NordCAM\NordCAM` on Windows. They are on the same computer, so back up your parts somewhere else too.
+
 ## Stock
 
 Under **Workspace → Stock** the stock is **Round** or **Rectangular**.
