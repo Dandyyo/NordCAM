@@ -22,7 +22,7 @@ They work in three directions: **in the front (B0)**, **from the side (B90)** an
 
 **When the stock stands higher than the surface**, for example because the front is not faced yet, NordCAM starts the work up at the stock and tells you. The extra height is shared into the cuts, and the depth is still from the surface. A higher wall beside the cut does not count.
 
-**Suggested speeds and feeds are estimates.** Use the numbers from the tool manufacturer when you have them.
+**Suggested speeds and feeds are estimates.** Use the numbers from the tool manufacturer when you have them. The tool can [keep them](Tools#cutting-data) for each material.
 
 ## Locking to a coordinate plane
 

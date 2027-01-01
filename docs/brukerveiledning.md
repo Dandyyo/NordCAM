@@ -505,6 +505,22 @@ Noen skrivebord på Linux bruker Alt + klikk til å flytte vinduer. Høyreklikk 
 
 Bruker to operasjoner forskjellige verktøy med samme nummer og suffiks, sier operasjonen fra. Samme verktøy i to B-vinkler er i orden: det kjører hjem mellom dem, og hodet dreies der.
 
+### Skjæredata i verktøyet
+
+Uten egne tall er farten og matingen som foreslås, et forsiktig anslag for materialet. Har du bedre tall, kan verktøyet huske dem for hvert materiale:
+
+1. Skriv inn farten og matingen i prosessen, og trykk **Ta vare på…** ved siden av **Foreslå for**.
+2. Velg om tallene bare gjelder denne prosessen, eller alle prosesser med verktøyet. Tall for alle tar plassen til en egen rad for denne prosessen. Hak av for **Prøvd på maskinen** når de er det, og skriv gjerne en merknad, for eksempel skjæret du brukte.
+
+Nye prosesser med det samme verktøyet i det samme materialet får disse tallene. Knappen i prosessen heter da **Bruk tallene i verktøyet**. Hold musa over den for å se hvor tallene kommer fra, og om de er prøvd. Det som er laget fra før, endres ikke.
+
+- **Skjæredata** i verktøydialogen viser alle radene, også de fra leverandøren som du skriver inn selv. En rad kan gjelde ett materiale eller alle, og én prosess eller alle. Passer flere rader, vinner den som sier mest, og materialet teller mer enn prosessen.
+- Dybden og sideforflytningen til kuttet lagres bare for å huskes. De settes ikke inn i prosessen.
+- Et bor får samme skjærehastighet og mating i hovedspindelen som i fresespindelen.
+- Et fast turtall i dreiing har ingen skjærehastighet å ta vare på. Slå på konstant skjærehastighet først. Kommer diameteren på en gjenge fra formen, må formen være valgt.
+- Blir verktøyet en annen type, for eksempel en fres i stedet for et bor, blir radene borte. De kommer igjen når du går tilbake før du lukker dialogen.
+- Lagre verktøyet i biblioteket for å ha tallene i andre deler. Ligger det der fra før, blir radene der byttet med de nye. Den andre veien, når verktøyet finnes i delen fra før, får det bare radene det mangler. Radene som er der, endres ikke.
+
 ### Sammenligne med den ferdige delen
 
 Knappen **Sammenlign med ferdig del** i simuleringen farger emnet: grått er ferdig (innenfor 0,02 mm), blått til lilla er materiale som står igjen, og rødt er kuttet for mye. Under står det mest og hvor det er. Hold musa på kanten av emnet for å lese av tallet der. Gjenger er ikke med, og det bak delen regnes ikke.

@@ -9,7 +9,7 @@ class QListWidget;
 class QLineEdit;
 
 // The same tool when it is there already; its number and place are not a part of what it is. Returns its index.
-int adoptTool(State& s, const nc::Tool& t);
+int adoptTool(State& s, const nc::Tool& t, bool newest = false); // `newest`: its cutting data come before those of the same tool there
 // Only some operations, with the tools, shapes and models they use.
 State operationsOnly(const State& s, const std::set<int>& tiles);
 // Puts the operations of another part last, or their processes in the process list. Returns the tiles they got.

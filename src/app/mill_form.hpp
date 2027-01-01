@@ -30,7 +30,7 @@ StartRows drillStartRows(QFormLayout* f, const nc::Operation& op);
 struct FormPage { QWidget* widget{nullptr}; std::function<void(nc::Operation&)> read; };
 FormPage rotationPage(const nc::Operation& op, const nc::Machine& machine);
 struct SpeedPage : FormPage { std::function<void()> follow, suggest; }; // after another tool or another work
-SpeedPage speedPage(const nc::Operation& op, const ToolNow& toolNow, const nc::Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge);
+SpeedPage speedPage(const nc::Operation& op, const ToolNow& toolNow, const nc::Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge, const ToolData& kept);
 // The table of places, and the button that takes them from the workspace.
 struct PlacesPage {
     QWidget* widget{nullptr};

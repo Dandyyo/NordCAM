@@ -102,6 +102,7 @@ public:
     void clearProcesses();
     void openOperation(int tile);         // the operation and its companions, back as processes
     void openTool(int tile);
+    void keepNumbers();
     void openProcess(int tile);
     void openSetup();
     void openMachine();
@@ -292,6 +293,8 @@ private:
     Manager *groupManager_, *toolManager_, *processManager_, *operationManager_;
     Open<nc::Tool> tool_;
     Open<nc::Operation> process_;
+    int processMaterial_{0};            // that its form was made for
+    bool otherMaterial();               // and then it is made again
     Open<Setup> setup_;
     Open<nc::Machine> machineForm_;
     nc::Machine machine_;               // the MDD chosen in the document

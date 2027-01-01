@@ -68,7 +68,6 @@ bool backwards(const std::vector<Tool>& tools, const Operation& o) {
     return o.process == Process::Groove || (o.process == Process::Contour && groove && !o.onLine) ? o.grooveReverse : o.reverse;
 }
 bool cutsShape(Process p) { return p == Process::Rough || p == Process::Contour || p == Process::Groove; }
-int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter)))); }
 // Settings that follow from the tool a process gets.
 void fitTool(Operation& o, const Tool& t) {
     o.approach = approachFor(t, o.process, o.approach);
@@ -82,7 +81,7 @@ void fitTool(Operation& o, const Tool& t) {
     o.rpm = clearRpm(o.cuttingSpeed, t.centre.empty() ? t.diameter : centreMouthOf(t));
     if (!t.centre.empty()) {
         o.depth = std::round(t.centreDepth(centreMouthOf(t)) * 100) / 100;
-        o.feed = std::clamp(std::round(t.diameter * 2) / 100, 0.02, 0.12); // the pilot is thin; an estimate
+        o.feed = centreFeed(t);
         o.peck = 0;
         o.drillStart = DrillStart::Surface; // it makes its own hole
     }
@@ -1167,17 +1166,21 @@ void settle(const QWidget* form) {
     if (auto* b = dynamic_cast<WholeBox*>(now)) { b->interpretText(); b->finished(); }
 }
 // Speed and feed that nobody has changed follow the tool when it is changed.
-void followTool(State& s, int tool, const Tool& before, const Machine& machine) {
+void followTool(State& s, int tool, Tool before, const Machine& machine) {
     const Tool& now = s.tools[static_cast<std::size_t>(tool)];
+    before.data = now.data; // numbers that are kept for a material change nothing that is made already
     const auto data = [](const Operation& o) { return std::tuple(o.rpm, o.mill.feed, o.mill.plungeFeed); };
     const auto suggested = [&](Operation o, const Tool& t) { suggestMillOperation(o, t, machine, s.setup.material); return o; };
-    for (ProcessTile& p : s.processes) if (p.hasTool && p.op.toolId == tool && mills(p.op.process)) {
+    const auto estimate = [](Tool t) { t.data.clear(); return t; }; // what was made before the tool had any numbers of its own
+    const std::array then{before, estimate(before)}, after{now, estimate(now)};
+    for (ProcessTile& p : s.processes) if (p.hasTool && p.op.toolId == tool && mills(p.op.process)) for (std::size_t k = 0; k < then.size(); ++k) {
         Operation fitted = p.op;
-        fitMillTool(fitted, before, machine, s.setup.material);
-        if (fitted == p.op) fitMillTool(p.op, now, machine, s.setup.material); // nothing in it was changed
-        else if (data(suggested(p.op, before)) == data(p.op)) p.op = suggested(p.op, now);
+        fitMillTool(fitted, then[k], machine, s.setup.material);
+        if (fitted == p.op) { fitMillTool(p.op, after[k], machine, s.setup.material); break; } // nothing in it was changed
+        if (data(suggested(p.op, then[k])) == data(p.op)) { p.op = suggested(p.op, after[k]); break; }
     }
-    for (Operation& o : s.operations) if (o.toolId == tool && mills(o.process) && !o.lockData && data(suggested(o, before)) == data(o)) o = suggested(o, now);
+    for (Operation& o : s.operations) if (o.toolId == tool && mills(o.process) && !o.lockData) for (std::size_t k = 0; k < then.size(); ++k)
+        if (data(suggested(o, then[k])) == data(o)) { o = suggested(o, after[k]); break; }
 }
 } // namespace
 
@@ -1378,7 +1381,7 @@ namespace {
 // What Redo keeps in an operation with locked data.
 // Apart from its name and its place in the list.
 bool cutsAlike(Tool a, const Tool& b) {
-    a.tile = b.tile; a.name = b.name; a.comment = b.comment; a.holder = b.holder; a.life = b.life;
+    a.tile = b.tile; a.name = b.name; a.comment = b.comment; a.holder = b.holder; a.life = b.life; a.data = b.data;
     return a == b;
 }
 } // namespace
@@ -1545,21 +1548,78 @@ void MainWindow::openProcess(int tile) {
         placeTool(doc_.state().tools[static_cast<std::size_t>(t)].tile, tile);
         return openProcess(tile);
     }
+    processMaterial_ = doc_.state().setup.material;
     fill(process_, operationEditor(p.op, doc_.state().tools, machine_, doc_.state().setup.material, [this](Side side) { return limitsFromSelection(side); },
                                    [this](Side giver) { return transferAt(giver); },
                                    {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
                                     [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; },
-                                    [this](Side side) { return millAims(doc_.state(), side); }}, [this](Side side) { return limitOn(side); }), p.op, tile);
+                                    [this](Side side) { return millAims(doc_.state(), side); },
+                                    {[this](const Tool& t) { const int k = toolAt(t.tile); return k < 0 ? t.data : doc_.state().tools[static_cast<std::size_t>(k)].data; }, [this] { keepNumbers(); }}}, [this](Side side) { return limitOn(side); }), p.op, tile);
     process_.palette->setTitle(tr("Process %1: %2").arg(tile).arg(processName(p.op.process)));
     processes_->select({tile});
     process_.palette->open();
     process_.palette->activateWindow();
+}
+// The numbers of the process that is open are kept in its tool, for the next time.
+void MainWindow::keepNumbers() {
+    commitForms();
+    const int i = processAt(process_.tile);
+    if (i < 0) return;
+    const State& s = doc_.state();
+    const Operation& o = s.processes[static_cast<std::size_t>(i)].op;
+    if (!s.processes[static_cast<std::size_t>(i)].hasTool) return error(tr("Choose a tool first."));
+    const Tool& t = s.tools[static_cast<std::size_t>(o.toolId)];
+    const int material = s.setup.material;
+    Operation cut = o;
+    if (o.process == Process::Thread && o.threadFromShape) { // the process does not know the diameter before Do It
+        const auto shapes = cuts();
+        const auto m = shapes.size() == 1 ? mark(s, shapes[0], o) : nc::cad::Result<Marked>(std::unexpected(std::string()));
+        const auto box = m ? threadSpan(markedLine(m->line, m->at), o) : std::nullopt;
+        if (!box) return error(tr("The diameter of the thread comes from the shape. Select the shape first, or type the diameter, so that the cutting speed is known."));
+        cut.threadDiameter = 2 * (o.approach == Approach::Inside ? box->xMin : box->xMax);
+    }
+    const auto used = usedData(cut, t, material);
+    if (!used) return error(used.error());
+    const QString what = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name;
+    const auto there = [](const Tool& k, const CutData& d) { return std::ranges::find_if(k.data, [&](const CutData& h) { return h.material == d.material && h.process == d.process; }); };
+    const bool all = t.kind == ToolKind::Drill; // the same numbers in the spindle and in the milling head
+    CutData wanted = *used;
+    if (all) wanted.process = -1;
+    const auto old = there(t, wanted);
+    const QString now = QString::fromStdString(old == t.data.end() ? std::string() : old->note);
+    const bool same = old != t.data.end() && std::abs(old->speed - used->speed) < 0.5 && std::abs(old->feed - used->feed) < 1e-4; // other numbers are not tried because those were
+    geometry_->openForm({tr("Keep the numbers in T%1").arg(t.number), {}, false,
+        {{Field::Choice, "for", tr("Use them for"), all ? 1.0 : 0.0, {processName(o.process), tr("All processes with this tool")}}, {Field::Check, "tried", tr("Tried on the machine"), same && old->tried ? 1.0 : 0.0}, {Field::Text, "note", tr("Note"), 0, {}, now}},
+        [=, this, tile = t.tile, d = *used, shown = wanted.process](const Input& in) {
+            CutData kept = d;
+            if (in["for"] > 0.5) kept.process = -1;
+            kept.tried = in["tried"] > 0.5;
+            kept.note = in.text("note").trimmed().toStdString();
+            const int k = toolAt(tile);
+            if (k < 0) return tr("The tool is not there any more.");
+            QString instead;
+            doc_.edit(tr("Keep the numbers"), [&](State& n) {
+                Tool& to = n.tools[static_cast<std::size_t>(k)];
+                if (const auto at = there(to, kept); at != to.data.end()) {
+                    CutData& row = to.data[static_cast<std::size_t>(at - to.data.begin())];
+                    if (kept.note.empty() && kept.process != shown) kept.note = row.note; // the form did not show that one
+                    if (row.speed > 0 && !(row.speed == kept.speed && row.feed == kept.feed)) instead = dataText(row, to);
+                    row = kept;
+                } else to.data.push_back(kept);
+                // A row for this process alone would come before the new one.
+                if (kept.process < 0) std::erase_if(to.data, [&](const CutData& h) { return h.material == d.material && h.process == d.process; });
+            });
+            const int number = doc_.state().tools[static_cast<std::size_t>(k)].number;
+            statusBar()->showMessage(instead.isEmpty() ? tr("Kept in T%1. Save the tool in the library to have the numbers in other parts too.").arg(number) : tr("Kept in T%1 instead of %2. Save the tool in the library to have the numbers in other parts too.").arg(number).arg(instead), 12000);
+            return QString();
+        }, tr("%1: %2. Suggestions for this material use them from now on. Nothing that is made already is changed.").arg(what, dataText(*used, t)), false});
 }
 RpmLimit MainWindow::limitOn(Side side) const { return rpmLimit(machine_, doc_.state().setup.chucking, side == Side::Sub ? 1 : 0); }
 void MainWindow::commitForms() {
     if (committing_) return;
     committing_ = true;
     bool changed = false;           // another machine definition, or changes in it
+    bool toolChanged = false;
     for (const Palette* p : {setup_.palette, tool_.palette, process_.palette, machineForm_.palette}) if (p->isVisible()) settle(p);
     if (setup_.palette->isVisible()) {
         Setup n = setup_.sheet.read();
@@ -1574,7 +1634,7 @@ void MainWindow::commitForms() {
     if (tool_.palette->isVisible() && toolAt(tool_.tile) >= 0) {
         Tool n = tool_.sheet.read();
         n.tile = tool_.tile;
-        if (!(n == tool_.shown)) { tool_.shown = n; doc_.edit(tr("Tool"), [&](State& s) { const int i = toolAt(n.tile); const Tool before = std::exchange(s.tools[static_cast<std::size_t>(i)], n); followTool(s, i, before, machine_); }); }
+        if (!(n == tool_.shown)) { toolChanged = true; tool_.shown = n; doc_.edit(tr("Tool"), [&](State& s) { const int i = toolAt(n.tile); const Tool before = std::exchange(s.tools[static_cast<std::size_t>(i)], n); followTool(s, i, before, machine_); }); }
     }
     if (process_.palette->isVisible() && processAt(process_.tile) >= 0) {
         const Operation n = process_.sheet.read();
@@ -1598,11 +1658,21 @@ void MainWindow::commitForms() {
     }
     if (data_->isVisible() && saveData_) saveData_();
     committing_ = false;
+    if (process_.palette->isVisible()) { // what it says about the numbers in the tool, or in another material
+        if (!otherMaterial() && toolChanged) process_.sheet.again();
+    }
     if (changed) { // the chucks and spindles decide what is checked and what the document offers
         refresh();
         recalculate();
         if (setup_.palette->isVisible()) QMetaObject::invokeMethod(this, [this] { if (setup_.palette->isVisible()) openSetup(); }, Qt::QueuedConnection);
     }
+}
+// The form of a process is for one material, so it is opened again when the document gets another one.
+bool MainWindow::otherMaterial() {
+    if (processMaterial_ == doc_.state().setup.material) return false;
+    processMaterial_ = doc_.state().setup.material;
+    QMetaObject::invokeMethod(this, [this] { if (process_.palette->isVisible()) openProcess(process_.tile); }, Qt::QueuedConnection);
+    return true;
 }
 // Undo, or a change made elsewhere, must also be seen in an open form.
 void MainWindow::refreshForms() {
@@ -1613,7 +1683,7 @@ void MainWindow::refreshForms() {
         if (!(s.setup == setup_.shown)) { close(setup_.palette); openSetup(); }
     }
     if (tool_.palette->isVisible()) { const int i = toolAt(tool_.tile); if (i < 0 || !(s.tools[static_cast<std::size_t>(i)] == tool_.shown)) close(tool_.palette); }
-    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); else process_.sheet.again(); }
+    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); else if (!otherMaterial()) process_.sheet.again(); }
     if (data_->isVisible()) close(data_);
 }
 void MainWindow::operationData(int tile) {
@@ -1889,11 +1959,20 @@ void MainWindow::placeTool(int from, int tile) {
         if (processAt(tile) < 0) { ProcessTile p; p.tile = tile; p.op.clearance = s.setup.clearance; s.processes.push_back(p); std::ranges::sort(s.processes, {}, &ProcessTile::tile); }
         ProcessTile& p = *std::ranges::find(s.processes, tile, &ProcessTile::tile);
         const bool other = !p.hasTool || p.op.toolId != tool;
+        const Tool& t = s.tools[static_cast<std::size_t>(tool)];
+        // The numbers that were kept in the tool that was there are not for this one. What is typed stays.
+        if (other && p.hasTool && p.hasProcess && !mills(p.op.process)) if (const CutData* d = s.tools[static_cast<std::size_t>(p.op.toolId)].dataFor(s.setup.material, static_cast<int>(p.op.process))) {
+            Operation next = p.op;
+            suggest(next, s.setup.material);
+            easeFeed(next, t);
+            if (std::abs(p.op.cuttingSpeed - d->speed) < 1e-9) p.op.cuttingSpeed = next.cuttingSpeed;
+            if (d->feed > 0 && std::abs(p.op.feed - d->feed) < 1e-9) p.op.feed = t.centre.empty() ? next.feed : centreFeed(t);
+        }
         p.op.toolId = tool;
         p.hasTool = true;
-        const Tool& t = s.tools[static_cast<std::size_t>(tool)];
         fitTool(p.op, t);
         if (other && p.hasProcess && mills(p.op.process) && toolFits(p.op.process, t)) fitMillTool(p.op, t, machine_, s.setup.material);
+        if (other && p.hasProcess && !mills(p.op.process)) useToolData(p.op, t, s.setup.material);
         if (!mills(p.op.process)) p.op.rpm = limitOn(p.op.side).held(p.op.rpm);
     });
     processes_->select({tile});
@@ -1933,7 +2012,7 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
         if ((!p.hasTool || chosen >= 0) && found >= 0) { o.toolId = found; p.hasTool = true; }
         if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
-        if (p.hasTool && !mills(kind)) easeFeed(o, s.tools[static_cast<std::size_t>(o.toolId)]);
+        if (p.hasTool && !mills(kind)) { easeFeed(o, s.tools[static_cast<std::size_t>(o.toolId)]); useToolData(o, s.tools[static_cast<std::size_t>(o.toolId)], s.setup.material); }
         if (p.hasTool && mills(kind)) fitMillTool(o, s.tools[static_cast<std::size_t>(o.toolId)], machine_, s.setup.material);
         if (kind == Process::Groove) {
             o.grooveStock = 0.1;
@@ -2677,7 +2756,12 @@ bool MainWindow::doIt(bool redo) {
                     if (!o.limits.zStart) o.limits.zStart = b->zMax;
                     o.endByMarker = !o.limits.zEnd; // the thread then stops clear of a shoulder
                     if (!o.limits.zEnd) o.limits.zEnd = b->zMin;
-                    if (o.threadFromShape) o.threadDiameter = 2 * (o.approach == Approach::Inside ? b->xMin : b->xMax);
+                    if (o.threadFromShape) {
+                        const double was = o.threadDiameter;
+                        o.threadDiameter = 2 * (o.approach == Approach::Inside ? b->xMin : b->xMax);
+                        // A speed that nobody has typed was worked out before the diameter was known.
+                        if (const RpmLimit limit = limitOn(o.side); o.rpm == limit.held(clearRpm(o.cuttingSpeed, was))) o.rpm = limit.held(clearRpm(o.cuttingSpeed, o.threadDiameter));
+                    }
                 }
             }
             // Without places in the process, they are what is selected in the workspace.

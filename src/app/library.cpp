@@ -27,16 +27,22 @@ QString ending(Library::Kind k) { return k == Library::Tools ? QStringLiteral(".
 QString kindFolder(Library::Kind k) { return Library::folder() + (k == Library::Tools ? "/tools" : "/operations"); }
 QString filter(Library::Kind k) { return k == Library::Tools ? Library::tr("NordCAM tools (*.ncamtools)") : Library::tr("NordCAM operations (*.ncamops)"); }
 std::vector<int> toolTiles(const State& s) { std::vector<int> out; for (const Tool& t : s.tools) out.push_back(t.tile); return out; }
-Tool plain(Tool t) { t.tile = t.number = t.suffix = 0; t.comment.clear(); return t; }
+Tool plain(Tool t) { t.tile = t.number = t.suffix = 0; t.comment.clear(); t.data.clear(); return t; }
 QString toolLine(const Tool& t) { return QStringLiteral("T%1  %2").arg(t.number).arg(QString::fromStdString(t.name)); }
 } // namespace
 
-int adoptTool(State& s, const Tool& given) {
+int adoptTool(State& s, const Tool& given, bool newest) {
     Tool t = given;
     auto same = std::ranges::find(s.tools, t);
     if (same == s.tools.end()) same = std::ranges::find_if(s.tools, [&](const Tool& k) { return plain(k) == plain(t); });
     const int index = static_cast<int>(same - s.tools.begin());
-    if (same != s.tools.end()) return index;
+    if (same != s.tools.end()) { // what it knows about other materials comes along; the numbers that are here stay
+        for (const CutData& d : given.data) {
+            const auto here = std::ranges::find_if(same->data, [&](const CutData& k) { return k.material == d.material && k.process == d.process; });
+            if (here == same->data.end()) same->data.push_back(d); else if (newest) *here = d;
+        }
+        return index;
+    }
     int highest = 0;
     for (const Tool& k : s.tools) highest = std::max(highest, k.number);
     if (const auto used = toolTiles(s); t.tile < 1 || std::ranges::find(used, t.tile) != used.end()) t.tile = s.freeTile(used);
@@ -178,7 +184,7 @@ QString Library::saveTools(const QString& name, const std::set<int>& tiles) {
     State s;
     if (QFile::exists(file(Tools, name))) { Document d; if (const QString e = d.load(file(Tools, name)); !e.isEmpty()) return e; s.tools = d.state().tools; }
     int n = 0;
-    for (const Tool& t : doc_.state().tools) if (tiles.contains(t.tile)) { adoptTool(s, t); ++n; }
+    for (const Tool& t : doc_.state().tools) if (tiles.contains(t.tile)) { adoptTool(s, t, true); ++n; }
     if (!n) return tr("Select the tools in the tool list first.");
     if (const QString e = write(file(Tools, name), s); !e.isEmpty()) return e;
     fill(Tools, name);

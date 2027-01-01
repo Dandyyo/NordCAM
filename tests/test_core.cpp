@@ -1458,3 +1458,13 @@ TEST(Turning, SideOfTheShape) {
         }
     }
 }
+
+TEST(Tools, TheRowThatSaysTheMostIsUsed) {
+    Tool t;
+    EXPECT_EQ(t.dataFor(1, 0), nullptr);
+    t.data = {{-1, -1, 100}, {-1, 0, 110}, {1, -1, 120}, {1, 0, 130}, {2, 0, 0}};
+    EXPECT_EQ(t.dataFor(1, 0)->speed, 130);
+    EXPECT_EQ(t.dataFor(1, 1)->speed, 120);
+    EXPECT_EQ(t.dataFor(2, 0)->speed, 110); // a row without a speed does not count
+    EXPECT_EQ(t.dataFor(2, 1)->speed, 100);
+}

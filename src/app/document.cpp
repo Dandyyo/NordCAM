@@ -56,6 +56,7 @@ nc::Job State::job() const {
     j.home = setup.home;
     if (j.machine.turns()) j.chucking = setup.chucking;
     j.tools = tools;
+    for (Tool& t : j.tools) t.data.clear(); // they change no toolpath
     j.operations = operations;
     for (const Operation& o : operations) if (mills(o.process) && o.model)
         if (std::ranges::none_of(j.models, [&](const ModelAt& m) { return m.id == o.model && m.side == o.side; })) if (const Body* b = body(o.model)) j.models.push_back({o.model, o.side, milledModel(*this, *b, o.side)});
@@ -1118,6 +1119,12 @@ struct Writer {
     void operator()(const char* k, std::vector<Point>& v) { if (v.empty()) return; QJsonArray a; for (const Point p : v) a.append(json(p)); o[k] = a; }
     void operator()(const char* k, std::vector<double>& v) { if (v.empty()) return; QJsonArray a; for (const double d : v) a.append(d); o[k] = a; }
     void operator()(const char* k, std::vector<int>& v) { if (v.empty()) return; QJsonArray a; for (const int i : v) a.append(i); o[k] = a; }
+    void operator()(const char* k, std::vector<CutData>& v) {
+        if (v.empty()) return;
+        QJsonArray a;
+        for (const CutData& d : v) a.append(QJsonObject{{"material", d.material}, {"process", d.process}, {"vc", d.speed}, {"feed", d.feed}, {"depth", d.depth}, {"side", d.side}, {"tried", d.tried}, {"note", QString::fromStdString(d.note)}});
+        o[k] = a;
+    }
     void operator()(const char* k, std::vector<ModelPart>& v) { if (v.empty()) return; QJsonArray a; for (const ModelPart& p : v) a.append(QJsonArray{p.model, static_cast<int>(p.kind), p.size, p.depth, p.at.x, p.at.y, p.at.z, p.through}); o[k] = a; }
     void operator()(const char* k, std::vector<Hole>& v) { QJsonArray a; for (const Hole& h : v) a.append(QJsonArray{h.x, h.y, h.angle}); o[k] = a; }
     template <class E> requires std::is_enum_v<E> void operator()(const char* k, E& v) { o[k] = static_cast<int>(v); }
@@ -1133,6 +1140,13 @@ struct Reader {
     void operator()(const char* k, std::vector<Point>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) v.push_back(point(p)); }
     void operator()(const char* k, std::vector<double>& v) const { v.clear(); for (const QJsonValue& d : o[QLatin1String(k)].toArray()) v.push_back(d.toDouble()); }
     void operator()(const char* k, std::vector<int>& v) const { v.clear(); for (const QJsonValue& i : o[QLatin1String(k)].toArray()) v.push_back(i.toInt()); }
+    void operator()(const char* k, std::vector<CutData>& v) const {
+        v.clear();
+        for (const QJsonValue& p : o[QLatin1String(k)].toArray()) {
+            const auto d = p.toObject();
+            v.push_back({d["material"].toInt(-1), d["process"].toInt(-1), d["vc"].toDouble(), d["feed"].toDouble(), d["depth"].toDouble(), d["side"].toDouble(), d["tried"].toBool(), d["note"].toString().toStdString()});
+        }
+    }
     void operator()(const char* k, std::vector<ModelPart>& v) const {
         v.clear();
         for (const QJsonValue& p : o[QLatin1String(k)].toArray()) { const auto a = p.toArray(); const auto d = [&](int i) { return a.at(i).toDouble(); }; v.push_back({a.at(0).toInt(), static_cast<ModelPart::Kind>(std::clamp(a.at(1).toInt(), 0, 3)), d(2), d(3), {d(4), d(5), d(6)}, a.at(7).toBool()}); }
@@ -1153,7 +1167,7 @@ template <class V> void fields(V&& f, Tool& t) {
     f.range("form", t.threadForm, kThreadForms); f("full", t.fullProfile); f("pitchMin", t.pitchMin); f("pitchMax", t.pitchMax);
     f("otherCorner", t.otherCorner); f("crossing", t.crossing); f("inch", t.inch); f("faceMin", t.faceMin); f("faceMax", t.faceMax);
     f("flat", t.tipFlat); f("tooth", t.toothHeight); f("side", t.edgeOffset);
-    f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter); f("minHole", t.minHole); f("life", t.life);
+    f("shank", t.holderWidth); f("shankOffset", t.holderOffset); f("shankLength", t.holderLength); f("mount", t.mountDiameter); f("minHole", t.minHole); f("life", t.life); f("cutData", t.data);
     if (t.kind != ToolKind::Mill) return;
     Mill& m = t.mill;
     f.range("millForm", m.form, kMillForms); f("teeth", m.teeth); f("cut", m.cut); f("corner", m.corner); f("angle", m.angle); f("tipDiameter", m.tip);

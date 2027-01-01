@@ -24,7 +24,7 @@
 ## Numbers to replace with your own
 
 - Measures filled in for holders, chucks, jaws and thread inserts are typical values. Segment jaws are estimated.
-- Suggested speeds and feeds are estimates.
+- Suggested speeds and feeds are estimates, apart from those that you have [kept in the tool](Tools#cutting-data).
 - The total time uses estimates for tool change and rapid speed.
 
 ## Not made yet

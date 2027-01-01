@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [57](#rev-57) | 2027-01-01 | Tools keep cutting data for each material | Yes | PR 57 |
 | [56](#rev-56) | 2027-01-01 | Holes as deep as in the model, a sign when the model was changed afterwards, and quicker down in contour milling | Yes | PR 56 |
 | [55](#rev-55) | 2027-01-01 | Sharp corners get a chamfer or a radius in contours and roughing | Yes | PR 55 |
 | [54](#rev-54) | 2027-01-01 | Contours in several cuts with a stop to measure, and turning that breaks long chips | Yes | PR 54 |
@@ -62,6 +63,13 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 57
+2027-01-01 · [PR 57](https://github.com/Dandyyo/NordCam/pull/57)
+
+- **Added:** A tool can keep the cutting speed and the feed for each material and process, with a note and whether they are tried on the machine. **Keep…** in a process puts its numbers in the tool, and **Cutting data** in the tool dialog shows all of them. New processes use them. Nothing that is made already is changed.
+- **Changed:** The suggested speed of a centre drill in turning is worked out from the diameter at the surface, as in new processes.
+- **Fixed:** When the diameter of a thread comes from the shape, the suggested spindle speed was worked out for 30 mm. **Do It** now works it out for the diameter of the shape. A speed that you type stays.
 
 ## Rev. 56
 2027-01-01 · [PR 56](https://github.com/Dandyyo/NordCam/pull/56)

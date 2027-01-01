@@ -171,6 +171,8 @@ void suggest(Operation& op, int material) {
     op.cuttingSpeed = op.process == Process::Contour ? m.finish : op.process == Process::Thread ? m.thread : op.process == Process::Drill ? m.drill : op.process == Process::Rough ? m.rough : m.rough * 0.6;
     op.feed = op.process == Process::Contour ? 0.12 : op.process == Process::Rough ? m.feed : op.process == Process::Drill ? 0.12 : 0.1;
 }
+int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter))) + 1e-6); }
+double centreFeed(const Tool& t) { return std::clamp(std::round(t.diameter * 2) / 100, 0.02, 0.12); } // the pilot is thin; an estimate
 void easeFeed(Operation& op, const Tool& tool) {
     if (!tool.centre.empty()) return; // it has a feed of its own
     if (const double most = mostFeed(op, tool); most > 0) op.feed = std::min(op.feed, std::max(0.01, std::round(most * (tool.kind == ToolKind::Drill ? 150 : 600)) / 1000));
@@ -1168,6 +1170,9 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     g3->addRow(limit);
     maxRpm->setObjectName("maxRpm");
     rpm->setObjectName("rpm");
+    css->setObjectName("css");
+    speed->setObjectName("speed");
+    feed->setObjectName("feed");
     const auto limitNow = [=] { return limits ? limits(side->currentIndex() == 1 ? Side::Sub : Side::Main) : RpmLimit{}; };
     const auto showLimit = [=] {
         const RpmLimit now = limitNow();
@@ -1198,16 +1203,26 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     }
     const auto coolants = coolantRows(group(Text::tr("Coolant")), machine, op);
     if (several) right->addWidget(several); // the left side is the higher one
-    auto* fromMaterial = new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name));
-    g3->addRow(fromMaterial);
+    auto* fromMaterial = new QPushButton;
+    fromMaterial->setObjectName("suggestTurn");
+    g3->addRow(dataButtons(fromMaterial, mill.kept));
+    const auto source = [=] { // the numbers in the tool can change while this is open
+        const Tool t = mill.kept.of(toolNow());
+        fromMaterial->setText(dataOffer(t, material, op.process));
+        fromMaterial->setToolTip(dataSource(t, material, op.process));
+    };
+    source();
+    QObject::connect(tool, &QComboBox::currentIndexChanged, w, source);
     QObject::connect(fromMaterial, &QPushButton::clicked, w, [=] {
         Operation n = op;
-        const Tool t = toolNow();
+        const Tool t = mill.kept.of(toolNow());
         suggest(n, material);
+        if (op.process == Process::Drill && !t.centre.empty()) n.feed = centreFeed(t);
         easeFeed(n, t);
+        useToolData(n, t, material);
         speed->setValue(n.cuttingSpeed);
         feed->setValue(n.feed);
-        const double d = op.process == Process::Thread ? major->value() : t.kind == ToolKind::Drill ? t.diameter : 0;
+        const double d = op.process == Process::Thread ? major->value() : t.kind != ToolKind::Drill ? 0 : t.centre.empty() ? t.diameter : centreMouthOf(t);
         if (d > 0) rpm->setValue(limitNow().held(std::min(4000.0, n.cuttingSpeed * 1000 / (std::numbers::pi * d))));
         maxRpm->setValue(limitNow().held(maxRpm->value()));
     });
@@ -1259,7 +1274,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     right->addStretch(1);
     // A form that is only opened gives back the same numbers, also those with more decimals than it shows.
     Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
-    sheet.again = showLimit; // the machine or the chuck can change while this is open
+    sheet.again = [=] { showLimit(); source(); }; // the machine, the chuck or the tool can change while this is open
     return sheet;
 }
 

@@ -7057,6 +7057,223 @@ private slots:
         QVERIFY2(bad.isEmpty(), qPrintable("\n" + bad.join("\n")));
     }
 
+    // Numbers that worked are kept in the tool, for that material.
+    void cuttingDataInTheTool() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        doc.edit("milling", [](State& s) {
+            s.setup.material = 1;
+            Tool end; end.number = 41; end.tile = 41; end.kind = ToolKind::Mill; end.diameter = 10; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            Tool drill; drill.number = 42; drill.tile = 42; drill.kind = ToolKind::Drill; drill.name = "D12"; drill.diameter = 12; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            s.tools.push_back(end); s.tools.push_back(drill);
+        });
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto button = [&](const char* n) { return form->findChild<QPushButton*>(n); };
+        const auto kept = [&](int tile) { for (const Tool& t : doc.state().tools) if (t.tile == tile) return t.data; return std::vector<CutData>{}; };
+        const auto at = [&](int tile) { for (const ProcessTile& p : doc.state().processes) if (p.tile == tile) return p.op; return Operation{}; };
+        const auto keep = [&](bool all, bool tried, const QString& note) {
+            button("keepData")->click();
+            QTRY_VERIFY(w->geometry()->form()->isVisible());
+            w->geometry()->form()->set("for", all);
+            w->geometry()->form()->set("tried", tried);
+            w->geometry()->form()->setText("note", note);
+            shot("skjaeredata_behold");
+            QVERIFY(w->geometry()->form()->apply(false));
+        };
+        // Turning.
+        w->placeProcess(Process::Rough, 1, 1);
+        const Operation guess = at(1);
+        const QString estimate = button("suggestTurn")->text();
+        box("speed")->setValue(245);
+        box("feed")->setValue(0.31);
+        keep(false, true, "WNMG 432, 6 bar");
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(kept(1).size(), 1u);
+        QVERIFY(kept(1)[0] == (CutData{1, static_cast<int>(Process::Rough), 245, 0.31, guess.depthOfCut, 0, true, "WNMG 432, 6 bar"}));
+        QVERIFY(form->isVisible() && button("suggestTurn")->text() != estimate); // the form knows it at once
+        QVERIFY(button("suggestTurn")->toolTip().contains("245") && button("suggestTurn")->toolTip().contains("WNMG 432"));
+        box("speed")->setValue(100);
+        button("suggestTurn")->click();
+        QCOMPARE(box("speed")->value(), 245.0);
+        shot("skjaeredata_prosess");
+        form->close();
+        w->placeProcess(Process::Rough, 2, 1);
+        QVERIFY(at(2).cuttingSpeed == 245 && at(2).feed == 0.31);
+        form->close();
+        w->placeProcess(Process::Contour, 3, 1); // the numbers were for roughing
+        QVERIFY(at(3).cuttingSpeed != 245 && button("suggestTurn")->text() == estimate);
+        form->close();
+        w->placeProcess(Process::Rough, 4, 1);
+        form->close();
+        doc.edit("another material", [](State& s) { s.setup.material = 5; });
+        w->placeProcess(Process::Rough, 5, 1);
+        QVERIFY(at(5).cuttingSpeed != 245 && at(2).cuttingSpeed == 245); // and what is made already stays
+        form->close();
+        doc.edit("steel", [](State& s) { s.setup.material = 1; });
+        // A speed that does not follow the diameter says nothing about the cut.
+        w->openProcess(1);
+        form->findChild<QCheckBox*>("css")->setChecked(false);
+        boxes.clear();
+        button("keepData")->click();
+        QTRY_COMPARE(boxes.size(), 1);
+        boxes.clear();
+        form->close();
+        // A drill has the same numbers in the spindle and in the milling head.
+        w->placeProcess(Process::Drill, 6, 42);
+        box("rpm")->setValue(2000);
+        box("feed")->setValue(0.22);
+        keep(true, false, {});
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(kept(42).size() == 1 && kept(42)[0].process == -1 && std::abs(kept(42)[0].speed - 2000 * std::numbers::pi * 12 / 1000) < 1e-9);
+        form->close();
+        w->placeProcess(Process::Holes, 7, 42);
+        QVERIFY2(at(7).rpm == 2000 && at(7).mill.feed == 440, qPrintable(QString("%1 %2").arg(at(7).rpm).arg(at(7).mill.feed)));
+        form->close();
+        w->placeProcess(Process::Drill, 8, 42);
+        QCOMPARE(at(8).rpm, 2000.0);
+        QCOMPARE(at(8).feed, 0.22);
+        form->close();
+        // For all processes, they come before a row for this process alone.
+        doc.edit("a row", [](State& s) { for (Tool& t : s.tools) if (t.tile == 42) t.data.push_back({1, static_cast<int>(Process::Drill), 33, 0.1, 0, 0, true, "old"}); });
+        w->openProcess(6);
+        button("suggestTurn")->click();
+        QCOMPARE(box("feed")->value(), 0.1);
+        box("rpm")->setValue(1500);
+        keep(true, false, {});
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(kept(42).size() == 1 && kept(42)[0].process == -1 && kept(42)[0].feed == 0.1);
+        box("rpm")->setValue(2000);
+        box("feed")->setValue(0.22);
+        keep(true, false, {});
+        if (QTest::currentTestFailed()) return;
+        form->close();
+        // Another drill does not get the numbers of the one that was there. What is typed stays.
+        doc.edit("D4", [](State& s) { Tool d = s.tools.back(); d.number = d.tile = 43; d.diameter = 4; d.name = "D4"; d.data.clear(); d.fitHolder(); s.tools.push_back(d); });
+        w->placeTool(43, 8);
+        QVERIFY2(at(8).feed < 0.1 && at(8).cuttingSpeed == materials()[1].drill, qPrintable(QString("%1 %2").arg(at(8).feed).arg(at(8).cuttingSpeed)));
+        doc.edit("typed", [](State& s) { for (ProcessTile& p : s.processes) if (p.tile == 8) { p.op.toolId = static_cast<int>(s.tools.size()) - 2; p.op.feed = 0.05; } });
+        w->placeTool(43, 8);
+        QCOMPARE(at(8).feed, 0.05);
+        // Milling: the feed for each tooth is what is kept. The other operations with the tool stay as they are.
+        w->placeProcess(Process::MillRough, 9, 41);
+        form->close();
+        const Operation before = at(9);
+        w->placeProcess(Process::MillRough, 10, 41);
+        box("millRpm")->setValue(5000);
+        box("millFeed")->setValue(1200);
+        keep(false, true, "side 3 mm");
+        if (QTest::currentTestFailed()) return;
+        const Tool end = [&] { for (const Tool& t : doc.state().tools) if (t.tile == 41) return t; return Tool{}; }();
+        QVERIFY(end.data.size() == 1 && std::abs(end.data[0].feed - 1200.0 / 5000 / end.mill.teeth) < 1e-9 && end.data[0].side == before.mill.sideStep);
+        form->close();
+        QVERIFY(at(9) == before);
+        w->placeProcess(Process::MillRough, 11, 41);
+        QVERIFY(at(11).rpm == 5000 && at(11).mill.feed == 1200);
+        form->findChild<QTabWidget*>()->setCurrentIndex(form->findChild<QTabWidget*>()->count() - 1);
+        form->close();
+        // The window in the tool dialog.
+        w->openTool(41);
+        QString trouble;
+        QTimer::singleShot(300, w.get(), [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || d->objectName() != "cutData") { trouble = "no window"; if (d) d->reject(); return; }
+            auto* rows = d->findChild<QTableWidget*>("cutDataRows");
+            if (rows->rowCount() != 1 || std::abs(d->findChild<QDoubleSpinBox*>("dataSpeed")->value() - 157.1) > 0.05) trouble = "the row that is there";
+            d->findChild<QPushButton*>("addData")->click();
+            if (rows->rowCount() != 2 || rows->currentRow() != 1) trouble = "a new row";
+            auto* use = d->findChild<QComboBox*>("dataProcess"); // two alike are not taken
+            use->setCurrentIndex(use->findData(static_cast<int>(Process::MillRough)));
+            emit use->activated(use->currentIndex());
+            d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            use->setCurrentIndex(0);
+            emit use->activated(0);
+            auto* of = d->findChild<QComboBox*>("dataMaterial");
+            of->setCurrentIndex(of->findData(5));
+            emit of->activated(of->currentIndex());
+            d->findChild<QDoubleSpinBox*>("dataSpeed")->setValue(400);
+            d->findChild<QDoubleSpinBox*>("dataFeed")->setValue(0.08);
+            d->findChild<QCheckBox*>("dataTried")->setChecked(true);
+            rows->setCurrentCell(0, 0);
+            if (d->findChild<QLineEdit*>("dataNote")->text() != "side 3 mm") trouble = "the note";
+            rows->setCurrentCell(1, 0);
+            QTest::qWait(60);
+            if (const QString folder = qEnvironmentVariable("NORDCAM_SHOTS"); !folder.isEmpty()) d->grab().save(folder + "/skjaeredata_vindu.png");
+            d->accept();
+        });
+        w->toolPalette()->findChild<QPushButton*>("editData")->click();
+        QCOMPARE(trouble, QString());
+        shot("skjaeredata_verktoy");
+        w->toolPalette()->close();
+        QVERIFY(kept(41).size() == 2 && kept(41)[1] == (CutData{5, -1, 400, 0.08, 0, 0, true, {}}));
+        QVERIFY(at(9) == before && at(11).rpm == 5000); // also when nobody had changed the suggestion
+        // In files, and together with a tool that is here already.
+        const QString file = dir.filePath("skjaeredata.ncam");
+        const auto tools = doc.state().tools;
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(doc.state().tools == tools);
+        // The tool still follows when it is changed, also what was made before it had numbers.
+        const double feed = at(9).mill.feed, kept11 = at(11).mill.feed;
+        w->openTool(41);
+        w->toolPalette()->findChild<QSpinBox*>("millTeeth")->setValue(2);
+        w->toolPalette()->close();
+        QVERIFY2(std::abs(at(9).mill.feed - feed * 2 / end.mill.teeth) < 2 && std::abs(at(11).mill.feed - kept11 * 2 / end.mill.teeth) < 2, qPrintable(QString("%1 %2, %3 %4").arg(feed).arg(at(9).mill.feed).arg(kept11).arg(at(11).mill.feed)));
+        doc.edit("from the library", [&](State& s) {
+            Tool same = s.tools[static_cast<std::size_t>(std::ranges::find(s.tools, 41, &Tool::tile) - s.tools.begin())];
+            same.data = {{1, static_cast<int>(Process::MillRough), 90, 0.01, 0, 0, false, {}}, {3, -1, 75, 0.03, 0, 0, false, {}}};
+            const std::size_t count = s.tools.size();
+            const int k = adoptTool(s, same);
+            QCOMPARE(s.tools.size(), count);
+            QCOMPARE(s.tools[static_cast<std::size_t>(k)].data.size(), 3u);
+            QVERIFY(s.tools[static_cast<std::size_t>(k)].data[0].speed > 150 && s.tools[static_cast<std::size_t>(k)].data[2].material == 3);
+            adoptTool(s, same, true); // the other way, to the library, the newest come first
+            QVERIFY(s.tools[static_cast<std::size_t>(k)].data[0].speed == 90 && s.tools[static_cast<std::size_t>(k)].data.size() == 3);
+        });
+        // Another kind of tool has no use for them, but they come back when that was a mistake.
+        w->openTool(41);
+        w->toolPalette()->findChild<QAbstractButton*>(QString("kind_%1").arg(static_cast<int>(ToolKind::Drill)))->click();
+        QVERIFY(!w->toolPalette()->findChild<QPushButton*>("editData")->text().contains("3"));
+        w->toolPalette()->findChild<QAbstractButton*>("kind_mill")->click();
+        w->toolPalette()->close();
+        QCOMPARE(kept(41).size(), 3u);
+    }
+
+    // The diameter of a thread is known when the shape is, and so are its speed and what is kept of it.
+    void theSpeedOfAThreadFollowsTheShape() {
+        draw({line(0, 40, -30, 40)});
+        const auto shape = [&] { std::vector<int> ids; for (const Element& e : doc.state().sketch.items) if (e.feature()) ids.push_back(e.id); return ids; };
+        int tile = 0, tool = -1;
+        for (int i = 0; i < static_cast<int>(doc.state().tools.size()); ++i) if (const Tool& t = doc.state().tools[static_cast<std::size_t>(i)]; t.threading() && !t.inside()) { tile = t.tile; tool = i; }
+        QVERIFY(tile);
+        w->viewer()->select(shape());
+        w->placeProcess(Process::Thread, 1, tile);
+        const double speed = doc.state().processes[0].op.cuttingSpeed;
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().threadDiameter, 40.0);
+        QCOMPARE(doc.state().operations.back().rpm, static_cast<double>(clearRpm(speed, 40)));
+        w->openProcess(1);
+        w->processPalette()->findChild<QDoubleSpinBox*>("rpm")->setValue(400);
+        w->viewer()->clearSelection();
+        w->processPalette()->findChild<QPushButton*>("keepData")->click();
+        QTRY_COMPARE(boxes.size(), 1); // nothing tells how fast that is
+        boxes.clear();
+        w->viewer()->select(shape());
+        w->processPalette()->findChild<QPushButton*>("keepData")->click();
+        QTRY_VERIFY(w->geometry()->form()->isVisible());
+        QVERIFY(w->geometry()->form()->apply(false));
+        w->processPalette()->close();
+        const std::vector<CutData> kept = doc.state().tools[static_cast<std::size_t>(tool)].data;
+        QVERIFY(kept.size() == 1 && std::abs(kept[0].speed - 400 * std::numbers::pi * 40 / 1000) < 1e-9);
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().rpm, 400.0); // typed
+        w->placeProcess(Process::Thread, 2, tile);
+        w->processPalette()->close();
+        doc.edit("only that", [](State& s) { s.processes.erase(s.processes.begin()); });
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().rpm, static_cast<double>(clearRpm(kept[0].speed, 40)));
+    }
+
     // ---- Files ----
     // What is not saved is kept beside the part, and comes back when NordCAM was stopped.
     void unsavedWorkComesBack() {

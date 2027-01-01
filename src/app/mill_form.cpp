@@ -169,16 +169,19 @@ std::vector<double> typedDepths(const QString& text) {
 }
 void suggestMillOperation(Operation& o, const Tool& tool, const Machine& machine, int material) {
     Tool t = tool;
+    const CutData* own = tool.dataFor(material, static_cast<int>(o.process));
     if (t.milling()) {
         if (t.mill.speed <= 0) suggestMilling(t, material);
+        if (own) { t.mill.speed = own->speed; if (own->feed > 0) t.mill.feed = own->feed; }
         o.rpm = std::max(1.0, t.millRpm(machine.millRpm));
         o.mill.feed = std::max(1.0, std::round(t.millFeed(machine.millRpm)));
         o.mill.plungeFeed = std::max(1.0, std::round(o.mill.feed / 3));
         return;
     }
-    const double d = t.centre.empty() ? t.diameter : t.centreMouth(t.centreDepth(1e9) / 2), n = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].drill * 1000 / (std::numbers::pi * std::max(0.5, d));
+    // Numbers that were kept are measured as in the main spindle, where a centre drill is as wide as the hole that it makes.
+    const double speed = own ? own->speed : materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].drill, n = speed * 1000 / (std::numbers::pi * (own && !t.centre.empty() ? centreMouthOf(t) : drillSpeedDiameter(t)));
     o.rpm = std::max(1.0, std::round(machine.millRpm > 0 ? std::min(n, machine.millRpm) : std::min(n, 12000.0)));
-    o.mill.feed = std::max(1.0, std::round(o.rpm * std::clamp(0.015 * t.diameter, 0.01, 0.3)));
+    o.mill.feed = std::max(1.0, std::round(o.rpm * (own && own->feed > 0 ? own->feed : std::clamp(0.015 * t.diameter, 0.01, 0.3))));
 }
 
 HeadRows headRows(QWidget* owner, QFormLayout* f, const Operation& op, const std::vector<Tool>& tools, const Machine& machine, const MillAt& at) {
@@ -317,7 +320,7 @@ FormPage rotationPage(const Operation& op, const Machine& machine) {
     }};
 }
 
-SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge) {
+SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& machine, int material, const CoolantRows& coolantRows, const std::function<bool()>& tapping, bool plunge, const ToolData& kept) {
     const Milling& m = op.mill;
     auto* data = new QWidget;
     auto* dl = new QVBoxLayout(data);
@@ -325,14 +328,14 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     dl->addLayout(g3);
     const double limit = machine.millRpm > 0 ? machine.millRpm : 60000;
     auto *vc = named(number(0, 0, 3000, " m/min", 1), "millSpeed"), *rpm = named(number(op.rpm, 1, limit, Text::tr(" rpm"), 0), "millRpm"), *each = named(number(0, 0, 20, Text::tr(" mm/tooth"), 4), "toothFeed"), *feed = named(number(m.feed, 0.1, 50000, Text::tr(" mm/min"), 1), "millFeed"), *down = named(number(m.plungeFeed, 0.1, 50000, Text::tr(" mm/min"), 1), "plungeFeed");
-    auto* suggestion = named(new QPushButton(Text::tr("Suggest for %1").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name)), "suggestMill");
+    auto* suggestion = named(new QPushButton, "suggestMill");
     g3->addRow(Text::tr("Cutting speed"), vc);
     g3->addRow(Text::tr("Spindle speed"), rpm);
     g3->addRow(Text::tr("Feed for each tooth"), each);
     g3->addRow(Text::tr("Feed"), feed);
     g3->addRow(Text::tr("Feed straight down"), down);
     g3->setRowVisible(down, plunge);
-    g3->addRow(suggestion);
+    g3->addRow(dataButtons(suggestion, kept));
     if (machine.millRpm > 0) { auto* l = new QLabel(Text::tr("The milling spindle turns %1 rpm at most (MDD).").arg(num(machine.millRpm, 0))); l->setWordWrap(true); g3->addRow(l); }
     auto* cool = new QGroupBox(Text::tr("Coolant"));
     const auto coolants = coolantRows(new QFormLayout(cool));
@@ -349,6 +352,9 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
         static_cast<LengthBox*>(each)->setPer((t.milling() ? Text::tr(" mm/tooth") : Text::tr(" mm/rev")).mid(3));
         g3->setRowVisible(each, !tapping());
         feed->setEnabled(!tapping());
+        const Tool own = kept.of(t);
+        suggestion->setText(dataOffer(own, material, op.process));
+        suggestion->setToolTip(dataSource(own, material, op.process));
     };
     QObject::connect(vc, &QDoubleSpinBox::valueChanged, data, [=](double v) { // the chip keeps its thickness
         const double keep = each->value(), d = std::max(0.01, toolNow().largest());
@@ -366,7 +372,7 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     QObject::connect(feed, &QDoubleSpinBox::valueChanged, data, follow);
     const auto suggested = [=] {
         Operation n = op;
-        suggestMillOperation(n, toolNow(), machine, material);
+        suggestMillOperation(n, kept.of(toolNow()), machine, material);
         { const QSignalBlocker a(rpm), b(feed); rpm->setValue(n.rpm); feed->setValue(n.mill.feed); down->setValue(n.mill.plungeFeed); }
         follow();
     };

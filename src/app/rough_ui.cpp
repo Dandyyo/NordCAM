@@ -288,7 +288,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     rf->addRow(Text::tr("More than"), more);
 
     const FormPage rotation = rotationPage(op, machine);
-    const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true);
+    const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true, at.kept);
 
     const auto read = [=] {
         Operation n = op;
@@ -386,5 +386,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
     explainNumbers(w, op.process);
-    return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    sheet.again = data.follow; // the tool can change while this is open
+    return sheet;
 }

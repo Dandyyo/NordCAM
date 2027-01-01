@@ -173,7 +173,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
             return QString();
         }, aimNow});
     const FormPage rotation = rotationPage(op, machine);
-    const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, false);
+    const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, false, at.kept);
 
     const auto read = [=] {
         Operation n = op;
@@ -265,5 +265,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
     explainNumbers(w, op.process);
-    return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    sheet.again = data.follow; // the tool can change while this is open
+    return sheet;
 }

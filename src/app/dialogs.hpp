@@ -60,11 +60,18 @@ bool takesDepth(const nc::Operation& o, const nc::Tool& t); // from the hole in 
 void setDepth(nc::Operation& o, const HoleGroup& g);
 QString holeGroupName(const HoleGroup& g);
 QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<nc::MillLock>& lock); // only those that are made from that plane; an error text when none are
+// The cutting data that are kept in a tool.
+struct ToolData {
+    std::function<std::vector<nc::CutData>(const nc::Tool&)> now; // as they are now, also when the form was opened before they were changed
+    std::function<void()> keep;                                   // the numbers of the process that is open
+    [[nodiscard]] nc::Tool of(nc::Tool t) const { if (now) t.data = now(t); return t; }
+};
 // What the dialog for milling has to know about the workspace.
 struct MillAt {
     std::function<std::expected<std::vector<HoleGroup>, QString>(nc::Side)> pick;
     std::function<double(nc::Side)> stockRadius;
     std::function<std::vector<NamedAim>(nc::Side)> aims; // the coordinate systems that an operation can be locked to
+    ToolData kept{};
 };
 Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick,
                                     const TransferAt& transferAt = {}, const MillAt& mill = {}, const std::function<nc::RpmLimit(nc::Side)>& limits = {});
@@ -102,7 +109,18 @@ void drawJawEnd(QPainter& p, const nc::Held& h, const nc::HeldJaw& j, double k, 
 struct Material { QString name; double rough, finish, thread, drill, feed, density; }; // suggested m/min and mm/rev, and g/cm³
 const std::vector<Material>& materials();
 void suggest(nc::Operation& op, int material);
+int clearRpm(double speed, double diameter); // for a cutting speed in m/min, and never more than 4000
+double centreFeed(const nc::Tool& t); // of a centre drill, mm/rev
 void easeFeed(nc::Operation& op, const nc::Tool& tool); // what was suggested, held down for a small tool
+// ---- Cutting data that are kept in the tool (cut_data_ui.cpp)
+void useToolData(nc::Operation& op, const nc::Tool& tool, int material);    // turning: what the tool has for this material, when it has something
+std::expected<nc::CutData, QString> usedData(const nc::Operation& op, const nc::Tool& tool, int material); // the numbers of a process, as the tool keeps them
+double drillSpeedDiameter(const nc::Tool& t);                               // where the cutting speed of a drill in the milling spindle is measured
+QString dataText(const nc::CutData& d, const nc::Tool& t);                  // the numbers in one line
+QString dataOffer(const nc::Tool& t, int material, nc::Process p);          // the text on the button that fills in the speed and the feed
+QString dataSource(const nc::Tool& t, int material, nc::Process p);         // where those numbers come from
+QWidget* dataButtons(class QPushButton* fill, const ToolData& data);        // that button, and the one that keeps the numbers
+std::optional<std::vector<nc::CutData>> editData(QWidget* parent, const nc::Tool& t, int material);
 
 struct MoveValues { std::array<double, 3> offset{}, angle{}; int copies{0}; };
 std::optional<MoveValues> askMove(QWidget* parent, const QString& planeName);

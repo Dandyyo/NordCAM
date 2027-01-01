@@ -34,7 +34,8 @@ ToolUse toolUse(const Job& job, const std::vector<OperationResult>& results, con
     for (std::size_t i = 0; i < job.operations.size() && i < results.size(); ++i) {
         const Operation& o = job.operations[i];
         const Tool* t = usesTool(o.process) ? findTool(job, o) : nullptr;
-        if (t && (t == &tool || *t == tool)) out.cutting += results[i].cuttingTime - results[i].rapidTime;
+        const auto same = [&](Tool a) { a.data = tool.data; return a == tool; }; // those are not in the job
+        if (t && (t == &tool || same(*t))) out.cutting += results[i].cuttingTime - results[i].rapidTime;
     }
     return out;
 }

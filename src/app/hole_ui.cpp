@@ -539,7 +539,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         }, aimNow});
 
     const FormPage rotation = rotationPage(op, machine);
-    const SpeedPage data = speedPage(op, toolNow, machine, material, coolantRows, tapping, false);
+    const SpeedPage data = speedPage(op, toolNow, machine, material, coolantRows, tapping, false, at.kept);
     const auto follow = data.follow, suggested = data.suggest;
 
     *look = [=] {
@@ -640,5 +640,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         return n;
     };
     explainNumbers(w, op.process);
-    return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    Sheet<Operation> sheet{w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
+    sheet.again = data.follow; // the tool can change while this is open
+    return sheet;
 }
