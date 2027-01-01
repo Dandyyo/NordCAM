@@ -43,6 +43,9 @@ public:
 
     // Everything below works without a dialog, so tests can drive it.
     void openPath(const QString& file);   // part or model
+    void openVersion(const QString& version); // an earlier version of the part that is open
+    void earlierVersions();                // asks which one to open
+    bool write(const QString& file);       // the part, with what is in the file now kept as an earlier version
     bool importModel(const QString& file);
     bool exportModel(const QString& file);
     bool usePart();                       // the selected model, or the current workgroup
@@ -128,11 +131,13 @@ protected:
     void closeEvent(QCloseEvent*) override;
     void changeEvent(QEvent*) override;
     void moveEvent(QMoveEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
     void showEvent(QShowEvent*) override;
     bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void buildMenus();
+    void fitBar();                      // all its buttons, also in a narrow window
     // The number field that a click on the model with Alt held down fills in.
     [[nodiscard]] QDoubleSpinBox* fieldToFill() const;
     [[nodiscard]] std::optional<double> valueFor(const QDoubleSpinBox* field, const nc::cad::Reading& r, bool second) const;
@@ -144,6 +149,7 @@ private:
     void buildCam();
     void buildSim();
     void buildPost();
+    void fillPost();
     void refresh();
     void refreshTiles();
     void showPostNotes();
@@ -189,6 +195,8 @@ private:
     void openFile();
     bool save(bool as);
     void saveCopy();
+    void fillRecent(QMenu* menu);
+
     void print();
     void operationToGeometry(int tile);
     void applyState(const QString& what, State next, const std::string& e);

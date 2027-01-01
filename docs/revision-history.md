@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [48](#rev-48) | 2027-01-01 | Unsaved work comes back after a crash, earlier versions and recent parts | No | PR 48 |
 | [47](#rev-47) | 2027-01-01 | Yellow warnings, and the largest speed of the spindle, the chuck and the clamping | No | PR 47 |
 | [46](#rev-46) | 2027-01-01 | A drill can start to feed down in a hole that is already drilled | Yes | PR 46 |
 | [45](#rev-45) | 2027-01-01 | The start and end markers follow the way the tool goes, also inside and in facing | Yes | PR 45 |
@@ -53,6 +54,21 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 48
+2027-01-01 · [PR 48](https://github.com/Dandyyo/NordCam/pull/48)
+
+**Files saved with this revision cannot be opened in revision 47 or older, which includes release 0.2.0.** They answer that the file was made with a newer version. This goes for parts, the libraries of tools and operations, and the process groups, so update all the computers that share a folder at the same time. Older files open as before.
+
+- **Added:** What is not saved is kept in a file of its own, two minutes after the change at the latest. After a crash or a power cut, NordCAM offers to bring it back the next time it starts.
+- **Added:** **File → Earlier versions…** has the part as it was before each time it was saved: the last ten, and the last one from each of the last ten days.
+- **Added:** The last ten parts are in **File → Recent parts** and behind the arrow beside **Open**.
+- **Added:** A question before saving over a part that another window or program has changed since it was opened.
+- **Changed:** A file with an operation this version does not know is refused. Until now it was read as roughing.
+- **Changed:** Saving a part with a large model again is faster, because the models are only converted once.
+- **Changed:** The buttons at the top stand closer together when the window is narrow. Before, the last ones were hidden behind an arrow.
+- **Fixed:** Things from the part before stayed when another part was opened: the toolpaths, the stock and the playing in the simulation, the selected tiles, open forms, the post processor in **Post**, the picture in the job report, and the shape of a milling operation that had been double-clicked. **Do It** could then replace an operation in the new part, or mill along the shape from the old one.
+- **Fixed:** A process group that cannot be read looked empty. Now it says why.
 
 ## Rev. 47
 2027-01-01 · [PR 47](https://github.com/Dandyyo/NordCam/pull/47)

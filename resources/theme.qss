@@ -24,7 +24,7 @@ QMenu::right-arrow { image: url(:/icons/chevron-right-@theme.svg); width: 14px; 
 
 QToolBar { background: @window; border: none; border-bottom: 1px solid @line; padding: 2px 6px; spacing: 2px; }
 QToolBar::separator { background: @line; width: 1px; margin: 8px 6px; }
-QToolBar QToolButton { padding: 3px 7px; }
+QToolBar QToolButton { padding: 3px 6px; }
 QStatusBar { background: @window; border-top: 1px solid @line; }
 QStatusBar::item { border: none; }
 
@@ -36,6 +36,8 @@ QToolButton:pressed { background: @line; }
 QToolButton:checked { background: @soft; border-color: @accent; }
 QToolButton:disabled { color: @dim; }
 QToolButton[popupMode="1"] { padding-right: 20px; }
+QToolBar[look="tight"] QToolButton { padding: 3px; }
+QToolBar[look="tight"] QToolButton[popupMode="1"] { padding-right: 17px; }
 QToolButton::menu-button { border: none; width: 16px; }
 QToolButton::menu-arrow { image: url(:/icons/chevron-down-@theme.svg); width: 12px; height: 12px; }
 QToolButton::menu-indicator { image: none; }

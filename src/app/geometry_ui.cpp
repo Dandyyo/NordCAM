@@ -320,6 +320,12 @@ void GeometryUi::back() {
     for (auto& [n, p] : subs_) p->close();
     form_->close();
 }
+void GeometryUi::closeAll() {
+    back();
+    ask_->close();
+    expert_->close();
+    viewer_->setCandidates({}, {});
+}
 void GeometryUi::openForm(const Form& f) {
     std::vector<Point> pts;
     for (const Element& e : picked().points) pts.push_back(e.p);

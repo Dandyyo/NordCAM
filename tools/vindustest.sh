@@ -49,5 +49,6 @@ bad=0
 for p in "${pids[@]}"; do wait "$p" || bad=1; done
 if ((${#last[@]})); then (run last "${last[@]}") || bad=1; fi
 grep -hE "^(FAIL|SKIP|QFATAL)|^   Loc:|^Totals" "$out"/log-*.txt || true
+for f in "$out"/log-*.txt; do grep -q "^Totals" "$f" || { echo "STOPPED before it was done: $(basename "$f"), after: $(grep "^PASS" "$f" | tail -1)"; bad=1; }; done
 echo "Pictures: $out"
 exit $bad

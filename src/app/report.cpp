@@ -416,15 +416,16 @@ void ReportPalette::refresh() {
     }
     if (isVisible()) rebuild();
 }
-void ReportPalette::showEvent(QShowEvent* e) { Palette::showEvent(e); picture_ = {}; refresh(); }
+void ReportPalette::showEvent(QShowEvent* e) { Palette::showEvent(e); picture_ = {}; later_ = false; refresh(); }
 bool ReportPalette::eventFilter(QObject* o, QEvent* e) {
     if (e->type() == QEvent::FocusOut) QMetaObject::invokeMethod(this, &ReportPalette::commit, Qt::QueuedConnection);
     return Palette::eventFilter(o, e);
 }
 void ReportPalette::rebuild(bool newPicture) {
     if (!data) return;
+    if (newPicture) later_ = false;
     if (!withPicture_->isChecked()) picture_ = {};
-    else if ((newPicture || picture_.isNull()) && photograph) picture_ = cropped(photograph());
+    else if (!later_ && (newPicture || picture_.isNull()) && photograph) picture_ = cropped(photograph());
     ReportData d = data();
     d.picture = picture_;
     const QString now = reportHtml(doc_.state(), d);
