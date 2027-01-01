@@ -62,6 +62,16 @@ enum class RoughWay { Rings, Inwards, Rows, OneWay }; // from the middle and out
 enum class RoughEntry { Auto, Spiral, Ramp, Straight, Hole };
 enum class SurfaceWork { Both, Pattern, Levels };     // levels where it is steep and a pattern on the rest, or one of them all over
 enum class BorderAt { Inside, On, Past };             // the tool stays inside the shape, or its centre does, or it goes past it
+// Something on a model that a shape or a place was taken from, so that it shows when the model is changed.
+struct ModelPart {
+    enum Kind { Face, Edge, Corner, Hole };
+    int model{0};
+    Kind kind{Face};
+    double size{0}, depth{0};   // area, length or diameter
+    Point3 at{};                // the middle of it, or the mouth of a hole
+    bool through{false};        // a hole that comes out on the other side
+    friend bool operator==(const ModelPart&, const ModelPart&) = default;
+};
 struct Milling {
     MillPlane plane{MillPlane::Front};
     double tilt{45};            // the B axis when it is tilted, from the front: more than 0 and less than 90
@@ -83,6 +93,8 @@ struct Milling {
     HoleWork work{HoleWork::Drill};
     std::vector<Hole> holes;
     double holeDiameter{0};     // for the spiral
+    bool depthOfHole{false};    // the depth is that of the hole in the model when it is taken from there
+    double pastHole{1};         // and this much more when the hole goes through
     bool toTip{false};          // the depth is to the tip, otherwise to the full diameter
     double plungeFeed{100};     // mm/min, straight down
     // Along a shape. `line` of the operation is what is cut, in the plane; closed shapes run against the clock.
@@ -121,6 +133,8 @@ struct Milling {
     // were picked. Empty = all of it. The shapes above are then the border around the work.
     std::vector<int> faces;
     int faceCount{0};
+    std::vector<ModelPart> from; // what the shape, the faces or the places were taken from; one for each place, without a model when it was typed or drawn
+    bool modelChanged{false};   // and that is no longer on the model
     // Over the surfaces: `way` is the pattern, with `sideStep` between the lines, and the levels are `depthOfCut` apart.
     // On the steep parts and the others they go over each other by `overlap`.
     SurfaceWork surface{SurfaceWork::Both};
@@ -250,6 +264,7 @@ struct Operation {
     bool reverse{false};        // the cut runs from the end of the shape to its start; a grooving insert has grooveReverse
     Profile line;               // that line, in the frame of the spindle
     bool endByMarker{false};    // the end Z is a marker: the shape is cut all the way to it
+    bool offShape{false};       // the shape was changed, so that a marker no longer is on it
     // List and output
     int tile{0};
     int link{0};                // operations made by the same Do It

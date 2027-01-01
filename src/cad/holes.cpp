@@ -77,9 +77,20 @@ std::vector<Bore> bores(const TopoDS_Shape& solid) {
 RoundHole roundHole(const Bore& b, BRepClass3d_SolidClassifier& inside) {
     const auto at = [&](double t) { return b.axis.Location().Translated(gp_Vec(b.axis.Direction()) * t); };
     const auto open = [&](double t) { inside.Perform(at(t), 1e-6); return inside.State() == TopAbs_OUT; };
-    // A drilled hole ends in a point, so the material is looked for behind that.
-    const double past = 0.8 * b.radius + 0.05;
-    const bool low = open(b.from - past), high = open(b.to + past);
+    // A drilled hole ends in a point, so the material is looked for behind that. When the hole goes on with a smaller diameter, as
+    // under the head of a screw, it is open in the middle, but there is material just inside the wall.
+    const gp_Ax2 frame(b.axis.Location(), b.axis.Direction());
+    const auto ring = [&](double t) {
+        const double r = 0.9 * b.radius;
+        for (int i = 0; i < 8; ++i) {
+            const double a = (i + 0.5) * std::numbers::pi / 4;
+            inside.Perform(at(t).Translated(gp_Vec(frame.XDirection()) * (r * std::cos(a)) + gp_Vec(frame.YDirection()) * (r * std::sin(a))), 1e-6);
+            if (inside.State() != TopAbs_OUT) return false;
+        }
+        return true;
+    };
+    const auto end = [&](double t, double way) { return open(t + way * (0.8 * b.radius + 0.05)) && ring(t + way * 0.05) && ring(t + way * (0.25 * b.radius + 0.05)); };
+    const bool low = end(b.from, -1), high = end(b.to, 1);
     const double rl = std::hypot(at(b.from).X(), at(b.from).Y()), rh = std::hypot(at(b.to).X(), at(b.to).Y());
     // Open at both ends: from the front, or from the outside.
     const bool up = low != high ? high : std::abs(b.axis.Direction().Z()) > 0.5 ? b.axis.Direction().Z() > 0 : rh >= rl;

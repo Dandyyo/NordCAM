@@ -55,13 +55,30 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 ## Holes
 
 1. Put a drill or a milling tool and **Holes (mill)** in the process list.
-2. Select points, circles, holes, edges or a whole model, and press **From the selection**. If there are several sizes of holes, choose the group in the list. You can also type X, Y and C in the table.
+2. Select points, circles, holes, edges or a whole model, and press **From the selection**. If there are several sizes of holes, choose the group in the list. You can also type X, Y and C in the table, or leave it empty and press **Do It** with the holes selected, see [several tools in the same holes](#several-tools-in-the-same-holes).
 3. Choose the direction, the work and the depth. From the side, X is the distance from Z0 and into the part, and Y is the distance to the side of the centre line.
 
+- **The depth of the hole in the model** is ticked in new processes. Each hole then gets the depth it has in the model, at the full diameter. Holes that go through the part get what is in **Past a hole that goes through** on top of that, so the whole tip comes out. When you type a depth yourself, the tick goes away, and the number counts for all the holes. A hole that goes on as a narrower one, as under the head of a screw, does not count as going through. Points and circles have no depth, and always use the number. Centre drills, chamfer mills and taps do not have this choice.
 - The depth is to the full diameter or to the tip. A centre drill or chamfer mill can use the diameter at the surface.
 - **Mill the hole in a spiral** goes round and down, and takes one round at the bottom. A tool that does not cut over the centre needs a hole to go down in, and NordCAM warns when a core would be left.
 - A tap uses its own pitch, so the feed follows the speed.
 - **The feed starts** lets a drill go down with rapid in a [hole that is already drilled](Turning#a-drill-in-a-hole-that-is-already-drilled).
+
+### Several tools in the same holes
+
+Put for example a centre drill, a drill and a tap in the process list, leave the places empty, select the holes or the whole model, and press **Do It**:
+
+- A drill, a reamer or a spiral takes the holes with the diameter that it makes. A tap takes the holes that are drilled for it, or else those with the diameter of the thread or of the hole before it. The drill before the tap can be a little wider than the hole in the model.
+- Tools that fit none of the holes, such as the centre drill or a smaller drill, go in all the holes that the other tools take.
+- Holes with different depths or surfaces become operations of their own. Centre drills and chamfer mills take all the holes in the same surface in one operation, and start at the top of a hole with steps.
+- The depth of a thread is always typed. Check it when the holes are not equally deep.
+- The line at the bottom of the window tells which holes it was, for example "4 × ⌀8, depth 20".
+- When none of the tools fit, the largest group that the tool goes down in is used. When the tool is wider than all the holes, the program says so, and makes nothing.
+- When you open the operations again, each depth has a process of its own in the list, and **Redo** makes all of them.
+
+**Add from the selection** leaves the depth and the surface as they are. When the new holes have another depth, the tick goes away, and the form tells you. Check the numbers, or make these holes in an operation of their own.
+
+The simulation gives a red error when a tap has no hole to go down in, or when the hole is too narrow, or too short for the tip of the tap.
 
 ## Contours
 
@@ -76,6 +93,8 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 | Outside corners | Rolled around, or run out to a point |
 | Entry and exit | A line and an arc that are worked out to fit, or typed. A ramp along the shape replaces the plunge. |
 | Radius compensation | G41 or G42, see [edge or centre of the cutter](Document-and-machine#edge-or-centre-of-the-cutter) |
+
+When the cutter goes down at the same place more than once, it moves with rapid to 0.5 mm above where it has been before, and feeds on from there.
 
 **Chamfers**: choose a chamfer mill, and type the width of the chamfer and how far the tip goes below it.
 

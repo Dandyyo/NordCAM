@@ -212,10 +212,16 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
     Point3 at{};
     const auto go = [&](MoveKind kind, Point3 p, double feed) { if (moves.empty() || distance(at, p) > 1e-9) moves.push_back({kind, p, {}, false, feed}); at = p; };
     double cleared = 1e9; // how far down the tool has been where it stands
+    // Where it has been fed straight down, and how far. The hole that it made there is open when it comes back, also in a wall.
+    std::vector<std::pair<Point, double>> plunged;
+    const auto opened = [&](Point p) {
+        const auto k = std::ranges::find_if(plunged, [&](const auto& q) { return distance(q.first, p) < 1e-6; });
+        return k == plunged.end() ? path.retract : std::min(path.retract, k->second + 0.5);
+    };
     const auto rapidOver = [&](Point p) {
         const double over = path.retract < path.safe - 1e-6 ? path.safe : path.retract;
-        if (moves.empty()) { go(MoveKind::Rapid, {p.z, p.x, path.safe}, 0); cleared = path.retract; }
-        else if (std::hypot(at.x - p.z, at.y - p.x) > 1e-6) { go(MoveKind::Rapid, {at.x, at.y, over}, 0); go(MoveKind::Rapid, {p.z, p.x, over}, 0); cleared = path.retract; }
+        if (moves.empty()) { go(MoveKind::Rapid, {p.z, p.x, path.safe}, 0); cleared = opened(p); }
+        else if (std::hypot(at.x - p.z, at.y - p.x) > 1e-6) { go(MoveKind::Rapid, {at.x, at.y, over}, 0); go(MoveKind::Rapid, {p.z, p.x, over}, 0); cleared = opened(p); }
     };
     const auto run = [&](std::vector<Piece> pieces) {
         std::vector<Edge> edges;
@@ -229,6 +235,7 @@ std::expected<Toolpath, std::string> makeMillContour(const Operation& op, const 
         const double z = pieces.front().from;
         if (cleared < 1e8 && cleared > z) { go(MoveKind::Rapid, {at.x, at.y, std::max(z, std::min(cleared, at.z))}, 0); }
         go(MoveKind::Feed, {at.x, at.y, z}, m.plungeFeed);
+        if (const auto k = std::ranges::find_if(plunged, [&](const auto& q) { return distance(q.first, first) < 1e-6; }); k == plunged.end()) plunged.emplace_back(first, z); else k->second = std::min(k->second, z);
         for (std::size_t i = 0; i < pieces.size(); ++i) {
             const Piece& p = pieces[i];
             MillMove k{p.s.center ? MoveKind::Arc : MoveKind::Feed, {p.s.b.z, p.s.b.x, p.to}, {}, p.s.ccw, m.feed};

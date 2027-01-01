@@ -149,14 +149,17 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     const PlacesPage places = placesPage(op, machine, at, {
         [=] { Operation n = op; head.read(n); return n.side; }, [=] { return static_cast<MillPlane>(plane->currentIndex()); }, [=] { return tilt->value(); },
         [=](const HoleGroup& g) { return std::abs(g.diameter - major->value()); },
-        [=](const HoleGroup& g) {
-            plane->setCurrentIndex(static_cast<int>(g.plane));
-            if (g.plane == MillPlane::Tilted) tilt->setValue(g.tilt);
+        [=](const HoleGroup& g, bool added) {
             Operation n = op;
             head.read(n);
-            if (g.plane == MillPlane::Around) outside->setValue(g.top > 0 ? 2 * g.top : 2 * at.stockRadius(n.side)); else top->setValue(g.top);
+            const double surface = g.plane == MillPlane::Around ? g.top > 0 ? 2 * g.top : 2 * at.stockRadius(n.side) : g.top;
+            auto* const height = g.plane == MillPlane::Around ? outside : top;
+            if (added) return std::abs(surface - height->value()) > 1e-3 || (g.depth > 0 && g.depth < depth->value() - 1e-3) ? Text::tr("One depth and one surface count for all the places, and the holes that were added have another. Look at the numbers, or make these holes in an operation of their own.") : QString();
+            plane->setCurrentIndex(static_cast<int>(g.plane));
+            if (g.plane == MillPlane::Tilted) tilt->setValue(g.tilt);
+            height->setValue(surface);
             if (g.depth > 0) depth->setValue(g.depth);
-            if (g.diameter <= 0) return;
+            if (g.diameter <= 0) return QString();
             // The standard thread that goes with this hole or boss, or the measure as it is.
             const Tool t = head.toolNow();
             const ThreadSize* fit = nullptr;
@@ -167,6 +170,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
             }
             if (fit) pitch->setValue(fit->pitch);
             major->setValue(fit ? threadDiameterOf(*fit, inside()) : g.diameter);
+            return QString();
         }, aimNow});
     const FormPage rotation = rotationPage(op, machine);
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, false);

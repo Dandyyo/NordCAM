@@ -1920,6 +1920,8 @@ double mostFeed(const Operation& op, const Tool& tool) {
 }
 std::vector<std::string> doubts(const Operation& op, const Tool& tool) {
     std::vector<std::string> out;
+    if (op.mill.modelChanged) out.emplace_back(atPlaces(op.process) ? "The model was changed or removed after the holes were selected. Open the operation, select the holes, press From the selection, and then Redo." : "The model was changed or removed after the shape was selected. Select it again and press Redo.");
+    if (op.offShape) out.emplace_back("The shape was changed or is gone, so a marker is no longer on it. Look at where the cut starts and ends, and press Redo.");
     const double feed = op.process == Process::Holes ? op.mill.feed / std::max(op.rpm, 1.0) : op.feed;
     if (const double most = mostFeed(op, tool); most > 0 && feed > most + 1e-9)
         out.emplace_back(tool.kind == ToolKind::Drill ? "The feed is high for a drill of this diameter. Check that it is typed right." : tool.groove() ? "The feed is high for the width of this insert. Check that it is typed right." : "The feed is high for the nose radius of this insert. Check that it is typed right.");

@@ -130,12 +130,36 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
 }
 
 // ---- Places from the workspace ---------------------------------------------------------------
+namespace {
+// Every hole knows what it was taken from, also when they change places.
+const ModelPart& partAt(const std::vector<ModelPart>& from, std::size_t i) { static const ModelPart none; return i < from.size() ? from[i] : none; }
+std::vector<ModelPart> ofModels(const std::vector<ModelPart>& from) { return std::ranges::any_of(from, [](const ModelPart& p) { return p.model > 0; }) ? from : std::vector<ModelPart>{}; }
+bool sameHole(const Hole& a, const Hole& b) { return std::abs(a.x - b.x) + std::abs(a.y - b.y) + std::abs(a.angle - b.angle) < 1e-3; }
+void join(HoleGroup& to, const HoleGroup& g) { // without those that are there
+    for (std::size_t i = 0; i < g.holes.size(); ++i) if (std::ranges::none_of(to.holes, [&](const Hole& h) { return sameHole(h, g.holes[i]); })) { to.holes.push_back(g.holes[i]); to.from.push_back(partAt(g.from, i)); }
+}
+// The shortest way from hole to hole is roughly the one around.
+void shorten(HoleGroup& g) {
+    if (g.holes.size() < 3) return;
+    std::vector<std::size_t> left, way{0};
+    for (std::size_t i = 1; i < g.holes.size(); ++i) left.push_back(i);
+    while (!left.empty()) {
+        const Hole at = g.holes[way.back()];
+        const auto next = std::ranges::min_element(left, {}, [&](std::size_t i) { const Hole& h = g.holes[i]; return 1000 * std::abs(std::remainder(h.angle - at.angle, 360.0)) + std::hypot(h.x - at.x, h.y - at.y); });
+        way.push_back(*next);
+        left.erase(next);
+    }
+    const HoleGroup was = g;
+    for (std::size_t k = 0; k < way.size(); ++k) { g.holes[k] = was.holes[way[k]]; g.from[k] = was.from[way[k]]; }
+}
+bool cone(const Tool& t) { return !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer); } // it goes as deep as its diameter at the surface tells
+} // namespace
 std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, Side side) {
     std::vector<HoleGroup> out;
     const gp_Trsf toSpindle = s.spindleFrame(side == Side::Sub).Inverted();
     bool away = false;
     const auto round = [](double v) { return std::abs(v) < 5e-5 ? 0.0 : std::round(v * 1e4) / 1e4; };
-    const auto add = [&](gp_Pnt at, gp_Dir way, double diameter, double depth, bool free) {
+    const auto add = [&](gp_Pnt at, gp_Dir way, double diameter, double depth, bool free, bool through = false, const ModelPart* from = nullptr) {
         at.Transform(toSpindle);
         way.Transform(toSpindle);
         // What is drawn from behind is still machined from the front.
@@ -160,12 +184,13 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
             h = {round(p.x), round(p.y), round(a < -1e-9 ? a + 360 : a)};
             top = p.z;
         }
-        g.diameter = round(diameter); g.top = round(top); g.depth = round(depth);
-        for (HoleGroup& e : out) if (e.plane == g.plane && std::abs(e.tilt - g.tilt) < 1e-3 && std::abs(e.diameter - g.diameter) < 1e-3 && std::abs(e.top - g.top) < 1e-3 && std::abs(e.depth - g.depth) < 1e-3) {
-            if (std::ranges::none_of(e.holes, [&](const Hole& o) { return std::abs(o.x - h.x) + std::abs(o.y - h.y) + std::abs(o.angle - h.angle) < 1e-3; })) e.holes.push_back(h);
+        g.diameter = round(diameter); g.top = round(top); g.depth = round(depth); g.through = through;
+        g.from = {from ? *from : ModelPart{}};
+        g.holes = {h};
+        for (HoleGroup& e : out) if (e.plane == g.plane && std::abs(e.tilt - g.tilt) < 1e-3 && std::abs(e.diameter - g.diameter) < 1e-3 && std::abs(e.top - g.top) < 1e-3 && std::abs(e.depth - g.depth) < 1e-3 && e.through == g.through) {
+            join(e, g);
             return;
         }
-        g.holes = {h};
         out.push_back(std::move(g));
     };
     for (const int id : geometry) if (const Element* e = s.sketch.find(id)) {
@@ -181,34 +206,81 @@ std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const s
         TopExp::MapShapes(b.shape, has);
         for (const TopoDS_Shape& p : shapes) if (has.Contains(p) && p.ShapeType() >= TopAbs_FACE) own.push_back(p);
         if (own.empty() && !whole) continue;
-        for (const cad::RoundHole& h : cad::roundHoles(b.shape, own)) add(h.mouth, h.out, h.diameter, h.depth, false);
-        for (const TopoDS_Shape& p : own) if (p.ShapeType() == TopAbs_VERTEX) add(BRep_Tool::Pnt(TopoDS::Vertex(p)), s.plane().normal(), 0, 0, true);
+        for (const cad::RoundHole& h : cad::roundHoles(b.shape, own)) { const ModelPart part = s.holePart(b, h); add(h.mouth, h.out, h.diameter, h.depth, false, h.through, &part); }
+        for (const TopoDS_Shape& p : own) if (p.ShapeType() == TopAbs_VERTEX) { const ModelPart part = s.partsOf({p}).front(); add(BRep_Tool::Pnt(TopoDS::Vertex(p)), s.plane().normal(), 0, 0, true, false, &part); }
     }
     if (out.empty()) return std::unexpected(away ? Text::tr("These holes look away from the front, so the tool cannot reach them from this spindle.") : Text::tr("Select points, circles or holes in the model first."));
     std::ranges::stable_sort(out, std::greater{}, [](const HoleGroup& g) { return g.holes.size(); });
-    // The shortest way from hole to hole is roughly the one around.
-    for (HoleGroup& g : out) if (g.holes.size() > 2) {
-        std::vector<Hole> way{g.holes.front()};
-        g.holes.erase(g.holes.begin());
-        while (!g.holes.empty()) {
-            const Hole at = way.back();
-            const auto next = std::ranges::min_element(g.holes, {}, [&](const Hole& h) { return 1000 * std::abs(std::remainder(h.angle - at.angle, 360.0)) + std::hypot(h.x - at.x, h.y - at.y); });
-            way.push_back(*next);
-            g.holes.erase(next);
-        }
-        g.holes = std::move(way);
-    }
+    for (HoleGroup& g : out) shorten(g);
     return out;
 }
 QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<MillLock>& lock) {
     if (!lock) return {};
-    for (HoleGroup& g : groups) std::erase_if(g.holes, [&](const Hole& h) { return !liesIn(*lock, {{}, g.plane, h.angle, 0, {}, g.tilt}); });
+    for (HoleGroup& g : groups) for (std::size_t i = g.holes.size(); i-- > 0;) if (!liesIn(*lock, {{}, g.plane, g.holes[i].angle, 0, {}, g.tilt})) { g.holes.erase(g.holes.begin() + static_cast<std::ptrdiff_t>(i)); g.from.erase(g.from.begin() + static_cast<std::ptrdiff_t>(i)); }
     std::erase_if(groups, [](const HoleGroup& g) { return g.holes.empty(); });
     return groups.empty() ? Text::tr("None of these holes can be made from the coordinate plane that the process is locked to.") : QString();
 }
+bool takesDepth(const Operation& o, const Tool& t) { return o.process == Process::Holes && o.mill.work != HoleWork::Tap && !cone(t); }
+void setDepth(Operation& o, const HoleGroup& g) {
+    if (!o.mill.depthOfHole || g.depth <= 0) return; // a point and a circle have none
+    o.depth = g.depth + (g.through ? o.mill.pastHole : 0);
+    o.mill.toTip = false;
+}
+std::vector<HoleGroup> holesOf(const Operation& o, const std::vector<Operation>& work, const std::vector<HoleGroup>& all, const std::vector<Tool>& tools) {
+    const auto toolOf = [&](const Operation& p) -> const Tool& { return tools[static_cast<std::size_t>(p.toolId)]; };
+    const auto taps = [](const Operation& p) { return p.process == Process::Holes && p.mill.work == HoleWork::Tap; };
+    const auto pitch = [&](const Operation& p) { return p.process == Process::MillThread ? p.pitch : toolOf(p).pitchMax; };
+    // A hole with the diameter that it makes. The diameter of a milled thread is the one between the teeth, as the hole before it.
+    const auto exact = [&](const Operation& p, const HoleGroup& g) {
+        const bool threads = p.process == Process::MillThread;
+        return (threads || !cone(toolOf(p))) && std::abs(g.diameter - (threads ? p.threadDiameter : p.mill.work == HoleWork::Spiral ? p.mill.holeDiameter : toolOf(p).largest())) < (threads ? 0.3 * p.pitch : 0.01);
+    };
+    const auto core = [&](const Operation& p, const HoleGroup& g) { return taps(p) && std::abs(g.diameter - (toolOf(p).largest() - 1.08 * pitch(p))) < 0.3 * pitch(p); }; // drawn as it is before the thread
+    const auto some = [&](auto what) { return std::ranges::any_of(work, [&](const Operation& p) { return atPlaces(p.process) && p.side == o.side && p.mill.holes.empty() && what(p); }); };
+    const auto own = [&](const Operation& p) { // the holes that the tool tells it is for
+        std::vector<const HoleGroup*> out;
+        const auto take = [&](auto wanted) { if (out.empty()) for (const HoleGroup& g : all) if (wanted(g)) out.push_back(&g); };
+        if (taps(p)) take([&](const HoleGroup& g) { return core(p, g) && some([&](const Operation& q) { return !taps(q) && q.process == Process::Holes && !cone(toolOf(q)) && std::abs(toolOf(q).largest() - g.diameter) < 0.3 * pitch(p); }); }); // the ones that are drilled for it
+        take([&](const HoleGroup& g) { return exact(p, g); });
+        take([&](const HoleGroup& g) { return core(p, g); });
+        // The drill before a thread is a little wider than the hole in the model when that is drawn to the teeth.
+        if (p.process == Process::Holes && !taps(p) && !cone(toolOf(p)))
+            take([&](const HoleGroup& g) { return some([&](const Operation& q) { return (core(q, g) || (q.process == Process::MillThread && exact(q, g))) && std::abs(toolOf(p).largest() - g.diameter) < 0.3 * pitch(q); }); });
+        return out;
+    };
+    const Tool& tool = toolOf(o);
+    const double wide = cone(tool) || (o.process == Process::MillThread && o.mill.threadOutside) ? 0 : tool.largest();
+    std::vector<const HoleGroup*> mine = own(o);
+    if (mine.empty()) {
+        std::set<const HoleGroup*> theirs;
+        for (const Operation& p : work) if (atPlaces(p.process) && p.side == o.side && p.mill.holes.empty()) for (const HoleGroup* g : own(p)) if (g->diameter <= 0 || wide < g->diameter + 0.01) theirs.insert(g);
+        for (const HoleGroup& g : all) if (theirs.contains(&g)) mine.push_back(&g);
+    }
+    if (mine.empty()) { // none of them tell, so it is the first that the tool goes down in, or nearly does
+        const auto into = [&](double more) { const auto i = std::ranges::find_if(all, [&](const HoleGroup& g) { return g.diameter <= 0 || wide < g.diameter + more; }); if (mine.empty() && i != all.end()) mine.push_back(&*i); };
+        into(0.01);
+        into(std::max(0.2, 0.05 * wide));
+    }
+    // What is made in the same way is one operation. The depth of a thread is typed, and it is another one in a deeper hole.
+    const bool typed = cone(tool) || (o.process == Process::Holes && !taps(o) && !o.mill.depthOfHole);
+    std::vector<HoleGroup> out;
+    for (const HoleGroup* g : mine) for (std::size_t i = 0; i < g->holes.size(); ++i) {
+        HoleGroup one = *g;
+        one.holes = {g->holes[i]};
+        one.from = {partAt(g->from, i)};
+        // A hole with steps is one hole for a tool that only makes the mouth of it.
+        if (cone(tool)) for (const HoleGroup& e : all) if (e.plane == g->plane && std::abs(e.tilt - g->tilt) < 1e-3 && e.top > one.top + 1e-3) for (std::size_t k = 0; k < e.holes.size(); ++k) if (sameHole(e.holes[k], g->holes[i])) { one = e; one.holes = {e.holes[k]}; one.from = {partAt(e.from, k)}; }
+        const auto same = std::ranges::find_if(out, [&](const HoleGroup& e) { return e.plane == one.plane && std::abs(e.tilt - one.tilt) < 1e-3 && std::abs(e.top - one.top) < 1e-3 && (typed || (std::abs(e.depth - one.depth) < 1e-3 && e.through == one.through)); });
+        if (same == out.end()) { out.push_back(std::move(one)); continue; }
+        if (std::abs(same->diameter - one.diameter) > 1e-3) same->diameter = -1; // several
+        join(*same, one);
+    }
+    for (HoleGroup& g : out) shorten(g);
+    return out;
+}
 QString holeGroupName(const HoleGroup& g) {
-    QString t = QStringLiteral("%1 × ").arg(g.holes.size()) + (g.diameter > 0 ? "⌀" + len(g.diameter) : Text::tr("point"));
-    if (g.depth > 0) t += ", " + Text::tr("depth %1").arg(len(g.depth));
+    QString t = QStringLiteral("%1 × ").arg(g.holes.size()) + (g.diameter > 0 ? "⌀" + len(g.diameter) : g.diameter < 0 ? Text::tr("hole") : Text::tr("point"));
+    if (g.depth > 0) t += ", " + (g.through ? Text::tr("through %1") : Text::tr("depth %1")).arg(len(g.depth));
     return t + ", " + (g.plane == MillPlane::Tilted ? QStringLiteral("B%1°").arg(num(g.tilt, 3)) : g.plane == MillPlane::Around ? Text::tr("from the side") : Text::tr("in the front"));
 }
 
@@ -237,6 +309,8 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
     pl->addWidget(hint);
     // The last row is empty, to write a new place in.
     auto holes = std::make_shared<std::vector<Hole>>(m.holes);
+    auto from = std::make_shared<std::vector<ModelPart>>(m.from); // one for each of them
+    from->resize(m.holes.size());
     // As they were chosen, so that those in another plane come back when it is no longer locked to this one.
     struct Kept { Milling as; bool locked; QString note; };
     auto kept = std::make_shared<Kept>(Kept{m, m.ownAim, {}});
@@ -254,7 +328,7 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         const Milling now = use.now().mill;
         Milling& k = kept->as;
         k.ownAim = now.ownAim; k.aimPlane = now.aimPlane; k.aimAngle = now.aimAngle; k.aimTilt = now.aimTilt;
-        k.plane = use.plane(); k.tilt = use.tilt(); k.holes = *holes; k.typedPlaces = typed;
+        k.plane = use.plane(); k.tilt = use.tilt(); k.holes = *holes; k.from = *from; k.typedPlaces = typed;
     };
     QObject::connect(list, &QTableWidget::cellChanged, w, [=](int r, int c) {
         const QString text = list->item(r, c)->text().trimmed();
@@ -271,11 +345,14 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
             QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
             return;
         }
-        if (text.isEmpty() && k < holes->size() && c == 0) holes->erase(holes->begin() + r); // no X: no hole
+        if (text.isEmpty() && k < holes->size() && c == 0) { holes->erase(holes->begin() + r); from->erase(from->begin() + r); } // no X: no hole
         else if (ok) {
-            if (k >= holes->size()) holes->push_back({0, 0, use.angle()});
-            Hole& h = (*holes)[std::min(k, holes->size() - 1)];
+            if (k >= holes->size()) { holes->push_back({0, 0, use.angle()}); from->emplace_back(); }
+            const std::size_t which = std::min(k, holes->size() - 1);
+            Hole& h = (*holes)[which];
             (c == 0 ? h.x : c == 1 ? h.y : h.angle) = c == 2 ? v : typedLength(v);
+            (*from)[which] = {}; // it is where it was typed, whatever becomes of the model
+            if (std::exchange(kept->as.modelChanged, false)) std::ranges::fill(*from, ModelPart{}); // they were looked at
         }
         keep(typed);
         QMetaObject::invokeMethod(list, fill, Qt::QueuedConnection);
@@ -291,12 +368,18 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         if (!kept->note.isEmpty()) hint->setText(kept->note);
     };
     auto groups = std::make_shared<std::vector<HoleGroup>>();
-    const auto take = [=](const HoleGroup& g, bool add) {
-        if (!add || g.plane != use.plane() || (g.plane == MillPlane::Tilted && std::abs(g.tilt - use.tilt()) > 1e-3)) holes->clear();
-        for (const Hole& h : g.holes) if (std::ranges::find(*holes, h) == holes->end()) holes->push_back(h);
+    struct Before { std::vector<Hole> holes; std::vector<ModelPart> from; bool changed{false}; }; // the other kinds of holes are added to the same ones
+    auto before = std::make_shared<Before>();
+    const auto take = [=](const HoleGroup& g) {
+        const bool add = !before->holes.empty() && g.plane == use.plane() && (g.plane != MillPlane::Tilted || std::abs(g.tilt - use.tilt()) < 1e-3);
+        *holes = add ? before->holes : std::vector<Hole>{};
+        *from = add ? before->from : std::vector<ModelPart>{};
+        kept->as.modelChanged = add && before->changed;
+        for (std::size_t i = 0; i < g.holes.size(); ++i) if (std::ranges::find(*holes, g.holes[i]) == holes->end()) { holes->push_back(g.holes[i]); from->push_back(g.from[i]); }
         fill();
         kept->note.clear();
-        use.chosen(g);
+        kept->note = use.chosen(g, add);
+        if (!kept->note.isEmpty()) hint->setText(kept->note);
         keep(false);
     };
     const auto pick = [=](bool add) {
@@ -305,6 +388,7 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         if (!r) { hint->setText(r.error()); return; }
         if (const QString e = keepLocked(*r, use.lock()); !e.isEmpty()) { hint->setText(e); return; }
         *groups = *r;
+        *before = add ? Before{*holes, *from, kept->as.modelChanged} : Before{};
         // With several kinds of holes, the one that the tool fits is the likely one.
         const auto best = std::ranges::min_element(*groups, {}, use.misfit) - groups->begin();
         const QSignalBlocker quiet(found);
@@ -312,26 +396,28 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         for (const HoleGroup& g : *groups) found->addItem(holeGroupName(g));
         found->setCurrentIndex(static_cast<int>(best));
         found->setVisible(groups->size() > 1);
-        take((*groups)[static_cast<std::size_t>(best)], add);
+        take((*groups)[static_cast<std::size_t>(best)]);
     };
     QObject::connect(fetch, &QPushButton::clicked, w, [=] { pick(false); });
     QObject::connect(more, &QPushButton::clicked, w, [=] { pick(true); });
-    QObject::connect(found, &QComboBox::currentIndexChanged, w, [=](int i) { if (i >= 0 && static_cast<std::size_t>(i) < groups->size()) take((*groups)[static_cast<std::size_t>(i)], false); });
+    QObject::connect(found, &QComboBox::currentIndexChanged, w, [=](int i) { if (i >= 0 && static_cast<std::size_t>(i) < groups->size()) take((*groups)[static_cast<std::size_t>(i)]); });
     const auto relock = [=] {
         Milling& k = kept->as;
         if (!kept->locked) { k.plane = use.plane(); k.tilt = use.tilt(); } // it could be chosen by hand
         Operation n = use.now();
         kept->locked = n.mill.ownAim;
-        n.mill.holes = k.holes; n.mill.plane = k.plane; n.mill.tilt = k.tilt; n.mill.typedPlaces = k.typedPlaces;
+        n.mill.holes = k.holes; n.mill.from = k.from; n.mill.plane = k.plane; n.mill.tilt = k.tilt; n.mill.typedPlaces = k.typedPlaces;
         const std::size_t gone = moveLock(n, k);
         kept->note = gone ? Text::tr("%1 of the places do not go along the coordinate plane that the process is locked to, so they are left out. Get the right ones from the selection.").arg(gone) : QString();
         if (!n.mill.ownAim) k.ownAim = false;
         else if (k.typedPlaces && !gone) k = n.mill;
         *holes = n.mill.holes;
+        *from = n.mill.from;
+        from->resize(holes->size());
         fill();
         return std::pair(n.mill.plane, n.mill.tilt);
     };
-    return {w, hint, [=](Milling& o) { o.holes = *holes; o.typedPlaces = o.ownAim && kept->as.typedPlaces; }, look, relock};
+    return {w, hint, [=](Milling& o) { o.holes = *holes; o.typedPlaces = o.ownAim && kept->as.typedPlaces; o.from = ofModels(*from); o.modelChanged = kept->as.modelChanged && !o.from.empty(); }, look, relock};
 }
 
 // ---- The dialog ----------------------------------------------------------------------------------
@@ -388,6 +474,13 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     f->addRow(Text::tr("Surface, diameter"), outside);
     f->addRow(Text::tr("Diameter of the hole"), hole);
     f->addRow(Text::tr("Depth"), depth);
+    auto* follows = named(new QCheckBox(Text::tr("The depth of the hole in the model")), "depthOfHole");
+    auto* past = named(takes(number(m.pastHole, 0, 100), Takes::Length), "pastHole");
+    follows->setChecked(m.depthOfHole);
+    follows->setToolTip(Text::tr("Holes from a model are made as deep as they are there, at the full diameter. Holes with other depths become operations of their own. The number over this is for points and circles, which have no depth, and it is used for all of them when you type it."));
+    past->setToolTip(Text::tr("A hole that goes through the part in the model gets this much more at the full diameter, so the tip comes all the way out."));
+    f->addRow(follows);
+    f->addRow(Text::tr("Past a hole that goes through"), past);
     f->addRow(Text::tr("The depth is"), to);
     f->addRow(Text::tr("Diameter at the surface"), mouth);
     const StartRows starts = drillStartRows(f, op);
@@ -400,24 +493,51 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
     const auto aimNow = [=] { Operation n = op; aim.read(n); return n; };
     const auto tooling = [=] { const Tool t = toolNow(); return !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer); };
     auto look = std::make_shared<std::function<void()>>();
-    const auto hinted = std::make_shared<QLabel*>(nullptr);
+    struct Deep { bool setting{false}; double depth{0}; bool through{false}; }; // of the holes that were taken from the model
+    const auto deep = std::make_shared<Deep>();
+    bool known = false;
+    for (const ModelPart& p : m.from) if (p.model > 0 && p.kind == ModelPart::Hole) {
+        if (!std::exchange(known, true)) { deep->depth = p.depth; deep->through = p.through; }
+        else if (std::abs(p.depth - deep->depth) > 1e-3 || p.through != deep->through) { *deep = {}; break; } // one depth for holes of several
+    }
+    const auto tapping = [=] { return work->currentIndex() == static_cast<int>(HoleWork::Tap); };
+    const auto fromHole = [=] {
+        if (!follows->isChecked() || deep->depth <= 0 || tooling() || tapping()) return;
+        deep->setting = true;
+        depth->setValue(deep->depth + (deep->through ? past->value() : 0));
+        deep->setting = false;
+        to->setCurrentIndex(0);
+    };
     const PlacesPage places = placesPage(op, machine, at, {
         [=] { return static_cast<Side>(std::max(0, side->currentIndex())); }, [=] { return static_cast<MillPlane>(plane->currentIndex()); }, [=] { return tilt->value(); },
         // Holes that are not of this diameter are all the same, so the first group stays.
         [=](const HoleGroup& g) { return std::abs(g.diameter - toolNow().largest()) < 0.01 ? 0.0 : 1.0; },
-        [=, look = look.get()](const HoleGroup& g) { // the widgets keep it; a pointer that counts would keep itself
+        [=, look = look.get()](const HoleGroup& g, bool added) { // the widgets keep it; a pointer that counts would keep itself
+            const bool cone = tooling(), spiral = work->currentIndex() == static_cast<int>(HoleWork::Spiral);
+            const double surface = g.plane == MillPlane::Around ? g.top > 0 ? 2 * g.top : 2 * at.stockRadius(static_cast<Side>(side->currentIndex())) : g.top;
+            if (added) { // what is there counts for all of them
+                const bool deeper = follows->isChecked() && !cone && !tapping() && g.depth > 0 && (std::abs(g.depth - deep->depth) > 1e-3 || g.through != deep->through);
+                const bool higher = std::abs(surface - (g.plane == MillPlane::Around ? outside : top)->value()) > 1e-3;
+                if (deeper) { *deep = {}; follows->setChecked(false); }
+                (*look)();
+                return deeper || higher ? Text::tr("One depth and one surface count for all the places, and the holes that were added have another. Look at the numbers, or make these holes in an operation of their own.") : QString();
+            }
             plane->setCurrentIndex(static_cast<int>(g.plane));
             if (g.plane == MillPlane::Tilted) tilt->setValue(g.tilt);
-            if (g.plane == MillPlane::Around) outside->setValue(g.top > 0 ? 2 * g.top : 2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); else top->setValue(g.top);
-            const bool cone = tooling(), spiral = work->currentIndex() == static_cast<int>(HoleWork::Spiral);
-            if (g.depth > 0 && !cone) depth->setValue(g.depth);
+            (g.plane == MillPlane::Around ? outside : top)->setValue(surface);
+            *deep = {false, g.depth, g.through};
+            if (tapping()) { // the depth is the one of the thread, and there is room for the tip of the tap under it
+                deep->setting = true;
+                if (const double most = std::floor((g.depth - tipLength(toolNow())) * 10) / 10; g.depth > 0) depth->setValue(g.through ? g.depth : most > 0 ? std::min(depth->value(), most) : depth->value());
+                deep->setting = false;
+            } else if (follows->isChecked()) fromHole();
+            else if (g.depth > 0 && !cone) depth->setValue(g.depth);
             if (g.diameter > 0 && spiral) hole->setValue(g.diameter);
             (*look)();
-            if (const double d = toolNow().largest(); g.diameter > 0 && !cone && !spiral && std::abs(d - g.diameter) > 0.01) (*hinted)->setText(Text::tr("The hole is ⌀%1 in the model, and the tool is ⌀%2.").arg(len(g.diameter), len(d)));
+            const double d = toolNow().largest();
+            return g.diameter > 0 && !cone && !spiral && std::abs(d - g.diameter) > 0.01 ? Text::tr("The hole is ⌀%1 in the model, and the tool is ⌀%2.").arg(len(g.diameter), len(d)) : QString();
         }, aimNow});
-    *hinted = places.hint;
 
-    const auto tapping = [=] { return work->currentIndex() == static_cast<int>(HoleWork::Tap); };
     const FormPage rotation = rotationPage(op, machine);
     const SpeedPage data = speedPage(op, toolNow, machine, material, coolantRows, tapping, false);
     const auto follow = data.follow, suggested = data.suggest;
@@ -435,6 +555,11 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         f->setRowVisible(dwell, !spiral && k != HoleWork::Tap);
         starts.show(startsInHole(k) && !cone);
         f->setRowVisible(to, !spiral && !cone && tip);
+        Milling there;
+        places.read(there);
+        const bool model = !cone && k != HoleWork::Tap && (there.holes.empty() || deep->depth > 0); // places that are typed or drawn have no depth
+        f->setRowVisible(follows, model);
+        f->setRowVisible(past, model && follows->isChecked());
         f->setRowVisible(mouth, !spiral && (cone || (tip && to->currentIndex() == 1 && t.kind == ToolKind::Drill)));
         const QSignalBlocker quiet(mouth);
         mouth->setMaximum(t.largest());
@@ -442,8 +567,12 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         places.look();
         follow();
     };
+    QObject::connect(depth, &QDoubleSpinBox::valueChanged, w, [=] { if (!deep->setting) follows->setChecked(false); }); // it is typed
     QObject::connect(depth, &QDoubleSpinBox::valueChanged, w, *look);
-    QObject::connect(mouth, &QDoubleSpinBox::valueChanged, w, [=](double v) { const QSignalBlocker quiet(depth); depth->setValue(depthForDiameter(toolNow(), v)); });
+    QObject::connect(follows, &QCheckBox::toggled, w, [=, look = look.get()] { fromHole(); (*look)(); });
+    QObject::connect(past, &QDoubleSpinBox::valueChanged, w, fromHole);
+    QObject::connect(mouth, &QDoubleSpinBox::valueChanged, w, [=](double v) { const QSignalBlocker quiet(depth); depth->setValue(depthForDiameter(toolNow(), v)); if (!cone(toolNow())) follows->setChecked(false); });
+    QObject::connect(to, &QComboBox::activated, w, [=] { follows->setChecked(false); });
     for (auto* b : {work, to}) QObject::connect(b, &QComboBox::currentIndexChanged, w, *look);
     QObject::connect(plane, &QComboBox::activated, w, [=](int i) { if (i == 1 && outside->value() <= 0) outside->setValue(2 * at.stockRadius(static_cast<Side>(side->currentIndex()))); });
     QObject::connect(plane, &QComboBox::currentIndexChanged, w, *look);
@@ -467,10 +596,15 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         work->setCurrentIndex(static_cast<int>(n.mill.work));
         hole->setValue(n.mill.holeDiameter);
         to->setCurrentIndex(n.mill.toTip);
+        deep->setting = true;
         depth->setValue(n.depth);
+        deep->setting = false;
         suggested();
+        fromHole();
         (*look)();
     });
+    QObject::connect(work, &QComboBox::currentIndexChanged, w, fromHole);
+    if (auto* list = places.widget->findChild<QTableWidget*>("holes")) QObject::connect(list, &QTableWidget::cellChanged, w, *look, Qt::QueuedConnection);
     (*look)();
 
     auto* first = new QWidget;
@@ -498,6 +632,7 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         o.tilt = o.ownAim ? o.aimTilt : tilt->value();
         o.top = o.plane == MillPlane::Around ? outside->value() / 2 : top->value();
         o.work = static_cast<HoleWork>(work->currentIndex());
+        o.depthOfHole = follows->isChecked(); o.pastHole = past->value();
         o.holeDiameter = hole->value(); o.dwell = dwell->value(); o.climb = climb->currentIndex() == 0;
         places.read(o);
         const Tool t = toolNow();

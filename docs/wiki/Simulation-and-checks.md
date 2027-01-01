@@ -61,6 +61,17 @@ Hold the mouse over the operation to read it. When there is a toolpath, it is al
 
 A red message in the simulation has **Show**, which goes to the move where it happens. When there are several such places in the program, **Previous** and **Next** go from one to the other, and the red triangles on the slider are the places. A problem with the whole operation, such as a speed that is too high, has no place and no **Show**. **Post** has the list of everything. **Show the problem in the simulation** is also in the menu of the operation. Each kind of problem is shown where it happens the first time in the operation. Milling into the finished part is shown where it is deepest.
 
+### When the model or the shape is changed
+
+Operations that were made from a model or from geometry follow it when it is changed, but not always all the way:
+
+- **Milling** remembers the faces, edges and holes that were selected on the model. When one of them is changed, moved or gone, the operation gets a yellow sign. Select again, and press **Redo**. It is the same when the model is exchanged with **Replace**, or deleted. When only something else on the model is changed, nothing happens. When several shapes were selected for the same **Do It**, all the operations from it get the sign when one of them is changed.
+- **Holes** are in the table of the process. Open the operation, select the holes, press **From the selection**, and then **Redo**.
+- **3D (mill)** and roughing directly on the model follow the faces when the whole model is moved. When the faces are not found again, or the model is deleted, these operations turn red and have no toolpath until you select again.
+- **Turning** gets a yellow sign when the start or the end marker is no longer on the shape. The cut then starts or ends at the nearest place. It also gets one when the shape is gone, or when the model is deleted or moved away from Z0. The old toolpath is then still there. Look at the markers, and press **Redo**.
+
+Operations from older files do not remember what they were made from, so milling in them does not get the sign until you have selected the shape and pressed **Redo**. Holes have to be taken **From the selection** first.
+
 ### How far the tool has to reach out
 
 For milling tools and drills, NordCAM works out how far the tool has to reach out of the holder in each operation, from the stock as it is when the tool comes to it. The holder keeps 1 mm of air.

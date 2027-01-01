@@ -15,6 +15,7 @@
 
 // Id of a model; stays the same when the model is moved or changed.
 using Uid = int;
+namespace nc::cad { struct RoundHole; }
 struct Body {
     Uid uid{0};
     QString name;
@@ -139,6 +140,9 @@ struct State : Work {           // the work on the main spindle, and everything 
     std::string refreshStock(bool second = false);
     void followLength(bool second);    // of the finished part
     std::string refreshModel(Uid uid); // the model was changed
+    [[nodiscard]] std::vector<nc::ModelPart> partsOf(const std::vector<TopoDS_Shape>& picked) const; // faces, edges and corners of the models
+    [[nodiscard]] nc::ModelPart holePart(const Body& b, const nc::cad::RoundHole& h) const;
+    void checkModels(const State& before); // marks the milling whose faces, edges or holes are not there any more
     [[nodiscard]] Work& work(bool atSecond) { return atSecond ? second : *this; }
     [[nodiscard]] const Work& work(bool atSecond) const { return atSecond ? second : *this; }
     // Seen from the second spindle, a point in the workspace is at Z = -(z + this). Things at the main spindle are seen as they are after a transfer.
@@ -169,6 +173,7 @@ public:
         auto next = std::make_shared<State>(state());
         change(*next);
         next->machine = machine_;
+        next->checkModels(state());
         next->refresh();
         push(what, std::move(next));
     }

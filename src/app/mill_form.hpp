@@ -44,7 +44,7 @@ struct PlacesFor {
     std::function<nc::MillPlane()> plane;
     std::function<double()> tilt;
     std::function<double(const HoleGroup&)> misfit;   // the group with the smallest one is chosen
-    std::function<void(const HoleGroup&)> chosen;     // sets the rest of the dialog
+    std::function<QString(const HoleGroup&, bool)> chosen; // sets the rest of the dialog, or leaves it when they are added to others; what there is to say about it
     std::function<nc::Operation()> now;               // with the plane it is locked to
     [[nodiscard]] std::optional<nc::MillLock> lock() const { return lockOf(now()); }
     [[nodiscard]] double angle() const { const nc::Milling m = now().mill; return m.ownAim && m.aimPlane != nc::MillPlane::Front ? m.aimAngle : 0; } // of a place that is typed

@@ -1400,6 +1400,7 @@ bool MainWindow::differs(bool locked) const {
         if ((a == nullptr) != (b == nullptr) || (a && !cutsAlike(*a, *b))) continue;
         Operation o = now->op;
         o.toolId = p.op.toolId;
+        o.mill.from = p.op.mill.from; o.mill.modelChanged = p.op.mill.modelChanged; o.mill.faces = p.op.mill.faces; o.mill.faceCount = p.op.mill.faceCount; // these follow the model
         if (locked) keepData(o, p.op);
         if (!(o == p.op)) return true;
     }
@@ -1926,6 +1927,7 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
         if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
         if (kind == Process::MillThread) o.threadFromShape = false;
+        o.mill.depthOfHole = kind == Process::Holes;
         if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
         // A tool that cannot do this is replaced by one that can.
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
@@ -2110,6 +2112,10 @@ QString MainWindow::writeProcesses(const QString& file) {
 void MainWindow::addProcess(State& s, const State& from, ProcessTile p) {
     Operation& o = p.op;
     o.features.clear(); o.shape.clear(); o.shapeArcs.clear(); o.line.clear();
+    o.mill.from.clear(); // it is on a model in the other part
+    o.mill.faces.clear();
+    o.mill.faceCount = 0;
+    o.mill.modelChanged = o.offShape = false;
     o.model = o.step = o.link = 0;
     o.mayCutPart = false;
     o.beyondA = o.beyondB = 0;
@@ -2506,6 +2512,7 @@ std::expected<std::vector<Operation>, std::string> MainWindow::surfaceOperations
         if (const auto e = refreshSurface(s, base); !e.empty()) return std::unexpected(e);
         return std::vector{base};
     }
+    if (sel.empty() && !process.mill.faces.empty()) return std::unexpected("This was made on faces that are no longer selected. Select the faces, or the whole model.");
     const std::vector<Uid> models = milledModels(s, process.side);
     if (models.empty()) return std::unexpected("Select a model, or the faces on it that are to be milled.");
     std::vector<TopoDS_Shape> faces, edges;
@@ -2586,6 +2593,16 @@ bool MainWindow::doIt(bool redo) {
     ++link;
     int step = 0;
     bool standing = false, footed = false;
+    std::array<std::optional<std::vector<HoleGroup>>, 2> holes; // in the selection, seen from each spindle
+    std::vector<Operation> all;
+    for (const ProcessTile& p : n.processes) if (p.hasProcess && (p.hasTool || !usesTool(p.op.process))) all.push_back(p.op);
+    QStringList drilled, others; // holes that are told about afterwards; what is done to them before and after only when it is all there is
+    // What the shape of an operation was taken from: the faces that are milled first, and then the lines around the work.
+    const auto fromModel = [&](Operation& o, std::vector<TopoDS_Shape> faces, bool lines) {
+        if (lines) std::ranges::copy_if(sel.shapes, std::back_inserter(faces), [&](const TopoDS_Shape& p) { return !onModel(o) || p.ShapeType() == TopAbs_EDGE; });
+        o.mill.from = n.partsOf(faces);
+        o.mill.modelChanged = false;
+    };
     for (const ProcessTile& p : n.processes) {
         if (!p.hasProcess || (!p.hasTool && usesTool(p.op.process))) continue;
         ++step;
@@ -2608,7 +2625,13 @@ bool MainWindow::doIt(bool redo) {
             }
             const auto areas = onModel(what) ? surfaceOperations(n, what) : roughOperations(n, what);
             if (!areas) { error(areas.error()); return false; }
-            for (Operation o : *areas) { o.link = link; o.step = step; made.push_back(std::move(o)); }
+            for (Operation o : *areas) {
+                o.link = link;
+                o.step = step;
+                if (!sel.empty()) fromModel(o, onModel(o) ? cad::facesOf(n.body(o.model)->shape, o.mill.faces) : std::vector<TopoDS_Shape>{}, o.features.empty());
+                else if (o.mill.faces.empty() && o.mill.shapes.empty()) { o.mill.from.clear(); o.mill.modelChanged = false; }
+                made.push_back(std::move(o));
+            }
             continue;
         }
         const std::vector<Cut>& todo = milled ? mine : shapes;
@@ -2636,6 +2659,7 @@ bool MainWindow::doIt(bool redo) {
                 o.features = todo[k].features;
                 o.model = milled ? 0 : todo[k].model;
                 if (milled) {
+                    if (!sel.empty()) fromModel(o, {}, todo[k].outline.has_value());
                     if (todo[k].outline && o.mill.height == MillTop::Shape && stands(o)) { o.mill.height = MillTop::Auto; footed = true; } // the line is at the foot of the faces, so nothing is below it
                     o.mill.outline.clear();
                     if (todo[k].outline) { o.mill.outline = todo[k].outline->line; o.mill.plane = todo[k].outline->plane; o.mill.tilt = todo[k].outline->tilt; o.mill.shapeAngle = todo[k].outline->angle; o.mill.onCylinder = todo[k].outline->rolled; o.mill.shapeHeight = todo[k].outline->height; }
@@ -2661,15 +2685,31 @@ bool MainWindow::doIt(bool redo) {
             if (atPlaces(o.process)) followAim(n, o);
             if (threads && o.mill.threadOutside && o.mill.holes.empty() && sel.empty() && (!o.mill.ownAim || o.mill.aimPlane == MillPlane::Front)) { o.mill.holes = {{}}; if (o.mill.ownAim) o.mill.plane = MillPlane::Front; } // around the centre line
             if (atPlaces(o.process) && o.mill.holes.empty()) {
-                auto groups = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
-                if (!groups) { error(groups.error()); return false; }
-                if (const QString e = keepLocked(*groups, lockOf(o)); !e.isEmpty()) { error(e); return false; }
-                const double d = threads ? o.threadDiameter : n.tools[static_cast<std::size_t>(o.toolId)].largest();
-                const auto best = std::ranges::find_if(*groups, [&](const HoleGroup& g) { return std::abs(g.diameter - d) < (threads ? 0.3 * o.pitch : 0.01); });
-                const HoleGroup& g = best == groups->end() ? groups->front() : *best;
+                auto& found = holes[o.side == Side::Sub ? 1 : 0];
+                if (!found) {
+                    auto all = holesFrom(n, sel.geometry, sel.shapes, sel.bodies, o.side);
+                    if (!all) { error(all.error()); return false; }
+                    found = std::move(*all);
+                }
+                auto groups = *found;
+                if (const QString e = keepLocked(groups, lockOf(o)); !e.isEmpty()) { error(e); return false; }
+                const bool deep = takesDepth(o, n.tools[static_cast<std::size_t>(o.toolId)]);
                 const auto radius = bounds(n.stockSeen(o.side));
-                o.mill.plane = g.plane; o.mill.tilt = g.tilt; o.mill.holes = g.holes; o.mill.typedPlaces = false;
-                o.mill.top = g.plane == MillPlane::Around && g.top <= 0 && radius ? radius->xMax : g.top;
+                const auto chosen = holesOf(o, all, groups, n.tools);
+                if (chosen.empty()) { error(tr("The tool %1 is wider than the holes that are selected.").arg(QString::fromStdString(n.tools[static_cast<std::size_t>(o.toolId)].name))); return false; }
+                for (const HoleGroup& g : chosen) {
+                    Operation one = o;
+                    one.mill.plane = g.plane; one.mill.tilt = g.tilt; one.mill.holes = g.holes; one.mill.typedPlaces = false;
+                    one.mill.from = std::ranges::any_of(g.from, [](const ModelPart& q) { return q.model > 0; }) ? g.from : std::vector<ModelPart>{}; one.mill.modelChanged = false;
+                    one.mill.top = g.plane == MillPlane::Around && g.top <= 0 && radius ? radius->xMax : g.top;
+                    if (deep) setDepth(one, g);
+                    if (const std::string e = lockProblem(one); !e.empty()) { error(e); return false; }
+                    HoleGroup told = g;
+                    if (!deep || !one.mill.depthOfHole) told.depth = 0;
+                    if (QStringList& names = deep ? drilled : others; !names.contains(holeGroupName(told))) names << holeGroupName(told);
+                    made.push_back(std::move(one));
+                }
+                continue;
             }
             if (atPlaces(o.process)) if (const std::string e = lockProblem(o); !e.empty()) { error(e); return false; }
             made.push_back(std::move(o));
@@ -2679,6 +2719,8 @@ bool MainWindow::doIt(bool redo) {
     }
     if (footed) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so the contour is milled from the surface of the stock and down to their foot."), 12000);
     if (standing) statusBar()->showMessage(tr("The faces stand on the coordinate plane, so they are milled directly on the model, with the side of the tool."), 12000);
+    if (drilled.isEmpty()) drilled = others;
+    if (!drilled.isEmpty()) statusBar()->showMessage(tr("Holes: %1").arg(drilled.join("; ")), 12000);
     if (made.empty()) { error(tr("Put a tool and a machining function on the same place in the process list first.")); return false; }
     std::set<int> tiles;
     QStringList kept; // locked, and other numbers were asked for
@@ -2760,7 +2802,10 @@ void MainWindow::openOperation(int tile) {
         } else if (clearsArea(o.process) && !onModel(o) && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
         const bool shaped = !followsShape(o.process) && !clearsArea(o.process) && !onModel(o) && (!cut.features.empty() || cut.model);
         if (shaped && std::ranges::none_of(shapes, [&](const Cut& c) { return c.same(cut); })) shapes.push_back(cut);
-        if (const auto known = steps.find(o.step); o.step > 0 && known != steps.end()) { if (o.tile == tile) open = known->second; continue; }
+        if (const auto known = steps.find(o.step); o.step > 0 && known != steps.end() && !atPlaces(o.process)) { // but holes of another depth have a process of their own
+            if (o.tile == tile) open = known->second;
+            continue;
+        }
         ProcessTile p{static_cast<int>(list.size()) + 1, true, usesTool(o.process), o};
         if (o.tile == tile) open = p.tile;
         if (o.step > 0) steps[o.step] = p.tile;
@@ -2787,7 +2832,7 @@ void MainWindow::openOperation(int tile) {
         asOneCut(p.op);
         p.op.line.clear();
         p.op.beyondA = p.op.beyondB = 0; // the markers have them
-        p.op.off = p.op.mayCutPart = false; // Redo asks the operation itself
+        p.op.off = p.op.mayCutPart = p.op.offShape = false; // Redo asks the operation itself
         list.push_back(std::move(p));
     }
     std::vector<ProcessTile> before = stale ? std::vector<ProcessTile>{} : s.processes;

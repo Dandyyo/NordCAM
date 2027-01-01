@@ -83,10 +83,14 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
         for (const ProcessTile& p : s.processes) last = std::max(last, p.tile);
         std::set<std::pair<int, int>> done; // a process that made several operations comes once
         for (const Operation& o : from.operations) {
-            if (o.step > 0 && !done.insert({o.link, o.step}).second) continue;
+            if (o.step > 0 && !atPlaces(o.process) && !done.insert({o.link, o.step}).second) continue;
             if (last >= 99) break;
             ProcessTile p{++last, true, usesTool(o.process), o};
             p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear(); p.op.line.clear();
+            p.op.mill.from.clear();
+            p.op.mill.faces.clear();
+            p.op.mill.faceCount = 0;
+            p.op.mill.modelChanged = p.op.offShape = false;
             p.op.model = p.op.step = p.op.link = 0;
             asOneCut(p.op);
             p.op.beyondA = p.op.beyondB = 0;
@@ -137,6 +141,10 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
         if (n.link) n.link += link;
         for (int& f : n.features) f += ids;
         n.model = n.model && model.contains(n.model) ? model[n.model] : 0;
+        // Only the models that are milled directly come along.
+        if (atPlaces(n.process)) n.mill.from.clear();
+        std::erase_if(n.mill.from, [&](const ModelPart& p) { return !model.contains(p.model); });
+        for (ModelPart& p : n.mill.from) p.model = model[p.model];
         if (usesTool(o.process)) n.toolId = o.toolId >= 0 && o.toolId < static_cast<int>(from.tools.size()) ? adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]) : 0;
         out.insert(n.tile);
         s.operations.push_back(std::move(n));

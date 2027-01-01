@@ -12,12 +12,13 @@ bool sameShape(const Operation& a, const Operation& b) {
     if (a.side != b.side || a.model != b.model || !std::ranges::is_permutation(a.features, b.features)) return false;
     return !a.features.empty() || (a.mill.outline == b.mill.outline && a.mill.shapes == b.mill.shapes);
 }
+// Holes of each depth come back as a process of their own.
 std::vector<Made> byProcess(const std::vector<Operation>& all) {
     std::vector<Made> out;
     std::map<std::pair<int, int>, std::size_t> known;
     for (int i = 0; i < static_cast<int>(all.size()); ++i) {
         const Operation& o = all[static_cast<std::size_t>(i)];
-        const auto [at, fresh] = o.step > 0 ? known.try_emplace({o.link, o.step}, out.size()) : std::pair{known.end(), true};
+        const auto [at, fresh] = o.step > 0 && !atPlaces(o.process) ? known.try_emplace({o.link, o.step}, out.size()) : std::pair{known.end(), true};
         if (fresh) out.emplace_back();
         Made& m = fresh ? out.back() : out[at->second];
         m.all.push_back(i);
@@ -72,9 +73,9 @@ std::vector<int> replaceOperations(State& s, const std::set<int>& tiles, std::ve
     // Each process goes with the one it was. The order stays, and one with another function takes what is left.
     std::vector<int> from(now.size(), -1);
     std::vector<bool> used(old.size());
-    for (const int alike : {2, 1, 0}) for (std::size_t g = 0; g < now.size(); ++g) for (std::size_t k = 0; k < old.size() && from[g] < 0; ++k) {
+    for (const int alike : {3, 2, 1, 0}) for (std::size_t g = 0; g < now.size(); ++g) for (std::size_t k = 0; k < old.size() && from[g] < 0; ++k) {
         const Operation &a = *at(old[k].all[0]), &b = made[static_cast<std::size_t>(now[g].all[0])];
-        if (used[k] || (alike > 0 && a.process != b.process) || (alike > 1 && (a.toolId != b.toolId || a.approach != b.approach))) continue;
+        if (used[k] || (alike > 0 && a.process != b.process) || (alike > 1 && (a.toolId != b.toolId || a.approach != b.approach)) || (alike > 2 && !(atPlaces(a.process) && a.mill.holes == b.mill.holes))) continue;
         from[g] = static_cast<int>(k);
         used[k] = true;
     }

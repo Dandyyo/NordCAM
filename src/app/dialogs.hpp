@@ -51,8 +51,14 @@ using PickLimits = std::function<std::optional<nc::Box>(nc::Side)>;
 // Works out where the second spindle starts to press, for a transfer from the given spindle.
 using TransferAt = std::function<nc::cad::Result<double>(nc::Side)>;
 // Holes that can be made in one operation, found in the workspace.
-struct HoleGroup { nc::MillPlane plane{nc::MillPlane::Front}; std::vector<nc::Hole> holes; double diameter{0}, top{0}, depth{0}, tilt{45}; };
+struct HoleGroup { nc::MillPlane plane{nc::MillPlane::Front}; std::vector<nc::Hole> holes; double diameter{0}, top{0}, depth{0}, tilt{45}; bool through{false}; std::vector<nc::ModelPart> from; };
 std::expected<std::vector<HoleGroup>, QString> holesFrom(const State& s, const std::vector<int>& geometry, const std::vector<TopoDS_Shape>& shapes, const std::vector<Uid>& bodies, nc::Side side);
+// The holes of `all` that one operation of a Do It makes. A tool as wide as some of them takes those, and the others go with it:
+// a centre drill, a smaller drill and a tap work in the holes that the rest of `work` makes. Each group is an operation of its own.
+std::vector<HoleGroup> holesOf(const nc::Operation& o, const std::vector<nc::Operation>& work, const std::vector<HoleGroup>& all, const std::vector<nc::Tool>& tools);
+bool takesDepth(const nc::Operation& o, const nc::Tool& t); // from the hole in the model
+void setDepth(nc::Operation& o, const HoleGroup& g);
+QString holeGroupName(const HoleGroup& g);
 QString keepLocked(std::vector<HoleGroup>& groups, const std::optional<nc::MillLock>& lock); // only those that are made from that plane; an error text when none are
 // What the dialog for milling has to know about the workspace.
 struct MillAt {

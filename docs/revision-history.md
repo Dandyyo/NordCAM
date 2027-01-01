@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [56](#rev-56) | 2027-01-01 | Holes as deep as in the model, a sign when the model was changed afterwards, and quicker down in contour milling | Yes | PR 56 |
 | [55](#rev-55) | 2027-01-01 | Sharp corners get a chamfer or a radius in contours and roughing | Yes | PR 55 |
 | [54](#rev-54) | 2027-01-01 | Contours in several cuts with a stop to measure, and turning that breaks long chips | Yes | PR 54 |
 | [53](#rev-53) | 2027-01-01 | Cut-off with lower speed and a chamfer, short pecks in drilling, and run-in and smallest cut for threads | Yes | PR 53 |
@@ -61,6 +62,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 56
+2027-01-01 · [PR 56](https://github.com/Dandyyo/NordCam/pull/56)
+
+- **Added:** **Holes (mill)** takes the depth from the holes in the model, and goes a little further in those that go through. It is ticked in new processes, and a depth that you type comes before it.
+- **Changed:** With several tools in the process list and the holes selected, the centre drill, the smaller drills and the taps go in the holes that the other tools take. Holes of the same diameter with other depths are no longer left out. They become operations of their own, and come back as processes of their own when they are opened.
+- **Added:** The simulation gives a red error when a tap has no hole to go down in, or when the hole is too narrow or too short for it.
+- **Changed:** **Add from the selection** leaves the depth and the surface of the holes that are there, and tells when the new ones have another.
+- **Added:** Milling that was made from a model gets a yellow sign when the faces, edges or holes it was made from are changed, moved or gone. Turning gets one when a marker is no longer on the shape, or the shape is gone. 3D milling and roughing on faces that are not found again turn red, and have no toolpath until you select again.
+- **Changed:** In **Contour (mill)**, the cutter moves with rapid to 0.5 mm above where it has been before, when it goes down at the same place again. Before, it fed all the way from above the surface for each depth.
+- **Note:** The quicker way down changes the NC code of contours with more than one depth, and of those with null cuts on an open shape. It has not been tried on the machine. Dry-run the first one.
 
 ## Rev. 55
 2027-01-01 · [PR 55](https://github.com/Dandyyo/NordCam/pull/55)

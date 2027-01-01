@@ -561,7 +561,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
         out.problems.emplace_back(first ? "The shank of the tool hits the workpiece. The edges or the neck are too short for this depth." : "The tool holder hits the workpiece.", move);
     };
     const auto allHit = [&] { return std::ranges::find(hit, 0) == hit.end(); };
-    bool rapidHit = false, coreHit = false;
+    bool rapidHit = false, coreHit = false, tapHit = false;
     double n = 0, told = 0;
     const double moves = std::max(1.0, std::min(to, millMoves(path)) - from);
     if (path.turning()) rapid = std::min(rapid, kTurningRapid);
@@ -631,6 +631,13 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
                 const Telling quiet(Teller{});
                 const double r = 0.4 * tool.diameter / 2;
                 if (touched({{0, 0}, {0, r}, {0.1, r}}, {start, line.back()})) { coreHit = true; out.problems.emplace_back("The tool does not cut over its centre, and cannot go straight down into solid material.", n - 1); }
+            }
+            // A tap only makes the thread, so the hole has to be there, all the way down.
+            if (check && !tapHit && op.process == Process::Holes && op.mill.work == HoleWork::Tap && m.to.z < begin.z - 1e-9) {
+                flush();
+                const Telling quiet(Teller{});
+                const double r = std::max(0.3 * tool.largest(), tool.largest() / 2 - 0.75 * tool.pitchMax);
+                if (touched({{0, 0}, {0, r}, {0.1, r}}, {start, line.back()})) { tapHit = true; out.problems.emplace_back("The hole for the thread is missing, too narrow or not deep enough for the tap.", n - 1); }
             }
             if (cutting.empty()) { cutting.push_back(start); cutBy.push_back(n - 1); }
             cutting.insert(cutting.end(), line.begin(), line.end());

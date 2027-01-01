@@ -580,7 +580,12 @@ std::size_t moveLock(Operation& op, const Milling& was) {
     const auto lock = lockOf(op);
     if (!lock || !atPlaces(op.process)) return 0;
     if (was.ownAim && m.typedPlaces) { carryPlaces(m, was); return 0; }
-    const std::size_t gone = std::erase_if(m.holes, [&](const Hole& h) { return !liesIn(*lock, m.plane, h.angle, m.tilt); });
+    std::size_t gone = 0;
+    for (std::size_t i = m.holes.size(); i-- > 0;) if (!liesIn(*lock, m.plane, m.holes[i].angle, m.tilt)) {
+        if (m.from.size() == m.holes.size()) m.from.erase(m.from.begin() + static_cast<std::ptrdiff_t>(i));
+        m.holes.erase(m.holes.begin() + static_cast<std::ptrdiff_t>(i));
+        ++gone;
+    }
     m.plane = m.aimPlane;
     m.tilt = m.aimTilt;
     return gone;
@@ -889,8 +894,10 @@ Limits markerLimits(const Profile& line, const Operation& op, bool groove, bool 
 }
 std::string refreshShape(const State& s, Operation& op) {
     const auto cut = cuttingProfile(s, op);
-    if (!cut) return cut.error();
+    if (!cut) { op.offShape = true; return cut.error(); }
     const Markers m = markersOf(op, *cut);
+    const auto off = [&](Point p) { return distance(nearest(*cut, p).p, p) > 0.02; };
+    op.offShape = !cut->empty() && distance(op.markerA, op.markerB) > 1e-9 && (off(op.markerA) || off(op.markerB));
     op.markerA = m.a; op.markerB = m.b; op.beyondA = m.beyondA; op.beyondB = m.beyondB;
     op.line = op.onLine ? markedLine(*cut, m) : Profile{};
     const Region stock = s.stockSeen(op.side);
@@ -909,7 +916,7 @@ std::string refreshShape(const State& s, Operation& op) {
     }
     const bool longer = made.beyondA > 0 || made.beyondB > 0;
     auto c = cutShape(longer ? markedMaterial(line, made) : whole, op.approach, stock);
-    if (!c && !(op.onLine && op.process == Process::Contour)) return c.error();
+    if (!c && !(op.onLine && op.process == Process::Contour)) { op.offShape = op.offShape || op.process != Process::Thread; return c.error(); }
     if (!c) c = CutShape{}; // a straight line across has no area, but the tool can still follow it
     // Facing that starts past the end of a line inside the part leaves what is outside the start.
     if (op.approach == Approach::Face && m.beyondA > 0) if (const auto all = cutShape(whole, op.approach, stock)) {
@@ -1111,6 +1118,7 @@ struct Writer {
     void operator()(const char* k, std::vector<Point>& v) { if (v.empty()) return; QJsonArray a; for (const Point p : v) a.append(json(p)); o[k] = a; }
     void operator()(const char* k, std::vector<double>& v) { if (v.empty()) return; QJsonArray a; for (const double d : v) a.append(d); o[k] = a; }
     void operator()(const char* k, std::vector<int>& v) { if (v.empty()) return; QJsonArray a; for (const int i : v) a.append(i); o[k] = a; }
+    void operator()(const char* k, std::vector<ModelPart>& v) { if (v.empty()) return; QJsonArray a; for (const ModelPart& p : v) a.append(QJsonArray{p.model, static_cast<int>(p.kind), p.size, p.depth, p.at.x, p.at.y, p.at.z, p.through}); o[k] = a; }
     void operator()(const char* k, std::vector<Hole>& v) { QJsonArray a; for (const Hole& h : v) a.append(QJsonArray{h.x, h.y, h.angle}); o[k] = a; }
     template <class E> requires std::is_enum_v<E> void operator()(const char* k, E& v) { o[k] = static_cast<int>(v); }
     template <class E> void range(const char* k, E& v, int) { (*this)(k, v); }
@@ -1125,6 +1133,10 @@ struct Reader {
     void operator()(const char* k, std::vector<Point>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) v.push_back(point(p)); }
     void operator()(const char* k, std::vector<double>& v) const { v.clear(); for (const QJsonValue& d : o[QLatin1String(k)].toArray()) v.push_back(d.toDouble()); }
     void operator()(const char* k, std::vector<int>& v) const { v.clear(); for (const QJsonValue& i : o[QLatin1String(k)].toArray()) v.push_back(i.toInt()); }
+    void operator()(const char* k, std::vector<ModelPart>& v) const {
+        v.clear();
+        for (const QJsonValue& p : o[QLatin1String(k)].toArray()) { const auto a = p.toArray(); const auto d = [&](int i) { return a.at(i).toDouble(); }; v.push_back({a.at(0).toInt(), static_cast<ModelPart::Kind>(std::clamp(a.at(1).toInt(), 0, 3)), d(2), d(3), {d(4), d(5), d(6)}, a.at(7).toBool()}); }
+    }
     void operator()(const char* k, std::vector<Hole>& v) const { v.clear(); for (const QJsonValue& p : o[QLatin1String(k)].toArray()) { const auto a = p.toArray(); v.push_back({a.at(0).toDouble(), a.at(1).toDouble(), a.at(2).toDouble()}); } }
     void operator()(const char* k, std::optional<double>& v) const { if (o.contains(QLatin1String(k))) v = o[QLatin1String(k)].toDouble(); }
     template <class E> void range(const char* k, E& v, int count) const {
@@ -1165,7 +1177,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f.range("grooveRough", o.grooveRough, kGrooveRoughs); f("roll", o.rollRadius); f("thinChips", o.thinChips); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
     f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
     f("code", o.code);
-    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("off", o.off); f("simulationStop", o.simulationStop); f("mayCutPart", o.mayCutPart); f("before", o.textBefore); f("after", o.textAfter);
+    f("tile", o.tile); f("link", o.link); f("model", o.model); f("step", o.step); f("lock", o.lockData); f("stop", o.stop); f("off", o.off); f("simulationStop", o.simulationStop); f("mayCutPart", o.mayCutPart); f("offShape", o.offShape); f("before", o.textBefore); f("after", o.textAfter);
     f("az", o.markerA.z); f("ax", o.markerA.x); f("bz", o.markerB.z); f("bx", o.markerB.x); f("endByMarker", o.endByMarker);
     f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("within", o.within); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
@@ -1173,9 +1185,9 @@ template <class V> void fields(V&& f, Operation& o) {
     if (mills(o.process)) {
         Milling& m = o.mill;
         f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("cTurns", m.turning); f("onCylinder", m.onCylinder); f("rolled", m.rolled); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
-        f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("typedPlaces", m.typedPlaces); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip);
+        f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("typedPlaces", m.typedPlaces); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip); f("depthOfHole", m.depthOfHole); f("pastHole", m.pastHole);
         f("ownAim", m.ownAim); f.range("aimPlane", m.aimPlane, kMillPlanes); f("aimAngle", m.aimAngle); f("aimTilt", m.aimTilt); f("aimName", m.aimName);
-        f("plungeFeed", m.plungeFeed); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount);
+        f("plungeFeed", m.plungeFeed); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount); f("modelParts", m.from); f("modelChanged", m.modelChanged);
         if (followsShape(o.process) || clearsArea(o.process)) {
             f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("startAbove", m.above); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
             f("sideCuts", m.sideCuts); f("sideStep", m.sideStep); f("nullCuts", m.nullCuts); f("overlap", m.overlap); f("roundCorners", m.roundCorners); f("compensation", m.compensation);

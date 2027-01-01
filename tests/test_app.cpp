@@ -41,6 +41,9 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
@@ -2781,6 +2784,272 @@ private slots:
             w->processPalette()->close();
         }
     }
+    // The depth of each hole comes from the model, and the tools that follow each other go in the same holes.
+    void holesAsDeepAsInTheModel() {
+        const auto bore = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        for (int i = 0; i < 4; ++i) { const double a = i * std::numbers::pi / 2; part = BRepAlgoAPI_Cut(part, bore({28 * std::cos(a), 28 * std::sin(a), 1}, {0, 0, -1}, 8, 21)).Shape(); }
+        for (int i = 0; i < 2; ++i) { const double a = (i + 0.25) * std::numbers::pi; part = BRepAlgoAPI_Cut(part, bore({28 * std::cos(a), 28 * std::sin(a), 1}, {0, 0, -1}, 8, 60)).Shape(); }
+        part = BRepAlgoAPI_Cut(part, bore({10, 0, 1}, {0, 0, -1}, 12, 16)).Shape();
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Flange", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool centre; centre.number = 40; centre.tile = 40; centre.kind = ToolKind::Drill; centre.name = "CENTRE"; centre.centre = "A"; centre.diameter = 4; centre.pilotLength = 5; centre.bodyDiameter = 10; centre.fitHolder();
+            Tool drill; drill.number = 41; drill.tile = 41; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            s.tools.push_back(centre); s.tools.push_back(drill);
+        });
+        QWidget* form = w->processPalette();
+        const auto depth = [&] { return form->findChild<QDoubleSpinBox*>("holeDepth"); };
+        const auto follows = [&] { return form->findChild<QCheckBox*>("depthOfHole"); };
+        w->placeProcess(Process::Holes, 1, 40);
+        QVERIFY(!follows()->isVisibleTo(form)); // it goes as deep as its diameter tells
+        form->close();
+        w->placeProcess(Process::Holes, 2, 41);
+        QVERIFY(follows()->isVisibleTo(form) && follows()->isChecked());
+        QCOMPARE(form->findChild<QDoubleSpinBox*>("pastHole")->value(), 1.0);
+        shot("hull_dybde_fra_modellen");
+        form->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto all = [&] { QStringList out; for (const Operation& o : doc.state().operations) out << QString("%1: %2 x %3").arg(o.toolId).arg(o.mill.holes.size()).arg(o.depth); return out.join(", "); };
+        const int centre = static_cast<int>(doc.state().tools.size()) - 2, drill = centre + 1;
+        const QString deep = QString::number(doc.state().processes[0].op.depth);
+        QCOMPARE(all(), QString("%1: 6 x %2, %3: 4 x 20, %3: 2 x 41").arg(centre).arg(deep).arg(drill));
+        QVERIFY2(w->statusBar()->currentMessage().contains("4 × ⌀8") && w->statusBar()->currentMessage().contains("2 × ⌀8") && !w->statusBar()->currentMessage().contains("⌀12"), qPrintable(w->statusBar()->currentMessage()));
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty() && r.problems.empty(), r.problems.empty() ? r.error.c_str() : r.problems[0].c_str());
+        // A number that is typed counts for all of them.
+        w->openProcess(2);
+        depth()->setValue(12);
+        QVERIFY(!follows()->isChecked() && !form->findChild<QDoubleSpinBox*>("pastHole")->isVisibleTo(form));
+        form->close();
+        QVERIFY(w->doIt(true));
+        QCOMPARE(all(), QString("%1: 6 x %2, %3: 6 x 12").arg(centre).arg(deep).arg(drill));
+        // The places are in the form, with the depth of the hole that is chosen there.
+        w->openProcess(2);
+        follows()->setChecked(true);
+        form->findChild<QPushButton*>("pickHoles")->click();
+        auto* found = form->findChild<QComboBox*>("foundHoles");
+        QCOMPARE(found->count(), 3);
+        for (int i = 0; i < 3; ++i) if (found->itemText(i).startsWith("2 ")) found->setCurrentIndex(i);
+        QCOMPARE(depth()->value(), 41.0);
+        form->findChild<QDoubleSpinBox*>("pastHole")->setValue(2.5);
+        QCOMPARE(depth()->value(), 42.5);
+        QVERIFY(follows()->isChecked());
+        form->close();
+        const QString file = dir.filePath("hulldybde.ncam");
+        const auto before = doc.state().processes;
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(doc.state().processes[1].op == before[1].op && doc.state().processes[1].op.mill.depthOfHole);
+    }
+    void holesOfTwoDepthsAreOpenedAgain() {
+        const auto bore = [](double x, double y, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+        TopoDS_Shape part = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        for (const Point p : {Point{28, 0}, Point{0, 28}, Point{-28, 0}, Point{0, -28}}) part = BRepAlgoAPI_Cut(part, bore(p.z, p.x, 8, 20)).Shape();
+        for (const Point p : {Point{20, 20}, Point{-20, -20}}) part = BRepAlgoAPI_Cut(part, bore(p.z, p.x, 8, 60)).Shape();
+        part = BRepAlgoAPI_Cut(part, bore(20, 20, 14, 8)).Shape(); // the head of a screw in one of them
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Flange", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool centre; centre.number = 40; centre.tile = 40; centre.kind = ToolKind::Drill; centre.name = "CENTRE"; centre.centre = "A"; centre.diameter = 4; centre.pilotLength = 5; centre.bodyDiameter = 10; centre.fitHolder();
+            Tool drill; drill.number = 41; drill.tile = 41; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            Tool wide = drill; wide.number = 42; wide.tile = 42; wide.name = "D20"; wide.diameter = 20;
+            s.tools.push_back(centre); s.tools.push_back(drill); s.tools.push_back(wide);
+        });
+        QWidget* form = w->processPalette();
+        const auto depth = [&] { return form->findChild<QDoubleSpinBox*>("holeDepth"); };
+        const auto past = [&] { return form->findChild<QDoubleSpinBox*>("pastHole"); };
+        const auto follows = [&] { return form->findChild<QCheckBox*>("depthOfHole"); };
+        const auto all = [&] { QStringList out; for (const Operation& o : doc.state().operations) out << QString("%1 x %2 from %3").arg(o.mill.holes.size()).arg(o.depth).arg(o.mill.top); return out.join(", "); };
+        w->placeProcess(Process::Holes, 1, 40);
+        form->close();
+        w->placeProcess(Process::Holes, 2, 41);
+        form->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        // The centre drill starts where the stock is, and the drill where its own hole does.
+        const QString wanted = QString("6 x %1 from 0, 4 x 20 from 0, 1 x 41 from 0, 1 x 33 from -8").arg(doc.state().operations[0].depth);
+        QCOMPARE(all(), wanted);
+        for (const Operation& o : doc.state().operations) QCOMPARE(o.mill.from.size(), o.mill.holes.size());
+        // Each depth has its own process when they are opened again, so that Redo makes all of them.
+        const auto made = doc.state().operations;
+        w->openOperation(made[2].tile);
+        QCOMPARE(doc.state().processes.size(), 4u);
+        form->close();
+        QVERIFY(w->doIt(true));
+        QCOMPARE(all(), wanted);
+        for (std::size_t i = 0; i < made.size(); ++i) { QCOMPARE(doc.state().operations[i].mill, made[i].mill); QCOMPARE(doc.state().operations[i].tile, made[i].tile); }
+        // And the depth is still the one of the holes.
+        w->openProcess(3);
+        QVERIFY(follows()->isVisibleTo(form) && follows()->isChecked());
+        past()->setValue(3);
+        QCOMPARE(depth()->value(), 43.0);
+        past()->setValue(1);
+        QCOMPARE(depth()->value(), 41.0);
+        // Holes with another depth are added, and the depth stays as it was.
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        form->findChild<QPushButton*>("addHoles")->click();
+        QCOMPARE(depth()->value(), 41.0);
+        QCOMPARE(form->findChild<QTableWidget*>("holes")->rowCount(), 6); // five holes and an empty row
+        QVERIFY(!follows()->isChecked());
+        QVERIFY(std::ranges::any_of(form->findChildren<QLabel*>(), [](QLabel* l) { return l->text().startsWith("One depth and one surface") || l->text().startsWith("Dybden og overflaten"); }));
+        shot("hull_lagt_til");
+        form->close();
+        // None of the holes has room for this one.
+        doc.edit("next", [](State& s) { s.processes.clear(); });
+        w->placeProcess(Process::Holes, 1, 42);
+        form->close();
+        w->viewer()->selectBodies({doc.state().bodies[0].uid});
+        QVERIFY(!w->doIt());
+        QVERIFY(boxes.size() == 1 && boxes[0].contains("D20"));
+        boxes.clear();
+        QCOMPARE(all(), wanted);
+    }
+    void theHolesThatEachToolTakes() {
+        std::vector<Tool> tools;
+        const auto add = [&](ToolKind kind, double d) -> Tool& { Tool t; t.kind = kind; t.diameter = d; if (kind == ToolKind::Drill) t.pointAngle = 140; tools.push_back(t); return tools.back(); };
+        { Tool& t = add(ToolKind::Drill, 4); t.centre = "A"; t.pilotLength = 5; t.bodyDiameter = 10; }
+        add(ToolKind::Drill, 6.8);
+        { Tool& t = add(ToolKind::Mill, 8); t.setMillForm(MillForm::Tap); t.diameter = 8; t.pitchMin = t.pitchMax = 1.25; t.fitMill(); }
+        add(ToolKind::Drill, 8);
+        add(ToolKind::Drill, 20);
+        { Tool& t = add(ToolKind::Mill, 5); t.setMillForm(MillForm::End); t.diameter = 5; t.fitMill(); }
+        const auto op = [](int tool) { Operation o; o.process = Process::Holes; o.toolId = tool; o.mill.depthOfHole = true; if (tool == 2) o.mill.work = HoleWork::Tap; return o; };
+        Operation thread = op(5);
+        thread.process = Process::MillThread; thread.pitch = 1.25; thread.threadDiameter = 6.647;
+        const auto group = [](double d, double top, double depth, bool through, std::vector<Hole> at) { HoleGroup g; g.diameter = d; g.top = top; g.depth = depth; g.through = through; g.from.resize(at.size()); g.holes = std::move(at); return g; };
+        const auto takes = [&](const Operation& o, const std::vector<Operation>& work, const std::vector<HoleGroup>& all) {
+            QStringList out;
+            for (const HoleGroup& g : holesOf(o, work, all, tools)) { if (g.from.size() != g.holes.size()) return QString("from"); out << QString("%1 x %2, %3 / %4").arg(g.holes.size()).arg(g.diameter).arg(g.top).arg(g.depth); }
+            return out.join("; ");
+        };
+        // Threads drawn to the teeth, as deep as they are, beside a hole for a screw.
+        const std::vector<HoleGroup> threads{group(8, 0, 40, true, {{0, 30}}), group(6.647, 0, 15, false, {{10, 0}, {20, 0}}), group(6.647, 0, 25, false, {{30, 0}}), group(20, 0, 40, true, {{-20, 0}})};
+        const std::vector<Operation> three{op(0), op(1), op(2)};
+        QCOMPARE(takes(op(1), three, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(2), three, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(0), three, threads), QString("3 x 6.647, 0 / 15")); // the mouths are alike
+        QCOMPARE(takes(thread, {op(0), op(1), thread}, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(1), {op(0), op(1), thread}, threads), QString("2 x 6.647, 0 / 15; 1 x 6.647, 0 / 25"));
+        QCOMPARE(takes(op(4), {op(4)}, threads), QString("1 x 20, 0 / 40"));
+        Operation typed = op(1);
+        typed.mill.depthOfHole = false;
+        QCOMPARE(takes(typed, {op(0), typed, op(2)}, threads), QString("3 x 6.647, 0 / 15"));
+        // Drawn with the outside of the thread, the drill before it goes in there too.
+        const std::vector<HoleGroup> nominal{group(8, 0, 15, false, {{10, 0}}), group(5, 0, 15, false, {{20, 0}})};
+        for (const int tool : {0, 1, 2}) QCOMPARE(takes(op(tool), three, nominal), QString("1 x 8, 0 / 15"));
+        // A hole with a step is one hole for the centre drill, and it starts at the top of it.
+        const std::vector<HoleGroup> steps{group(8, -8, 32, true, {{10, 0}, {20, 0}}), group(14, 0, 8, false, {{10, 0}, {20, 0}})};
+        QCOMPARE(takes(op(0), {op(0), op(3)}, steps), QString("2 x 14, 0 / 8"));
+        QCOMPARE(takes(op(3), {op(0), op(3)}, steps), QString("2 x 8, -8 / 32"));
+        // A drill does not go in a hole that is narrower, apart from the little that a thread can be drawn with.
+        QCOMPARE(takes(op(4), {op(4)}, steps), QString());
+        QCOMPARE(takes(op(1), {op(1)}, {group(6.647, 0, 15, false, {{10, 0}})}), QString("1 x 6.647, 0 / 15"));
+        QCOMPARE(takes(op(1), {op(1)}, {group(0, 0, 0, false, {{10, 0}})}), QString("1 x 0, 0 / 0")); // a point
+    }
+    // The faces, the edges and the holes that something was made from are looked for when the model is changed.
+    void theModelWasChangedAfterwards() {
+        const auto box = [](double x, double y, double z, double dx, double dy, double dz) { return BRepPrimAPI_MakeBox(gp_Pnt(x, y, z), dx, dy, dz).Shape(); };
+        const auto bore = [](double x, double y, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2({x, y, 1}, gp_Dir(0, 0, -1)), d / 2, l + 1).Shape(); };
+        const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+        const auto pocket = [&](double l) { return BRepAlgoAPI_Cut(BRepAlgoAPI_Cut(bar, box(-10, -15, -5, 20, l, 6)).Shape(), bore(25, 0, 8, 12)).Shape(); };
+        const TopoDS_Shape part = pocket(30);
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 0;
+            s.addBody("Part", part); s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool drill; drill.number = 40; drill.tile = 40; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 45; drill.fitHolder();
+            Tool end; end.number = 41; end.tile = 41; end.kind = ToolKind::Mill; end.diameter = 8; end.setMillForm(MillForm::End); end.diameter = 8; end.name = "D8 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(drill); s.tools.push_back(end);
+        });
+        const Uid uid = doc.state().bodies[0].uid;
+        auto* v = w->viewer();
+        const auto floor = [&] { // of the pocket
+            std::vector<TopoDS_Shape> out;
+            const auto& shape = doc.state().bodies[0].shape;
+            for (TopExp_Explorer e(shape, TopAbs_FACE); e.More(); e.Next()) { GProp_GProps g; BRepGProp::SurfaceProperties(e.Current(), g); if (std::abs(g.CentreOfMass().Z() + 5) < 1e-6 && std::abs(g.Mass() - 600) < 1e-3) out.push_back(e.Current()); }
+            return out;
+        };
+        QCOMPARE(floor().size(), 1u);
+        const auto make = [&](Process p, int tool) {
+            doc.edit("next", [](State& s) { s.processes.clear(); });
+            w->placeProcess(p, 1, tool);
+            w->processPalette()->close();
+            if (p == Process::Holes) v->selectBodies({uid}); else v->choose({Target{uid, floor()}}, Choose::Replace);
+            return w->doIt();
+        };
+        QVERIFY(make(Process::MillContour, 41) && make(Process::MillRough, 41) && make(Process::Mill3D, 41) && make(Process::Holes, 40));
+        const auto yellow = [&] {
+            w->waitForPaths();
+            QString out;
+            for (const auto& r : w->results()) out += r.error.starts_with("The model has changed") ? "!" : !r.error.empty() ? "?" : std::ranges::any_of(r.path.notes, [](const std::string& n) { return n.starts_with("The model was changed"); }) ? "x" : "-";
+            return out;
+        };
+        QCOMPARE(doc.state().operations.size(), 4u);
+        for (const Operation& o : doc.state().operations) QVERIFY(!o.mill.from.empty());
+        QCOMPARE(yellow(), QString("----"));
+        const auto change = [&](const TopoDS_Shape& to) { doc.edit("change", [&](State& s) { s.bodies[0].shape = to; s.refreshModel(uid); }); };
+        // Something else on the model: nothing that was picked is different, but the faces may have other numbers.
+        const auto cut = [](const TopoDS_Shape& a, const TopoDS_Shape& b) { return BRepAlgoAPI_Cut(a, b).Shape(); };
+        change(cut(part, bore(-25, 0, 10, 8)));
+        QCOMPARE(yellow(), QString("----"));
+        const Operation& on = doc.state().operations[2];
+        QCOMPARE(on.mill.faces.size(), 1u);
+        QVERIFY(cad::facesOf(doc.state().bodies[0].shape, on.mill.faces)[0].IsSame(floor()[0]));
+        // The hole gets deeper.
+        change(cut(part, bore(25, 0, 8, 20)));
+        QCOMPARE(yellow(), QString("---x"));
+        doc.undo();
+        QCOMPARE(yellow(), QString("----"));
+        // The pocket becomes longer, also after the part is saved and opened.
+        change(pocket(32));
+        QCOMPARE(yellow(), QString("xx!-")); // the number of the face can be another face now
+        const QString file = dir.filePath("endret.ncam");
+        const auto before = doc.state().operations;
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, before);
+        QCOMPARE(yellow(), QString("xx!-"));
+        shot("modell_endret");
+        // The work on the faces goes with a model that is moved, and the shapes do not.
+        change(part);
+        QCOMPARE(yellow(), QString("----"));
+        gp_Trsf t;
+        t.SetTranslation(gp_Vec(3, 0, 0));
+        change(BRepBuilderAPI_Transform(part, t, true).Shape());
+        QCOMPARE(yellow(), QString("xx-x"));
+        // Without the model there is nothing to compare with.
+        change(part);
+        doc.edit("gone", [&](State& s) { s.removeBody(uid); });
+        QVERIFY2(yellow().startsWith("xx") && yellow().endsWith("x"), qPrintable(yellow()));
+        // The same part is read again, and what was picked is there.
+        doc.edit("again", [&](State& s) { s.addBody("Again", part); });
+        QVERIFY2(yellow().startsWith("--") && yellow().endsWith("-"), qPrintable(yellow()));
+    }
+    // A line that is drawn again, so that the marker at its end hangs in the air.
+    void theMarkerIsNoLongerOnTheShape() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 40; });
+        w->viewer()->select(doc.state().sketch.connected(doc.state().sketch.items.front().id).features);
+        w->placeProcess(Process::Contour, 1, 1);
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        const auto says = [&] { w->waitForPaths(); return std::ranges::any_of(w->results()[0].path.notes, [](const std::string& n) { return n.starts_with("The shape was changed"); }); };
+        QVERIFY(!says());
+        doc.edit("longer", [](State& s) { for (Element& e : s.sketch.items) if (e.kind == Kind::Point && std::abs(e.p.z + 30) < 1e-6) e.p.z = -35; }); // the shoulder, with both its points
+        QVERIFY(!says());
+        doc.edit("wider", [](State& s) { for (Element& e : s.sketch.items) if (e.kind == Kind::Point && std::abs(e.p.x - 30) < 1e-6) e.p.x = 31; });
+        QVERIFY(says());
+        const QString file = dir.filePath("merke.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QVERIFY(says());
+        doc.edit("back", [](State& s) { for (Element& e : s.sketch.items) if (e.kind == Kind::Point && std::abs(e.p.x - 31) < 1e-6) e.p.x = 30; });
+        QVERIFY(!says());
+        doc.edit("gone", [](State& s) { s.sketch.items.clear(); });
+        QVERIFY(says());
+    }
     void holesWithTheMillingSpindle() {
         // A shaft with four holes in the front and three from the side.
         const auto bore = [](gp_Pnt at, gp_Dir way, double d, double l) { return BRepPrimAPI_MakeCylinder(gp_Ax2(at, way), d / 2, l).Shape(); };
@@ -3197,7 +3466,7 @@ private slots:
         hub();
         doc.edit("tools", [](State& s) {
             const auto add = [&](int tile, ToolKind kind, double d, const char* name) -> Tool& { Tool t; t.number = t.tile = tile; t.kind = kind; t.diameter = d; t.name = name; s.tools.push_back(t); return s.tools.back(); };
-            add(42, ToolKind::Drill, 5, "D5").edgeLength = 40;
+            add(42, ToolKind::Drill, 4.2, "D4.2").edgeLength = 40;
             Tool& tap = add(43, ToolKind::Mill, 5, "M5"); tap.setMillForm(MillForm::Tap); tap.pitchMin = tap.pitchMax = 0.8; tap.fitMill(); tap.edgeLength = 45; tap.fitHolder();
             Tool& thread = add(44, ToolKind::Mill, 10, "THREAD"); thread.setMillForm(MillForm::ThreadSingle); thread.pitchMin = 1; thread.pitchMax = 2; thread.fitThreadMill(); thread.fitMill(); thread.edgeLength = 45; thread.fitHolder();
             Cs side; // the flat, seen from outside
@@ -3243,7 +3512,7 @@ private slots:
             whole();
             form->findChild<QPushButton*>("pickHoles")->click();
             for (int i = 0; i < list("foundHoles")->count(); ++i) if (thread || work == HoleWork::Spiral ? list("foundHoles")->itemText(i).contains("18") : list("foundHoles")->itemText(i).startsWith("4 ")) list("foundHoles")->setCurrentIndex(i);
-            box("holeDepth")->setValue(thread ? 5 : 8);
+            box("holeDepth")->setValue(thread ? 5 : work == HoleWork::Peck ? 12 : 8);
             form->close();
             QVERIFY2(w->doIt(), which);
             QVERIFY2(fine().isEmpty(), qPrintable(which + ": " + fine()));
@@ -3253,7 +3522,7 @@ private slots:
             const OperationResult& r = w->results().back();
             QVERIFY2(r.path.stations.size() == 1 && std::abs(r.path.stations[0].angle - 180) < 1e-6, which);
             if (work == HoleWork::Peck) shot("laas_boring");
-            if (work != HoleWork::Spiral) doc.edit("away", [](State& s) { s.operations.resize(1); }); // the thread needs that hole
+            if (work != HoleWork::Spiral && work != HoleWork::Peck) doc.edit("away", [](State& s) { s.operations.resize(1); }); // the threads need those holes
         }
 
         // Places in another plane are left out when it is locked, and come back.

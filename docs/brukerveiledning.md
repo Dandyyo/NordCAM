@@ -254,10 +254,11 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 **Hull (fres)** borer, senterborer, gjenger, brotsjer, utborer og freser hull med verktøyet i fresespindelen, både på Integrex og på en fres.
 
 1. Legg et bor eller et freseverktøy og **Hull (fres)** på prosesslisten.
-2. Marker hullene: punkter eller sirkler i geometrien, eller hull, kanter eller hele modellen. Trykk **Fra det markerte**. Finnes det flere slags hull, velger du gruppen i listen. Den som passer til verktøyet, står først. Du kan også skrive X, Y og C i tabellen, eller la den stå tom og bare trykke **Do It** med hullene markert.
+2. Marker hullene: punkter eller sirkler i geometrien, eller hull, kanter eller hele modellen. Trykk **Fra det markerte**. Finnes det flere slags hull, velger du gruppen i listen. Den som passer til verktøyet, står først. Du kan også skrive X, Y og C i tabellen, eller la den stå tom og bare trykke **Do It** med hullene markert, se [Flere verktøy i de samme hullene](#flere-verktøy-i-de-samme-hullene).
 3. Retningen er **I fronten (B0)**, **Fra siden (B90)** eller **Skrått**, se [Skrått plan med B-aksen](#skrått-plan-med-b-aksen). Fra siden er X avstanden fra Z0 og innover delen, og Y er avstanden til siden for senterlinjen.
 4. Velg arbeid og dybde. Dybden er til full diameter eller til spissen. For senterbor og fasefres kan du skrive diameteren i overflaten i stedet.
 
+- **Dybden på hullet i modellen** er haket av i nye prosesser. Da får hvert hull den dybden det har i modellen, til full diameter. Hull som går tvers igjennom, får i tillegg det som står i **Forbi et hull som går gjennom**, så hele spissen kommer ut. Skriver du en dybde selv, går haken bort, og tallet gjelder for alle hullene. Et hull som går over i et trangere hull, som under hodet på en skrue, regnes ikke som gjennomgående. Punkter og sirkler har ingen dybde, og bruker alltid tallet. Valget finnes ikke for senterbor, fasefres og gjengetapp.
 - **Rotasjon** gjentar alt i operasjonen på flere vinkler av C-aksen, med C-aksen låst. Oppgi første plass, **antall plasser i alt** og graden mellom dem, eller fordel dem jevnt. Bildet viser plassene sett forfra.
 - **Frese hullet i spiral** går rundt og nedover og tar en runde i bunnen til slutt. Et verktøy som ikke skjærer over senter, må ha et hull å gå ned i, og programmet varsler når det ville stått igjen en kjerne.
 - **Gjenge** bruker stigningen til gjengetappen, så matingen følger turtallet.
@@ -265,6 +266,22 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 - **Fart og kjøling** regner om mellom skjærehastighet og turtall, og mellom mating per tann og mating i minuttet. Forslagene er anslag.
 - Programmet varsler når et hull ligger utenfor emnet, når skaftet eller holderen treffer emnet, når verktøyet treffer chuck eller bakker, og når Y går utenfor vandringen i MDD.
 - Når samme hull lages på flere vinkler, skrives de én gang som underprogram i NC-koden.
+
+#### Flere verktøy i de samme hullene
+
+Legg for eksempel senterbor, bor og gjengetapp på prosesslisten, la stedene stå tomme, marker hullene eller hele modellen, og trykk **Do It**:
+
+- Et bor, en brotsj eller en spiral tar hullene med den diameteren verktøyet lager. En gjengetapp tar hullene som bores for den, ellers hull med diameteren til gjengen eller til kjernehullet. Boret før tappen kan være litt større enn kjernehullet i modellen.
+- Verktøy som ikke passer til noen av hullene, for eksempel senterboret eller et mindre bor, går i alle hullene som de andre verktøyene tar.
+- Hull med ulik dybde eller overflate blir hver sin operasjon. Senterbor og fasefres tar alle hullene i samme overflate i én operasjon, og begynner øverst når hullet har trinn.
+- Dybden til en gjenge må du skrive selv. Se over den når hullene ikke er like dype.
+- Linjen nederst i vinduet sier hvilke hull det ble, for eksempel «4 × ⌀8, dybde 20».
+- Passer ingen av verktøyene, brukes den største gruppen som verktøyet går ned i. Er verktøyet bredere enn alle hullene, sier programmet fra, og ingenting blir laget.
+- Åpner du operasjonene igjen, får hver dybde sin egen prosess på listen. Da lager **Redo** alle sammen på nytt.
+
+**Legg til fra det markerte** lar dybden og overflaten stå. Har de nye hullene en annen dybde, går haken bort, og skjemaet sier fra. Da må du se over tallene, eller lage disse hullene for seg.
+
+Simuleringen gir rød feil når gjengetappen ikke har noe hull å gå ned i, eller når hullet er for trangt eller for kort for spissen av tappen.
 
 ### Kontur med fresespindelen
 
@@ -287,6 +304,7 @@ Verktøyene kan lagres i biblioteket som andre verktøy. De kan ikke brukes i dr
 - **Utvendige hjørner** kan rulles rundt eller kjøres ut til spissen.
 - **Saktere i innvendige radier** setter ned matingen, så matingen ved skjæret blir den samme som på rett linje.
 - Inngang og utgang er en linje og en bue som tangerer formen. De regnes ut så de får plass, eller du kan skrive dem selv.
+- Skal fresen ned på samme sted flere ganger, går den i ilgang til 0,5 mm over der den har vært før, og mater videre derfra.
 - **Ned langs formen** ramper ned i stedet for å gå rett ned. Verktøy som ikke skjærer over senter, må ha ramp, spiral eller en plass å gå ned, og programmet varsler ellers.
 - **Radiuskorreksjon** skriver G41 eller G42. Se [Senter eller kant av fresen](#senter-eller-kant-av-fresen).
 
@@ -515,6 +533,17 @@ Hold musen over operasjonen for å lese teksten. Har den en verktøybane, står 
 **Finne stedet:** Den røde teksten under glidebryteren i **Simulering** har **Vis**, som går til bevegelsen der det skjer. Er det flere slike steder i programmet, går **Forrige** og **Neste** fra den ene til den andre. De røde trekantene på glidebryteren er stedene. **Vis problemet i simuleringen** ligger også på høyreklikk på operasjonen. Hver type feil vises der den skjer første gang i operasjonen. Fresing i den ferdige delen vises der den er dypest. En feil som gjelder hele operasjonen, for eksempel for høyt turtall, har ikke noe sted og derfor ikke **Vis**. **Post** har listen over alt.
 
 Programmet merker også tall som ser ut som skrivefeil i dreiing og boring: mating over 0,8 ganger neseradien (aldri over 1,2 mm), over 10 % av diameteren til boret eller over 15 % av bredden på stikkskjæret, og skjæredybde over to tredeler av skjærlengden i Grov. Grensene er anslag.
+
+### Når modellen eller formen er endret
+
+Operasjoner som er laget fra en modell eller fra geometri, følger med når den endres, men ikke alltid helt:
+
+- **Fresing** husker flatene, kantene og hullene som ble valgt på modellen. Er en av dem endret, flyttet eller borte, får operasjonen gult merke. Velg på nytt, og trykk **Redo**. Det gjelder også når modellen er byttet med **Erstatt** eller slettet. Er det bare noe annet på modellen som er endret, skjer det ingenting. Er flere former valgt i samme **Do It**, får alle operasjonene derfra merket når en av dem er endret.
+- **Hull** står i tabellen i prosessen. Åpne operasjonen, marker hullene, trykk **Fra det markerte**, og så **Redo**.
+- **3D (fres)** og grovfresing rett på modellen følger flatene når hele modellen flyttes. Finnes ikke flatene igjen, eller er modellen slettet, blir disse operasjonene røde og får ingen verktøybane før du har valgt på nytt.
+- **Dreiing** får gult merke når start- eller sluttmarkøren ikke lenger ligger på formen. Da starter eller slutter kuttet på det nærmeste stedet. Det gjelder også når formen er borte, eller når modellen er slettet eller flyttet bort fra Z0. Da står den gamle banen. Se hvor markørene står, og trykk **Redo**.
+
+Operasjoner fra eldre filer husker ikke hva de ble laget fra, så fresing i dem får ikke merket før du har valgt formen og trykket **Redo**. For hull må du først ta dem **Fra det markerte**.
 
 ### Tall og taster i simuleringen
 

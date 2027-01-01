@@ -285,6 +285,29 @@ TEST(Milling, Tapping) {
     j.operations[0].toolId = 0;
     EXPECT_EQ(calculate(j)[0].error, "Choose a tap for tapping.");
 }
+TEST(Milling, ATapNeedsItsHole) {
+    Job j = job();
+    Tool tap = endMill(8);
+    tap.setMillForm(MillForm::Tap);
+    tap.pitchMax = tap.pitchMin = 1.25;
+    Tool drill = j.tools[0];
+    drill.kind = ToolKind::Drill; drill.diameter = 6.8; drill.pointAngle = 140; drill.edgeLength = 60;
+    j.tools = {drill, tap};
+    Operation o = holes({{20, 0}}, 20), t = holes({{20, 0}}, 12);
+    t.toolId = 1;
+    t.rpm = 500;
+    t.mill.work = HoleWork::Tap;
+    const auto told = [&] { const auto r = calculate(j); return std::ranges::any_of(r.back().problems, [](const std::string& p) { return p.starts_with("The hole for the thread is missing"); }); };
+    j.operations = {o, t};
+    EXPECT_FALSE(told());
+    j.operations[0].depth = 11;
+    EXPECT_TRUE(told()); // the tip goes into the bottom
+    j.operations = {t};
+    EXPECT_TRUE(told());
+    j.operations = {o, t};
+    j.operations[1].mill.holes = {{20, 0}, {-20, 0}};
+    EXPECT_TRUE(told()); // one of them
+}
 TEST(Milling, WarnsAboutWhatGoesWrong) {
     Job j = job();
     // Straight down with a tool that does not cut over its centre.
