@@ -421,7 +421,7 @@ cad::Result<Workpiece> seatedModel(const State& s, const Body& b) {
     Workpiece w{(*e)->part, (*e)->arcs, {}};
     return b.second ? w.flipped(s.turnLength(true)) : w;
 }
-cad::Result<Profile> modelProfile(const State& s, Uid model, Side side, bool inside) {
+cad::Result<Profile> modelProfile(const State& s, Uid model, Side side, Approach way) {
     const Body* b = s.body(model);
     if (!b) return std::unexpected("The model is gone.");
     if (b->second && side == Side::Main) return std::unexpected("The shape is at the second spindle. Choose that spindle in the process.");
@@ -431,17 +431,19 @@ cad::Result<Profile> modelProfile(const State& s, Uid model, Side side, bool ins
     if (const auto box = bounds(w.part); box && std::abs(box->zMax) > 0.01) return std::unexpected("The front face of the part must be at Z0. Use Align to spindle, or move the model.");
     if (side == Side::Sub && !b->second) w = w.flipped(s.setup.partLength);
     TurnLines l = turnLines(w.part, w.arcs);
-    if (inside && l.inside.empty()) return std::unexpected("The model has no hole to turn from this side.");
-    return std::move(inside ? l.inside : l.outside);
+    if (way == Approach::Inside && l.inside.empty()) return std::unexpected("The model has no hole to turn from this side.");
+    return way == Approach::Inside ? std::move(l.inside) : way == Approach::Face ? reversed(l.outside) : std::move(l.outside);
 }
 cad::Result<Profile> cuttingProfile(const State& s, const Operation& op) {
-    const bool inside = op.approach == Approach::Inside;
-    if (op.features.empty() && op.model) return modelProfile(s, op.model, op.side, inside);
+    if (op.features.empty() && op.model) return modelProfile(s, op.model, op.side, op.approach);
     auto p = latheProfile(s, op.features, op.side);
-    if (p) p = cuttingLine(std::move(*p), inside);
-    // A closed shape with a hole starts at its back, so that the markers of a groove in the front have the groove between them.
-    if (p && !p->empty() && faceGroove(s.tools, op) && isClosed(*p, 1e-3)) std::ranges::rotate(*p, std::ranges::min_element(*p, {}, [](const Segment& g) { return g.a.z; }));
+    if (p) p = cuttingLine(std::move(*p), op.approach);
     return p;
+}
+bool goesRound(const State& s, const Operation& op) {
+    if (op.features.empty()) return op.model != 0;
+    const auto p = latheProfile(s, op.features, op.side);
+    return p && isClosed(*p, 1e-3);
 }
 namespace {
 constexpr const char *kOtherPlane = "The shape lies in another plane than the one the operation is locked to.", *kFacesAway = "The face looks away from the plane that the operation is locked to.";
@@ -806,8 +808,33 @@ bool faceGroove(const std::vector<Tool>& tools, const Operation& op) {
     if (op.approach != Approach::Face) return false;
     return op.process == Process::Groove || (usesTool(op.process) && op.toolId >= 0 && op.toolId < static_cast<int>(tools.size()) && tools[static_cast<std::size_t>(op.toolId)].facing());
 }
-Limits markerLimits(const Profile& line, const Operation& op, bool groove) {
+namespace {
+Point pointOf(const Profile& line, std::size_t i) { return i < line.size() ? line[i].a : line.back().b; } // the last one has the number size()
+// The corner of the front face that is nearest to the centre.
+std::size_t frontCorner(const Profile& line) {
+    std::size_t best = 0;
+    for (std::size_t i = 1; i <= line.size(); ++i) if (const Point p = pointOf(line, i), q = pointOf(line, best); p.z > q.z + 1e-6 || (p.z > q.z - 1e-6 && p.x < q.x)) best = i;
+    return best;
+}
+// Whether facing goes on to the centre: a part with a hole is still faced there when the stock is solid. Behind Z0 something
+// may stand in front of the shape, such as the hub of a flange.
+bool facesHole(const Profile& line, const Operation& op, const Markers& m, bool round) {
+    if (op.approach != Approach::Face || line.empty() || m.beyondB > 0) return false;
+    const std::size_t front = frontCorner(line);
+    const Point p = pointOf(line, front);
+    return (round || front < line.size()) && p.z > -0.02 && distance(m.b, p) < 1e-6;
+}
+} // namespace
+Markers markersOf(const Operation& op, const Profile& line) {
     const Markers m = markersOf(op);
+    if (line.empty()) return m;
+    if (op.process == Process::Thread && distance(m.a, m.b) < 1e-9) return defaultMarkers(line, op.approach, false, true); // all the way round has two cylinders
+    // All the way round a closed shape, from when that could be chosen.
+    if (op.approach != Approach::Face && distance(m.a, m.b) < 1e-9) return {line.front().a, line.back().b, m.beyondA, m.beyondB};
+    return markersOn(line, m);
+}
+Limits markerLimits(const Profile& line, const Operation& op, bool groove, bool round) {
+    const Markers m = markersOf(op, line);
     Limits l = limitsBetween(line, m, op.approach);
     // Nothing is known about the material in front of a shape that starts behind the front face, so it is left alone.
     if (op.approach != Approach::Face && !l.zStart) if (const auto b = bounds({toPolyline(markedMaterial(line, m), 0.01)}); b && b->zMax < -1e-3) l.zStart = b->zMax;
@@ -815,51 +842,89 @@ Limits markerLimits(const Profile& line, const Operation& op, bool groove) {
         if (const auto b = bounds({toPolyline(markedLine(line, m), 0.01)})) { l.xMin = std::max(0.0, b->xMin); l.xMax = b->xMax; }
         return l;
     }
-    // The front face of a model with a hole is still faced to the centre when the stock is solid there.
-    if (op.model && op.approach == Approach::Face && op.beyondA <= 0 && !line.empty() && distance(op.markerA, line.front().a) < 1e-6) l.xMin.reset();
+    if (facesHole(line, op, m, round)) l.xMin.reset();
     return l;
 }
 std::string refreshShape(const State& s, Operation& op) {
-    const auto p = op.features.empty() && op.model ? cuttingProfile(s, op) : latheProfile(s, op.features, op.side);
-    if (!p) return p.error();
+    const auto cut = cuttingProfile(s, op);
+    if (!cut) return cut.error();
+    const Markers m = markersOf(op, *cut);
+    op.markerA = m.a; op.markerB = m.b; op.beyondA = m.beyondA; op.beyondB = m.beyondB;
+    op.line = op.onLine ? markedLine(*cut, m) : Profile{};
     const Region stock = s.stockSeen(op.side);
-    Profile outline = *p;
-    op.line.clear();
-    if (op.beyondA > 0 || op.beyondB > 0 || op.onLine) {
-        const auto cut = cuttingProfile(s, op);
-        if (!cut) return cut.error();
-        if (op.onLine) op.line = markedLine(*cut, markersOf(op));
-        if (op.beyondA > 0 || op.beyondB > 0) outline = markedMaterial(*cut, markersOf(op));
-    }
-    auto c = cutShape(std::move(outline), op.approach == Approach::Inside, stock);
+    Profile line = *cut, whole = line;
+    if (const std::size_t front = frontCorner(line); !faceGroove(s.tools, op) && facesHole(line, op, m, false)) { // without the hole, which the tool would go down into
+        const auto edge = bounds(stock);
+        if (front > 0) line.resize(front);
+        else if (const Point mouth = line.front().a; m.beyondA <= 0 && edge && edge->xMax > mouth.x + 1e-3) line = {{{mouth.z, edge->xMax + 1}, mouth, {}, false}}; // only the hole is drawn
+        whole = line;
+    } else if (!op.features.empty()) if (const auto drawn = latheProfile(s, op.features, op.side); drawn && isClosed(*drawn, 1e-3)) whole = *drawn;
+    const bool longer = m.beyondA > 0 || m.beyondB > 0;
+    auto c = cutShape(longer ? markedMaterial(line, m) : whole, op.approach, stock);
     if (!c && !(op.onLine && op.process == Process::Contour)) return c.error();
     if (!c) c = CutShape{}; // a straight line across has no area, but the tool can still follow it
+    // Facing that starts past the end of a line inside the part leaves what is outside the start.
+    if (op.approach == Approach::Face && m.beyondA > 0) if (const auto all = cutShape(whole, op.approach, stock)) {
+        const auto part = bounds({toPolyline(markedLine(*cut, m), 0.01)}), box = bounds(all->region);
+        if (part && box && part->xMax < box->xMax - 1e-6) c->region = unite(c->region, intersect(all->region, rectangle({box->zMin, box->zMax, part->xMax, box->xMax})));
+    }
     op.shape = std::move(c->region);
     op.shapeArcs = std::move(c->arcs);
     return {};
 }
-Markers defaultMarkers(const Profile& shape, Approach approach, bool groove) {
-    if (shape.empty()) return {};
-    Point end = shape.back().b;
-    if (approach == Approach::Face && groove) { // everything between the first and the last point at the front
-        const bool closed = isClosed(shape, 1e-3);
-        const double front = closed ? std::ranges::max_element(shape, {}, [](const Segment& s) { return s.a.z; })->a.z : shape.front().a.z;
-        const auto first = closed ? std::ranges::find_if(shape, [&](const Segment& s) { return std::abs(s.a.z - front) < 1e-6; }) : shape.begin();
-        for (const Segment& s : shape) if (std::abs(s.b.z - front) < 1e-6) end = s.b;
-        return {first->a, end, 0, 0};
-    } else if (approach == Approach::Face) { // only the front face; the rest of the shape is not faced unless it is asked for
-        end = shape.front().a;
-        for (const Segment& s : shape) { if (s.center || std::abs(s.b.z - shape.front().a.z) > 1e-6) break; end = s.b; }
+Markers defaultMarkers(const Profile& line, Approach approach, bool groove, bool round) {
+    if (line.empty()) return {};
+    const auto point = [&](std::size_t i) { return pointOf(line, i); };
+    const std::size_t n = line.size(), front = frontCorner(line);
+    // A shape with an outside and a hole, also when it was drawn open at the back.
+    const auto behind = [&](std::size_t i) { return point(i).z < point(front).z - 1e-6 && point(i).x > 1e-6; };
+    const bool sides = round || (behind(0) && behind(n));
+    Markers m{point(0), point(n), 0, 0};
+    if (approach == Approach::Face) {
+        const auto there = [&](std::size_t i) { return std::abs(point(i).z - point(front).z) < 1e-6; };
+        if (groove) { // everything between the first and the last point at the front
+            std::size_t first = 0, last = n;
+            while (!there(first)) ++first;
+            while (!there(last)) --last;
+            return first < last ? Markers{point(first), point(last), 0, 0} : m;
+        }
+        std::size_t outer = front, inner = front; // only the front face; the rest of the shape is not faced unless it is asked for
+        while (outer > 0 && !line[outer - 1].center && there(outer - 1)) --outer;
+        if (sides && outer == front) { // the front is a point or an arc: from its largest diameter to its smallest
+            while (outer > 0 && point(outer - 1).x > point(outer).x + 1e-6) --outer;
+            while (inner < n && point(inner + 1).x < point(inner).x - 1e-6) ++inner;
+        }
+        return {point(outer), point(inner), 0, 0};
     }
-    return {shape.front().a, end, 0, 0};
+    if (!sides || front == n) return m;
+    m.a = point(front);
+    if (approach == Approach::Outside) { // to the back, but not across it
+        const double back = std::ranges::min(line, {}, [](const Segment& g) { return g.b.z; }).b.z;
+        std::size_t last = front + 1;
+        while (last < n && point(last).z > back + 1e-6) ++last;
+        m.b = point(last);
+    } else if (!groove) { // a bar comes through the smallest diameter. Clearance behind it is bored too, but a wide room is for the other side
+        std::size_t last = front + 1;
+        for (std::size_t i = last + 1; i <= n; ++i) if (point(i).x < point(last).x + 1e-6) last = i;
+        // With no more of the outside than a chamfer, all of an open line is the hole.
+        double outside = 0;
+        for (std::size_t i = 0; i < front; ++i) outside = std::min(outside, point(i).z);
+        if (!round && outside > point(last).z + 1e-6) return m;
+        const double wide = point(last).x + 3;
+        for (std::size_t i = last + 1; i <= n; ++i) if (point(i).x < wide && point(i).z < point(last).z - 1e-6) last = i;
+        m.b = point(last);
+    }
+    return m;
 }
 Limits limitsBetween(const Profile& whole, const Markers& m, Approach approach) {
     Limits l;
     const auto all = bounds({toPolyline(whole, 0.01)}), part = bounds({toPolyline(markedLine(whole, m), 0.01)});
     if (!all || !part) return l;
     l.zEnd = part->zMin;
-    if (approach == Approach::Face) { if (std::abs(part->xMin) > 1e-6) l.xMin = part->xMin; } // below zero is past the centre
-    else if (part->zMax < all->zMax - 1e-6) l.zStart = part->zMax;
+    if (approach == Approach::Face) {
+        if (std::abs(part->xMin) > 1e-6) l.xMin = part->xMin; // below zero is past the centre
+        if (m.beyondA > 0 && part->xMax < all->xMax - 1e-6) l.xMax = part->xMax; // what is outside the start stays
+    } else if (part->zMax < all->zMax - 1e-6) l.zStart = part->zMax;
     return l;
 }
 std::optional<Measure> measure(const State& s, const Dimension& d) {
@@ -1363,6 +1428,25 @@ void readOldGeometry(State& s, const QJsonArray& items) {
 }
 } // namespace
 
+namespace {
+// Lines to turn run the way the tool goes, and in older files some ran the other way. The tool still goes as it did, and the
+// operation is at once what it would be after the first change.
+void bringUpToDate(const State& s, Operation& o) {
+    if (mills(o.process) || (o.features.empty() && !(o.model && o.approach == Approach::Face))) return;
+    if (o.onLine && o.process == Process::Contour) if (const auto cut = cuttingProfile(s, o); cut && !cut->empty()) {
+        double along = 0;
+        for (const Segment& g : o.line) {
+            if (const Point middle = pointAt(g, 0.5); distance(nearest(*cut, middle).p, middle) > 1e-3) continue;
+            const OnProfile a = nearest(*cut, pointAt(g, 0.45)), b = nearest(*cut, pointAt(g, 0.55));
+            along += (a.segment == b.segment ? a.t < b.t : a.segment < b.segment) ? lengthOf(g) : -lengthOf(g);
+        }
+        if (along < 0) o.reverse = !o.reverse;
+        // All the way round was no way to face a shape, and has no line to follow.
+        if (o.approach == Approach::Face && distance(o.markerA, o.markerB) < 1e-9 && goesRound(s, o)) { const Markers m = defaultMarkers(*cut, o.approach, false, true); o.markerA = m.a; o.markerB = m.b; }
+    }
+    refreshShape(s, o);
+}
+} // namespace
 QString Document::load(const QString& file) {
     QFile f(file);
     if (!f.open(QIODevice::ReadOnly)) return f.errorString();
@@ -1510,6 +1594,7 @@ QString Document::load(const QString& file) {
     s->machine = machine_;
     s->close = close_;
     s->placeSecond();
+    for (Operation& o : s->operations) bringUpToDate(*s, o);
     history_ = {s};
     names_ = {QString()};
     at_ = 0;

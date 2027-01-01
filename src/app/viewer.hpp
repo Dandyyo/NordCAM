@@ -35,7 +35,8 @@ enum class Choose { Replace, Toggle, Add, Remove };
 
 // The circles beside the marked shape: where the tool runs, and what can be chosen with a click.
 enum class Offset { Outer, On, Inner };
-struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; bool turns{false}, reverse{false}; }; // and the way of the cut, which some processes can turn
+// And the way of the cut, which some processes can turn. A line to turn runs in the direction the tool goes.
+struct OffsetChoice { std::vector<Offset> can{}; Offset now{Offset::Outer}; bool turns{false}, reverse{false}; std::optional<nc::Approach> turning{}; };
 
 // The colours of the comparison with the finished part: what is left, up to a distance.
 struct LeftBand { double upTo; QColor colour; };
@@ -261,7 +262,7 @@ private:
     std::vector<Object> coordinate_;
     std::optional<nc::Point> moved_;
     nc::Profile markerShape_;
-    nc::Markers marker_{};
+    nc::Markers marker_{}, grabbed_{};          // now, and when the mouse took hold of one
     std::array<nc::Point, 2> markerEnds_{};     // where they are drawn, also outside the shape
     OffsetChoice offset_;
     std::map<Offset, nc::Point> circles_;       // the middle of each circle
@@ -277,6 +278,7 @@ private:
     nc::MarkerGrip grip_{};
     nc::Point gripOffset_;                      // from the handle to the marker it moves
     [[nodiscard]] const Handle_* handleAt(QPoint p) const;
+    [[nodiscard]] bool endTurned() const;
     PickMode mode_{PickMode::Auto};
     PickFor for_{PickFor::Anything};
     std::vector<Target> hover_, rightClicked_; // under the mouse, the nearest first

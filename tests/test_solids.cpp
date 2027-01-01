@@ -1,4 +1,5 @@
 #include "cad/solids.hpp"
+#include "core/offset.hpp"
 #include "core/post.hpp"
 #include "core/sketch.hpp"
 #include "core/turning.hpp"
@@ -183,6 +184,84 @@ TEST(CutShape, SquaresGoToLinesAndCirclesStayOnThem) {
     EXPECT_NEAR(distance(line[0].b, {-45, 30}), 0, 1e-9);
     EXPECT_EQ(markedMaterial(p, m).size(), 1u);
 }
+TEST(CutShape, TheMarkerThatIsMovedStaysWhatItIs) {
+    const Profile p{{{0, 20}, {-10, 20}, {}, false}, {{-10, 20}, {-10, 30}, {}, false}, {{-10, 30}, {-40, 30}, {}, false}, {{-40, 30}, {-40, 40}, {}, false}};
+    // The start goes to a line behind the end, and the end goes to the end of that line.
+    const Markers first{{0, 20}, {-10, 20}, 0, 2};
+    EXPECT_EQ(dragMarker(p, first, false, {-20, 31}, 0.5, MarkerGrip::Square), (Markers{{-10, 30}, {-40, 30}, 0, 0}));
+    EXPECT_EQ(dragMarker(p, first, false, {-11, 25}, 0.5, MarkerGrip::Square), (Markers{{-10, 20}, {-10, 30}, 0, 0})); // right behind it
+    EXPECT_EQ(placeMarker(p, first, false, {-25, 30.2}), (Markers{{-25, 30}, {-40, 30}, 0, 0}));
+    const Markers last{{-40, 30}, {-40, 40}, 0, 0};
+    EXPECT_EQ(dragMarker(p, last, true, {-5, 20.5}, 0.5, MarkerGrip::Square), (Markers{{0, 20}, {-10, 20}, 0, 0}));
+    EXPECT_EQ(placeMarker(p, last, true, {-25, 30.2}), (Markers{{-10, 30}, {-25, 30}, 0, 0}));
+    // Never nothing: at the very end of the shape the last line is cut.
+    EXPECT_EQ(placeMarker(p, first, false, {-40, 40}), (Markers{{-40, 30}, {-40, 40}, 0, 0}));
+    EXPECT_EQ(placeMarker(p, first, true, {0, 20}), (Markers{{0, 20}, {-10, 20}, 0, 0}));
+    // The other one keeps what it has past the shape when it stays where it is.
+    const Profile bore{{{0, 15}, {-40, 15}, {}, false}};
+    EXPECT_EQ(dragMarker(bore, {{0, 15}, {-40, 15}, 0, 3}, false, {-41, 15}, 0.5, MarkerGrip::Circle), (Markers{{0, 15}, {-40, 15}, 0, 3}));
+    EXPECT_EQ(placeMarker(bore, {{0, 15}, {-40, 15}, 3, 0}, true, {0, 15}), (Markers{{0, 15}, {-40, 15}, 3, 0}));
+    // A line that runs the other way has the same places, also past the shape.
+    EXPECT_EQ(markersOn(reversed(p), first), (Markers{{-10, 20}, {0, 20}, 2, 0}));
+    EXPECT_EQ(markersOn(p, first), first);
+}
+TEST(CutShape, NumbersRoundAClosedShape) {
+    // All the way round from a corner: the end is on the last line, and the start on the first.
+    const Profile box{{{-20, -15}, {20, -15}, {}, false}, {{20, -15}, {20, 15}, {}, false}, {{20, 15}, {-20, 15}, {}, false}, {{-20, 15}, {-20, -15}, {}, false}};
+    const Markers all{{-20, -15}, {-20, -15}, 0, 0};
+    EXPECT_NEAR(markerNumber(box, all, true), 0, 1e-9);
+    const auto end = moveMarker(box, all, true, -5), start = moveMarker(box, all, false, -5);
+    ASSERT_TRUE(end && start);
+    EXPECT_NEAR(distance(end->b, {-20, -10}), 0, 1e-9);
+    EXPECT_NEAR(distance(start->a, {-15, -15}), 0, 1e-9);
+    // The end may be in front of the start, but not at the same place.
+    const auto over = moveMarker(box, {{20, 0}, {20, 10}, 0, 0}, true, -20);
+    ASSERT_TRUE(over);
+    EXPECT_NEAR(distance(over->b, {20, -5}), 0, 1e-9);
+    EXPECT_FALSE(moveMarker(box, {{20, 0}, {20, 10}, 0, 0}, true, -15));
+}
+TEST(CutShape, FacingAHoleThatIsDrawnAlone) {
+    // The front goes on from the mouth of the hole to the edge of the stock.
+    const Region stock = cylinderStock(60, 100, 0, 2, 5);
+    const Profile blind{{{0, 30}, {-30, 30}, {}, false}, {{-30, 30}, {-30, 0}, {}, false}}, stepped{{{0, 40}, {-20, 40}, {}, false}, {{-20, 40}, {-20, 30}, {}, false}, {{-20, 30}, {-45, 30}, {}, false}};
+    for (const Profile& p : {blind, reversed(blind)}) {
+        const Region r = cutShape(cuttingLine(p, Approach::Face), Approach::Face, stock)->region;
+        EXPECT_TRUE(strictlyInside(r, {-1, 45}));
+        EXPECT_FALSE(strictlyInside(r, {-1, 20}));
+        EXPECT_NEAR(bounds(r)->zMax, 0, 1e-6);
+    }
+    for (const Profile& p : {stepped, reversed(stepped)}) EXPECT_NEAR(bounds(cutShape(cuttingLine(p, Approach::Face), Approach::Face, stock)->region)->zMax, 0, 1e-6);
+}
+TEST(CutShape, PastTheEndOfAClosedShape) {
+    // A ring with a step in front. The bore goes past its front and past the back.
+    const Profile ring{{{0, 40}, {-60, 40}, {}, false}, {{-60, 40}, {-60, 10}, {}, false}, {{-60, 10}, {-5, 10}, {}, false}, {{-5, 10}, {-5, 25}, {}, false}, {{-5, 25}, {0, 25}, {}, false}, {{0, 25}, {0, 40}, {}, false}};
+    const Region stock = cylinderStock(60, 90, 0, 2, 5);
+    for (const Profile& drawn : {ring, reversed(ring)}) {
+        const auto shape = [&](Approach way, const Markers& m) { return cutShape(markedMaterial(cuttingLine(drawn, way), m), way, stock)->region; };
+        // In at the bore's own diameter in front of the step: what is outside that diameter stays.
+        const Region front = shape(Approach::Inside, {{-5, 10}, {-60, 10}, 7, 0});
+        EXPECT_TRUE(strictlyInside(front, {-2, 12}));
+        EXPECT_TRUE(strictlyInside(front, {-30, 12}));
+        EXPECT_FALSE(strictlyInside(front, {-30, 8}));
+        const Region through = shape(Approach::Inside, {{0, 25}, {-60, 10}, 0, 3});
+        EXPECT_FALSE(strictlyInside(through, {-2, 12}));
+        EXPECT_TRUE(strictlyInside(through, {-30, 12}));
+        EXPECT_FALSE(strictlyInside(through, {-62, 8}));
+        const Region both = shape(Approach::Inside, {{-5, 10}, {-60, 10}, 7, 3});
+        EXPECT_TRUE(strictlyInside(both, {-2, 12}));
+        EXPECT_FALSE(strictlyInside(both, {-30, 8}));
+        // Facing from outside the stock and past the hole.
+        for (const Markers& m : {Markers{{0, 40}, {0, 25}, 10, 0}, Markers{{0, 40}, {0, 25}, 0, 10}, Markers{{0, 40}, {0, 25}, 10, 10}}) {
+            const Region face = shape(Approach::Face, m);
+            EXPECT_TRUE(strictlyInside(face, {-2, 30}));
+            EXPECT_FALSE(strictlyInside(face, {1, 30}));
+        }
+        const Region outside = shape(Approach::Outside, {{0, 40}, {-60, 40}, 3, 4});
+        EXPECT_TRUE(strictlyInside(outside, {2, 38}));
+        EXPECT_FALSE(strictlyInside(outside, {-30, 41}));
+        EXPECT_TRUE(strictlyInside(outside, {-63, 38}));
+    }
+}
 TEST(CutShape, ExtensionIntoThePartIsReported) {
     // The first diameter is cut 5 mm into the shoulder behind it.
     const Profile p{{{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-30, 35}, {}, false}, {{-30, 35}, {-60, 35}, {}, false}};
@@ -277,6 +356,34 @@ TEST(Lead, ContourUsesItsOwnEntryAndExit) {
     ASSERT_TRUE(bad);
     ASSERT_EQ(bad->warnings.size(), 1u);
     EXPECT_EQ(bad->warnings[0], "The exit cuts into the shape. Change its radius, angle or line.");
+}
+TEST(CutShape, TheEndMarkerStopsAtAShoulder) {
+    const auto lines = [](const std::vector<Point>& through) { Profile p; for (std::size_t i = 1; i < through.size(); ++i) p.push_back({through[i - 1], through[i], {}, false}); return p; };
+    const auto end = [&](const std::vector<Point>& through, Point marker) {
+        Workpiece w;
+        w.stock = cylinderStock(60, 72, 0, 1, 10);
+        w.part = cutShape(lines(through), false, w.stock)->region;
+        const Tool t;
+        Operation o;
+        o.process = Process::Contour; o.endByMarker = true; o.markerB = marker; o.limits.zEnd = marker.z;
+        o.exit = {true, 0, 90, 1}; // straight out
+        const auto r = makeToolpath(o, t, w);
+        EXPECT_TRUE(r) << r.error();
+        std::vector<Point> cut;
+        if (r) for (const Move& m : r->moves) if (m.kind != MoveKind::Rapid) cut.push_back(m.to - t.tipOffset());
+        return cut.size() < 2 ? Point{0, 99} : cut[cut.size() - 2]; // the last one is out of the stock
+    };
+    // The floor falls towards the shoulder: a flat one, a slight taper, a relief, and a neck that the insert cannot go down into.
+    for (const auto& [shape, marker] : std::vector<std::pair<std::vector<Point>, Point>>{
+             {{{0, 20}, {-28, 20}, {-28, 30}, {-50, 30}}, {-28, 20}},
+             {{{0, 20}, {-28, 19.9}, {-28, 30}, {-50, 30}}, {-28, 19.9}},
+             {{{0, 20}, {-25, 20}, {-26.1, 19.7}, {-28, 19.7}, {-28, 30}, {-50, 30}}, {-28, 19.7}},
+             {{{0, 20}, {-20, 20}, {-20, 16}, {-30, 16}, {-30, 30}, {-50, 30}}, {-30, 16}}}) EXPECT_LT(end(shape, marker).x, 22) << marker.x;
+    // A chamfer at the back that is smaller than the nose is no shoulder.
+    EXPECT_LT(end({{0, 20}, {-49.5, 20}, {-50, 19.5}}, {-50, 19.5}).z, -50);
+    // Nor is it one behind a taper, or a floor that is a little lower in the middle.
+    EXPECT_LT(end({{0, 19}, {-49.5, 20}, {-50, 19.5}}, {-50, 19.5}).z, -50);
+    EXPECT_LT(end({{0, 20}, {-25, 19.9}, {-49.5, 20}, {-50, 19.5}}, {-50, 19.5}).z, -50);
 }
 TEST(CutShape, NoseCentreOnTheShape) {
     const Profile p{{{0, 20}, {-20, 20}, {}, false}, {{-20, 20}, {-30, 30}, Point{-20, 30}, false}};

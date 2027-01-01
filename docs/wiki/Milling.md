@@ -66,7 +66,7 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 
 1. Put a milling tool and **Contour (mill)** in the process list.
 2. Select connected geometry, or [faces, holes and edges on a model](Geometry-and-models#select-on-a-model). The plane follows from what you select. Of a whole pocket the bottom is used, and of walls or a hole alone the line at their foot.
-3. The markers set start, end and side, as in [turning](Turning#markers). Click the arrow to change between climb and conventional milling.
+3. The markers set start, end and side, as in [turning](Turning#markers). Click the arrow to change between climb and conventional milling. On a closed shape the start and the end are at the same place. Drag the black one back along the shape to mill only a part of it.
 
 | Group | Choices |
 |---|---|

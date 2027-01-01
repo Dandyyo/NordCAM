@@ -217,10 +217,12 @@ std::shared_ptr<const nc::ModelMesh> milledModel(const State& s, const Body& b, 
 bool milledModelReady(const State& s, const Body& b, nc::Side side);
 // The outline of a model seen from the spindle it stands at.
 nc::cad::Result<nc::Workpiece> seatedModel(const State& s, const Body& b);
-// The line on a model that an outside or inside tool follows, seen from one spindle.
-nc::cad::Result<nc::Profile> modelProfile(const State& s, Uid model, nc::Side side, bool inside);
-// The line an operation cuts along, from its geometry or its model.
+// The line on a model that a tool follows, seen from one spindle.
+nc::cad::Result<nc::Profile> modelProfile(const State& s, Uid model, nc::Side side, nc::Approach way);
+// The line an operation cuts along, from its geometry or its model, in the direction the tool goes.
 nc::cad::Result<nc::Profile> cuttingProfile(const State& s, const nc::Operation& op);
+// Whether that line goes round the material, so that there is one side to cut from: a model, or a closed shape.
+bool goesRound(const State& s, const nc::Operation& op);
 // Fills in the cutting shape of an operation from its geometry or its model.
 std::string refreshShape(const State& s, nc::Operation& op);
 // ---- Milling along a shape ----
@@ -256,11 +258,15 @@ std::string refreshArea(const State& s, nc::Operation& op);
 std::string refreshSurface(const State& s, nc::Operation& op); // the border around milling on a model
 // Grooves in the front face, where the markers are at the two walls.
 bool faceGroove(const std::vector<nc::Tool>& tools, const nc::Operation& op);
-nc::Markers defaultMarkers(const nc::Profile& shape, nc::Approach approach, bool groove = false);
+// Where the markers are at first: the whole of an open line, or what the tool reaches of one that goes round the material.
+// Grooves in the front are looked for between its two edges, and grooves in a hole all the way to the back.
+nc::Markers defaultMarkers(const nc::Profile& line, nc::Approach approach, bool groove = false, bool round = false);
 // The machining markers of an operation as limits.
-nc::Limits markerLimits(const nc::Profile& line, const nc::Operation& op, bool groove = false);
+nc::Limits markerLimits(const nc::Profile& line, const nc::Operation& op, bool groove = false, bool round = false);
 nc::Limits limitsBetween(const nc::Profile& p, const nc::Markers& m, nc::Approach approach);
 inline nc::Markers markersOf(const nc::Operation& o) { return {o.markerA, o.markerB, o.beyondA, o.beyondB}; }
+// The same on the line of the operation as it is now. In older files some lines ran the other way.
+nc::Markers markersOf(const nc::Operation& o, const nc::Profile& line);
 struct Measure { QString text; std::vector<nc::Segment> lines; }; // lines and arrows in the plane of the dimension
 std::optional<Measure> measure(const State& s, const Dimension& d);
 QString num(double v, int decimals = 3); // without trailing zeros

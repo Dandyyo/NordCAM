@@ -28,17 +28,28 @@ A shape that starts behind the front leaves the material in front of it alone.
 
 ## Markers
 
-The blue line between the markers is what will be cut. **White is the start, black is the end.**
+The blue line between the markers is what will be cut. **White is the start, black is the end.** They follow the way the tool goes, however the shape was drawn:
+
+| Work | From the start to the end |
+|---|---|
+| Outside | From the front towards the chuck |
+| Inside | From the opening inwards |
+| Facing | From the outside in to the centre |
 
 | Handle | What it does |
 |---|---|
 | Square | Moves the marker to another line or arc |
 | Circle on the marker | Moves the point along the line, also past its end |
-| Arrows at the start | The direction. The blue one is used. Click the other to turn the cut around (Rough and Contour). |
+| Arrows at the start | The direction. The blue one is used. Click the other to turn the cut around (Rough and Contour). White and black then change places. |
 | Large circles beside the shape | Which side the tool runs on. The blue one is chosen. |
 
+- Each marker is dragged by itself. If you drag one past the other, the other one moves on to the next corner, so white is still the start.
+- **Put the markers back**: right-click the shape to begin again with the places they had first.
+- **A closed shape**, such as the section of a ring, and a model are cut on one side: the outside, the hole or the front face. Drag the markers on around the shape to include more.
+- **In a hole** in a model or a closed shape, the end marker stands where the smallest diameter ends. Clearance behind it is included, but a room that is more than 6 mm larger in diameter is not. In **Groove** the markers go to the bottom of the hole.
+- **Facing a ring** goes on to the centre when the stock is solid, and stops at the hole when the stock has one. A shape that starts behind Z0 is only faced between the markers. A groove splits the face, and **Contour** then cuts the part with the markers.
 - **With a number**: right-click and choose **Move the start point to…** or **Move the end point to…**. A positive number goes past the end of the line, and a negative one stops before it.
-- **Past the centre**: in facing, a number on the start point says how far the tool goes past the centre line.
+- **Past the centre**: in facing, a number on the end point says how far the tool goes past the centre line.
 - Limits you type in **Start Z** and **End Z** go before the markers. **End Z** is where the tip of the insert stops.
 - A contour stops at the end marker. If the marker is in the corner at a shoulder, the shoulder is not cut. Move the marker up to include it.
 - Facing without a limit stops at the front face.

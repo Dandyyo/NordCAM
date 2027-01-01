@@ -1008,7 +1008,8 @@ private slots:
         for (const Element& e : doc.state().sketch.items) if (e.kind == Kind::Line) if (const auto g = doc.state().sketch.segments(e.id); !g.empty() && std::min(g[0].a.x, g[0].b.x) < 1e-6) face = doc.state().sketch.connected(e.id).features;
         v->select(face);
         QVERIFY(w->markers());
-        QCOMPARE(w->moveMarker(false, 1), QString());
+        QVERIFY(w->markers()->a == (Point{0, 15}) && w->markers()->b == (Point{0, 0})); // from the outside in, as the tool goes
+        QCOMPARE(w->moveMarker(true, 1), QString());
         QVERIFY(w->doIt());
         w->waitForPaths();
         QCOMPARE(doc.state().operations.back().limits.xMin, std::optional(-1.0));
@@ -1155,8 +1156,7 @@ private slots:
             v->select(doc.state().sketch.connected(1).features);
             w->processList()->select({1});
             QTest::qWait(50);
-            w->placeMarker(turned, {0, 40});
-            w->placeMarker(!turned, {0, 60});
+            QVERIFY(w->markers() && distance(w->markers()->a, {0, 60}) < 1e-6 && distance(w->markers()->b, {0, 40}) < 1e-6);
             v->fitAll();
             QTest::qWait(50);
             QVERIFY(v->offsetCircle(Offset::Outer) && v->offsetCircle(Offset::On) && v->offsetCircle(Offset::Inner));
@@ -1174,6 +1174,515 @@ private slots:
             QTest::qWait(50);
             QVERIFY(!doc.state().processes[0].op.onLine && !doc.state().processes[0].op.within);
         }
+    }
+    // A ring with a step in front, a bore and a smaller hole at the back. The markers follow the tool, not the way it was drawn.
+    void markersFollowTheTool() {
+        for (const bool turned : {false, true}) {
+            doc.reset();
+            Profile ring{line(0, 100, -5, 100), line(-5, 100, -5, 80), line(-5, 80, -35, 80), line(-35, 80, -42, 66), line(-42, 66, -42, 56), line(-42, 56, -52, 56), line(-52, 56, -52, 90),
+                         line(-52, 90, -48, 90), line(-48, 90, -48, 130), line(-48, 130, -54, 130), line(-54, 130, -54, 160), line(-54, 160, -40, 160), line(-40, 160, -40, 124), line(-40, 124, 0, 124), line(0, 124, 0, 100)};
+            if (turned) { std::ranges::reverse(ring); for (Segment& s : ring) std::swap(s.a, s.b); }
+            draw(ring);
+            doc.edit("processes", [](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = 166; s.setup.stockBore = 52; s.setup.partLength = 56; s.setup.faceAllowance = 2;
+                ProcessTile face{1, true, true, {}}, bore{2, true, true, {}}, outside{3, true, true, {}};
+                face.op.approach = Approach::Face;
+                bore.op.approach = Approach::Inside; bore.op.toolId = 3;
+                s.processes = {face, bore, outside};
+            });
+            Viewer* v = w->viewer();
+            v->lookAt(doc.state().plane());
+            v->fitAll();
+            v->select(doc.state().sketch.connected(1).features);
+            const auto at = [&](Point a, Point b) { return w->markers() && distance(w->markers()->a, a) < 1e-6 && distance(w->markers()->b, b) < 1e-6; };
+            const auto text = [&] { const Markers m = w->markers().value_or(Markers{}); return QString("%1 %2 - %3 %4").arg(m.a.z).arg(m.a.x).arg(m.b.z).arg(m.b.x); };
+            const auto drag = [&](QPoint from, QPoint to) { QTest::mousePress(v, Qt::LeftButton, {}, from); QTest::mouseMove(v, (from + to) / 2); QTest::mouseMove(v, to); QTest::mouseRelease(v, Qt::LeftButton, {}, to); QTest::qWait(50); };
+            const auto on = [&](Point p) { return v->onScreen(gp_Pnt(p.x, 0, p.z)); };
+            // Across the front from the outside in; the circle of the marker is in front of the part, where the tool is.
+            w->processList()->select({1});
+            QVERIFY2(at({0, 62}, {0, 50}), qPrintable(text()));
+            QVERIFY(v->markerHandle(false, MarkerGrip::Circle).x() > on({0, 62}).x() + 20 && v->markerHandle(false, MarkerGrip::Square).x() < on({0, 62}).x() - 20);
+            shot(turned ? "markor_plan_motsatt" : "markor_plan");
+            // Into the hole from the front, and through the smallest diameter. The tool is on the side of the centre line.
+            w->processList()->select({2});
+            QVERIFY2(at({0, 50}, {-52, 28}), qPrintable(text()));
+            QVERIFY(v->offsetCircle(Offset::Inner) && v->offsetCircle(Offset::On) && !v->offsetCircle(Offset::Outer));
+            QVERIFY(v->offsetCircle(Offset::Inner)->y() > v->offsetCircle(Offset::On)->y() + 20);
+            shot(turned ? "markor_innvendig_motsatt" : "markor_innvendig");
+            // The black square goes to the bore, and the white one to it as well, past the black one if it has to.
+            drag(v->markerHandle(true, MarkerGrip::Square), on({-20, 40.5}));
+            QVERIFY2(at({0, 50}, {-35, 40}), qPrintable(text()));
+            drag(v->markerHandle(true, MarkerGrip::Square), on({-2.5, 50.5}));
+            QVERIFY2(at({0, 50}, {-5, 50}), qPrintable(text()));
+            drag(v->markerHandle(false, MarkerGrip::Square), on({-20, 40.5}));
+            QVERIFY2(at({-5, 40}, {-35, 40}), qPrintable(text()));
+            shot(turned ? "markor_boring_motsatt" : "markor_boring");
+            // The outside has not been touched by it.
+            w->processList()->select({3});
+            QVERIFY2(at({0, 50}, {-54, 80}), qPrintable(text()));
+            QVERIFY(v->offsetCircle(Offset::Outer) && !v->offsetCircle(Offset::Inner));
+            shot(turned ? "markor_utvendig_motsatt" : "markor_utvendig");
+            w->placeMarker(true, {-40, 80});
+            w->processList()->select({2});
+            QVERIFY2(at({-5, 40}, {-35, 40}), qPrintable(text()));
+            w->resetMarkers();
+            QVERIFY2(at({0, 50}, {-52, 28}), qPrintable(text()));
+            QVERIFY(w->doIt());
+            w->waitForPaths();
+            QCOMPARE(w->results().size(), 3u);
+            for (std::size_t i = 0; i < 3; ++i) { const auto& r = w->results()[i]; QVERIFY2(r.error.empty(), r.error.c_str()); for (const auto& x : r.problems) QVERIFY2(false, qPrintable(QString("%1: %2").arg(i).arg(x.c_str()))); }
+            const auto firstCut = [&](std::size_t i) { const auto& m = w->results()[i].path.moves; for (std::size_t k = 1; k < m.size(); ++k) if (m[k].kind == MoveKind::Feed && distance(m[k].to, m[k - 1].to) > 5) return m[k].to - m[k - 1].to; return Point{}; };
+            QVERIFY(firstCut(0).x < -5 && std::abs(firstCut(0).z) < 1e-6); // what the markers show is what is cut
+            QVERIFY(firstCut(1).z < -5 && std::abs(firstCut(1).x) < 1e-6);
+            QVERIFY(firstCut(2).z < -5 && std::abs(firstCut(2).x) < 1e-6);
+            QCOMPARE(doc.state().operations[1].limits.zEnd, std::optional(-52.0));
+            QVERIFY(!strictlyInside(w->results()[1].stockAfter, {-20, 39}) && strictlyInside(w->results()[1].stockAfter, {-20, 41}));
+            shot(turned ? "markor_baner_motsatt" : "markor_baner");
+            // From outside the stock and into the hole, the bore on its own from in front of the step, and the step on its own.
+            doc.edit("again", [](State& s) { s.operations.clear(); s.processes[2] = s.processes[1]; s.processes[2].tile = 3; });
+            w->processList()->select({1});
+            QCOMPARE(w->moveMarker(false, 25), QString());
+            QCOMPARE(w->moveMarker(true, 15), QString());
+            shot(turned ? "markor_plan_forbi_motsatt" : "markor_plan_forbi");
+            doc.edit("one", [](State& s) { s.processes = {s.processes[0]}; });
+            QVERIFY(w->doIt());
+            doc.edit("bore", [](State& s) { ProcessTile t{1, true, true, {}}; t.op.approach = Approach::Inside; t.op.toolId = 3; s.processes = {t}; });
+            QVERIFY2(at({0, 50}, {-52, 28}), qPrintable(text()));
+            w->placeMarker(false, {-20, 40});
+            QCOMPARE(w->moveMarker(false, 7), QString());
+            QCOMPARE(w->moveMarker(true, 1), QString());
+            shot(turned ? "markor_boring_forbi_motsatt" : "markor_boring_forbi");
+            QVERIFY(w->doIt());
+            w->resetMarkers();
+            w->placeMarker(true, {-5, 41});
+            QCOMPARE(w->moveMarker(true, 0), QString());
+            QCOMPARE(w->moveMarker(false, 2), QString());
+            QVERIFY2(at({0, 50}, {-5, 40}), qPrintable(text()));
+            QVERIFY(w->doIt());
+            w->waitForPaths();
+            QCOMPARE(w->results().size(), 3u);
+            for (std::size_t i = 0; i < 3; ++i) { const auto& r = w->results()[i]; QVERIFY2(r.error.empty(), r.error.c_str()); for (const auto& x : r.problems) QVERIFY2(false, qPrintable(QString("%1: %2").arg(i).arg(x.c_str()))); }
+            QCOMPARE(doc.state().operations[0].limits.xMin, std::optional(35.0));
+            const auto full = [&](std::size_t i, Point p) { return strictlyInside(w->results()[i].stockAfter, p); };
+            QVERIFY(!full(0, {1, 60}) && !full(0, {1, 82}) && full(0, {-1, 60}));
+            QVERIFY(!full(1, {-20, 39}) && !full(1, {-2, 39}) && full(1, {-2, 42})); // the step is left for the next one
+            QVERIFY(!full(2, {-2, 42}) && !full(2, {-4, 49}) && full(2, {-6, 42}));
+            QCOMPARE(doc.state().operations[1].limits.zEnd, std::optional(-53.0));
+            shot(turned ? "markor_forbi_baner_motsatt" : "markor_forbi_baner");
+            // It is the same after saving, and it comes back from the operation.
+            const auto before = doc.state().operations;
+            const QString f = dir.filePath("ring.ncam");
+            QCOMPARE(doc.save(f), QString());
+            QCOMPARE(doc.load(f), QString());
+            QCOMPARE(doc.state().operations, before);
+            w->openOperation(2);
+            QVERIFY(w->markers() && distance(w->markers()->a, {-5, 40}) < 1e-6 && distance(w->markers()->b, {-52, 28}) < 1e-6);
+            QVERIFY(w->markers()->beyondA == 7 && w->markers()->beyondB == 1);
+            QVERIFY(!doc.state().processes[0].op.limits.zEnd && !doc.state().processes[0].op.limits.zStart);
+            w->processPalette()->close();
+        }
+    }
+    // Files from before the markers followed the tool have some of them the other way round.
+    void markersFromOlderFiles() {
+        draw({line(0, 80, -40, 80), line(-40, 80, -40, 40), line(-40, 40, 0, 40), line(0, 40, 0, 80)});
+        doc.edit("operations", [](State& s) {
+            s.setup.stockDiameter = 84; s.setup.stockBore = 30; s.setup.partLength = 40;
+            Operation bore, face;
+            bore.id = 1; bore.tile = 1; bore.process = Process::Contour; bore.approach = Approach::Inside; bore.toolId = 3; bore.features = s.sketch.connected(1).features;
+            bore.markerA = {-40, 20}; bore.markerB = {0, 20}; bore.beyondA = 1; bore.beyondB = 2; bore.limits.zEnd = -41; bore.endByMarker = true;
+            face = bore;
+            face.id = 2; face.tile = 2; face.process = Process::Rough; face.approach = Approach::Face; face.toolId = 0;
+            face.markerA = {0, 20}; face.markerB = {0, 40}; face.beyondA = 5; face.beyondB = 0; face.limits = {}; face.limits.zEnd = 0; face.limits.xMin = 15;
+            s.operations = {face, bore};
+            s.refresh();
+        });
+        w->waitForPaths();
+        const auto& ops = doc.state().operations;
+        QVERIFY(ops[0].markerA == (Point{0, 40}) && ops[0].markerB == (Point{0, 20}) && ops[0].beyondA == 0 && ops[0].beyondB == 5);
+        QVERIFY(ops[1].markerA == (Point{0, 20}) && ops[1].markerB == (Point{-40, 20}) && ops[1].beyondA == 2 && ops[1].beyondB == 1);
+        for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); for (const auto& x : r.problems) QVERIFY2(false, x.c_str()); }
+        double back = 0;
+        for (const Move& m : w->results()[1].path.moves) if (m.kind == MoveKind::Feed) back = std::min(back, m.to.z);
+        QVERIFY2(back < -40.5, qPrintable(QString::number(back)));
+        w->openOperation(1);
+        QVERIFY(!doc.state().processes[0].op.limits.zEnd && !doc.state().processes[0].op.limits.xMin); // they follow the markers again
+        w->processPalette()->close();
+    }
+    // A file as an older version wrote it: the tool goes as it did, before and after the first change.
+    void operationsFromOlderFiles() {
+        const QString f = dir.filePath("older.ncam");
+        const auto open = [&](const std::function<void(QJsonObject&)>& older) {
+            QCOMPARE(doc.save(f), QString());
+            QFile file(f);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+            file.close();
+            QJsonArray operations = root["operations"].toArray();
+            QJsonObject o = operations[0].toObject();
+            older(o);
+            operations[0] = o;
+            root["operations"] = operations;
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(QJsonDocument(root).toJson());
+            file.close();
+            QCOMPARE(doc.load(f), QString());
+            w->waitForPaths();
+        };
+        const auto start = [&](const Profile& shape, const std::function<void(Operation&)>& set) {
+            doc.reset();
+            draw(shape);
+            doc.edit("process", [&](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = 84; s.setup.stockBore = 30; s.setup.partLength = 40; s.setup.faceAllowance = 1;
+                ProcessTile p{1, true, true, {}};
+                set(p.op);
+                s.processes = {p};
+            });
+            w->viewer()->select(doc.state().sketch.connected(1).features);
+            QVERIFY(w->doIt());
+            w->waitForPaths();
+        };
+        const auto cut = [&] { Polyline p; for (const Move& m : w->results().back().path.moves) if (m.kind != MoveKind::Rapid) p.push_back(m.to); return p; };
+        // On the line across the front: it ran from the centre out, so one from the outside in had been turned around.
+        for (const bool in : {true, false}) {
+            start({line(0, 30, 0, 80)}, [&](Operation& o) { o.process = Process::Contour; o.approach = Approach::Face; o.toolId = 1; o.onLine = true; o.reverse = !in; });
+            if (QTest::currentTestFailed()) return;
+            const Polyline before = cut();
+            QVERIFY(before.size() >= 2 && (before.front().x > before.back().x) == in);
+            open([&](QJsonObject& o) {
+                const QJsonObject l = o["line"].toArray()[0].toObject();
+                o["line"] = QJsonArray{QJsonObject{{"a", l["b"]}, {"b", l["a"]}}};
+                o["reverse"] = in;
+                o["ax"] = 15.0; o["bx"] = 40.0;
+            });
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(cut(), before);
+            QCOMPARE(doc.state().operations[0].reverse, !in);
+            QCOMPARE(doc.state().operations[0].markerA, (Point{0, 40}));
+            QVERIFY(!doc.modified());
+            doc.edit("comment", [](State& s) { s.setup.comment = "x"; });
+            w->waitForPaths();
+            QCOMPARE(cut(), before);
+        }
+        // All the way round a closed shape was where both markers stood at one place. A thread stays on its own side of it.
+        const Profile tube{line(0, 80, -40, 80), line(-40, 80, -40, 40), line(-40, 40, 0, 40), line(0, 40, 0, 80)};
+        const auto both = [](QJsonObject& o) { o["az"] = o["bz"] = 0.0; o["ax"] = o["bx"] = 40.0; };
+        for (const Profile& shape : {tube, reversed(tube)}) for (const bool inside : {false, true}) {
+            start(shape, [&](Operation& o) { o.process = Process::Thread; o.approach = inside ? Approach::Inside : Approach::Outside; o.toolId = inside ? 7 : 6; });
+            if (QTest::currentTestFailed()) return;
+            const double d = inside ? 40 : 80;
+            QCOMPARE(doc.state().operations[0].threadDiameter, d);
+            open(both);
+            w->openOperation(1);
+            QVERIFY(w->doIt(true));
+            QCOMPARE(doc.state().operations[0].threadDiameter, d);
+        }
+        // That was no way to face a shape along its line, so the front face is taken.
+        for (const Profile& shape : {tube, reversed(tube)}) {
+            start(shape, [](Operation& o) { o.process = Process::Contour; o.approach = Approach::Face; o.toolId = 1; o.onLine = true; });
+            if (QTest::currentTestFailed()) return;
+            const Polyline front = cut();
+            open(both);
+            QCOMPARE(cut(), front);
+        }
+        // Limits that came from the markers are not limits that were typed, whatever way the shape was drawn.
+        start(tube, [](Operation& o) { o.approach = Approach::Face; });
+        if (QTest::currentTestFailed()) return;
+        open([&](QJsonObject& o) { both(o); o["zEnd"] = -40.0; o["xMin"] = 20.0; o["endByMarker"] = true; });
+        w->openOperation(1);
+        const Limits& l = doc.state().processes[0].op.limits;
+        QVERIFY(!l.zEnd && !l.xMin && !l.zStart && !l.xMax);
+        QVERIFY(w->markers() && distance(w->markers()->a, {0, 40}) < 1e-6 && distance(w->markers()->b, {0, 20}) < 1e-6);
+        w->processPalette()->close();
+    }
+    // Facing with the markers where they are at first, on shapes drawn in many ways: never further back than the front face.
+    void facingWhatIsDrawn() {
+        struct Case { const char* name; Profile shape; std::vector<Point> left, gone; };
+        const Profile hub{line(-20, 40, -20, 120), line(-20, 120, -40, 120), line(-40, 120, -40, 40), line(-40, 40, -20, 40)};
+        const std::vector<Case> cases{
+            {"outside with a groove", {line(0, 40, -20, 40), line(-20, 40, -20, 36), line(-20, 36, -23, 36), line(-23, 36, -23, 40), line(-23, 40, -40, 40)}, {{-0.5, 15}, {-0.5, 50}}, {{0.5, 15}, {0.5, 50}}},
+            {"outside that gets smaller", {line(0, 60, -20, 60), line(-20, 60, -20, 40), line(-20, 40, -40, 40)}, {{-0.5, 15}, {-0.5, 50}}, {{0.5, 15}, {0.5, 50}}},
+            {"bore with a step", {line(0, 80, -20, 80), line(-20, 80, -20, 60), line(-20, 60, -40, 60)}, {{-0.5, 15}, {-0.5, 50}}, {{0.5, 15}, {0.5, 50}}},
+            {"blind hole", {line(0, 60, -30, 60), line(-30, 60, -30, 0)}, {{-0.5, 50}}, {{0.5, 50}}},
+            {"half a ring, open at the back", {line(-40, 36, 0, 36), line(0, 36, 0, 70), line(0, 70, -40, 70)}, {{-0.5, 5}, {-0.5, 30}}, {{0.5, 5}, {0.5, 30}, {0.5, 50}}},
+            {"front face and bore", {line(0, 100, 0, 36), line(0, 36, -40, 36)}, {{-0.5, 5}, {-0.5, 30}}, {{0.5, 5}, {0.5, 30}, {0.5, 50}}},
+            {"ring", {line(0, 36, 0, 70), line(0, 70, -40, 70), line(-40, 70, -40, 36), line(-40, 36, 0, 36)}, {{-0.5, 5}, {-0.5, 30}}, {{0.5, 5}, {0.5, 30}, {0.5, 50}}},
+            {"flange behind a hub", hub, {{-10, 15}, {-19, 15}, {-20.5, 50}}, {{-10, 50}, {-19, 30}}},
+        };
+        for (const Case& c : cases) for (const bool turned : {false, true}) for (std::size_t from = 0; from < (isClosed(c.shape) ? c.shape.size() : 1); from += 2) {
+            doc.reset();
+            Profile shape = c.shape;
+            std::ranges::rotate(shape, shape.begin() + static_cast<std::ptrdiff_t>(from + (turned && isClosed(shape) ? 1 : 0)));
+            draw(turned ? reversed(shape) : shape);
+            doc.edit("process", [](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = 130; s.setup.partLength = 40; s.setup.faceAllowance = 1;
+                ProcessTile a{1, true, true, {}};
+                a.op.approach = Approach::Face;
+                s.processes = {a};
+            });
+            w->viewer()->select(doc.state().sketch.connected(1).features);
+            QVERIFY(w->markers());
+            const auto says = [&](Point p) { return qPrintable(QString("%1, %2 %3: Z%4 X%5").arg(c.name).arg(turned).arg(from).arg(p.z).arg(p.x)); };
+            for (const bool edited : {false, true}) {
+                if (edited) doc.edit("comment", [](State& s) { s.setup.comment = "x"; }); else QVERIFY(w->doIt());
+                w->waitForPaths();
+                const auto& r = w->results().back();
+                QVERIFY2(r.error.empty() && r.problems.empty(), c.name);
+                for (const Point p : c.left) QVERIFY2(strictlyInside(r.stockAfter, p), says(p));
+                for (const Point p : c.gone) QVERIFY2(!strictlyInside(r.stockAfter, p), says(p));
+            }
+        }
+    }
+    // The first markers, and what they cut, on shapes with small chamfers, round ends and clearance.
+    void firstMarkersOnDrawnShapes() {
+        const auto start = [&](const Profile& shape, Process what, Approach way, int tool, double dia, double bore, double length) {
+            doc.reset();
+            draw(shape);
+            doc.edit("process", [&](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = dia; s.setup.stockBore = bore; s.setup.partLength = length; s.setup.faceAllowance = 1;
+                ProcessTile a{1, true, true, {}};
+                a.op.process = what; a.op.approach = way; a.op.toolId = tool;
+                s.processes = {a};
+            });
+            w->viewer()->select(doc.state().sketch.connected(1).features);
+        };
+        const auto at = [&](Point a, Point b) { return w->markers() && distance(w->markers()->a, a) < 1e-3 && distance(w->markers()->b, b) < 1e-3; };
+        const auto text = [&] { const Markers m = w->markers().value_or(Markers{}); return QString("%1 %2 - %3 %4").arg(m.a.z).arg(m.a.x).arg(m.b.z).arg(m.b.x); };
+        const auto cut = [&] { if (!w->doIt()) return Box{1, 1, 1, 1}; w->waitForPaths(); const auto& r = w->results().back(); if (!r.error.empty() || !r.problems.empty()) qWarning() << r.error.c_str() << (r.problems.empty() ? "" : r.problems[0].c_str()); Polyline p; for (const Move& m : r.path.moves) if (m.kind != MoveKind::Rapid) p.push_back(m.to); return p.empty() ? Box{1, 1, 1, 1} : *bounds({p}); };
+        const auto full = [&](Point p) { return strictlyInside(w->results().back().stockAfter, p); };
+        const Profile ring{line(0, 37, 0, 69), line(0, 69, -0.5, 70), line(-0.5, 70, -59.5, 70), line(-59.5, 70, -60, 69), line(-60, 69, -60, 37), line(-60, 37, -59.5, 36), line(-59.5, 36, -0.5, 36), line(-0.5, 36, 0, 37)};
+        // Chamfers smaller than the nose: the whole outside and the whole hole are still finished.
+        start(ring, Process::Contour, Approach::Outside, 0, 74, 30, 60);
+        QVERIFY2(at({0, 18.5}, {-60, 34.5}), qPrintable(text()));
+        QVERIFY(cut().zMin < -60 && !full({-55, 35.5}));
+        start(ring, Process::Contour, Approach::Inside, 3, 74, 34, 60);
+        QVERIFY2(at({0, 18.5}, {-60, 18.5}), qPrintable(text()));
+        QVERIFY(cut().zMin < -60 && !full({-55, 17.5}));
+        // Clearance behind a seat is bored as well. A wide room behind it is for the other side, but a groove there is found.
+        const auto seat = [&](double d) { return Profile{line(0, 40, 0, 80), line(0, 80, -60, 80), line(-60, 80, -60, d), line(-60, d, -20, d), line(-20, d, -20, 40), line(-20, 40, 0, 40)}; };
+        start(seat(40.5), Process::Rough, Approach::Inside, 3, 84, 38, 60);
+        QVERIFY2(at({0, 20}, {-60, 20.25}), qPrintable(text()));
+        QVERIFY(cut().zMin < -60);
+        start(seat(70), Process::Rough, Approach::Inside, 3, 84, 38, 60);
+        QVERIFY2(at({0, 20}, {-20, 20}), qPrintable(text()));
+        start(seat(70), Process::Groove, Approach::Inside, 3, 84, 38, 60);
+        QVERIFY2(at({0, 20}, {-60, 35}), qPrintable(text()));
+        // Each process has its own, until they are moved. The shape is still selected.
+        const auto change = [&](Process to) { doc.edit("process", [&](State& s) { s.processes[0].op.process = to; }); };
+        change(Process::Rough);
+        QVERIFY2(at({0, 20}, {-20, 20}), qPrintable(text()));
+        change(Process::Groove);
+        QVERIFY2(at({0, 20}, {-60, 35}), qPrintable(text()));
+        w->placeMarker(true, {-40, 35});
+        change(Process::Rough);
+        QVERIFY2(at({0, 20}, {-40, 35}), qPrintable(text()));
+        // An open line with no more of the outside than its chamfer is a hole alone.
+        start({line(-1, 80, 0, 78), line(0, 78, 0, 40), line(0, 40, -25, 40), line(-25, 40, -35, 48), line(-35, 48, -60, 48)}, Process::Rough, Approach::Inside, 3, 84, 38, 60);
+        QVERIFY2(at({0, 20}, {-60, 24}), qPrintable(text()));
+        // A round lip in front begins at its top, and a circle is cut all the way back.
+        const Profile lip{{{-1, 30}, {-1, 20}, Point{-13, 25}, false}, line(-1, 40, -40, 40), line(-40, 40, -40, 60), line(-40, 60, -1, 60)};
+        for (const Profile& p : {lip, reversed(lip)}) {
+            start(p, Process::Contour, Approach::Inside, 3, 64, 36, 40);
+            QVERIFY2(at({0, 25}, {-40, 20}), qPrintable(text()));
+            start(p, Process::Contour, Approach::Face, 0, 64, 36, 40);
+            QVERIFY2(at({-1, 30}, {-1, 20}), qPrintable(text())); // there is no flat front, so all that is seen from there
+            QVERIFY(w->viewer()->offsetCircle(Offset::On));
+            QVERIFY(std::abs(cut().zMax) < 1.5);
+        }
+        const Profile bead{{{0, 40}, {-40, 40}, Point{-20, 40}, true}, {{-40, 40}, {0, 40}, Point{-20, 40}, true}};
+        start(bead, Process::Rough, Approach::Outside, 0, 126, 30, 40);
+        QVERIFY2(at({0, 40}, {-40, 40}), qPrintable(text()));
+        // Drawn open at the back, with the hole longer than the outside: each has its own side of the ring.
+        const Profile open{line(-50, 80, -20, 80), line(-20, 80, -20, 60), line(-20, 60, 0, 60), line(0, 60, 0, 20), line(0, 20, -60, 20)};
+        for (const Profile& p : {open, reversed(open)}) {
+            start(p, Process::Contour, Approach::Outside, 0, 90, 0, 60);
+            QVERIFY2(at({0, 10}, {-50, 40}), qPrintable(text()));
+            QVERIFY(cut().zMin < -49);
+            start(p, Process::Contour, Approach::Inside, 3, 90, 0, 60);
+            QVERIFY2(at({0, 10}, {-60, 10}), qPrintable(text()));
+        }
+    }
+    // Facing with the markers on more or less than the front face.
+    void facingBetweenTheMarkers() {
+        const auto start = [&](const Profile& shape, Process what, Point a, double past, Point b) {
+            doc.reset();
+            draw(shape);
+            doc.edit("process", [&](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = 84; s.setup.partLength = 60; s.setup.faceAllowance = 1;
+                ProcessTile p{1, true, true, {}};
+                p.op.process = what; p.op.approach = Approach::Face; p.op.toolId = what == Process::Contour ? 1 : 0; p.op.undercuts = true;
+                s.processes = {p};
+            });
+            w->viewer()->select(doc.state().sketch.connected(1).features);
+            w->placeMarker(true, b);
+            w->placeMarker(false, a);
+            if (past > 0) QCOMPARE(w->moveMarker(false, past), QString());
+            QVERIFY(w->doIt());
+            w->waitForPaths();
+        };
+        // The chamfer and the face of a ring in one cut, on solid stock: straight on to the centre, and not down into the hole.
+        const Profile ring{line(0, 30, 0, 76), line(0, 76, -2, 80), line(-2, 80, -40, 80), line(-40, 80, -40, 30), line(-40, 30, 0, 30)};
+        for (const Profile& p : {ring, reversed(ring)}) {
+            start(p, Process::Contour, {-2, 40}, 0, {0, 15});
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(w->results().back().error.empty() && w->results().back().problems.empty());
+            Polyline cut;
+            for (const Move& m : w->results().back().path.moves) if (m.kind != MoveKind::Rapid) cut.push_back(m.to - doc.state().tools[1].tipOffset());
+            for (const Point q : cut) if (q.x < 30) QVERIFY2(q.z > -0.01, qPrintable(QString("Z%1 X%2").arg(q.z).arg(q.x)));
+            QVERIFY(bounds({cut})->xMin < 0.1);
+            shot("markor_plan_fas");
+        }
+        // The floor of a recess in the front, and a dish, a little past their edges: only that much of the rim is cut.
+        const Profile recess{line(0, 60, 0, 80), line(0, 80, -60, 80), line(-60, 80, -60, 24), line(-60, 24, -5, 24), line(-5, 24, -5, 60), line(-5, 60, 0, 60)};
+        const Profile dish{line(0, 60, 0, 80), line(0, 80, -60, 80), line(-60, 80, -60, 24), line(-60, 24, -10, 24), line(-10, 24, 0, 60)};
+        for (const Process what : {Process::Rough, Process::Contour}) for (const Profile& p : {recess, reversed(recess), dish, reversed(dish)}) {
+            const bool flat = p.size() == recess.size();
+            start(p, what, {flat ? -5.0 : 0.0, 30}, 3, {flat ? -5.0 : -10.0, 12});
+            if (QTest::currentTestFailed()) return;
+            const Region& left = w->results().back().stockAfter; // these inserts cannot cut the dish itself
+            for (const Point q : {Point{-0.5, 34.5}, Point{-1, 35}, Point{-4, 38}}) QVERIFY2(strictlyInside(left, q), qPrintable(QString("Z%1 X%2").arg(q.z).arg(q.x)));
+            if (flat) QVERIFY(!strictlyInside(left, {-3, 20}) && !strictlyInside(left, {-3, 32}) && strictlyInside(left, {-6, 20}));
+        }
+    }
+    // A finishing cut across a front with a groove, over stock with a hole, and with only the hole drawn.
+    void finishingTheFront() {
+        const auto run = [&](const Profile& shape, double dia, double bore, bool reverse) {
+            doc.reset();
+            draw(shape);
+            doc.edit("process", [&](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = dia; s.setup.stockBore = bore; s.setup.partLength = 60; s.setup.faceAllowance = 1;
+                ProcessTile p{1, true, true, {}};
+                p.op.process = Process::Contour; p.op.approach = Approach::Face; p.op.toolId = 1; p.op.reverse = reverse;
+                s.processes = {p};
+            });
+            w->viewer()->select(doc.state().sketch.connected(1).features);
+            if (!w->doIt()) return Region{};
+            w->waitForPaths();
+            return w->results().back().error.empty() && w->results().back().problems.empty() ? w->results().back().stockAfter : Region{};
+        };
+        const auto full = [](const Region& left, double x) { return strictlyInside(left, {0.5, x}); };
+        // The land with the markers is cut, also when the one outside the groove is wider.
+        const auto grooved = [](double outside, double a, double b) { return Profile{line(0, 30, 0, a), line(0, a, -3, a), line(-3, a, -3, b), line(-3, b, 0, b), line(0, b, 0, outside), line(0, outside, -60, outside), line(-60, outside, -60, 30), line(-60, 30, 0, 30)}; };
+        for (const Profile& p : {grooved(80, 50, 58), reversed(grooved(80, 50, 58)), grooved(100, 44, 52)}) for (const double bore : {0.0, 28.0}) {
+            const Region left = run(p, 104, bore, false);
+            QVERIFY(w->markers() && distance(w->markers()->b, {0, 15}) < 1e-3);
+            QVERIFY2(!left.empty() && !full(left, 15.5) && !full(left, 21.5) && full(left, 38), qPrintable(QString::number(bore)));
+        }
+        // With a hole in the stock the cut stops there, and from the hole out it comes in through it.
+        const Profile ring{line(0, 30, 0, 80), line(0, 80, -60, 80), line(-60, 80, -60, 30), line(-60, 30, 0, 30)};
+        for (const bool reverse : {false, true}) {
+            const Region left = run(ring, 84, 28, reverse);
+            QVERIFY(!left.empty() && !full(left, 15) && !full(left, 38));
+            Polyline cut;
+            for (const Move& m : w->results().back().path.moves) if (m.kind != MoveKind::Rapid) cut.push_back(m.to - doc.state().tools[1].tipOffset());
+            QVERIFY2(reverse ? bounds({cut})->xMin < 14 : bounds({cut})->xMin > 12, qPrintable(QString::number(bounds({cut})->xMin)));
+            if (reverse) for (std::size_t i = 1; i < cut.size(); ++i) QVERIFY(cut[i].z > cut[i - 1].z - 1e-3 || cut[i].x < 14); // not straight down into the face
+        }
+        // Only a countersink is drawn: the whole front is cut, from just outside the stock.
+        const Region left = run({line(0, 40, -10, 10)}, 64, 0, false);
+        QVERIFY(!left.empty() && !full(left, 0.5) && !full(left, 15) && !full(left, 31));
+    }
+    // What is taken with the mouse is what is under it, and it stays there.
+    void handlesUnderTheMouse() {
+        Viewer* v = w->viewer();
+        const auto start = [&](const Profile& shape, Approach way, double dia) {
+            doc.reset();
+            draw(shape);
+            doc.edit("process", [&](State& s) {
+                s.tools = testTools();
+                s.setup.stockDiameter = dia; s.setup.partLength = 40; s.setup.faceAllowance = 1;
+                ProcessTile p{1, true, true, {}};
+                p.op.approach = way; p.op.toolId = 0;
+                s.processes = {p};
+            });
+            v->lookAt(doc.state().plane());
+            v->fitAll();
+            v->select(doc.state().sketch.connected(1).features);
+            QTest::qWait(50);
+        };
+        const auto on = [&](Point p) { return v->onScreen(gp_Pnt(p.x, 0, p.z)); };
+        const auto off = [](QPoint a, QPoint b) { return (a - b).manhattanLength(); };
+        // The black circle follows the mouse all the way to the white one.
+        start({line(0, 60, -40, 60)}, Approach::Outside, 66);
+        QPoint at = v->markerHandle(true, MarkerGrip::Circle);
+        const int way = on({-3, 30}).x() - at.x();
+        QTest::mousePress(v, Qt::LeftButton, {}, at);
+        for (int i = 1; i <= way; i += 3) {
+            QTest::mouseMove(v, at + QPoint(i, 0));
+            QVERIFY2(off(v->markerHandle(true, MarkerGrip::Circle), at + QPoint(i, 0)) < 5, qPrintable(QString::number(i)));
+        }
+        QTest::mouseRelease(v, Qt::LeftButton, {}, at + QPoint(way, 0));
+        QTest::qWait(50);
+        QVERIFY(w->markers()->a == (Point{0, 30}) && w->markers()->b.z > -4 && w->markers()->b.z < -2);
+        // The black point is right behind the white one, and it is the black one that is pressed.
+        const double apart = 12.0 * 40 / (on({0, 30}).x() - on({-40, 30}).x());
+        w->placeMarker(true, {-apart, 30});
+        QTest::qWait(50);
+        const QPoint dot = v->markerHandle(true, MarkerGrip::Free), to = on({-20, 30});
+        QTest::mousePress(v, Qt::LeftButton, {}, dot);
+        QTest::mouseMove(v, (dot + to) / 2);
+        QTest::mouseMove(v, to);
+        QTest::mouseRelease(v, Qt::LeftButton, {}, to);
+        QTest::qWait(50);
+        QVERIFY(w->markers()->a == (Point{0, 30}));
+        QVERIFY2(std::abs(w->markers()->b.z + 20) < 1, qPrintable(QString::number(w->markers()->b.z)));
+        // On a thin wall, the circle in the middle lies between the two markers.
+        for (const double wall : {2.5, 4.0}) {
+            start({line(0, 60 - 2 * wall, 0, 60), line(0, 60, -40, 60), line(-40, 60, -40, 60 - 2 * wall), line(-40, 60 - 2 * wall, 0, 60 - 2 * wall)}, Approach::Face, 62);
+            QVERIFY(v->offsetCircle(Offset::On));
+            QTest::mouseClick(v, Qt::LeftButton, {}, *v->offsetCircle(Offset::On));
+            QTest::qWait(50);
+            QVERIFY(doc.state().processes[0].op.onLine);
+        }
+        // The arrow that turns the cut is in the picture, also when there is little stock outside the start.
+        for (const double stock : {101.0, 104.0, 110.0}) {
+            start({line(0, 60, 0, 100), line(0, 100, -40, 100), line(-40, 100, -40, 60), line(-40, 60, 0, 60)}, Approach::Face, stock);
+            QVERIFY(v->otherArrow() && v->rect().adjusted(10, 10, -10, -10).contains(*v->otherArrow()));
+            if (stock == 101.0) shot("markor_pil");
+            QTest::mouseClick(v, Qt::LeftButton, {}, *v->otherArrow());
+            QTest::qWait(50);
+            QVERIFY(w->markerAtEnd(false));
+        }
+    }
+    // A ring is faced to the centre when the stock is solid, and to its hole when there is one. Drawn or as a model it is the same.
+    void facingARing() {
+        for (const Process what : {Process::Rough, Process::Contour}) for (const double bore : {0.0, 28.0}) for (const bool model : {false, true}) {
+            doc.reset();
+            if (!model) draw({line(0, 30, 0, 80), line(0, 80, -40, 80), line(-40, 80, -40, 30), line(-40, 30, 0, 30)});
+            doc.edit("process", [&](State& s) {
+                s.tools = testTools();
+                if (model) s.addBody("Ring", BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -40), gp_Dir(0, 0, 1)), 40, 40).Shape(), BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -50), gp_Dir(0, 0, 1)), 15, 60).Shape()).Shape());
+                s.setup.stockDiameter = 84; s.setup.partLength = 40; s.setup.faceAllowance = 1; s.setup.stockBore = bore;
+                ProcessTile p{1, true, true, {}};
+                p.op.process = what; p.op.approach = Approach::Face; p.op.toolId = what == Process::Contour ? 1 : 0;
+                s.processes = {p};
+            });
+            if (model) w->selectBody(doc.state().bodies[0].uid); else w->viewer()->select(doc.state().sketch.connected(1).features);
+            QVERIFY(w->markers() && distance(w->markers()->a, {0, 40}) < 1e-6 && distance(w->markers()->b, {0, 15}) < 1e-6);
+            QVERIFY(w->doIt());
+            w->waitForPaths();
+            const auto& r = w->results().back();
+            QVERIFY(r.error.empty() && r.problems.empty() && !r.path.moves.empty());
+            double low = 1e9;
+            for (const Move& m : r.path.moves) low = std::min(low, m.to.x);
+            QVERIFY2(bore > 0 ? low > 11 && low < 14 : low < 0, qPrintable(QString::number(low)));
+            QVERIFY(!strictlyInside(r.stockAfter, {0.5, bore > 0 ? 14.5 : 5}));
+        }
+    }
+    // Turned around, white is where the cut starts, and the menu means the same.
+    void markersWhenTheCutIsTurned() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});
+        doc.edit("processes", [](State& s) { ProcessTile a{1, true, true, {}}; a.op.process = Process::Contour; a.op.toolId = 1; a.op.reverse = true; s.processes = {a}; });
+        w->viewer()->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->markers());
+        QVERIFY(w->markerAtEnd(false) && !w->markerAtEnd(true));
+        doc.edit("way", [](State& s) { s.processes[0].op.reverse = false; });
+        QVERIFY(!w->markerAtEnd(false) && w->markerAtEnd(true));
     }
     void centreDrill() {
         w->openTool(50);
@@ -3555,6 +4064,57 @@ private slots:
         QCOMPARE(doc.state().operations.back().mill, o.mill);
         w->processPalette()->close();
         w->clearProcesses();
+    }
+    // Part of a closed shape is milled when the end marker is taken away from the start, whatever way the cut runs.
+    void partOfAClosedShapeToMill() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 60;
+            s.activePlane = 1;
+            s.pen().shape({{{-20, -15}, {20, -15}, {}, false}, {{20, -15}, {20, 15}, {}, false}, {{20, 15}, {-20, 15}, {}, false}, {{-20, 15}, {-20, -15}, {}, false}});
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+        });
+        w->placeProcess(Process::MillContour, 1, 41);
+        w->commitForms();
+        w->processPalette()->close();
+        auto* v = w->viewer();
+        for (const bool climb : {true, false}) for (const int how : {0, 1, 2}) {
+            doc.edit("part of it", [&](State& s) { s.operations.clear(); s.processes[0].op.mill.climb = climb; });
+            v->lookAt(doc.state().planes[1]);
+            v->fitAll();
+            v->select(doc.state().sketch.connected(1).features);
+            w->resetMarkers();
+            QTest::qWait(50);
+            QVERIFY(w->markers() && distance(w->markers()->a, w->markers()->b) < 1e-9);
+            const Point from = w->markers()->a, to{20, 0};
+            if (how == 0) w->placeMarker(w->markerAtEnd(true), to);
+            else if (how == 1) QCOMPARE(w->moveMarker(w->markerAtEnd(true), -5), QString());
+            else {
+                const QPoint ring = v->markerHandle(true, MarkerGrip::Circle);
+                QVERIFY((ring - v->markerHandle(false, MarkerGrip::Circle)).manhattanLength() > 20); // it is not under the white one
+                shot("fresekontur_hel");
+                const QPoint by = (*v->otherArrow() - v->markerHandle(false, MarkerGrip::Circle)) / 2; // back along the cut
+                QTest::mousePress(v, Qt::LeftButton, {}, ring);
+                QTest::mouseMove(v, ring - by);
+                QTest::mouseRelease(v, Qt::LeftButton, {}, ring - by); // on past the start it is still all the way round
+                QTest::qWait(50);
+                const Markers whole = *w->markers();
+                QVERIFY2(distance(whole.a, from) < 1e-6 && distance(whole.b, from) < 1e-6 && whole.beyondA == 0 && whole.beyondB == 0, qPrintable(QString("%1: %2 %3 %4 - %5 %6 %7").arg(climb).arg(whole.a.z).arg(whole.a.x).arg(whole.beyondA).arg(whole.b.z).arg(whole.b.x).arg(whole.beyondB)));
+                QTest::mousePress(v, Qt::LeftButton, {}, ring);
+                QTest::mouseMove(v, ring + by / 2);
+                QTest::mouseMove(v, ring + by);
+                QTest::mouseRelease(v, Qt::LeftButton, {}, ring + by);
+                QTest::qWait(50);
+            }
+            const Markers m = *w->markers();
+            QVERIFY2(distance(m.a, m.b) > 1, qPrintable(QString::number(how)));
+            QVERIFY(distance(w->markerAtEnd(false) ? m.b : m.a, from) < 1e-6); // the start stays
+            if (how == 0) QVERIFY(distance(w->markerAtEnd(true) ? m.b : m.a, to) < 1e-6);
+            if (how == 2) shot("fresekontur_del");
+            QVERIFY(w->doIt());
+            w->waitForPaths();
+            QVERIFY(!isClosed(doc.state().operations[0].line));
+        }
     }
     void contourMilling() {
         // A bar with a pocket drawn on its front, and a part with a slot in the side.

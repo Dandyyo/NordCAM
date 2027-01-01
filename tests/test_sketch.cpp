@@ -1,10 +1,11 @@
 #include "core/expert.hpp"
+#include "core/offset.hpp"
+#include "core/operation.hpp"
 #include <algorithm>
 #include <gtest/gtest.h>
 using namespace nc;
 
 namespace {
-double lengthOf(const Profile& p) { const Polyline l = toPolyline(p, 1e-5); double s = 0; for (std::size_t i = 1; i < l.size(); ++i) s += distance(l[i - 1], l[i]); return s; }
 double areaOf(const Profile& p) { Polyline l = toPolyline(p, 1e-5); l.pop_back(); return std::abs(area({l})); }
 Element el(Kind k, Point p, double v = 0) { Element e; e.kind = k; e.p = p; (k == Kind::Line ? e.angle : e.radius) = v; return e; }
 constexpr double kPi = std::numbers::pi;
@@ -213,13 +214,78 @@ TEST(Shapes, CuttingLineOfAClosedOutline) {
     // Closed along the centre line: that line is not cut, whichever way the outline runs.
     Profile p{{{-30, 0}, {0, 0}, {}, false}, {{0, 0}, {0, 20}, {}, false}, {{0, 20}, {-30, 20}, {}, false}, {{-30, 20}, {-30, 0}, {}, false}};
     for (int i = 0; i < 2; ++i) {
-        const Profile c = cuttingLine(p, false);
+        const Profile c = cuttingLine(p, Approach::Outside);
         ASSERT_EQ(c.size(), 3u);
         EXPECT_NEAR(distance(c.front().a, {0, 0}), 0, 1e-9);
         EXPECT_NEAR(distance(c.back().b, {-30, 0}), 0, 1e-9);
         std::ranges::reverse(p);
         for (Segment& s : p) s = s.reversed();
     }
+}
+TEST(Shapes, CuttingLineGoesTheWayOfTheTool) {
+    const auto runs = [](const Profile& p, std::vector<Point> through) {
+        if (p.size() + 1 != through.size()) return false;
+        for (std::size_t i = 0; i < p.size(); ++i) if (distance(p[i].a, through[i]) > 1e-9 || distance(p[i].b, through[i + 1]) > 1e-9) return false;
+        return true;
+    };
+    const auto lines = [](const std::vector<Point>& through) { Profile p; for (std::size_t i = 1; i < through.size(); ++i) p.push_back({through[i - 1], through[i], {}, false}); return p; };
+    // A ring, drawn both ways and from every corner: it is open at the back.
+    const std::vector<Point> ring{{0, 40}, {-60, 40}, {-60, 10}, {0, 10}};
+    for (std::size_t from = 0; from < 4; ++from) for (const bool turn : {false, true}) {
+        std::vector<Point> c;
+        for (std::size_t i = 0; i < 5; ++i) c.push_back(ring[(from + (turn ? 5 - i : i)) % 4]);
+        const Profile p = lines(c);
+        EXPECT_TRUE(runs(cuttingLine(p, Approach::Outside), {{-60, 10}, {0, 10}, {0, 40}, {-60, 40}}));
+        EXPECT_TRUE(runs(cuttingLine(p, Approach::Inside), {{-60, 40}, {0, 40}, {0, 10}, {-60, 10}}));
+        EXPECT_TRUE(runs(cuttingLine(p, Approach::Face), {{-60, 40}, {0, 40}, {0, 10}, {-60, 10}}));
+    }
+    // One that ends in a point at the back still has two ends.
+    const Profile point = cuttingLine(lines({{0, 40}, {-60, 25}, {0, 10}, {0, 40}}), Approach::Inside);
+    EXPECT_FALSE(isClosed(point, 1e-3));
+    EXPECT_NEAR(distance(point.front().a, point.back().b), 0.01, 1e-6);
+    // A blind hole in a part that is closed along the centre line: in from the front, down to the bottom.
+    const Profile cup = lines({{-20, 0}, {-20, 10}, {0, 10}, {0, 30}, {-60, 30}, {-60, 0}, {-20, 0}});
+    for (const Profile& p : {cup, reversed(cup)}) {
+        const Profile in = cuttingLine(p, Approach::Inside);
+        EXPECT_NEAR(distance(in.back().b, {-20, 0}), 0, 1e-9);
+        EXPECT_NEAR(distance(in[in.size() - 2].a, {0, 10}), 0, 1e-9);
+        EXPECT_NEAR(distance(cuttingLine(p, Approach::Outside).front().a, {-20, 0}), 0, 1e-9);
+    }
+    // Open lines: a shaft, a shaft that ends further in, and a step that is only drawn from the outside in.
+    for (const auto& c : std::vector<std::vector<Point>>{{{-60, 30}, {-2, 30}, {0, 28}, {0, 0}}, {{-60, 10}, {-60, 30}, {-2, 30}, {0, 28}, {0, 20}}, {{0, 30}, {-3, 30}, {-3, 10}}, {{-20, 30}, {0, 30}}})
+        for (const Profile& p : {lines(c), reversed(lines(c))}) EXPECT_TRUE(runs(cuttingLine(p, Approach::Face), c));
+    // Only the outside or only the hole, with steps and a groove: a wall further back is not the front face.
+    for (const auto& c : std::vector<std::vector<Point>>{{{-60, 20}, {-23, 20}, {-23, 18}, {-20, 18}, {-20, 20}, {0, 20}}, {{-60, 20}, {-20, 20}, {-20, 25}, {-20, 30}, {0, 30}}, {{-60, 15}, {-12, 15}, {-12, 20}, {0, 20}}, {{-60, 30}, {-2, 30}, {0, 32}}})
+        for (const Profile& p : {lines(c), reversed(lines(c))}) EXPECT_TRUE(runs(cuttingLine(p, Approach::Face), c));
+    // The front face with a hole, and without the outside.
+    for (const auto& c : std::vector<std::vector<Point>>{{{0, 35}, {0, 18}, {-60, 18}}, {{0, 35}, {0, 19}, {-1, 18}, {-60, 18}}, {{-60, 35}, {-1, 35}, {0, 34}, {0, 18}, {-60, 18}}})
+        for (const Profile& p : {lines(c), reversed(lines(c))}) EXPECT_TRUE(runs(cuttingLine(p, Approach::Face), c));
+    // A ring that is open at the back, with one end further back than the other.
+    for (const auto& c : std::vector<std::vector<Point>>{{{-60, 10}, {0, 10}, {0, 40}, {-50, 40}}, {{-50, 10}, {0, 10}, {0, 40}, {-60, 40}}, {{-60, 10}, {0, 10}, {0, 40}, {-60, 40}}})
+        for (const Profile& p : {lines(c), reversed(lines(c))}) {
+            EXPECT_TRUE(runs(cuttingLine(p, Approach::Outside), c));
+            EXPECT_TRUE(runs(cuttingLine(p, Approach::Inside), {c.rbegin(), c.rend()}));
+        }
+    // Only the chamfer or the centre hole of the other side: a slender shaft in front of a flange, a spool, and a wide room in a hole.
+    for (const auto& c : std::vector<std::vector<Point>>{{{-1, 10}, {0, 11}, {0, 15}, {-60, 15}, {-60, 30}, {-80, 30}}, {{-5, 0}, {-3, 2}, {0, 4}, {0, 10}, {-100, 10}, {-100, 40}, {-110, 40}}, {{-1, 10}, {0, 11}, {0, 25}, {-5, 25}, {-5, 13}, {-55, 13}, {-55, 25}, {-60, 25}}})
+        for (const Profile& p : {lines(c), reversed(lines(c))}) EXPECT_TRUE(runs(cuttingLine(p, Approach::Outside), c));
+    const std::vector<Point> room{{-1, 30}, {0, 29}, {0, 15}, {-10, 15}, {-10, 28}, {-50, 28}, {-50, 15}, {-60, 15}};
+    for (const Profile& p : {lines(room), reversed(lines(room))}) EXPECT_TRUE(runs(cuttingLine(p, Approach::Inside), room));
+}
+TEST(Shapes, RoundEndsAreCorners) {
+    // A circle, and a ring with a round back: they are open at the point that is furthest back, and start at the one in front.
+    const Point c{-20, 40};
+    const Profile circle{{{-30, 40 + 10 * std::sqrt(3.0)}, {-30, 40 - 10 * std::sqrt(3.0)}, c, true}, {{-30, 40 - 10 * std::sqrt(3.0)}, {-30, 40 + 10 * std::sqrt(3.0)}, c, true}};
+    for (const Profile& p : {circle, reversed(circle)}) for (const Approach way : {Approach::Outside, Approach::Inside, Approach::Face}) {
+        const Profile l = cuttingLine(p, way);
+        EXPECT_LT(distance(l.front().a, {-40, 40}), 0.02);
+        EXPECT_LT(distance(l.back().b, {-40, 40}), 0.02);
+        EXPECT_TRUE(std::ranges::any_of(l, [](const Segment& s) { return distance(s.a, {0, 40}) < 1e-6; }));
+        EXPECT_NEAR(lengthOf(l), 40 * std::numbers::pi, 0.02);
+    }
+    // A fillet that only touches there is left as it is.
+    const Profile ring{{{0, 40}, {-55, 40}, {}, false}, {{-55, 40}, {-60, 35}, Point{-55, 35}, true}, {{-60, 35}, {-60, 10}, {}, false}, {{-60, 10}, {0, 10}, {}, false}, {{0, 10}, {0, 40}, {}, false}};
+    EXPECT_EQ(cuttingLine(ring, Approach::Outside).size(), 4u);
 }
 TEST(Expert, FloatingFeaturesAndLargeArc) {
     // A line, a floating arc of R5, and a line: the arc is tangent to both.

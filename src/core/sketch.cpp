@@ -1,5 +1,6 @@
 #include "core/sketch.hpp"
 #include "core/offset.hpp"
+#include "core/operation.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
 #include <functional>
@@ -428,8 +429,9 @@ void lengthen(Segment& s, double by) {
 }
 // The line or arc a marker belongs to: the one that starts at the start marker, or stops at the end marker.
 std::size_t owner(const Profile& p, const OnProfile& m, bool end) {
-    if (end && m.t < 1e-9 && m.segment > 0) return m.segment - 1;
-    if (!end && m.t > 1 - 1e-9 && m.segment + 1 < p.size()) return m.segment + 1;
+    const bool closed = isClosed(p, 1e-3);
+    if (end && m.t < 1e-9 && (closed || m.segment > 0)) return (m.segment + p.size() - 1) % p.size();
+    if (!end && m.t > 1 - 1e-9 && (closed || m.segment + 1 < p.size())) return (m.segment + 1) % p.size();
     return m.segment;
 }
 } // namespace
@@ -437,6 +439,10 @@ bool wholeWay(const Profile& p, const Markers& m) { return isClosed(p, 1e-3) && 
 Markers inOrder(const Profile& p, Markers m) {
     if (!p.empty() && after(nearest(p, m.a), nearest(p, m.b))) return {m.b, m.a, 0, 0};
     return m;
+}
+Markers markersOn(const Profile& p, const Markers& m) {
+    if (p.empty()) return m;
+    return after(nearest(p, m.a), nearest(p, m.b)) ? Markers{m.b, m.a, m.beyondB, m.beyondA} : m;
 }
 Profile markedLine(const Profile& p, const Markers& given) {
     if (wholeWay(p, given)) return startingAt(p, given.a);
@@ -460,6 +466,27 @@ Profile markedMaterial(const Profile& p, const Markers& given) {
     std::erase_if(out, [](const Segment& s) { return !s.center && distance(s.a, s.b) < 1e-7; });
     return out;
 }
+namespace {
+// Moves the other marker out of the way of the one that was just moved.
+Markers makeWay(const Profile& p, Markers m, bool end) {
+    if (isClosed(p, 1e-3)) return m; // round a closed shape there is always a way from the start to the end
+    const OnProfile a = nearest(p, m.a), b = nearest(p, m.b);
+    if (!after(a, b) && distance(a.p, b.p) > 1e-6) return m;
+    const Segment& own = p[owner(p, end ? b : a, end)];
+    Point& other = end ? m.a : m.b;
+    const Point was = other;
+    other = end ? own.a : own.b;
+    if (distance(was, other) > 1e-6) (end ? m.beyondA : m.beyondB) = 0;
+    if (distance(m.a, m.b) < 1e-6) (end ? m.b : m.a) = end ? own.b : own.a; // never nothing
+    return m;
+}
+} // namespace
+Markers placeMarker(const Profile& p, Markers m, bool end, Point at) {
+    if (p.empty()) return m;
+    (end ? m.b : m.a) = nearest(p, at).p;
+    (end ? m.beyondB : m.beyondA) = 0;
+    return makeWay(p, m, end);
+}
 Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap, MarkerGrip grip) {
     if (p.empty()) return m;
     const OnProfile on = nearest(p, to);
@@ -470,7 +497,7 @@ Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap,
     if (grip == MarkerGrip::Square) {
         (end ? m.b : m.a) = end ? p[on.segment].b : p[on.segment].a;
         (end ? m.beyondB : m.beyondA) = 0;
-        return m;
+        return makeWay(p, m, end);
     }
     if (grip == MarkerGrip::Circle) {
         const Segment& own = p[owner(p, nearest(p, end ? m.b : m.a), end)];
@@ -480,7 +507,8 @@ Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap,
         const bool past = t > 1 && over < room * 0.97, front = s.center && t > 1 && over > room / 2; // an arc comes round to its other end
         (end ? m.beyondB : m.beyondA) = past && !front && over > snap ? std::max(0.1, std::round(over * 10) / 10) : 0;
         (end ? m.b : m.a) = at(s, front ? 0.0 : std::clamp(t, 0.0, 1.0));
-        return m;
+        if (wholeWay(p, m)) return {m.a, m.b, 0, 0}; // there is nothing to go past
+        return makeWay(p, m, end);
     }
     Point place = on.p;
     double beyond = 0;
@@ -496,7 +524,7 @@ Markers dragMarker(const Profile& p, Markers m, bool end, Point to, double snap,
     }
     (end ? m.b : m.a) = place;
     (end ? m.beyondB : m.beyondA) = beyond;
-    return m;
+    return makeWay(p, m, end);
 }
 double markerNumber(const Profile& p, const Markers& m, bool end) {
     if (p.empty()) return 0;
@@ -513,7 +541,7 @@ std::expected<Markers, std::string> moveMarker(const Profile& p, Markers m, bool
     if (inside >= 1) return std::unexpected("The number is longer than the line or arc the marker is on.");
     (end ? m.b : m.a) = at(s, end ? 1 - inside : inside);
     (end ? m.beyondB : m.beyondA) = std::max(0.0, number);
-    if (const OnProfile a = nearest(p, m.a), b = nearest(p, m.b); !after(b, a) || distance(a.p, b.p) < 1e-6) return std::unexpected("The start point has to stay in front of the end point.");
+    if (const OnProfile a = nearest(p, m.a), b = nearest(p, m.b); (!isClosed(p, 1e-3) && !after(b, a)) || distance(a.p, b.p) < 1e-6) return std::unexpected("The start point has to stay in front of the end point.");
     return m;
 }
 Profile frontFirst(Profile p, bool inside) {
@@ -523,34 +551,119 @@ Profile frontFirst(Profile p, bool inside) {
     if (turn) { std::ranges::reverse(p); for (Segment& s : p) s = s.reversed(); }
     return p;
 }
-Profile cuttingLine(Profile p, bool inside) {
-    if (isClosed(p, 1e-3)) {
-        const auto centre = [](const Segment& s) { return !s.center && std::abs(s.a.x) < 1e-6 && std::abs(s.b.x) < 1e-6; };
-        if (const auto i = std::ranges::find_if(p, centre); i != p.end()) { std::ranges::rotate(p, i); std::erase_if(p, centre); }
+namespace {
+// Whether an open line goes away from the centre where it is seen from the front, which is all that a tool there meets.
+bool runsOutwards(const Profile& p) {
+    const Polyline l = toPolyline(p, 0.1);
+    const double front = std::ranges::max(l, {}, &Point::z).z;
+    // Whether the line goes on towards the chuck from one of its points, in one of the two directions.
+    const auto goesBack = [&](std::size_t from, int step) {
+        for (auto i = static_cast<std::ptrdiff_t>(from) + step; i >= 0 && i < std::ssize(l); i += step) if (const double d = l[static_cast<std::size_t>(i)].z - l[from].z; std::abs(d) > 1e-6) return d < 0;
+        return false;
+    };
+    double out = 0;
+    for (std::size_t i = 1; i < l.size(); ++i) {
+        const Point m = lerp(l[i - 1], l[i], 0.5);
+        bool hidden = false;
+        for (std::size_t k = 1; k < l.size() && !hidden; ++k) {
+            const Point a = l[k - 1], b = l[k];
+            if (k == i || std::abs(b.x - a.x) < 1e-9 || m.x < std::min(a.x, b.x) || m.x > std::max(a.x, b.x)) continue;
+            hidden = lerp(a, b, (m.x - a.x) / (b.x - a.x)).z > m.z + 1e-6;
+        }
+        if (hidden) continue;
+        // A wall that only goes on from its inner end is a step in a hole or one side of a groove. It says nothing about a front face.
+        const bool up = l[i].x > l[i - 1].x;
+        if (std::min(l[i].z, l[i - 1].z) < front - 1e-6 && (up ? goesBack(i - 1, -1) && !goesBack(i, 1) : goesBack(i, 1) && !goesBack(i - 1, -1))) continue;
+        out += l[i].x - l[i - 1].x;
     }
-    return frontFirst(std::move(p), inside);
+    return std::abs(out) > 1e-6 ? out > 0 : p.front().a.z > p.back().b.z;
 }
-std::expected<CutShape, std::string> cutShape(Profile p, bool inside, const Region& stock) {
-    if (p.empty()) return std::unexpected("Select the shape to machine.");
-    CutShape out;
-    for (const Segment& s : p) if (s.center) out.arcs.push_back(s);
-    if (!isClosed(p, 1e-3)) {
-        p = frontFirst(std::move(p), inside);
-        Box b = *bounds({toPolyline(p, 0.01)});
-        if (const auto s = bounds(stock)) b = {std::min(b.zMin, s->zMin), std::max(b.zMax, s->zMax), 0, std::max(b.xMax, s->xMax)};
-        const Point a = p.front().a, e = p.back().b;
-        // Behind its end the shape carries on along the spindle.
-        const double back = b.zMin - 10, side = inside ? b.xMax + 10 : 0.0;
-        Point at = e;
-        for (const Point q : {Point{back, e.x}, Point{back, side}, Point{a.z, side}, a}) { if (distance(at, q) > 1e-7) p.push_back({at, q, {}, false}); at = q; }
+// The first and the last point of an arc along the spindle become corners, so that a shape can begin and end there.
+Profile splitAtTheEnds(const Profile& p) {
+    Profile out;
+    for (const Segment& s : p) {
+        std::vector<double> t{0, 1};
+        if (s.center) for (const double r : {s.radius(), -s.radius()}) if (const Point q = *s.center + Point{r, 0}; distance(at(s, std::clamp(where(s, q), 0.0, 1.0)), q) < 1e-6) if (const double u = where(s, q); u > 1e-6 && u < 1 - 1e-6) t.push_back(u);
+        std::ranges::sort(t);
+        for (std::size_t i = 1; i < t.size(); ++i) out.push_back({i == 1 ? s.a : at(s, t[i - 1]), i + 1 == t.size() ? s.b : at(s, t[i]), s.center, s.ccw});
     }
-    Polyline l = toPolyline(p, 0.001);
+    return out;
+}
+// A ring runs round the material. Nothing is turned at its back, so that is where it is opened, on the side of the cut.
+Profile openedAtTheBack(Profile p, bool outer) {
+    const double back = std::ranges::min(p, {}, [](const Segment& s) { return s.a.z; }).a.z;
+    const auto there = [back](Point q) { return q.z < back + 1e-6; };
+    const auto flat = [&](const Segment& s) { return !s.center && there(s.a) && there(s.b); };
+    const bool face = std::ranges::any_of(p, flat);
+    auto best = p.end();
+    for (auto i = p.begin(); i != p.end(); ++i)
+        if (face ? flat(*i) : there(i->a)) if (best == p.end() || (outer ? i->a.x > best->a.x : i->a.x < best->a.x)) best = i;
+    std::ranges::rotate(p, best);
+    if (face && !std::ranges::all_of(p, flat)) {
+        while (flat(p.front())) p.erase(p.begin());
+        while (flat(p.back())) p.pop_back();
+    } else p.front().a = at(p.front(), std::min(0.5, 0.01 / std::max(1e-9, lengthOf(p.front())))); // both ends at one place could not be told apart
+    return p;
+}
+} // namespace
+Profile cuttingLine(Profile p, Approach way) {
+    if (p.empty()) return p;
+    if (!isClosed(p, 1e-3)) {
+        if (way == Approach::Face) return runsOutwards(p) ? reversed(p) : p;
+        const Polyline l = toPolyline(p, 0.01);
+        if (std::max(l.front().z, l.back().z) > std::ranges::max(l, {}, &Point::z).z - 1e-6) return frontFirst(std::move(p), way == Approach::Inside);
+        // Both ends are behind the front, as in a ring that is open at the back. The material goes on behind all of it.
+        Polyline ring = l;
+        const double back = std::ranges::min(l, {}, &Point::z).z - 1;
+        for (const Point q : {l.back(), l.front()}) ring.push_back({back, q.x});
+        return (area({ring}) > 0) == (way == Approach::Outside) ? p : reversed(p);
+    }
+    p = splitAtTheEnds(p);
+    // Outside, the material is to the left of the cut. In a hole and on the front it is to the right.
+    if ((area({toPolyline(p, 0.01)}) > 0) != (way == Approach::Outside)) p = reversed(p);
+    const auto centre = [](const Segment& s) { return !s.center && std::abs(s.a.x) < 1e-6 && std::abs(s.b.x) < 1e-6; };
+    const auto i = std::ranges::find_if(p, centre);
+    if (i == p.end()) return openedAtTheBack(std::move(p), way == Approach::Outside);
+    std::ranges::rotate(p, i);
+    std::erase_if(p, centre);
+    return p;
+}
+namespace {
+// Behind its end an open shape carries on along the spindle. It runs from the front, or from the centre out.
+Profile closedBehind(Profile p, bool inside, const Region& stock) {
+    Box b = *bounds({toPolyline(p, 0.01)});
+    if (const auto s = bounds(stock)) b = {std::min(b.zMin, s->zMin), std::max(b.zMax, s->zMax), 0, std::max(b.xMax, s->xMax)};
+    const Point a = p.front().a, e = p.back().b;
+    const double back = b.zMin - 10, side = inside ? b.xMax + 10 : 0.0;
+    Point at = e;
+    for (const Point q : {Point{back, e.x}, Point{back, side}, Point{a.z, side}, a}) { if (distance(at, q) > 1e-7) p.push_back({at, q, {}, false}); at = q; }
+    return p;
+}
+std::expected<CutShape, std::string> filled(const Profile& given, const Profile& closed) {
+    CutShape out;
+    for (const Segment& s : given) if (s.center) out.arcs.push_back(s);
+    Polyline l = toPolyline(closed, 0.001);
     for (Point& q : l) { if (q.x < -1e-3) return std::unexpected("The outline must stay on one side of the centre line."); q.x = std::max(0.0, q.x); }
     l.pop_back();
     if (l.size() < 3) return std::unexpected("The outline has no area.");
     out.region = normalized({l});
     if (area(out.region) < 1e-3) return std::unexpected("The outline has no area.");
     return out;
+}
+} // namespace
+std::expected<CutShape, std::string> cutShape(Profile p, bool inside, const Region& stock) {
+    if (p.empty()) return std::unexpected("Select the shape to machine.");
+    return filled(p, isClosed(p, 1e-3) ? p : closedBehind(frontFirst(p, inside), inside, stock));
+}
+std::expected<CutShape, std::string> cutShape(Profile p, Approach way, const Region& stock) {
+    if (p.empty()) return std::unexpected("Select the shape to machine.");
+    if (isClosed(p, 1e-3)) return filled(p, p);
+    if (way != Approach::Face) return filled(p, closedBehind(p, way == Approach::Inside, stock));
+    // Of a hole in the front only the hole is drawn. The front face goes on from its mouth to the edge of the stock.
+    Profile line = p;
+    const Point mouth = p.front().a;
+    if (const auto s = bounds(stock); s && s->xMax > mouth.x + 1e-3 && mouth.z > p.back().b.z + 1e-6 && mouth.z > bounds({toPolyline(p, 0.01)})->zMax - 1e-6) line.insert(line.begin(), {{mouth.z, s->xMax + 1}, mouth, {}, false});
+    return filled(p, closedBehind(reversed(line), false, stock));
 }
 
 // ---- Constructions ----------------------------------------------------------

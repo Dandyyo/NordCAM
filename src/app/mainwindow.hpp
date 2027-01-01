@@ -74,6 +74,8 @@ public:
     void makeRoom(int processTile, int count); // moves processes down, for a drop between two tiles
     void placeMarker(bool end, nc::Point at);  // start or end marker, on the shape that has them
     QString moveMarker(bool end, double number); // past (+) or inside (-) the end of its line or arc; an error text or nothing
+    [[nodiscard]] bool markerAtEnd(bool end) const; // where the start or the end of the cut is, for the two above
+    void resetMarkers();                       // to where they were before they were moved
     [[nodiscard]] std::optional<nc::Markers> markers() const { return shown_ ? std::optional(marked_[shownSlot_]->at) : std::nullopt; }
     void turnDirection();                 // the cut runs the other way along the shape
     void chooseOffset(Offset o);          // the side of the shape the tool runs on, or the shape itself
@@ -207,7 +209,7 @@ private:
         std::optional<MillOutline> outline{}; // milling: out of picked faces or edges
         [[nodiscard]] bool same(const Cut& o) const;
     };
-    struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; bool second{false}; std::optional<nc::cad::Plane> plane{}; bool around{false}; }; // the plane is for milling. `second`: drawn at the second spindle
+    struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; bool second{false}; std::optional<nc::cad::Plane> plane{}; bool around{false}, round{false}, own{false}; }; // the plane is for milling. `second`: drawn at the second spindle. `round`: goesRound(). `own`: the markers were moved
     [[nodiscard]] std::vector<Cut> cuts() const;
     std::vector<Cut> reopened_; // shapes from a model that came back with an operation; used until something is selected
     [[nodiscard]] nc::cad::Result<std::vector<Cut>> millCuts(const nc::Operation& process) const; // for milling along a shape
@@ -281,6 +283,7 @@ private:
     // The markers of each approach, in the frame of their spindle; facing has its own, so that turning does not move them.
     std::array<std::optional<Marked>, 5> marked_; // for each approach, then grooves in the front face, and milling
     std::size_t shownSlot_{0};
+    bool shownReverse_{false};
     std::optional<nc::Approach> shown_; // the markers in the workspace
 
     QFutureWatcher<std::vector<nc::OperationResult>> watcher_;
