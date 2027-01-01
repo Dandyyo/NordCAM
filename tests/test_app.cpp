@@ -1215,6 +1215,135 @@ private slots:
             p->close();
         }
     }
+    // The points of a way while something else happens to them.
+    void waysDragged() {
+        const auto start = [&](std::vector<Point> in) {
+            doc.edit("part", [&](State& s) {
+                s.setup.stockDiameter = 100; s.setup.partLength = 60;
+                s.part = {{{-60, 0}, {0, 0}, {0, 30}, {-30, 30}, {-30, 45}, {-60, 45}}};
+                ProcessTile a{1, true, true, {}};
+                a.op.process = Process::Contour; a.op.wayIn = {WayKind::Points, in};
+                s.processes = {a};
+            });
+        };
+        Viewer* v = w->viewer();
+        v->lookAt(doc.state().plane());
+        start({{20, 70}, {20, 62}, {8, 62}});
+        v->fitAll(); v->zoom(0.6);
+        QTest::qWait(50);
+        const auto points = [&] { return doc.state().processes.at(0).op.wayIn.points; };
+        const auto drag = [&](QPoint a, QPoint b) { QTest::mousePress(v, Qt::LeftButton, {}, a); QTest::mouseMove(v, (a + b) / 2); QTest::mouseMove(v, b); QTest::mouseRelease(v, Qt::LeftButton, {}, b); QTest::qWait(50); };
+        // A little is a click, and changes nothing. So does a drag that ends where it began.
+        const auto was = points();
+        const QString before = doc.undoText();
+        QPoint h = v->wayHandle(false, 0);
+        drag(h, h + QPoint(5, 0));
+        QCOMPARE(v->wayHandle(false, 0), h);
+        drag(h, h);
+        QCOMPARE(points(), was);
+        QCOMPARE(doc.undoText(), before);
+        // The form takes the first point away, and then the second one is dragged: it is that one that moves.
+        w->openProcess(1);
+        auto* p = w->processPalette();
+        const auto remove = [&](int row) { int k = 0; for (auto* b : p->findChildren<QToolButton*>()) if (b->text() == QStringLiteral("×") && b->isVisibleTo(p) && k++ == row) { b->click(); return; } QFAIL("no button"); };
+        remove(0);
+        h = v->wayHandle(false, 1);
+        drag(h, h + QPoint(0, -40));
+        QCOMPARE(points().size(), std::size_t{2});
+        QVERIFY(points()[0].x > 63 && std::abs(points()[1].x - 62) < 1e-6);
+        QVERIFY(p->isVisible() && std::abs(p->findChild<QDoubleSpinBox*>("wayInPointX1")->value() - 2 * points()[0].x) < 2e-3); // and the form follows
+        // A point that was just added lies on the one before it, and it is the new one that is taken.
+        const Point last = points()[1];
+        p->findChild<QToolButton*>("wayInPointAdd")->click();
+        h = v->wayHandle(false, 1);
+        drag(h, h + QPoint(0, -40));
+        QCOMPARE(points().size(), std::size_t{3});
+        QVERIFY(distance(points()[1], last) < 1e-6 && points()[2].x > 63);
+        // What is typed in the form just before counts too, and the drag goes on.
+        p->findChild<QDoubleSpinBox*>("wayInPointZ1")->setValue(30);
+        h = v->wayHandle(false, 2);
+        drag(h, h + QPoint(0, 80));
+        QCOMPARE(points()[0].z, 30.0);
+        QVERIFY(points()[2].x < last.x);
+        p->close();
+        // The list gets shorter while the last point is held.
+        start({{20, 70}, {20, 62}, {8, 62}});
+        QTest::qWait(50);
+        h = v->wayHandle(false, 2);
+        QTest::mousePress(v, Qt::LeftButton, {}, h);
+        QTest::mouseMove(v, h + QPoint(20, 10));
+        doc.edit("shorter", [](State& s) { s.processes[0].op.wayIn.points.resize(1); });
+        QTest::qWait(50);
+        QTest::mouseMove(v, h + QPoint(40, 20));
+        QTest::mouseRelease(v, Qt::LeftButton, {}, h + QPoint(40, 20));
+        QTest::qWait(50);
+        QCOMPARE(points(), (std::vector<Point>{{20, 70}}));
+        QCOMPARE(doc.undoText(), QString("shorter"));
+        QVERIFY(v->selection().empty());
+        // A double click on the point does not select what is behind it.
+        doc.edit("draw", [](State& s) { s.pen().shape({{{40, 70}, {-20, 70}, {}, false}}); });
+        QTest::qWait(50);
+        QTest::mouseDClick(v, Qt::LeftButton, {}, v->wayHandle(false, 0));
+        QVERIFY(v->selection().empty());
+    }
+    // Two processes of the same kind: each form takes the way of its own operation. And a shape that is drawn at the second
+    // spindle has its points there.
+    void waysOfTheRightProcess() {
+        doc.edit("part", [](State& s) {
+            s.setup.stockDiameter = 100; s.setup.partLength = 60;
+            s.part = {{{-60, 0}, {0, 0}, {0, 30}, {-30, 30}, {-30, 45}, {-60, 45}}};
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Contour; a.op.clearance = 2;
+            ProcessTile b = a;
+            b.tile = 2; b.op.clearance = 7;
+            s.processes = {a, b};
+        });
+        auto* p = w->processPalette();
+        w->openProcess(1);
+        QVERIFY(w->doIt());
+        QVERIFY(p->isVisible()); // the form stays, though the process now knows its operations
+        p->findChild<QComboBox*>("wayOut")->setCurrentIndex(1);
+        w->commitForms();
+        QVERIFY(p->isVisible() && doc.state().processes[0].op.wayOut.kind == WayKind::XFirst && doc.state().processes[0].op.step == 1);
+        p->findChild<QComboBox*>("wayOut")->setCurrentIndex(0);
+        p->close();
+        w->waitForPaths();
+        const auto second = waysOf(w->results().at(1).path);
+        QVERIFY(!second[0].empty() && std::abs(second[0][0].z - waysOf(w->results().at(0).path)[0][0].z) > 1);
+        for (const bool opened : {false, true}) {
+            if (opened) w->openOperation(2); else w->openProcess(2);
+            auto* in = p->findChild<QComboBox*>("wayIn");
+            in->setCurrentIndex(0);
+            w->commitForms();
+            in->setCurrentIndex(4); emit in->activated(4);
+            QVERIFY(p->findChild<QDoubleSpinBox*>("wayInPointZ1"));
+            QVERIFY(std::abs(p->findChild<QDoubleSpinBox*>("wayInPointZ1")->value() - second[0][0].z) < 1e-3);
+            in->setCurrentIndex(0);
+            p->close();
+        }
+        // It knows its own operation when it gets another place, and when that is taken back. A new one has none.
+        const auto first = waysOf(w->results().at(0).path);
+        const auto ownOf = [&](int tile) { w->openProcess(tile); const auto ways = w->waysNow(); p->close(); return ways[0]; };
+        const auto like = [](const std::vector<Point>& a, const std::vector<Point>& b) { return a.size() == b.size() && std::ranges::equal(a, b, [](Point x, Point y) { return distance(x, y) < 2e-3; }); };
+        doc.edit("the other way around", [](State& s) { s.processes[0].tile = 2; s.processes[1].tile = 1; std::ranges::sort(s.processes, {}, &ProcessTile::tile); });
+        QVERIFY(like(ownOf(1), second[0]) && like(ownOf(2), first[0]));
+        doc.undo();
+        QVERIFY(like(ownOf(1), first[0]) && like(ownOf(2), second[0]));
+        doc.edit("one more", [](State& s) { ProcessTile c{3, true, true, {}}; c.op.process = Process::Contour; s.processes.push_back(c); });
+        QVERIFY(ownOf(3).empty());
+        doc.edit("at the second", [](State& s) {
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Contour; a.op.wayIn = {WayKind::Points, {{5, 40}}};
+            s.processes = {a}; s.operations.clear();
+            s.activePlane = 3;
+            s.pen().shape({{{0, 20}, {-20, 20}, {}, false}, {{-20, 20}, {-20, 30}, {}, false}, {{-20, 30}, {-40, 30}, {}, false}});
+        });
+        w->selectGroup(1);
+        QTest::qWait(50);
+        QVERIFY(w->markers().has_value());
+        Viewer* v = w->viewer();
+        QVERIFY((v->wayHandle(false, 0) - v->onScreen(gp_Pnt(40, 0, doc.state().secondZ - 5))).manhattanLength() < 3);
+    }
     // The circles beside the shape choose the side with a click.
     void offsetCircles() {
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});

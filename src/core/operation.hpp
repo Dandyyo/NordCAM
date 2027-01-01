@@ -323,6 +323,7 @@ struct Toolpath {
     Region broken{};                  // what it takes of the finished part on purpose, where an edge is broken
     std::vector<double> measure{};    // the cut before a stop: the radii that are there then ..
     double lastCut{0};                // .. and how much the last cut takes, straight out from the surface
+    bool around{false};               // some of the quick moves go around the work or the chuck
     std::vector<Polyline> shown{};    // one line for each move, where the insert touches the work; empty = draw the programmed point
     std::vector<MillStation> stations{}; // milling, instead of `moves`
     double safe{0};                   // milling: a height over everything, where the C axis can turn

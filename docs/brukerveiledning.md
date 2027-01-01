@@ -140,6 +140,8 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - En vei du har valgt, kjøres slik den er. Operasjonen blir rød når skjæret eller holderen treffer arbeidsstykket eller chucken. Holderen kontrolleres bare når målene er skrevet i verktøyet.
 - Når X og Z går samtidig i ilgang, er det ikke sikkert at maskinen følger en rett linje. Hold god avstand, eller flytt én akse om gangen.
 - Mellom kuttene finner programmet alltid veien selv.
+- Bommer og planstikkstål kommer inn forfra og går ut forfra, aldri rundt baksiden av delen. Det gjelder også når ingen chuck er valgt, og når holderen ikke har mål. Egne punkter som går en annen vei, gjør operasjonen rød.
+- Materiale som ville vært i veien for holderen senere i kuttet, skjæres bort med mating på vei inn. Da får operasjonen en merknad.
 
 **Egen inngang** og **Egen utgang** er en linje og en bue inn på formen og ut av den, med radius, vinkel og linje. Buen tangerer formen. Radius 0 gir bare en linje i vinkelen. Uten hake finner programmet korteste frie vei. Skjærer de i formen, blir operasjonen merket rød. De gjelder Kontur, og finkuttet i Grov og Spor. I et spor som finkjøres fra begge vegger, får begge veggene dem.
 

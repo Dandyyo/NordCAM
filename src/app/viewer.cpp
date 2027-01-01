@@ -592,7 +592,12 @@ void Viewer::drawMarkers() {
     redraw();
 }
 void Viewer::setWays(const std::array<std::vector<Point>, 2>& ways, bool sub, double secondZ) {
-    if (ways == ways_ && sub == waySub_ && secondZ == waySecond_) return;
+    // While a point is dragged only the picture has the new place. Other points than before put an end to that.
+    const bool held = drag_ == Drag::Way && heldWay_.second >= 0;
+    auto known = ways_;
+    if (held) known[heldWay_.first][static_cast<std::size_t>(heldWay_.second)] = heldFrom_;
+    if (ways == known && sub == waySub_ && secondZ == waySecond_) return;
+    heldWay_.second = -1;
     ways_ = ways;
     waySub_ = sub;
     waySecond_ = secondZ;
@@ -623,9 +628,9 @@ void Viewer::drawWays() {
 }
 std::optional<std::pair<bool, int>> Viewer::wayPointAt(QPoint p) const {
     std::optional<std::pair<bool, int>> best;
-    int nearest = 18;
+    int nearest = 17; // of two at one place the one on top
     for (const bool out : {false, true}) for (std::size_t i = 0; i < ways_[out].size(); ++i)
-        if (const int d = (pixel(wayAt(ways_[out][i])) - p).manhattanLength(); d < nearest) { nearest = d; best = {out, static_cast<int>(i)}; }
+        if (const int d = (pixel(wayAt(ways_[out][i])) - p).manhattanLength(); d <= nearest) { nearest = d; best = {out, static_cast<int>(i)}; }
     return best;
 }
 QPoint Viewer::wayHandle(bool out, int index) const { return onScreen(wayAt(ways_[out][static_cast<std::size_t>(index)])); }
@@ -1224,9 +1229,12 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
         return;
     }
     const auto close = [this](const gp_Pnt& p, int reach) { return (pixel(p) - pressed_).manhattanLength() < reach; };
+    if (beforeWay && wayPointAt(pressed_)) beforeWay();
     if (const auto way = wayPointAt(pressed_)) {
         drag_ = Drag::Way;
         heldWay_ = *way;
+        heldFrom_ = ways_[way->first][static_cast<std::size_t>(way->second)];
+        wayDragged_ = false;
     } else if (const Handle_* h = handleAt(pressed_)) {
         drag_ = h->drag;
         grip_ = h->grip;
@@ -1272,7 +1280,8 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
         }
     } else if (drag_ == Drag::Way) {
         // Straight above or beside the point next to it when it is close to that, because the axes then move one at a time.
-        if (auto q = inPlane(p, false, cad::Plane{}); q && (p - pressed_).manhattanLength() > 3) {
+        wayDragged_ = wayDragged_ || (p - pressed_).manhattanLength() >= 6;
+        if (auto q = inPlane(p, false, cad::Plane{}); q && wayDragged_ && heldWay_.second >= 0) {
             if (waySub_) q->z = waySecond_ - q->z;
             auto& points = ways_[heldWay_.first];
             const auto k = static_cast<std::size_t>(heldWay_.second);
@@ -1376,7 +1385,11 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     const Drag was = std::exchange(drag_, Drag::None);
     if (was == Drag::Start || was == Drag::End) { emit markersMoved(marker_); return; }
     if (was == Drag::Turn) { if (click) emit directionClicked(); return; }
-    if (was == Drag::Way) { if (!click) emit wayMoved(heldWay_.first, heldWay_.second, ways_[heldWay_.first][static_cast<std::size_t>(heldWay_.second)]); return; }
+    if (was == Drag::Way) {
+        if (heldWay_.second < 0) return;
+        if (const Point to = ways_[heldWay_.first][static_cast<std::size_t>(heldWay_.second)]; wayDragged_ && to != heldFrom_) emit wayMoved(heldWay_.first, heldWay_.second, heldFrom_, to);
+        return;
+    }
     if (was == Drag::Circle) {
         for (const auto& [o, at] : circles_) if (click && (pixel(markerAt(at)) - p).manhattanLength() < 20) { emit offsetClicked(o); return; } // the signal draws them again
         return;
@@ -1421,7 +1434,7 @@ void Viewer::mouseDoubleClickEvent(QMouseEvent* e) {
     doubled_ = true;
     if (e->button() != Qt::LeftButton) return;
     if (drawing_) { emit drawingFinished(); return; }
-    if (taking_ || !answers_.empty() || handleAt(p)) return;
+    if (taking_ || !answers_.empty() || wayPointAt(p) || handleAt(p)) return;
     widen(p, multi_ || adding_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)), false);
 }
 void Viewer::wheelEvent(QWheelEvent* e) {

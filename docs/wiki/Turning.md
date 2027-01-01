@@ -88,6 +88,10 @@ The insert must be able to cut in the direction you choose. Otherwise material i
 
 Between the cuts NordCAM always finds the way itself.
 
+Boring bars and face grooving tools come in from the front and go out there, and never around the back of the part. This holds also when no chuck is chosen, and when the holder has no measures. Own points that go another way turn the operation red.
+
+Stock that would be in the way of the holder later in the cut is cut away at the feed on the way in, and the operation has a note about it.
+
 ## Entry and exit
 
 **Own entry** and **Own exit** are an arc and a line onto the shape and off it, with a radius, an angle and a length. The arc is tangent to the shape, and radius 0 gives only a line. Without a tick, NordCAM finds the shortest free way. The operation turns red when they cut into the shape.

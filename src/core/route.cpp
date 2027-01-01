@@ -33,6 +33,10 @@ bool wayHits(const Tool& tool, const Polyline& tips, const Region& stock) {
     for (const Polyline& piece : tool.pieces()) for (Polyline& hull : intersect(stock, sweepAlong(line, piece))) all.push_back(std::move(hull));
     return solidHit(all) || solidHit(holderOverlap(tool.holderShape(), line, stock));
 }
+bool openInFront(Point tip, const Region& solid) {
+    constexpr double kEverywhere = 1e4;
+    return !solidHit(intersect(solid, rectangle({tip.z, kEverywhere, tip.x, kEverywhere})));
+}
 
 namespace {
 constexpr double kSkin = 0.02;  // a tool can touch what it has just cut
@@ -86,23 +90,32 @@ void tidy(std::vector<double>& v) {
 }
 } // namespace
 
-Router::Router(const Tool& tool, const Region& stock, const Region& chuck, double clearance) {
+Router::Router(const Tool& tool, const Region& stock, const Region& chuck, double clearance, bool fromFront) : clearance_(std::max(clearance, 0.1)), fromFront_(fromFront), plungesZ_(tool.facing()), plungesX_(tool.groove() && !tool.facing()) {
     const Point tip = tool.tipOffset();
-    const Region work = simplified(stock, 0.005);
-    Region all = work;
+    Region all = simplified(stock, 0.005);
+    const auto work = bounds(all);
     for (const Polyline& p : chuck) all.push_back(p);
-    all = unite(all, {});
-    const Region both = unite(all, mirrored(all)); // the holder can reach across the centre line
+    solid_ = all = unite(all, {});
+    // The far end goes on backwards: a tool from the front does not come around it, and the others do not go in under it.
+    if (work) {
+        back_ = work->zMin;
+        if (const auto end = bounds(intersect(all, rectangle({back_, back_ + 0.05, -1e4, 1e4})))) all = unite(all, rectangle({back_ - 1000, back_ + 0.01, end->xMin, fromFront ? bounds(all)->xMax : end->xMax}));
+    }
+    const Region both = unite(all, mirrored(all)); // it can reach across the centre line
     Region closed;
     const auto add = [&](const Region& r, const Polyline& piece) { for (Polyline& p : reached(r, piece, tip)) closed.push_back(std::move(p)); };
-    for (const Polyline& p : tool.pieces()) add(all, p);
+    for (const Polyline& p : tool.pieces()) add(both, p);
     for (const Polyline& p : tool.holderShape()) add(both, p);
     closed = simplified(unite(closed, {}), 0.002);
-    const double c = std::max(clearance, 0.1);
-    // Right beside the work only when there is no other way, then a quarter of the clearance, and best with all of it.
-    for (const auto& [by, weight] : {std::pair{-kSkin, 0.0}, {c / 4, 50.0}, {c, 8.0}}) {
+    const double c = clearance_;
+    // On the surface only to get away from it, or when there is no other way, and best with all of the clearance.
+    for (const auto& [by, weight] : {std::pair{-kSkin, 0.0}, {std::min(0.05, c / 16), 200.0}, {c / 16, 100.0}, {c / 4, 50.0}, {c, 8.0}}) {
         Region zone = simplified(inflate(closed, by), 0.002);
         corners(zone, z_, x_);
+        if (weight == 0) for (auto* v : {&z_, &x_}) { // where the room is narrow, its middle is best
+            tidy(*v);
+            for (std::size_t i = 1, n = v->size(); i < n; ++i) if (const double a = (*v)[i - 1], b = (*v)[i]; b - a < c / 2) v->push_back((a + b) / 2);
+        }
         for (const Polyline& l : zone) for (const Point p : l) top_ = std::max(top_, p.x);
         zones_.push_back({zone, across(zone), weight});
     }
@@ -120,15 +133,37 @@ std::optional<Polyline> Router::out(Point from) const {
     return way;
 }
 
+// Whether it runs along a surface that it touches, for instance back through the cut it has just made. It may only get away
+// from the surface.
+bool Router::scrapes(const Polyline& way) const {
+    double sum = 0;
+    for (std::size_t i = 1; i < way.size(); ++i) {
+        const Point a = way[i - 1], b = way[i];
+        const bool row = std::abs(a.x - b.x) < std::abs(a.z - b.z);
+        if (row ? plungesZ_ : plungesX_) continue;
+        const Spans in = inside(row ? zones_[1].along : zones_[1].across, row ? a.x : a.z);
+        sum += row ? overlap(in, std::min(a.z, b.z), std::max(a.z, b.z)) : overlap(in, std::min(a.x, b.x), std::max(a.x, b.x));
+    }
+    return sum > 1;
+}
+
 std::optional<Polyline> Router::search(std::optional<Point> from, Point to) const {
     std::vector<double> z = z_, x = x_;
-    z.push_back(to.z); x.push_back(to.x);
-    double top = std::max(top_, to.x + 10);
-    if (from) { z.push_back(from->z); x.push_back(from->x); top = std::max(top, from->x + 10); }
-    x.push_back(top);
-    // The two places themselves have to stay as they are.
+    double top = std::max(top_, to.x + 10), front = -1e9;
+    if (from) { // beside each other but for the rounding, they are on the same line
+        if (std::abs(from->z - to.z) < 1e-4) from->z = to.z;
+        if (std::abs(from->x - to.x) < 1e-4) from->x = to.x;
+        top = std::max(top, from->x + 10);
+    } else if (fromFront_) { // it comes in from the front, clear of everything further out than where it goes
+        if (const auto b = bounds(intersect(solid_, rectangle({-1e4, 1e4, to.x, 1e4})))) front = b->zMax;
+        z.push_back(std::max(front, to.z) + clearance_);
+    }
+    const double back = std::min({back_, to.z, from ? from->z : to.z}) - 1e-9;
+    std::erase_if(z, [&](double a) { return a < back; });
+    // The two places themselves have to stay as they are, and nothing else is as close to them as the rounding.
     const auto keep = [](std::vector<double>& v, std::initializer_list<double> exact) {
-        std::erase_if(v, [&](double a) { return std::ranges::any_of(exact, [&](double e) { return a != e && std::abs(a - e) < 1e-4; }); });
+        std::erase_if(v, [&](double a) { return std::ranges::any_of(exact, [&](double e) { return std::abs(a - e) < 1e-4; }); });
+        v.insert(v.end(), exact);
         tidy(v);
     };
     if (from) { keep(z, {to.z, from->z}); keep(x, {to.x, from->x, top}); } else { keep(z, {to.z}); keep(x, {to.x, top}); }
@@ -168,7 +203,7 @@ std::optional<Polyline> Router::search(std::optional<Point> from, Point to) cons
         const std::size_t at = place(x, from->x) * nz + place(z, from->z);
         reach(2 * at, 0, none);
         reach(2 * at + 1, 0, none);
-    } else for (std::size_t i = 0; i < nz; ++i) reach(2 * (place(x, top) * nz + i) + 1, 0, none); // it only comes in along x
+    } else for (std::size_t i = 0; i < nz; ++i) if (z[i] > front - 1e-9) reach(2 * (place(x, top) * nz + i) + 1, 0, none); // it only comes in along x
     const std::size_t goal = place(x, to.x) * nz + place(z, to.z);
     std::size_t end = none;
     while (!open.empty()) {
@@ -195,6 +230,7 @@ std::optional<Polyline> Router::search(std::optional<Point> from, Point to) cons
     Polyline way;
     for (std::size_t s = end; s != none; s = before[s]) way.push_back({z[s / 2 % nz], x[s / 2 / nz]});
     std::ranges::reverse(way);
+    if (scrapes(way)) return {};
     Polyline out; // only where it turns
     for (std::size_t i = 0; i < way.size(); ++i) {
         if (i > 0 && i + 1 < way.size()) {

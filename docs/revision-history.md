@@ -71,7 +71,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 2027-01-01 · [PR 50](https://github.com/Dandyyo/NordCam/pull/50)
 
 - **Fixed:** Dynamic grooving down in a hole went in at an angle from outside the part, and cut through it on the way to the groove. It now goes to the diameter of the groove in front of the part, and then straight in. The other strategies did not do this.
-- **Added:** In **Rough**, **Contour** and **Groove**, NordCAM looks at the whole way from the tool change to the cut, between the cuts and out again. When the insert or the holder would meet the workpiece or the chuck, it finds a way around, one axis at a time. Where the way was already free, the toolpath is the same as before.
+- **Added:** In **Rough**, **Contour** and **Groove**, NordCAM looks at the whole way from the tool change to the cut, between the cuts and out again. When the insert or the holder would meet the workpiece or the chuck, it finds a way around, one axis at a time. Boring bars and face grooving tools always come from the front and leave that way. Where the way was already free, the toolpath is the same as before.
 - **Added:** **Way in and out** in those three processes. Choose **Automatic**, **X first, then Z**, **Z first, then X**, **Straight**, or **Own points**, separately for the way in and the way out. Own points start with the automatic way, and can be typed or dragged in the picture. A chosen way is run as it is, and the operation turns red when something is in the way.
 - **Added:** Entry and exit with your own radius, angle and line also for the finish cut in **Rough** and **Groove**. In a groove both walls get them.
 - **Changed:** Parts saved with this version cannot be opened in an older one.

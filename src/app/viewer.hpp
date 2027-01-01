@@ -116,6 +116,7 @@ public:
     std::function<QString(nc::Point)> coordinates; // shown at the mouse while drawing and measuring
     std::function<const nc::Element*(int)> elementOf;
     std::function<bool(QPoint)> overTrash;         // global position
+    std::function<void()> beforeWay;               // before a point of a way is taken: what is typed in a form comes first
     // With Alt held down, or once after takeOnce(), a click reads something off a point, an edge or a face instead of selecting it.
     std::function<bool()> mayTake;                      // whether there is a field to fill in
     std::function<QString(const nc::cad::Reading&, bool second)> taking; // what the click would give, shown at the mouse
@@ -167,7 +168,7 @@ signals:
     void menuRequested(QPoint global);
     void candidatePicked(int index);
     void markersMoved(nc::Markers m);
-    void wayMoved(bool out, int index, nc::Point to);
+    void wayMoved(bool out, int index, nc::Point from, nc::Point to);
     void directionClicked(); // the arrow of the other way
     void offsetClicked(Offset o);
     void dimensionMoved(int id, nc::Point at);
@@ -219,7 +220,9 @@ private:
     [[nodiscard]] gp_Pnt wayAt(nc::Point p) const { return {p.x, 0, waySub_ ? waySecond_ - p.z : p.z}; }
     [[nodiscard]] std::optional<std::pair<bool, int>> wayPointAt(QPoint p) const;
     std::array<std::vector<nc::Point>, 2> ways_;
-    std::pair<bool, int> heldWay_{};            // the one that is dragged
+    std::pair<bool, int> heldWay_{};            // the one that is dragged; -1 when it went away meanwhile
+    nc::Point heldFrom_{};                      // and where it was
+    bool wayDragged_{false};                    // further than a click
     bool waySub_{false};
     double waySecond_{0};
     void drawDimensions(const State& s);

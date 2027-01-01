@@ -378,17 +378,20 @@ Polyline homeward(Point p, const Region& stock, const Region& chuck) {
     return {p, {p.z, top + 100}};
 }
 } // namespace
-bool sameToolGoesOn(const Tool& tool, const OperationResult& before, const OperationResult& now, std::size_t side) {
+bool sameToolGoesOn(const Tool& tool, const OperationResult& before, const OperationResult& now, std::size_t side, bool thread) {
     const auto &last = before.path.moves, &next = now.path.moves;
     if (last.empty() || next.empty()) return true;
-    // A thread cycle can start at the end of the path instead, where the last pass began.
-    const Point from = last.back().to, to{std::min(next.front().to.z, next.back().to.z), next.front().to.x};
-    const Polyline way{from, {to.z, from.x}, to};
-    if (wayHits(tool, way, now.before.stock)) return false;
-    Toolpath path;
-    for (const Point p : way) path.moves.push_back({MoveKind::Rapid, p, {}, false, 0});
-    const ChuckHit hit = chuckHit(tool, path, now.held[side].swept());
-    return !hit.insert && !hit.holder;
+    const Region chuck = now.held[side].swept();
+    const auto free = [&](double z) {
+        const Point from = last.back().to, to{z, next.front().to.x};
+        const Polyline way{from, {to.z, from.x}, to};
+        if (wayHits(tool, way, now.before.stock)) return false;
+        Toolpath path;
+        for (const Point p : way) path.moves.push_back({MoveKind::Rapid, p, {}, false, 0});
+        const ChuckHit hit = chuckHit(tool, path, chuck);
+        return !hit.insert && !hit.holder;
+    };
+    return free(next.front().to.z) && (!thread || free(next.back().to.z));
 }
 bool chuckHits(const Tool& tool, Point tip, const Region& chuck) {
     const ChuckHit h = chuckHit(tool, {{{MoveKind::Rapid, tip, {}, false, 0}}, {}, {}}, chuck);
@@ -672,25 +675,43 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             // Without an offset the nose is meant to cut into the shape.
             const double beside = op.past(tool->noseRadius);
             const bool on = op.onLine || beside > 0;
+            const Region drawn = w.part;
             if (!r.path.broken.empty() && !w.part.empty()) w.part = r.before.part = subtract(w.part, r.path.broken); // the edge that is broken is meant to go
-            Simulation s = simulate(op, *tool, r.path, !on ? w.part : op.onLine && op.process == Process::Contour ? Region{} : inflate(w.part, -beside), w.stock, r.threadsBefore, 0, 1e12, job.machine.rapid);
+            const auto run = [&](const Toolpath& p) { return simulate(op, *tool, p, !on ? w.part : op.onLine && op.process == Process::Contour ? Region{} : inflate(w.part, -beside), w.stock, r.threadsBefore, 0, 1e12, job.machine.rapid); };
+            // At a tool change Z is in place before X on the way in, and X goes home first on the way out.
+            struct Ends { bool in, out; Toolpath way; };
+            const auto home = [&](const Toolpath& p, const Region& after) {
+                const Polyline in = homeward(p.moves.front().to, w.stock, chuck[side]), away = homeward(p.moves.back().to, w.stock, chuck[side]);
+                Ends h{wayHits(*tool, in, w.stock), wayHits(*tool, away, after), {}};
+                h.way.moves.push_back({MoveKind::Rapid, in.back(), {}, false, 0});
+                h.way.moves.insert(h.way.moves.end(), p.moves.begin(), p.moves.end());
+                h.way.moves.push_back({MoveKind::Rapid, away.back(), {}, false, 0});
+                return h;
+            };
+            Simulation s = run(r.path);
+            // Stock that the tool went around can be in the way of the holder later. Then it is better to cut it away on the way in.
+            if (r.path.around && !s.problems.empty())
+                if (auto plain = makeToolpath(op, *tool, {drawn, w.arcs, w.stock}, chuck[side], false); plain && plain->warnings == r.path.warnings && plain->broken.size() == r.path.broken.size()) {
+                    Simulation t = run(*plain);
+                    const Ends h = home(*plain, t.stock);
+                    const ChuckHit hit = chuckHit(*tool, h.way, chuck[side]);
+                    if (t.problems.empty() && !h.in && !h.out && !hit.insert && !hit.holder) {
+                        r.path = std::move(*plain);
+                        std::ranges::copy(doubts(op, *tool), std::back_inserter(r.path.notes));
+                        s = std::move(t);
+                    }
+                }
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());
             // A hole may be drilled before the inside is drawn, so this is only for a part that comes from a model.
             if (job.finished[side] && op.process == Process::Drill && !op.mayCutPart) tellCut(r, op, *tool, drilledInto(op, *tool, r.path, w.stock, s.stock, w.part));
             if (job.chucking[side].on && !job.machine.chuck(job.chucking[side].chuck)) r.problems.emplace_back("The chuck is not in the machine definition (MDD).");
-            // At a tool change Z is in place before X on the way in, and X goes home first on the way out.
-            const Polyline in = homeward(r.path.moves.front().to, w.stock, chuck[side]), away = homeward(r.path.moves.back().to, w.stock, chuck[side]);
-            const bool hitsIn = wayHits(*tool, in, w.stock);
-            if (hitsIn || wayHits(*tool, away, s.stock)) r.problems.emplace_back("The rapid move between the cut and the tool change goes through the stock.", hitsIn ? 0.0 : static_cast<double>(r.path.moves.size()));
-            Toolpath way;
-            way.moves.push_back({MoveKind::Rapid, in.back(), {}, false, 0});
-            way.moves.insert(way.moves.end(), r.path.moves.begin(), r.path.moves.end());
-            way.moves.push_back({MoveKind::Rapid, away.back(), {}, false, 0});
-            ChuckHit hit = chuckHit(*tool, way, chuck[side]);
+            const Ends ends = home(r.path, s.stock);
+            if (ends.in || ends.out) r.problems.emplace_back("The rapid move between the cut and the tool change goes through the stock.", ends.in ? 0.0 : static_cast<double>(r.path.moves.size()));
+            ChuckHit hit = chuckHit(*tool, ends.way, chuck[side]);
             r.together = together.has_value();
             if (r.together) { // the other chuck is on the part too
-                const ChuckHit there = chuckHit(*tool, way, seenFromOther(chuck[other], here.length));
+                const ChuckHit there = chuckHit(*tool, ends.way, seenFromOther(chuck[other], here.length));
                 if (!hit.insert) { hit.insert = there.insert; hit.insertAt = there.insertAt; }
                 if (!hit.holder) { hit.holder = there.holder; hit.holderAt = there.holderAt; }
             }
