@@ -208,11 +208,13 @@ struct Outline { nc::Region region; std::vector<nc::Segment> arcs; bool second{f
 nc::cad::Result<Outline> groupOutline(const State& s, int group);
 // A connected shape in the lathe plane, seen from one spindle.
 nc::cad::Result<nc::Profile> latheProfile(const State& s, const std::vector<int>& features, nc::Side side);
-// The turned outline of a model. It takes time for a detailed model, so the last ones are remembered.
+// The turned outline of a model. It takes time for a detailed model, so the last ones are remembered. This and the next can
+// be called from any thread.
 std::shared_ptr<const nc::cad::Result<nc::cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape);
 bool turnedModelReady(const TopoDS_Shape& shape);
 // A model in triangles, for milling directly on it, seen from the spindle. The last ones are remembered.
 std::shared_ptr<const nc::ModelMesh> milledModel(const State& s, const Body& b, nc::Side side);
+bool milledModelReady(const State& s, const Body& b, nc::Side side);
 // The outline of a model seen from the spindle it stands at.
 nc::cad::Result<nc::Workpiece> seatedModel(const State& s, const Body& b);
 // The line on a model that an outside or inside tool follows, seen from one spindle.

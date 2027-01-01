@@ -1,7 +1,10 @@
 #include "core/simulate.hpp"
 #include "core/milling.hpp"
+#include "core/progress.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
+#include <chrono>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -226,6 +229,7 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
     for (std::size_t n = start; n < path.moves.size(); ++n) {
         const double part_ = to - static_cast<double>(n);
         if (part_ <= 1e-9) break;
+        tell(static_cast<double>(n - start) / static_cast<double>(path.moves.size() - start));
         const Point begin = n == start ? positionAt(path, static_cast<double>(n)) : at;
         const Move m = part_ < 1.0 ? shortened(begin, path.moves[n], part_) : path.moves[n];
         if (n == start && from <= static_cast<double>(start)) at = begin;
@@ -423,9 +427,60 @@ bool mixedUp(const Tool& a, const Tool& b) {
     const auto edge = [](const Tool& t) { return std::tuple(t.kind, t.noseRadius, t.kind == ToolKind::Drill ? 0 : t.tipAngle, t.groove() ? t.width : 0, t.kind == ToolKind::Drill ? t.diameter : 0, t.centre); };
     return a.number == b.number && a.suffix == b.suffix && edge(a) != edge(b);
 }
+// Tells where the calculation is, and how long each operation took. The parts are by what was measured the last time.
+class Course {
+public:
+    Course(const Job& job, Progress* progress) : to_(progress) {
+        for (std::size_t i = 0; i < job.operations.size(); ++i) {
+            Progress::Effort e = to_ && i < to_->expected.size() ? to_->expected[i] : Progress::Effort{};
+            if (e.all() <= 0) e = guess(job.operations[i]);
+            effort_.push_back(e);
+            all_ += e.all();
+        }
+        if (to_) to_->took.assign(effort_.size(), {});
+    }
+    // The next operation begins: finding its path is the first part of it.
+    void next(std::size_t i) {
+        at_ = i;
+        if (to_) to_->begin(static_cast<int>(i));
+        begun_ = std::chrono::steady_clock::now();
+        part(before_, before_ + effort_[i].path);
+        tell(0);
+    }
+    void tries() {
+        path_ = seconds();
+        if (to_) to_->beginTrying();
+        part(before_ + effort_[at_].path, before_ + effort_[at_].all());
+    }
+    void done() {
+        const double all = seconds();
+        if (to_) to_->took[at_] = to_->trying() ? Progress::Effort{path_, all - path_} : Progress::Effort{all, 0};
+        before_ += effort_[at_].all();
+    }
+private:
+    // Seconds on an ordinary computer. Only how they compare matters.
+    static Progress::Effort guess(const Operation& op) {
+        if (op.off || !usesTool(op.process)) return {1e-3, 0};
+        if (op.process == Process::Mill3D) return {3, 5};
+        if (onModel(op)) return op.process == Process::MillDynamic ? Progress::Effort{6, 2} : Progress::Effort{10, 2};
+        if (op.process == Process::MillDynamic) return {1, 1.5};
+        if (op.process == Process::MillRough) return {0.2, 0.8};
+        return mills(op.process) ? Progress::Effort{0.05, 0.3} : Progress::Effort{0.02, 0.05};
+    }
+    void part(double from, double to) { stage_.reset(); stage_.emplace(whole_.part(from / all_, to / all_)); }
+    [[nodiscard]] double seconds() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - begun_).count(); }
+    Progress* to_;
+    Teller whole_{to_};
+    std::vector<Progress::Effort> effort_;
+    double all_{0}, before_{0}, path_{0};
+    std::size_t at_{0};
+    std::chrono::steady_clock::time_point begun_;
+    std::optional<Telling> stage_;
+};
 } // namespace
-std::vector<OperationResult> calculate(const Job& job) {
+std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
     std::vector<OperationResult> out;
+    Course course(job, progress);
     // What is on each spindle, seen from there.
     struct Place { Workpiece base; Region stock; Threads threads; double length; };
     std::array<Place, 2> at{Place{job.work, job.work.stock, {}, job.partLength}, Place{job.second, job.second.stock, {}, job.secondLength}};
@@ -459,11 +514,13 @@ std::vector<OperationResult> calculate(const Job& job) {
     // Without a transfer in the program, and without a stock of its own on the second spindle, the part is moved by hand.
     const bool transfers = std::ranges::any_of(job.operations, [](const Operation& o) { return o.process == Process::Transfer && !o.off; });
     const auto done = [&](OperationResult r) {
+        course.done();
         for (const std::size_t s : {0u, 1u}) { r.stocks[s] = at[s].stock; r.threads[s] = at[s].threads; r.lengths[s] = at[s].length; r.solids[s] = solid[s]; }
         out.push_back(std::move(r));
     };
     bool first = true;
     for (const Operation& op : job.operations) {
+        course.next(out.size());
         OperationResult r;
         const std::size_t side = op.side == Side::Sub ? 1 : 0, other = 1 - side;
         if (op.off) { // it has a place in the results, and the next one gets the stock as it was
@@ -538,6 +595,7 @@ std::vector<OperationResult> calculate(const Job& job) {
             if (auto path = makeMillPath(op, *tool, reach, job.machine)) {
                 r.path = std::move(*path);
                 r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
+                course.tries();
                 MillRun run = mill(op, *tool, r.path, r.solidBefore, 0, 1e12, job.machine.rapid);
                 r.solidAfter = solid[side] = run.stock;
                 r.problems.insert(r.problems.end(), run.problems.begin(), run.problems.end());
@@ -550,6 +608,7 @@ std::vector<OperationResult> calculate(const Job& job) {
         } else if (auto path = makeToolpath(op, *tool, w)) {
             r.path = std::move(*path);
             r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
+            course.tries();
             // Without an offset the nose is meant to cut into the shape.
             const double beside = op.past(tool->noseRadius);
             const bool on = op.onLine || beside > 0;

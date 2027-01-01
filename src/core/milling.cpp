@@ -1,5 +1,7 @@
 #include "core/milling.hpp"
+#include "core/progress.hpp"
 #include <algorithm>
+#include <utility>
 
 namespace nc {
 
@@ -433,7 +435,7 @@ MillPlaceNow millPosition(const Toolpath& path, double moves) {
 // ---- On the workpiece ------------------------------------------------------------------------
 namespace {
 // The way of the tool as straight pieces, each in a frame that stands still. With the C axis turning they are short, so that
-// the tool leans less than the tolerance at the surface.
+// the tool leans less than the tolerance at the surface. It tells how far along the line it is.
 template <class F> void eachPiece(const Toolpath& path, const Milling& m, double angle, const std::vector<Point3>& line, F&& f) {
     if (path.rolled <= 0) { f(millFrame(m, angle), line); return; }
     const double step = std::clamp(0.03 / std::max(0.5, m.top - path.bottom), radians(0.1), radians(2));
@@ -444,6 +446,8 @@ template <class F> void eachPiece(const Toolpath& path, const Milling& m, double
             const Point3 p = lerp(a, b, static_cast<double>(k) / n), q = lerp(a, b, static_cast<double>(k + 1) / n);
             const double middle = (p.y + q.y) / 2 / path.rolled;
             const auto place = [&](Point3 v) { const double t = v.y / path.rolled - middle; return Point3{v.x, v.z * std::sin(t), v.z * std::cos(t)}; };
+            const double before = static_cast<double>(i - 1), all = static_cast<double>(line.size() - 1);
+            const Telling piece((before + static_cast<double>(k) / n) / all, (before + static_cast<double>(k + 1) / n) / all);
             f(millFrame(m, angle + degrees(middle)), std::vector<Point3>{place(p), place(q)});
         }
     }
@@ -457,7 +461,8 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
     const Polyline cutter = cutterProfile(tool);
     const std::vector<Polyline> behind = check ? holderProfiles(tool) : std::vector<Polyline>{};
     bool rapidHit = false, holderHit = false, coreHit = false;
-    double n = 0;
+    double n = 0, told = 0;
+    const double moves = std::max(1.0, std::min(to, millMoves(path)) - from);
     if (path.turning()) rapid = std::min(rapid, kTurningRapid);
     for (const MillStation& s : path.stations) {
         const auto touched = [&](Polyline half, const std::vector<Point3>& line) {
@@ -470,8 +475,13 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
         std::vector<Point3> cutting; // moves with feed that follow each other are cut in one go
         bool low = path.rolled > 0; // the shank or the holder comes down to where something stands
         const auto flush = [&] {
-            if (cutting.size() > 1) eachPiece(path, op.mill, s.angle, cutting, [&](const Frame& f, const std::vector<Point3>& way) { work.cut(cutter, f, way, 1); });
-            if (cutting.size() > 1 && low && !holderHit) for (const Polyline& p : behind) if (touched(p, cutting)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
+            const Telling all((std::exchange(told, n) - from) / moves, (n - from) / moves);
+            const double cut = !low || holderHit || behind.empty() ? 1 : 0.6, each = behind.empty() ? 0 : (1 - cut) / static_cast<double>(behind.size()); // of the time
+            if (cutting.size() > 1) { const Telling part(0, cut); eachPiece(path, op.mill, s.angle, cutting, [&](const Frame& f, const std::vector<Point3>& way) { work.cut(cutter, f, way, 1); }); }
+            if (cutting.size() > 1 && low && !holderHit) for (std::size_t i = 0; i < behind.size(); ++i) {
+                const Telling part(cut + each * static_cast<double>(i), cut + each * static_cast<double>(i + 1));
+                if (touched(behind[i], cutting)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
+            }
             cutting.clear();
         };
         // They do not have to be followed when nothing stands that high.
@@ -503,6 +513,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
                 flush();
                 if (!check || all < 1e-9) continue;
                 line.insert(line.begin(), start);
+                const Telling quiet(Teller{}); // it is only a moment
                 if (!rapidHit && touched(cutter, line)) { rapidHit = true; out.problems.emplace_back(op.process == Process::MillThread && !op.mill.threadOutside ? "Rapid move through the stock. The hole for the thread is missing, or it is too small or too short." : "Rapid move through the stock."); }
                 if (low && !holderHit) for (const Polyline& p : behind) if (touched(p, line)) { holderHit = true; out.problems.emplace_back("The shank or the holder hits the workpiece."); break; }
                 continue;
@@ -510,6 +521,7 @@ MillRun mill(const Operation& op, const Tool& tool, const Toolpath& path, const 
             // Only the edges cut, so what is under the middle of the tool has to be gone already.
             if (check && !coreHit && op.process != Process::Holes && tool.milling() && !tool.mill.centre && !m.centre && std::hypot(m.to.x - begin.x, m.to.y - begin.y) < 1e-9 && m.to.z < begin.z - 1e-9) {
                 flush();
+                const Telling quiet(Teller{});
                 const double r = 0.4 * tool.diameter / 2;
                 if (touched({{0, 0}, {0, r}, {0.1, r}}, {start, line.back()})) { coreHit = true; out.problems.emplace_back("The tool does not cut over its centre, and cannot go straight down into solid material."); }
             }

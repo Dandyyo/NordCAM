@@ -10,6 +10,7 @@
 #include "report.hpp"
 #include "viewer.hpp"
 #include "playback.hpp"
+#include "progress_ui.hpp"
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QMainWindow>
@@ -51,6 +52,7 @@ public:
     void moveSelection(const MoveValues& v) { solids_->move(v); }
     bool stockToModel();
     void waitForPaths();
+    void calculateAgain() { recalculate(true); }
     void setPlayback(int position);
     void simulateOnly(int tile);          // one operation, on the part as it is when it starts; 0 = all of them
     void simulateTo(int tile);            // to where the operation starts
@@ -145,6 +147,9 @@ private:
     void lookFromCorner();
     void refreshForms();
     void recalculate(bool force = false);
+    [[nodiscard]] Underway underway() const;    // what the progress window tells about
+    void beside(const QString& title, const QString& what, const std::function<void()>& work); // on another thread, and comes back when it is done
+    void readModels(const std::vector<Uid>& turning, const std::vector<std::pair<Uid, nc::Side>>& milling = {});
     void showResults();
     struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
     [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
@@ -208,6 +213,7 @@ private:
     [[nodiscard]] nc::cad::Result<std::vector<Cut>> millCuts(const nc::Operation& process) const; // for milling along a shape
     [[nodiscard]] std::expected<std::vector<nc::Operation>, std::string> roughOperations(const State& s, const nc::Operation& process) const; // clearing what is selected
     std::optional<nc::Operation> reopenedSurface_; // the same for milling on a model: its faces and the border around them
+    [[nodiscard]] std::vector<Uid> milledModels(const State& s, nc::Side side) const;
     [[nodiscard]] std::expected<std::vector<nc::Operation>, std::string> surfaceOperations(const State& s, const nc::Operation& process) const;
     [[nodiscard]] nc::cad::Result<Marked> markMill(const State& s, const Cut& cut, const nc::Operation& o) const;
     [[nodiscard]] nc::cad::Result<Marked> mark(const State& s, const Cut& cut, const nc::Operation& o) const; // keeps markers that were moved
@@ -288,6 +294,10 @@ private:
     nc::Threads shownThreads_;
     nc::Region shownStock_;             // from the simulation, in the frame it was made
     bool waiting_{false};               // for the paths of job_: the results are still those of the one before
+    std::shared_ptr<nc::Progress> progress_; // of the calculation of job_
+    std::map<int, std::pair<nc::Process, nc::Progress::Effort>> took_; // for each operation, the last time
+    Underway reading_;                  // what the window waits for
+    ProgressWindow* progressWindow_;
     int opened_{0};
     bool again_{false}, shownSub_{false};
 };

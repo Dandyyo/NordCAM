@@ -44,7 +44,7 @@ A *process* is a type of machining with its tool and settings. An *operation* is
 
    ![Choosing the type of machining](images/new-process.png)
 5. **Select what to machine**: a shape, a model, or faces on it, as in [Select on a model](Geometry-and-models#select-on-a-model). The blue line is what will be cut. Drag the [markers](Turning#markers) to machine only a part of it.
-6. **Do It** makes the operations.
+6. **Do It** makes the operations. When it takes time, a small window [shows how far it has come](#while-it-is-calculated).
 7. **Simulation** plays the cut. Operations with a problem turn red.
 8. **Post** writes the NC program and opens it in the editor chosen under **File → Preferences…**.
 9. **Report** makes a setup sheet for the one at the machine.
@@ -54,6 +54,17 @@ A *process* is a type of machining with its tool and settings. An *operation* is
 Double-click the operation to get its processes back, change them, and press **Redo** to replace it.
 
 New operations go last. Click the line between two operations to put new ones there instead, and click it again to turn that off. Only the toolpaths of the selected operations are shown.
+
+### While it is calculated
+
+All operations are calculated again when something is changed. Turning is done at once, and milling can take some seconds, or longer directly on a model. When there is more than about half a second left, a small window shows the operation, what is done with it, and how far the whole has come in percent. The percentage also stands below the operations.
+
+![The window that shows how far the calculation has come](images/progress.png)
+
+- You can go on working. If you change or undo something, the calculation stops and starts over with the change.
+- The time each operation takes is remembered while the program is open. The first time it is guessed, so the bar can go a little unevenly.
+- Close the window if it is in the way, and it stays away until the calculation is done. If you drag it to another place, it opens there the next time.
+- The first time **Do It**, **Use as finished part** or **Use as stock** needs to read a detailed model, the window shows **Reading the model**. The program waits for that before you can click again. For turning, all but the most detailed models are read already when you select them, without the window.
 
 ### Deactivate an operation
 

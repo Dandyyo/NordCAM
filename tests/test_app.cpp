@@ -20,7 +20,10 @@
 #include <QListWidget>
 #include <QMenu>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
@@ -30,6 +33,7 @@
 #include <QScrollBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -151,7 +155,16 @@ private slots:
         w->resize(1440, 900);
         QTest::qWait(300);
     }
-    void init() { doc.reset(); QVERIFY(doc.state().tools.empty()); doc.edit("tools", [](State& s) { s.tools = testTools(); }); if (w) for (Palette* p : w->findChildren<Palette*>()) p->close(); boxes.clear(); }
+    void init() {
+        doc.reset();
+        QVERIFY(doc.state().tools.empty());
+        doc.edit("tools", [](State& s) { s.tools = testTools(); });
+        if (w) {
+            for (Palette* p : w->findChildren<Palette*>()) p->close();
+            w->waitForPaths(); // the toolpaths of the last test are not to be seen in this one
+        }
+        boxes.clear();
+    }
     void cleanup() { QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; "))); }
 
     void workgroupsAsPartAndStock() {
@@ -2981,6 +2994,133 @@ private slots:
             form->close();
             doc.edit("again", [&](State& s) { s.processes.clear(); s.tools[static_cast<std::size_t>(two - 1)] = tool(two, p == Process::MillThread ? MillForm::ThreadSingle : MillForm::End, two == 2 ? 8 : 10); });
         }
+    }
+    // What takes time is seen in a small window, and the program is there to be used meanwhile.
+    void progressWindow() {
+        auto* p = w->findChild<ProgressWindow*>();
+        auto* bar = p->findChild<QProgressBar*>();
+        const auto says = [&](const QString& what) { return std::ranges::any_of(p->findChildren<QLabel*>(), [&](const QLabel* l) { return l->text().contains(what); }); };
+        int seen = 0, before = 0, back = 0; // what the bar shows on its way
+        bool opened = false;
+        QTimer look;
+        connect(&look, &QTimer::timeout, this, [&] {
+            if (!p->isVisible()) return;
+            opened = true;
+            if (bar->value() < before) ++back;
+            if (bar->value() != before) ++seen;
+            before = bar->value();
+        });
+        look.start(20);
+        // Turning is done at once, and nothing blinks.
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        w->selectGroup(1);
+        QVERIFY(w->usePart());
+        w->viewer()->clearSelection();
+        w->placeProcess(Process::Rough, 1);
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QVERIFY(!opened && !w->results().empty() && w->results()[0].error.empty());
+        // What is done just as the paths are ready starts a new calculation, and that one is waited for too.
+        for (const int passes : {0, 1}) {
+            int left = passes;
+            QTimer late;
+            connect(&late, &QTimer::timeout, this, [&] { if (w->results().empty() && left-- == 0) { late.stop(); doc.undo(); } });
+            doc.edit("off", [](State& s) { s.operations.clear(); });
+            late.start(0);
+            w->waitForPaths();
+            if (late.isActive()) { late.stop(); doc.undo(); w->waitForPaths(); }
+            QCOMPARE(w->results().size(), 1u);
+        }
+
+        p->patience = 200; // a fast computer shows it too
+        // A domed bar, milled all over in fine steps: twice, so that there are two operations.
+        doc.edit("part", [&](State& s) {
+            s = State();
+            s.setup.stockDiameter = 50; s.setup.partLength = 30; s.setup.faceAllowance = 0.2;
+            Tool ball; ball.number = ball.tile = 42; ball.kind = ToolKind::Mill; ball.setMillForm(MillForm::Ball); ball.diameter = 10; ball.name = "D10 BALL"; ball.fitMill(); ball.fitHolder();
+            s.tools = {ball};
+            const TopoDS_Shape round = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -30}, gp_Dir(0, 0, 1)), 25, 30).Shape();
+            s.addBody("Domed bar", BRepAlgoAPI_Common(round, BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, -50), 50).Shape()).Shape());
+        });
+        w->viewer()->clearSelection();
+        w->viewer()->fitAll();
+        w->placeProcess(Process::Mill3D, 1);
+        w->processPalette()->findChild<QDoubleSpinBox*>("sideStep")->setValue(1);
+        w->processPalette()->findChild<QDoubleSpinBox*>("depthOfCut")->setValue(1);
+        w->processPalette()->close();
+        QVERIFY(w->doIt() && w->doIt());
+        QCOMPARE(doc.state().operations.size(), 2u);
+        QTRY_VERIFY_WITH_TIMEOUT(p->isVisible(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(says("D10 BALL") && says(MainWindow::tr("Operation %1 of %2").arg(1).arg(2)), 20000);
+        seen = before = back = 0; // the second Do It has begun it again
+        const QRect all(w->viewer()->mapToGlobal(QPoint()), w->viewer()->size());
+        QVERIFY(all.contains(p->geometry()) && std::abs(p->geometry().center().x() - all.center().x()) < 3);
+        QTRY_VERIFY_WITH_TIMEOUT(bar->value() > 20, 60000);
+        QVERIFY(w->totalText().contains("%"));
+        shot("fremdrift");
+        w->waitForPaths();
+        QVERIFY(!p->isVisible() && !w->totalText().contains("%"));
+        QVERIFY2(seen > 4 && back == 0, qPrintable(QString("%1 %2").arg(seen).arg(back)));
+        QCOMPARE(w->results().size(), 2u);
+        for (const OperationResult& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+
+        // Something is changed on the way: what is no longer wanted stops, and the answer is for how it is now.
+        QElapsedTimer t;
+        t.start();
+        w->calculateAgain();
+        w->waitForPaths();
+        const auto whole = t.restart();
+        w->calculateAgain();
+        QTest::qWait(static_cast<int>(whole / 2));
+        QVERIFY(p->isVisible());
+        doc.edit("off", [](State& s) { s.operations.clear(); });
+        w->waitForPaths();
+        QVERIFY2(t.elapsed() < whole * 8 / 10, qPrintable(QString("%1 of %2 ms").arg(t.elapsed()).arg(whole)));
+        QVERIFY(w->results().empty() && !p->isVisible());
+        // Changed and changed back again.
+        doc.undo();
+        QTest::qWait(300);
+        doc.edit("off", [](State& s) { s.operations.clear(); });
+        doc.undo();
+        QTRY_VERIFY_WITH_TIMEOUT(p->isVisible(), 20000);
+        // Closed, it stays away until the work is done.
+        p->close();
+        QTest::qWait(500);
+        QVERIFY(!p->isVisible());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), 2u);
+        QVERIFY(w->results()[1].error.empty() && !w->results()[1].path.stations.empty());
+        p->patience = 400;
+    }
+    // The outline of a detailed model is found while the window is drawn and tells about it.
+    void progressOfReading() {
+        auto* p = w->findChild<ProgressWindow*>();
+        doc.edit("gear", [](State& s) { // 40 teeth
+            BRepBuilderAPI_MakePolygon round;
+            for (int i = 0; i < 160; ++i) { const double a = i * std::numbers::pi / 80, r = i % 4 < 2 ? 40 : 37; round.Add(gp_Pnt(r * std::cos(a), r * std::sin(a), 0)); }
+            round.Close();
+            s.addBody("Gear", BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(round.Wire()).Face(), gp_Vec(0, 0, -20)).Shape());
+        });
+        w->viewer()->fitAll();
+        w->viewer()->selectBodies({doc.state().bodies.back().uid});
+        w->calculateAgain();
+        p->close(); // only for the calculation
+        p->patience = 50; // a fast computer reads it before anyone would wonder
+        bool opened = false;
+        int most = 0;
+        QTimer look;
+        connect(&look, &QTimer::timeout, this, [&] {
+            if (!p->isVisible()) return;
+            most = std::max(most, p->findChild<QProgressBar*>()->value());
+            if (!opened && most > 20) { opened = true; shot("fremdrift_modell"); }
+        });
+        look.start(20);
+        QVERIFY(w->usePart());
+        p->patience = 400;
+        QVERIFY(!p->isVisible());
+        QVERIFY2(opened, qPrintable(QString::number(most)));
+        QCOMPARE(bounds(doc.state().part)->xMax, 40.0);
     }
     void surfaceMilling() {
         // A bar with a domed front, and a hollow along the side at C90.

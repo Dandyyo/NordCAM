@@ -1,6 +1,7 @@
 // Clearing an area: pockets with islands, open sides, the material around a shape, and flats. The tool is moved by
 // its centre inside the area where it fits, in rings or in rows, one depth at a time.
 #include "core/mill_model.hpp"
+#include "core/progress.hpp"
 
 namespace nc {
 using namespace clearing;
@@ -123,7 +124,9 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     std::vector<double> flats;
     const double edges = tool.millProfile().back().z; // how high they reach
     double top = m.top;
+    const double ready = model ? 0.05 : m.onlyLeft ? 0.1 : 0; // of the time, as it was measured
     if (model || m.onlyLeft) {
+        const Telling first(0, ready);
         const double round = std::max(r, m.minRadius), past = 2 * r + std::max(0.2, m.overlap) + 2.5 * round + 2;
         const auto all = bounds(unite(stockOutline(stock, m, highest(stock, m) - 0.01, machine.turns()), stockOutline(stock, m, -1e4, machine.turns())));
         if (!all) return std::unexpected("There is no stock here.");
@@ -160,7 +163,11 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         const Region reached = grown(grown(free, -r - op.finishStock), r - kBeside);
         if (!reached.empty()) cleared = m.area == RoughArea::Outside ? intersect(reached, outline0) : reached;
     }
-    const double begin = !model ? startHeight(op, stock, machine, m.top + m.above, cleared, placeAngles(m)) : !typed ? top : std::max(top + m.above, standing->highest(grown(reachable->at(top + m.above), r)));
+    const double begin = [&] {
+        const Telling first(0, ready); // what the tool reaches tells how far it has come, and that is not the whole toolpath
+        if (!model) return startHeight(op, stock, machine, m.top + m.above, cleared, placeAngles(m));
+        return !typed ? top : std::max(top + m.above, standing->highest(grown(reachable->at(top + m.above), r)));
+    }();
     if (typed && begin > m.top + m.above + (model ? 0.02 : 0)) {
         Operation higher = op;
         higher.mill.above = begin - m.top;
@@ -250,6 +257,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
     if (model) for (const double z : {begin - 0.01, heights.back()}) for (const Polyline& l : stockOutline(stock, m, z, machine.turns())) if (area({l}) > 0) footprint = unite(footprint, {l}); // the holes in it are open, too
     struct Work { Region can, stands, todo; };
     const auto workAt = [&](double z) {
+        const Telling first(0, 0.1); // of what there is to do at this height
         Work w{reachable->at(z), standing->at(z), {}};
         const Region under = grown(intersect(w.can, grown(footprint, r + std::max(0.2, m.overlap))), r);
         const Region left = intersect(w.stands, under);
@@ -257,6 +265,7 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         return w;
     };
     const auto overModel = [&](Work w) {
+        const Telling rest(0.1, 1);
         layers = {};
         steps.clear();
         if (area(w.todo) < 0.05) return;
@@ -374,27 +383,48 @@ std::expected<Toolpath, std::string> makeMillRough(const Operation& op, const To
         from = z;
     };
     double last = begin;
-    for (const double z : heights) {
-        if (!model) { overShapes(z); cutAt(z); continue; }
-        overModel(workAt(z));
-        cutAt(z);
-        // Then up again to the level places and the steps on what leans, all the way in one place before the next one.
-        const std::vector<double> up = heightsUp(z, last, flats, m.stepUp);
-        last = z;
+    std::vector<std::vector<double>> ups; // from each cut, the level places and the steps on what leans
+    for (const double z : heights) { ups.push_back(model ? heightsUp(z, last, flats, m.stepUp) : std::vector<double>{}); last = z; }
+    // One height takes about as long as another, but to find what is left at them all takes a little too, and a deep dynamic cut takes more.
+    const double deep = model && dynamic ? 4 : 1, look = 0.25;
+    double all0 = 0, done = 0;
+    for (const auto& up : ups) all0 += deep + (1 + look) * static_cast<double>(up.size());
+    const auto next_ = [&](double units) { const double from_ = ready + (1 - ready) * done / all0; done += units; return std::pair{from_, ready + (1 - ready) * done / all0}; };
+    for (std::size_t n = 0; n < heights.size(); ++n) {
+        const double z = heights[n];
+        {
+            const auto [a, b] = next_(deep);
+            const Telling one(a, b);
+            if (!model) { overShapes(z); cutAt(z); continue; }
+            overModel(workAt(z));
+            cutAt(z);
+        }
+        // Then up again, all the way in one place before the next one.
+        const std::vector<double>& up = ups[n];
         Region all;
-        for (const double h : up) all = unite(all, workAt(h).todo);
+        for (const double h : up) {
+            const auto [a, b] = next_(look);
+            const Telling one(a, b);
+            all = unite(all, workAt(h).todo);
+        }
         std::vector<Region> places = components(grown(all, 0.05));
+        double whole = 1e-9;
+        for (const Region& k : places) whole += area(k);
+        const double after = done + static_cast<double>(up.size());
         while (!places.empty()) {
             const auto next = std::ranges::min_element(places, {}, [&](const Region& k) { double d = 1e18; for (const Point q : k[0]) d = std::min(d, distance(q, {at.x, at.y})); return d; });
             const Region here = std::move(*next);
             places.erase(next);
             for (const double h : up) {
+                const auto [a, b] = next_(area(here) / whole);
+                const Telling one(a, b);
                 Work w = workAt(h);
                 w.todo = intersect(w.todo, here);
                 overModel(std::move(w));
                 cutAt(h);
             }
         }
+        done = after;
     }
     if (!cut) return std::unexpected(standing ? kNothingLeft : m.before > 0 ? "The tool before this one left nothing that this one can reach." : "There is no room for the tool in this area.");
     go(MoveKind::Rapid, {at.x, at.y, path.safe}, 0);

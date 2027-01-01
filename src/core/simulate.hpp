@@ -85,8 +85,10 @@ struct OperationResult {
     std::shared_ptr<const Solid> solidBefore, solidAfter; // on the spindle of the operation
     std::array<std::shared_ptr<const Solid>, 2> solids;   // on each spindle after it
 };
-// Calculates every operation in order; each one sees the stock left by the previous.
-std::vector<OperationResult> calculate(const Job& job);
+class Progress;
+// Calculates every operation in order; each one sees the stock left by the previous. With `progress` another thread can see how
+// far it is, and stop it: then Progress::Stopped is thrown.
+std::vector<OperationResult> calculate(const Job& job, Progress* progress = nullptr);
 // What is inside the chuck or the jaws on the way along the path.
 struct ChuckHit { bool insert{false}, holder{false}; };
 ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck);

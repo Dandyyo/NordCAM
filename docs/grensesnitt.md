@@ -12,6 +12,7 @@ Alt utseende ligger på ett sted. Skal noe se annerledes ut, endres det der, ikk
 | Skrift | `resources/fonts/`: Inter i vinduet, JetBrains Mono i NC-kode og koordinater |
 | Logoen | `resources/logo/` |
 | Fliser, paletter og papirkurv | `src/app/palette.cpp` |
+| Vinduet som viser hvor langt utregningen er kommet | `src/app/progress_ui.cpp`. Koden som regner, melder fra med `tell()` i `src/core/progress.hpp`. |
 | Valg i arbeidsområdet: lyseblått under musen og rosa når det er valgt | `src/app/viewer_pick.cpp` |
 | Valglinjen, listen **På modellen** og navnene på flater, hull og kanter | `src/app/pick_ui.cpp` |
 

@@ -1,8 +1,6 @@
 #include "core/relief.hpp"
 #include <algorithm>
-#include <atomic>
 #include <map>
-#include <thread>
 #include <unordered_map>
 
 namespace nc {
@@ -13,15 +11,6 @@ constexpr double kEdge = 0.25; // radians: a corner sharper than this is an edge
 constexpr std::size_t idx(int i) { return static_cast<std::size_t>(i); }
 double across(Point3 a, Point3 b, Point p) { return (b.x - a.x) * (p.x - a.y) - (b.y - a.y) * (p.z - a.x); } // positive on the left of a to b
 } // namespace
-void inParallel(int count, const std::function<void(int)>& f) {
-    static thread_local bool busy = false; // what is shared already is not shared again
-    const int n = busy ? 1 : std::min(count, static_cast<int>(std::max(1u, std::thread::hardware_concurrency())));
-    if (n < 2) { for (int i = 0; i < count; ++i) f(i); return; }
-    std::atomic<int> next{0};
-    std::vector<std::thread> all;
-    for (int k = 0; k < n; ++k) all.emplace_back([&] { busy = true; for (int i = next++; i < count; i = next++) f(i); });
-    for (std::thread& t : all) t.join();
-}
 
 // ---- The model ------------------------------------------------------------------------------
 ModelMesh ModelMesh::joined(const std::vector<std::array<Point3, 3>>& loose, const std::vector<int>& faces, double close) {

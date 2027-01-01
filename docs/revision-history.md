@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [44](#rev-44) | 2026-12-31 | A small window shows how far the calculation has come | No | PR 44 |
 | [43](#rev-43) | 2026-12-31 | The lock to a coordinate plane holds for all drilling and threading | Yes | PR 43 |
 | [42](#rev-42) | 2026-12-31 | Locking the milling processes to a coordinate plane | Yes | PR 42 |
 | [41](#rev-41) | 2026-12-31 | Clearing directly on a model, open and closed shapes in milling, cutting data that was forgotten | Yes | PR 41 |
@@ -49,6 +50,14 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 44
+2026-12-31 · [PR 44](https://github.com/Dandyyo/NordCam/pull/44)
+
+- **Added:** When the operations take time to calculate, a small window shows the operation, whether its toolpath is being found or tried on the workpiece, and how far the whole has come in percent. It opens by itself when there is more than about half a second left, and closes when the work is done. The percentage also stands below the operations.
+- **Added:** The same window tells when a detailed model is read, after **Do It**, **Use as finished part** and **Use as stock**. The window of the program is drawn meanwhile, instead of hanging. A simpler model that is selected for turning is still read at the click, without the window.
+- **Changed:** A calculation stops when something is changed, and starts over at once. Before, the old one was finished first.
+- **Changed:** The check of the shank and the holder against a milled workpiece uses all the cores of the processor, and finds the same as before.
 
 ## Rev. 43
 2026-12-31 · [PR 43](https://github.com/Dandyyo/NordCam/pull/43)

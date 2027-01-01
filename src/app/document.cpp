@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <tuple>
 
 using namespace nc;
@@ -339,7 +340,48 @@ cad::Result<Outline> groupOutline(const State& s, int group) {
     if (area(out.region) < 1e-3) return std::unexpected("The outline has no area.");
     return out;
 }
-namespace { std::deque<std::pair<TopoDS_Shape, std::shared_ptr<const cad::Result<cad::TurnEnvelope>>>> turnedModels; } // newest first
+// What is known about the models, with the newest first. The window reads them on a thread of its own.
+namespace {
+using Turned = std::shared_ptr<const cad::Result<cad::TurnEnvelope>>;
+struct Milled { TopoDS_Shape shape; gp_Trsf at; double tolerance; std::shared_ptr<const ModelMesh> mesh; };
+std::mutex modelsKnown;
+std::deque<std::pair<TopoDS_Shape, Turned>> turnedModels;
+std::deque<Milled> milledModels;
+template <class T> void remember(std::deque<T>& all, T one) {
+    const std::scoped_lock lock(modelsKnown);
+    all.push_front(std::move(one));
+    if (all.size() > 8) all.pop_back();
+}
+Turned knownTurned(const TopoDS_Shape& shape) {
+    const std::scoped_lock lock(modelsKnown);
+    for (const auto& [known, e] : turnedModels) if (known.IsEqual(shape)) return e;
+    // A model that has only moved along the spindle, as those at the second spindle do, keeps its outline.
+    for (const auto& [known, e] : turnedModels) {
+        if (!known.IsPartner(shape) || known.Orientation() != shape.Orientation() || !*e) continue;
+        const gp_Trsf t = shape.Location().Transformation() * known.Location().Transformation().Inverted();
+        const gp_XYZ d = t.TranslationPart();
+        if (t.Form() > gp_Translation && !t.GetRotation().IsEqual(gp_Quaternion())) continue;
+        if (std::hypot(d.X(), d.Y()) > 1e-9 || std::abs(t.ScaleFactor() - 1) > 1e-12) continue;
+        cad::TurnEnvelope moved = **e;
+        const Point by{d.Z(), 0};
+        for (auto& p : moved.part) for (Point& q : p) q = q + by;
+        for (Segment& g : moved.arcs) { g.a = g.a + by; g.b = g.b + by; if (g.center) g.center = *g.center + by; }
+        auto out = std::make_shared<const cad::Result<cad::TurnEnvelope>>(std::move(moved));
+        turnedModels.emplace_front(shape, out);
+        if (turnedModels.size() > 8) turnedModels.pop_back();
+        return out;
+    }
+    return {};
+}
+double milledTolerance(const State& s) { return std::clamp(s.setup.tolerance, 0.001, 0.05); }
+std::optional<std::shared_ptr<const ModelMesh>> knownMilled(const State& s, const Body& b, Side side) { // without triangles when none could be made
+    const std::scoped_lock lock(modelsKnown);
+    const gp_Trsf at = s.spindleFrame(side == Side::Sub).Inverted();
+    const auto same = [&](const gp_Trsf& t) { for (int i = 1; i <= 3; ++i) for (int k = 1; k <= 4; ++k) if (std::abs(t.Value(i, k) - at.Value(i, k)) > 1e-9) return false; return true; };
+    for (const Milled& m : milledModels) if (m.shape.IsEqual(b.shape) && m.tolerance == milledTolerance(s) && same(m.at)) return m.mesh;
+    return std::nullopt;
+}
+} // namespace
 cad::Result<Profile> latheProfile(const State& s, const std::vector<int>& features, Side side) {
     if (features.empty()) return std::unexpected("Select the shape to machine.");
     const OrderedShape shape = s.sketch.connected(features.front());
@@ -357,39 +399,22 @@ cad::Result<Profile> latheProfile(const State& s, const std::vector<int>& featur
     if (out.empty()) return std::unexpected("The shape is not connected. Connect its features first.");
     return out;
 }
-std::shared_ptr<const cad::Result<cad::TurnEnvelope>> turnedModel(const TopoDS_Shape& shape) {
-    for (const auto& [known, e] : turnedModels) if (known.IsEqual(shape)) return e;
-    // A model that has only moved along the spindle, as those at the second spindle do, keeps its outline.
-    for (const auto& [known, e] : turnedModels) {
-        if (!known.IsPartner(shape) || known.Orientation() != shape.Orientation() || !*e) continue;
-        const gp_Trsf t = shape.Location().Transformation() * known.Location().Transformation().Inverted();
-        const gp_XYZ d = t.TranslationPart();
-        if (t.Form() > gp_Translation && !t.GetRotation().IsEqual(gp_Quaternion())) continue;
-        if (std::hypot(d.X(), d.Y()) > 1e-9 || std::abs(t.ScaleFactor() - 1) > 1e-12) continue;
-        cad::TurnEnvelope moved = **e;
-        const Point by{d.Z(), 0};
-        for (auto& p : moved.part) for (Point& q : p) q = q + by;
-        for (Segment& g : moved.arcs) { g.a = g.a + by; g.b = g.b + by; if (g.center) g.center = *g.center + by; }
-        turnedModels.emplace_front(shape, std::make_shared<const cad::Result<cad::TurnEnvelope>>(std::move(moved)));
-        if (turnedModels.size() > 8) turnedModels.pop_back();
-        return turnedModels.front().second;
-    }
-    turnedModels.emplace_front(shape, std::make_shared<const cad::Result<cad::TurnEnvelope>>(cad::turningEnvelope(shape, 24)));
-    if (turnedModels.size() > 8) turnedModels.pop_back();
-    return turnedModels.front().second;
+Turned turnedModel(const TopoDS_Shape& shape) {
+    if (Turned e = knownTurned(shape)) return e;
+    auto made = std::make_shared<const cad::Result<cad::TurnEnvelope>>(cad::turningEnvelope(shape, 24));
+    remember(turnedModels, {shape, made});
+    return made;
 }
-namespace { struct Milled { TopoDS_Shape shape; gp_Trsf at; double tolerance; std::shared_ptr<const ModelMesh> mesh; }; std::deque<Milled> milledModels; } // newest first
+bool turnedModelReady(const TopoDS_Shape& shape) { return knownTurned(shape) != nullptr; }
 std::shared_ptr<const ModelMesh> milledModel(const State& s, const Body& b, Side side) {
+    if (auto m = knownMilled(s, b, side)) return *m;
     const gp_Trsf at = s.spindleFrame(side == Side::Sub).Inverted();
-    const double tolerance = std::clamp(s.setup.tolerance, 0.001, 0.05);
-    const auto same = [&](const gp_Trsf& t) { for (int i = 1; i <= 3; ++i) for (int k = 1; k <= 4; ++k) if (std::abs(t.Value(i, k) - at.Value(i, k)) > 1e-9) return false; return true; };
-    for (const Milled& m : milledModels) if (m.shape.IsEqual(b.shape) && m.tolerance == tolerance && same(m.at)) return m.mesh;
-    auto made = cad::triangles(b.shape, at, tolerance);
-    milledModels.push_front({b.shape, at, tolerance, made ? std::make_shared<const ModelMesh>(std::move(*made)) : nullptr});
-    if (milledModels.size() > 8) milledModels.pop_back();
-    return milledModels.front().mesh;
+    auto made = cad::triangles(b.shape, at, milledTolerance(s));
+    std::shared_ptr<const ModelMesh> mesh = made ? std::make_shared<const ModelMesh>(std::move(*made)) : nullptr;
+    remember(milledModels, {b.shape, at, milledTolerance(s), mesh});
+    return mesh;
 }
-bool turnedModelReady(const TopoDS_Shape& shape) { return std::ranges::any_of(turnedModels, [&](const auto& m) { return m.first.IsEqual(shape); }); }
+bool milledModelReady(const State& s, const Body& b, Side side) { return knownMilled(s, b, side).has_value(); }
 cad::Result<Workpiece> seatedModel(const State& s, const Body& b) {
     const auto e = turnedModel(b.shape);
     if (!*e) return std::unexpected(e->error());

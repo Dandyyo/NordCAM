@@ -290,8 +290,8 @@ struct Surface {
         const Grid g = Grid::over(box, std::clamp(r / 6, 0.15, 1.0));
         std::vector<char> in(g.size());
         const auto yes = [&](Point p) { return look(p, from, to).at == At::Yes; };
-        inParallel(g.ny, [&](int j) { for (int i = 0; i < g.nx; ++i) in[g.index(i, j)] = yes(g.at(i, j)); });
-        const Region all = outlineOf(g, in, yes, 0.01);
+        { const Telling part(0, 0.3); inParallel(g.ny, [&](int j) { for (int i = 0; i < g.nx; ++i) in[g.index(i, j)] = yes(g.at(i, j)); }); }
+        const Region all = [&] { const Telling part(0.3, 0.4); return outlineOf(g, in, yes, 0.01); }();
         const bool inwards = m.way == RoughWay::Inwards, right = m.climb == (tool().rotation == Rotation::Cw);
         std::vector<std::pair<int, Polyline>> loop;
         int deepest = 0;
@@ -312,6 +312,7 @@ struct Surface {
         }
         // What is left lies inside the ring on the way in, and outside it on the way out.
         std::vector<std::vector<Laid>> found(loop.size());
+        const Telling rest(0.4, 1);
         inParallel(static_cast<int>(loop.size()), [&](int i) {
             Polyline& p = loop[static_cast<std::size_t>(i)].second;
             if (right == inwards) std::ranges::reverse(p);
@@ -336,9 +337,10 @@ struct Surface {
         Box box = *chosen().bounds();
         box = {box.zMin - r - 0.5, box.zMax + r + 0.5, box.xMin - r - 0.5, box.xMax + r + 0.5};
         const Grid g = Grid::over(box, std::clamp(r / 4, 0.15, 1.0));
-        const std::vector<double> heights = full.heights(g);
+        const std::vector<double> heights = [&] { const Telling part(0, 0.1); return full.heights(g); }();
         const bool right = op.mill.climb == (tool().rotation == Rotation::Cw);
         std::vector<std::vector<Piece>> found(at.size());
+        const Telling rest(0.1, 1);
         inParallel(static_cast<int>(at.size()), [&](int i) {
             const std::size_t k = static_cast<std::size_t>(i);
             const double z = at[k], band = std::max(nose.corner, (k ? at[k - 1] : top) - z) + 0.1;
@@ -719,7 +721,9 @@ std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const 
 
     Toolpath path;
     path.safe = std::max({highest(stock, m), s.full.top()}) + op.clearance;
+    const double ready = levels ? 0.06 : 0.25, around = !levels ? ready : pattern ? 0.72 : 0.82; // of the time, as it was measured
     if (stock.solid && !stock.solid->empty()) {
+        const Telling part(0, ready);
         // As far around as the holder reaches, so that it does not hit anything on the way over.
         double wide = r;
         struct Ring { double r, z; };
@@ -746,14 +750,16 @@ std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const 
 
     const bool both = m.surface == SurfaceWork::Both;
     std::vector<Piece> steep, rest;
-    if (levels && (!both || m.steep < m.slopeTo)) steep = s.levels(both ? std::max(m.steep, m.slopeFrom) : m.slopeFrom, m.slopeTo, both ? m.overlap : 0);
+    if (levels && (!both || m.steep < m.slopeTo)) { const Telling part(ready, around); steep = s.levels(both ? std::max(m.steep, m.slopeFrom) : m.slopeFrom, m.slopeTo, both ? m.overlap : 0); }
     if (pattern && (!both || m.steep > m.slopeFrom)) {
         const double to = both ? std::min(m.steep, m.slopeTo) : m.slopeTo, more = both ? m.overlap : 0;
+        const Telling part(around, 0.85);
         rest = m.way == RoughWay::Rings || m.way == RoughWay::Inwards ? s.rings(m.slopeFrom, to, more) : s.rows(m.slopeFrom, to, more);
     }
     if (steep.empty() && rest.empty()) return std::unexpected(m.onlyLeft ? "There is no stock left on these surfaces that this tool can reach." : "The tool cannot reach any of these surfaces. Check the faces, the slopes, the heights and the shape around them.");
     // Cuts that only go through air are left out, such as those along the outside of a bar that is turned. When all of them do, they are wanted.
     if (s.known && !m.onlyLeft) {
+        const Telling part(0.85, 0.95);
         std::vector<char> meets(steep.size() + rest.size(), 0);
         const auto piece = [&](std::size_t i) -> const Piece& { return i < steep.size() ? steep[i] : rest[i - steep.size()]; };
         inParallel(static_cast<int>(meets.size()), [&](int i) {
@@ -769,6 +775,7 @@ std::expected<Toolpath, std::string> makeMillSurface(const Operation& op, const 
             std::erase_if(rest, [&](const Piece&) { return !meets[i++]; });
         }
     }
+    const Telling last(0.95, 1);
     Writer w{s, path};
     w.write(steep);
     w.write(rest);
