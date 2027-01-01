@@ -5,6 +5,7 @@
 #include "graphics_card.hpp"
 #include "mainwindow.hpp"
 #include "mill_form.hpp"
+#include "own_start.hpp"
 #include "part_files.hpp"
 #include "theme.hpp"
 #include "units.hpp"
@@ -2156,6 +2157,114 @@ private slots:
         w->simPalette()->close();
         w->viewer()->fitAll();
         shot("bakker_3d");
+    }
+    // New processes start with the settings that the user wants, and not with what belongs to the part, the tool and the material.
+    void ownStartValues() {
+        const QString folder = dir.filePath("startverdier");
+        QSettings().setValue("processGroups", folder);
+        doc.edit("tools", [](State& s) {
+            s.setup.clearance = 3;
+            Tool bar; bar.number = 40; bar.tile = 40; bar.kind = ToolKind::Inside; bar.name = "BAR"; bar.fitHolder();
+            Tool centre; centre.number = 41; centre.tile = 41; centre.kind = ToolKind::Drill; centre.name = "CENTRE"; centre.centre = "A"; centre.diameter = 4; centre.pilotLength = 5; centre.bodyDiameter = 10; centre.fitHolder();
+            Tool drill; drill.number = 42; drill.tile = 42; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.pointAngle = 140; drill.edgeLength = 60; drill.fitHolder();
+            Tool end; end.number = 43; end.tile = 43; end.kind = ToolKind::Mill; end.diameter = 10; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10"; end.fitMill(); end.fitHolder();
+            for (const Tool& t : {bar, centre, drill, end}) s.tools.push_back(t);
+        });
+        const auto at = [&](int tile) { for (const ProcessTile& p : doc.state().processes) if (p.tile == tile) return p.op; return Operation{}; };
+        const auto place = [&](Process p, int tile, int tool) { w->placeProcess(p, tile, tool); const QString title = w->processPalette()->windowTitle(); w->processPalette()->close(); return title; };
+        const auto change = [&](int tile, const std::function<void(Operation&)>& what) { doc.edit("change", [&](State& s) { what(std::ranges::find(s.processes, tile, &ProcessTile::tile)->op); }); };
+        const QString usual = place(Process::Rough, 1, 1);
+        const Operation first = at(1);
+        QCOMPARE(first.clearance, 3.0);
+        change(1, [](Operation& o) { o.finishStock = 0.3; o.depthOfCut = 1.25; o.pullOff = 1; o.undercuts = true; o.corners = Corners::Chamfer; o.cuttingSpeed = 77; o.feed = 0.05; o.css = false; o.maxRpm = 500; o.limits.zEnd = -12; o.comment = "FIRST"; o.coolants.clear(); });
+        w->startLike(1);
+        QVERIFY(w->statusBar()->currentMessage().contains(processName(Process::Rough)));
+        // In another part, with another clearance.
+        doc.edit("clearance", [](State& s) { s.setup.clearance = 5; });
+        const QString title = place(Process::Rough, 2, 1);
+        QVERIFY(title != QString(usual).replace("1", "2"));
+        Operation want = first;
+        want.finishStock = 0.3; want.depthOfCut = 1.25; want.pullOff = 1; want.undercuts = true; want.corners = Corners::Chamfer; want.coolants.clear(); want.clearance = 5;
+        QVERIFY(at(2) == want);
+        w->openProcess(2);
+        QCOMPARE(w->processPalette()->windowTitle(), QString(usual).replace("1", "2")); // it is told when the process is new
+        shot("startverdier_prosess");
+        w->processPalette()->close();
+        // Inside is for itself, and so is a contour.
+        place(Process::Rough, 3, 40);
+        QVERIFY(at(3).approach == Approach::Inside && at(3).finishStock == first.finishStock && !at(3).undercuts && !at(3).coolants.empty());
+        place(Process::Contour, 4, 1);
+        QVERIFY(!at(4).undercuts && at(4).corners == Corners::Sharp);
+        // What follows from the tool comes after them.
+        place(Process::Drill, 5, 42);
+        change(5, [](Operation& o) { o.peck = 4; o.peckShort = true; o.depth = 99; });
+        w->startLike(5);
+        place(Process::Drill, 6, 42);
+        QVERIFY(at(6).peck == 4 && at(6).peckShort && at(6).depth != 99);
+        place(Process::Drill, 7, 41);
+        QCOMPARE(at(7).peck, 0.0);
+        // Milling.
+        place(Process::Holes, 8, 42);
+        change(8, [](Operation& o) { o.mill.work = HoleWork::Peck; o.peck = 2; o.mill.pastHole = 2; o.mill.holes = {{10, 0}}; o.depth = 44; o.clearance = 8; });
+        w->startLike(8);
+        place(Process::Holes, 9, 42);
+        QVERIFY(at(9).mill.work == HoleWork::Peck && at(9).peck == 2 && at(9).mill.pastHole == 2 && at(9).mill.holes.empty() && at(9).depth == 10 && at(9).clearance == 8);
+        place(Process::MillDynamic, 10, 43);
+        change(10, [](Operation& o) { o.thinChips = false; o.mill.climb = false; o.mill.floorStock = 0.2; });
+        const Operation dynamic = at(10);
+        w->startLike(10);
+        place(Process::MillDynamic, 11, 43);
+        QVERIFY(at(11) == dynamic);
+        // What follows from the tool or the part is not taken along.
+        doc.edit("more tools", [](State& s) {
+            const auto mill = [&](int n, MillForm form, double d) { Tool t; t.number = n; t.tile = n; t.kind = ToolKind::Mill; t.diameter = d; t.setMillForm(form); t.diameter = d; t.name = "M" + std::to_string(n); t.fitMill(); t.fitHolder(); s.tools.push_back(t); };
+            mill(44, MillForm::Chamfer, 16); mill(45, MillForm::End, 6); mill(46, MillForm::Face, 50); mill(47, MillForm::Ball, 10);
+        });
+        place(Process::Groove, 13, 12);
+        change(13, [](Operation& o) { o.grooveRough = GrooveRough::Dynamic; o.depthOfCut = 0.45; });
+        w->startLike(13);
+        place(Process::Groove, 14, 12);
+        QVERIFY(at(14).grooveRough == GrooveRough::Dynamic && std::abs(at(14).depthOfCut - 0.45) < 1e-9);
+        place(Process::MillContour, 15, 43);
+        change(15, [](Operation& o) { o.finishStock = 0.3; o.mill.floorStock = 0.2; o.mill.sideCuts = 3; o.mill.sideStep = 8; });
+        w->startLike(15);
+        place(Process::MillContour, 16, 44);
+        QVERIFY(at(16).finishStock == 0 && at(16).mill.floorStock == 0 && at(16).mill.sideCuts == 1);
+        place(Process::MillContour, 17, 45);
+        QVERIFY(at(17).finishStock == 0.3 && at(17).mill.sideCuts == 3 && at(17).mill.sideStep == 3);
+        place(Process::MillRough, 18, 46);
+        change(18, [](Operation& o) { o.mill.way = RoughWay::OneWay; o.mill.entry = RoughEntry::Hole; o.mill.holeX = 25; o.entry = {true, 3, 90, 0}; });
+        w->startLike(18);
+        place(Process::MillRough, 19, 46);
+        QVERIFY(at(19).mill.way == RoughWay::OneWay && at(19).mill.entry == RoughEntry::Auto && at(19).entry.on && at(19).entry.radius == 3);
+        place(Process::Mill3D, 20, 47);
+        change(20, [](Operation& o) { o.entry.radius = o.exit.radius = 3; });
+        w->startLike(20);
+        place(Process::Mill3D, 21, 47);
+        QVERIFY(at(21).entry.radius == 3 && at(21).exit.radius == 3);
+        change(8, [](Operation& o) { o.mill.work = HoleWork::Spiral; });
+        place(Process::Holes, 22, 41); // a centre drill does not peck
+        QVERIFY(at(22).mill.work == HoleWork::Drill);
+        w->startLike(8);
+        place(Process::Holes, 23, 43);
+        QVERIFY(at(23).mill.work == HoleWork::Spiral);
+        // They are in a file, and can be taken back.
+        QVERIFY(QFileInfo::exists(folder + "/own-start.ncamstart"));
+        QVERIFY(MainWindow::processGroups().isEmpty()); // it is no group
+        QCOMPARE(forgetStart(folder, Process::Rough, Approach::Inside), QString());
+        QVERIFY(ownStart(folder, Process::Rough, Approach::Outside).value().has_value());
+        QCOMPARE(forgetStart(folder, Process::Rough, Approach::Outside), QString());
+        QCOMPARE(place(Process::Rough, 12, 1), QString(usual).replace("1:", "12:"));
+        want = first;
+        want.clearance = 5;
+        QVERIFY(at(12) == want);
+        QVERIFY(ownStart(folder, Process::Holes, Approach::Outside).value().has_value());
+        // A file that cannot be read is told about, and not written over.
+        { QFile f(folder + "/own-start.ncamstart"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("no"); }
+        place(Process::Holes, 13, 42);
+        QVERIFY(at(13).mill.work == HoleWork::Drill && !w->statusBar()->currentMessage().isEmpty());
+        QVERIFY(!keepStart(folder, at(13), 2).isEmpty());
+        QSettings().remove("processGroups");
     }
     void processGroupsInTheChoice() {
         QSettings().setValue("processGroups", dir.filePath("grupper"));

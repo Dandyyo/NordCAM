@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [58](#rev-58) | 2027-01-01 | Your own start values for new processes | No | PR 58 |
 | [57](#rev-57) | 2027-01-01 | Tools keep cutting data for each material | Yes | PR 57 |
 | [56](#rev-56) | 2027-01-01 | Holes as deep as in the model, a sign when the model was changed afterwards, and quicker down in contour milling | Yes | PR 56 |
 | [55](#rev-55) | 2027-01-01 | Sharp corners get a chamfer or a radius in contours and roughing | Yes | PR 55 |
@@ -63,6 +64,12 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 58
+2027-01-01 · [PR 58](https://github.com/Dandyyo/NordCam/pull/58)
+
+- **Added:** New processes can start with your own values. Right-click a process, and choose **Use these settings for new processes**. Stock for finishing, pecks, corners, coolant and other ways of working are kept for each kind of process. The tool, the limits, the depth of holes, the speed and the feed are not.
+- **Changed:** When a process with dynamic milling gets another tool, it keeps your choice for thin chips.
 
 ## Rev. 57
 2027-01-01 · [PR 57](https://github.com/Dandyyo/NordCam/pull/57)

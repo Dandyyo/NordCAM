@@ -529,6 +529,18 @@ Knappen **Sammenlign med ferdig del** i simuleringen farger emnet: grått er fer
 
 En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosesslisten, dobbeltklikk på en tom plass og velg **Lagre prosesslisten som gruppe…**. Gruppen ligger siden under typene i det samme vinduet, i alle deler. Verktøy som mangler, blir lagt til. Høyreklikk på en gruppe for å erstatte, gi nytt navn eller slette. **Mappe…** velger hvor gruppene ligger.
 
+### Egne startverdier
+
+Bruker du alltid de samme innstillingene i for eksempel grovdreiing, kan nye prosesser starte med dem. Sett opp én prosess slik du vil ha den, høyreklikk på den i prosesslisten, og velg **Bruk disse innstillingene for nye prosesser**. Hver type prosess har sine egne. I dreiing er det også egne for utvendig og innvendig, og for endeflate når det er spor.
+
+- Med er arbeidsmåten: blant annet sletmonn, tilbaketrekk, slettekutt, hakking, fas eller radius på hjørnene, sponbryting, inn- og utgang, kjøling og klaring. I grovdreiing er også kuttdybden med. I gjengefresing følger retningen gjengen, og den er ikke med.
+- Verktøyet, grensene, stedene, hulldybden, farten og matingen er ikke med. De følger delen, verktøyet og materialet. Tallene for fart og mating kan du ta vare på i verktøyet, se [Skjæredata i verktøyet](#skjæredata-i-verktøyet).
+- Er klaringen den samme som i dokumentet, følger nye prosesser klaringen i dokumentet i hver del.
+- Overskriften sier «med dine startverdier» når en ny prosess bruker dem. Prosesser og operasjoner som finnes fra før, endres ikke.
+- **Tilbake til NordCAMs verdier** ligger på det samme stedet i menyen.
+
+Startverdiene ligger i `own-start.ncamstart` i samme mappe som prosessgruppene. Sletter du filen, er NordCAMs verdier tilbake for alle.
+
 ### Bibliotek
 
 **Bibliotek** har to faner, **Verktøy** og **Operasjoner**. Velg det du vil ta vare på i listene, og lagre det i en fil.

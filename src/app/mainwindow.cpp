@@ -1,5 +1,6 @@
 #include "mainwindow.hpp"
 #include "mill_form.hpp"
+#include "own_start.hpp"
 #include "cad/triangles.hpp"
 #include "core/offset.hpp"
 #include "core/post.hpp"
@@ -67,6 +68,7 @@ bool backwards(const std::vector<Tool>& tools, const Operation& o) {
     const bool groove = o.toolId >= 0 && o.toolId < static_cast<int>(tools.size()) && tools[static_cast<std::size_t>(o.toolId)].groove();
     return o.process == Process::Groove || (o.process == Process::Contour && groove && !o.onLine) ? o.grooveReverse : o.reverse;
 }
+double usualClearance(const State& s, Process p) { return mills(p) ? std::max(s.setup.clearance, 2.0) : s.setup.clearance; } // of a new process
 bool cutsShape(Process p) { return p == Process::Rough || p == Process::Contour || p == Process::Groove; }
 // Settings that follow from the tool a process gets.
 void fitTool(Operation& o, const Tool& t) {
@@ -1560,6 +1562,15 @@ void MainWindow::openProcess(int tile) {
     process_.palette->open();
     process_.palette->activateWindow();
 }
+// New processes of the same kind start with the settings of this one.
+void MainWindow::startLike(int tile) {
+    commitForms();
+    const int i = processAt(tile);
+    if (i < 0) return;
+    const Operation& o = doc_.state().processes[static_cast<std::size_t>(i)].op;
+    if (const QString e = keepStart(groupFolder(), o, usualClearance(doc_.state(), o.process)); !e.isEmpty()) return error(e);
+    statusBar()->showMessage(tr("New processes start with these settings: %1. The tool, the limits, the depth of holes, the speed and the feed are not kept.").arg(startName(o.process, o.approach)), 12000);
+}
 // The numbers of the process that is open are kept in its tool, for the next time.
 void MainWindow::keepNumbers() {
     commitForms();
@@ -1835,6 +1846,16 @@ void MainWindow::processMenu(int tile, QPoint at) {
         const ProcessTile p = doc_.state().processes[static_cast<std::size_t>(i)];
         m.addAction(tr("Open…"), this, [=, this] { openProcess(tile); })->setEnabled(p.hasProcess);
         m.addAction(tr("Open the tool…"), this, [=, this] { openTool(doc_.state().tools[static_cast<std::size_t>(p.op.toolId)].tile); })->setEnabled(p.hasTool);
+        // A new process with a turning tool is outside or inside. Only a tool for face grooves starts at the front face.
+        const bool never = (p.op.process == Process::Rough || p.op.process == Process::Contour) && p.op.approach == Approach::Face && !(p.hasTool && doc_.state().tools[static_cast<std::size_t>(p.op.toolId)].facing());
+        if (p.hasProcess && canStartAs(p.op.process) && !never) {
+            const QString what = startName(p.op.process, p.op.approach);
+            m.addAction(tr("Use these settings for new processes: %1").arg(what), this, [=, this] { startLike(tile); });
+            if (const auto own = ownStart(groupFolder(), p.op.process, p.op.approach); own && *own) m.addAction(tr("Back to the values of NordCAM: %1").arg(what), this, [=, this] {
+                if (const QString e = forgetStart(groupFolder(), p.op.process, p.op.approach); !e.isEmpty()) return error(e);
+                statusBar()->showMessage(tr("New processes start with the values of NordCAM again: %1").arg(what), 12000);
+            });
+        }
         if (p.hasProcess && mills(p.op.process) && machine_.turns()) { // for all the milling that is selected
             auto* aim = m.addMenu(tr("Lock to coordinate plane"));
             const auto choose = [=, this](const QString& text, std::optional<NamedAim> to) {
@@ -1984,11 +2005,14 @@ void MainWindow::makeRoom(int tile, int count) {
         for (ProcessTile& p : s.processes) if (p.tile >= tile) { p.tile = std::max(p.tile, next); next = p.tile + 1; }
     });
 }
+void MainWindow::ownTitle(int tile) { process_.palette->setTitle(tr("Process %1: %2, with your start values").arg(tile).arg(processName(process_.shown.process))); }
 void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
     commitForms();
     if (tile < 1 || tile > 99) return;
     if (!canRun(machine_, kind)) return error(tr("%1 cannot do this. Choose another machine in the document, or another process.").arg(QString::fromStdString(machine_.name)));
     const int chosen = toolAt(toolTile), found = chosen >= 0 ? chosen : suitableTool(kind);
+    bool own = false;
+    QString trouble;
     doc_.edit(processName(kind), [&](State& s) {
         auto i = std::ranges::find(s.processes, tile, &ProcessTile::tile);
         ProcessTile p;
@@ -1997,34 +2021,46 @@ void MainWindow::placeProcess(Process kind, int tile, int toolTile) {
         o.process = kind;
         o.toolId = p.op.toolId;
         o.side = s.plane().second ? Side::Sub : p.op.side;
-        o.clearance = s.setup.clearance;
         suggest(o, s.setup.material);
         for (const CoolantType& c : machine_.coolants) if (c.standard) o.coolants.push_back({c.id, c.standardLevel});
         if (kind == Process::Rough) o.finishStock = 0.2;
         if (kind == Process::Thread || kind == Process::Drill || mills(kind)) o.css = false;
-        if (mills(kind)) { o.depth = 10; o.clearance = std::max(o.clearance, 2.0); o.peck = 3; o.depthOfCut = 1; }
+        o.clearance = usualClearance(s, kind);
+        if (mills(kind)) { o.depth = 10; o.peck = 3; o.depthOfCut = 1; }
         if (clearsArea(kind)) { o.mill.height = MillTop::Auto; o.mill.overlap = 2; }
         if (followsModel(kind)) { o.finishStock = 0; o.mill.height = MillTop::Auto; o.mill.way = RoughWay::Rows; o.mill.overlap = 0.5; o.entry = o.exit = {true, 1, 90, 0}; }
         if (kind == Process::MillThread) o.threadFromShape = false;
         o.mill.depthOfHole = kind == Process::Holes;
         if (kind == Process::Thread) o.rpm = clearRpm(o.cuttingSpeed, o.threadDiameter);
+        if (kind == Process::Groove) o.grooveStock = 0.1;
         // A tool that cannot do this is replaced by one that can.
         if (p.hasTool && !toolFits(kind, s.tools[static_cast<std::size_t>(p.op.toolId)]) && usesTool(kind)) p.hasTool = false;
         if ((!p.hasTool || chosen >= 0) && found >= 0) { o.toolId = found; p.hasTool = true; }
+        // The user's own values come before what follows from the tool, such as the peck of a centre drill.
+        const Approach way = p.hasTool ? approachFor(s.tools[static_cast<std::size_t>(o.toolId)], kind, o.approach) : o.approach;
+        const auto mine = ownStart(groupFolder(), kind, way);
+        const std::optional<Operation> start = mine.value_or(std::nullopt);
+        if (!mine) trouble = mine.error();
+        if (start) startAs(o, *start, machine_.coolants);
+        own = start.has_value();
         if (p.hasTool) fitTool(o, s.tools[static_cast<std::size_t>(o.toolId)]);
         if (p.hasTool && !mills(kind)) { easeFeed(o, s.tools[static_cast<std::size_t>(o.toolId)]); useToolData(o, s.tools[static_cast<std::size_t>(o.toolId)], s.setup.material); }
         if (p.hasTool && mills(kind)) fitMillTool(o, s.tools[static_cast<std::size_t>(o.toolId)], machine_, s.setup.material);
-        if (kind == Process::Groove) {
-            o.grooveStock = 0.1;
-            if (p.hasTool) o.depthOfCut = std::round(s.tools[static_cast<std::size_t>(o.toolId)].width * 5) / 10; // half the insert
-        }
+        if (kind == Process::Groove && p.hasTool) o.depthOfCut = grooveLayer(o.grooveRough, s.tools[static_cast<std::size_t>(o.toolId)].width);
+        if (start && p.hasTool) startAfterTool(o, *start, s.tools[static_cast<std::size_t>(o.toolId)]);
         if (!mills(kind)) { const RpmLimit limit = limitOn(o.side); o.rpm = limit.held(o.rpm); o.maxRpm = limit.held(o.maxRpm); }
         p.tile = tile;
         p.op = o;
         p.hasProcess = true;
         if (i != s.processes.end()) *i = p; else { s.processes.push_back(p); std::ranges::sort(s.processes, {}, &ProcessTile::tile); }
     });
-    if (doc_.state().processes[static_cast<std::size_t>(processAt(tile))].hasTool || !usesTool(kind)) return openProcess(tile);
+    if (!trouble.isEmpty()) statusBar()->showMessage(trouble, 12000);
+    own_ = own ? tile : 0;
+    if (doc_.state().processes[static_cast<std::size_t>(processAt(tile))].hasTool || !usesTool(kind)) {
+        openProcess(tile);
+        if (own && process_.tile == tile) ownTitle(tile);
+        return;
+    }
     // Nothing in the tool list can do this: choose or make a tool before the dialog.
     new_->setTitle(tr("New process %1").arg(tile));
     chooseTool(kind, tile);
@@ -2168,7 +2204,7 @@ void MainWindow::makeToolFor(Process kind, int tile) {
     placeProcess(kind, tile, t.tile);
     process_.palette->close();
     openTool(t.tile);
-    connect(tool_.palette, &Palette::closed, this, [this, tile] { if (processAt(tile) >= 0) openProcess(tile); }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    connect(tool_.palette, &Palette::closed, this, [this, tile, own = own_ == tile] { if (processAt(tile) >= 0) openProcess(tile); if (own && process_.palette->isVisible() && process_.tile == tile) ownTitle(tile); }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 }
 
 // ---- Process groups ------------------------------------------------------------------------

@@ -78,7 +78,7 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         o.depthOfCut = two(std::min(k.cut > 0 ? k.cut : 1e9, wide ? k.cut : ball ? t.diameter / 5 : t.diameter / 2));
         o.mill.sideStep = two(std::min((wide ? 0.7 : ball ? 0.2 : 0.5) * t.largest(), 0.95 * flat));
         o.mill.stepUp = two(std::min(o.depthOfCut, std::max(0.5, 0.1 * t.largest())));
-        if (k.form == MillForm::Face && o.mill.area != RoughArea::Model) { o.mill.area = RoughArea::Face; o.mill.way = RoughWay::Rows; }
+        if (k.form == MillForm::Face && o.mill.area != RoughArea::Model) { o.mill.area = RoughArea::Face; if (o.mill.way != RoughWay::OneWay) o.mill.way = RoughWay::Rows; }
         o.mill.rampAngle = std::clamp(k.ramp, 0.1, 10.0);
         suggestMillOperation(o, t, machine, material);
         return;
@@ -90,7 +90,6 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
         o.mill.sideStep = std::max(0.01, two(0.1 * t.largest()));
         o.mill.stepUp = two(std::max(0.5, 0.1 * t.largest()));
         o.mill.rampAngle = std::clamp(k.ramp, 0.1, 10.0);
-        o.thinChips = true;
         suggestMillOperation(o, t, machine, material);
         return;
     }
@@ -124,7 +123,10 @@ void fitMillTool(Operation& o, const Tool& t, const Machine& machine, int materi
     if (!t.milling() && o.mill.work == HoleWork::Spiral) o.mill.work = HoleWork::Drill;
     if (!t.centre.empty()) { o.depth = std::round(t.centreDepth(1e9) / 2 * 100) / 100; o.mill.toTip = true; }
     if (t.milling() && t.mill.form == MillForm::Chamfer) { o.depth = std::round(depthForDiameter(t, t.diameter * 0.6) * 100) / 100; o.mill.toTip = true; }
-    if (!t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer)) o.drillStart = DrillStart::Surface; // it makes its own hole
+    if (!t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer)) { // it makes its own hole, and only goes down a little
+        o.drillStart = DrillStart::Surface;
+        if (startsInHole(o.mill.work)) o.mill.work = HoleWork::Drill;
+    }
     if (o.mill.holeDiameter <= t.largest()) o.mill.holeDiameter = std::ceil(t.largest() * 1.5);
     suggestMillOperation(o, t, machine, material);
 }

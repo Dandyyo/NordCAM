@@ -103,6 +103,7 @@ public:
     void openOperation(int tile);         // the operation and its companions, back as processes
     void openTool(int tile);
     void keepNumbers();
+    void startLike(int tile);
     void openProcess(int tile);
     void openSetup();
     void openMachine();
@@ -295,6 +296,8 @@ private:
     Open<nc::Operation> process_;
     int processMaterial_{0};            // that its form was made for
     bool otherMaterial();               // and then it is made again
+    void ownTitle(int tile);            // it started with the user's own values
+    int own_{0};                        // the last new process, when it did
     Open<Setup> setup_;
     Open<nc::Machine> machineForm_;
     nc::Machine machine_;               // the MDD chosen in the document

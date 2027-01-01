@@ -171,6 +171,7 @@ void suggest(Operation& op, int material) {
     op.cuttingSpeed = op.process == Process::Contour ? m.finish : op.process == Process::Thread ? m.thread : op.process == Process::Drill ? m.drill : op.process == Process::Rough ? m.rough : m.rough * 0.6;
     op.feed = op.process == Process::Contour ? 0.12 : op.process == Process::Rough ? m.feed : op.process == Process::Drill ? 0.12 : 0.1;
 }
+double grooveLayer(GrooveRough r, double width) { return r == GrooveRough::Dynamic ? std::max(0.05, std::round(width * 15) / 100) : std::round(width * 5) / 10; }
 int clearRpm(double speed, double diameter) { return static_cast<int>(std::min(4000.0, speed * 1000 / (std::numbers::pi * std::max(0.5, diameter))) + 1e-6); }
 double centreFeed(const Tool& t) { return std::clamp(std::round(t.diameter * 2) / 100, 0.02, 0.12); } // the pilot is thin; an estimate
 void easeFeed(Operation& op, const Tool& tool) {
@@ -946,7 +947,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         };
         QObject::connect(grooveRough, &QComboBox::currentIndexChanged, w, rows);
         QObject::connect(grooveRough, &QComboBox::activated, w, [=](int i) { // the layers have to be thin
-            if (const Tool t = toolNow(); i == static_cast<int>(GrooveRough::Dynamic) && depth->value() > 0.25 * t.width) depth->setValue(std::max(0.05, std::round(t.width * 15) / 100));
+            if (const Tool t = toolNow(); i == static_cast<int>(GrooveRough::Dynamic) && depth->value() > 0.25 * t.width) depth->setValue(grooveLayer(GrooveRough::Dynamic, t.width));
         });
         QObject::connect(grooveFinish, &QComboBox::currentIndexChanged, w, rows);
         QObject::connect(peckWay, &QComboBox::currentIndexChanged, w, rows);

@@ -109,6 +109,7 @@ void drawJawEnd(QPainter& p, const nc::Held& h, const nc::HeldJaw& j, double k, 
 struct Material { QString name; double rough, finish, thread, drill, feed, density; }; // suggested m/min and mm/rev, and g/cm³
 const std::vector<Material>& materials();
 void suggest(nc::Operation& op, int material);
+double grooveLayer(nc::GrooveRough r, double width); // the depth of a cut that is suggested for an insert
 int clearRpm(double speed, double diameter); // for a cutting speed in m/min, and never more than 4000
 double centreFeed(const nc::Tool& t); // of a centre drill, mm/rev
 void easeFeed(nc::Operation& op, const nc::Tool& tool); // what was suggested, held down for a small tool

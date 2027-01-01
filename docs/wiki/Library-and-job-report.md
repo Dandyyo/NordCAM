@@ -20,6 +20,18 @@
 
 A process group is a list of processes with tools and settings. Fill the process list, double-click an empty place, and choose **Save the process list as a group…**. The group is then available in the same window in every part. Missing tools are added when you use it.
 
+## Your own start values
+
+When you always use the same settings, new processes can start with them. Set up one process as you want it, right-click it in the process list, and choose **Use these settings for new processes**. Each kind of process has its own, and turning has one set each for outside and inside. Grooves have one for the front face too.
+
+- The way of working is kept: stock for finishing, pull off, finish cut, pecks, chamfer or radius on corners, chip breaking, entry and exit, coolant and clearance among others. The depth of cut is kept for turning in **Rough**. The direction in thread milling follows the thread, so it is not kept.
+- The tool, the limits, the places, the depth of holes, the speed and the feed are not kept. They follow the part, the tool and the material. Speed and feed can be [kept in the tool](Tools#cutting-data).
+- When the clearance is the same as in the document, new processes follow the document in each part.
+- The title says "with your start values" when a new process uses them. Processes and operations that are there already are not changed.
+- **Back to the values of NordCAM** is in the same menu.
+
+The values are in `own-start.ncamstart` in the same folder as the process groups. Delete the file to get all the values of NordCAM back.
+
 ## Job report
 
 **Report** makes a setup sheet for the one at the machine.
