@@ -4912,7 +4912,7 @@ private slots:
         QMimeData tiles;
         tiles.setData("application/x-nordcam-tiles", "operation:1");
         for (QWidget* to : {static_cast<QWidget*>(w->operationList()->canvas()), static_cast<QWidget*>(w->findChild<Trash*>())}) {
-            QDragEnterEvent e(QPoint(5, 5), Qt::MoveAction, &tiles, Qt::LeftButton, Qt::NoModifier);
+            QDragEnterEvent e(QPointF(5, 5), Qt::MoveAction, &tiles, Qt::LeftButton, Qt::NoModifier);
             e.setAccepted(false);
             QApplication::sendEvent(to, &e);
             QVERIFY(!e.isAccepted());
