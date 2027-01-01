@@ -2,6 +2,7 @@
 #include "core/groove_dynamic.hpp"
 #include "core/milling.hpp"
 #include "core/offset.hpp"
+#include "core/route.hpp"
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -91,7 +92,7 @@ Polyline clip(const Polyline& line, const Window& w, double from = 0, double to 
 
 class Planner {
 public:
-    Planner(const Operation& op, const Tool& tool, const Workpiece& work) : op_(op), tool_(tool), frame_{op.approach} {
+    Planner(const Operation& op, const Tool& tool, const Workpiece& work, const Region& chuck) : op_(op), tool_(tool), chuck_(chuck), frame_{op.approach} {
         const bool follows = op.onLine && op.process == Process::Contour; // the shape itself, with nothing to keep clear of
         Region part = follows ? Region{} : work.part;
         Region stock = work.stock;
@@ -146,16 +147,20 @@ public:
             if (!part_.empty()) forbidden_ = blocked(tool_, extra());
             limitTip();
             const std::size_t before = path_.moves.size();
+            const Quick waiting = quick_;
+            const Point was = at_;
             if (const auto done = cut(path_.moves.empty()); !done) {
                 // With so much left on both sides there may be no room for the insert. The finished size is another matter.
                 if (k + 1 == stages_.size() || std::any_of(path_.moves.begin() + static_cast<std::ptrdiff_t>(before), path_.moves.end(), [](const Move& m) { return m.kind != MoveKind::Rapid; })) return std::unexpected(done.error());
                 missing = true;
                 path_.moves.resize(before);
-                cutting_ = before > 0;
-                at_ = cutting_ ? frame_.map(path_.moves.back().to) - tip_ : Point{};
-                if (counted_ > before) { counted_ = before; last_ = at_; }
+                quick_ = waiting;
+                at_ = was;
+                cutting_ = before > 0 || !waiting.to.empty();
+                if (counted_ > before) { counted_ = before; last_ = waiting.to.empty() ? at_ : waiting.from; }
             } else from_ = before;
         }
+        quickly(true);
         if (missing) path_.notes.emplace_back("There is no room for all the cuts, so there are fewer of them.");
         if (op_.part == 1) measure();
         if (breaks_) cornersTaken();
@@ -291,6 +296,7 @@ private:
         // A tool change puts Z in place before X on the way in, and takes X home first on the way out. A tool that works
         // inside a hole therefore begins and ends in front of the workpiece, also when the cut starts further in.
         const double front = op_.approach == Approach::Inside ? safe_.z : -kFar;
+        front_ = op_.approach == Approach::Face ? world(safe_).z : world({bounds(stock_)->zMax + op_.clearance + ahead, 0}).z;
         if (op_.limits.zStart && op_.approach != Approach::Face && tool_.groove()) safe_.z = std::min(safe_.z, *op_.limits.zStart);
         if (first && front > safe_.z + 1e-6) rapid({front, safe_.x});
         const std::size_t none = path_.moves.size();
@@ -344,6 +350,7 @@ private:
     std::size_t from_{0};             // where its moves begin
     const Operation& op_;
     const Tool& tool_;
+    const Region& chuck_;
     Frame frame_;
     Region part_, stock_, down_, forbidden_;
     std::vector<Segment> arcs_;
@@ -353,7 +360,12 @@ private:
     double past_{0};    // how far past the shape the nose goes
     double standOff_{0}; // how far a leaning edge stays from a shoulder
     bool cutting_{false};
+    struct Quick { bool first{false}; Point from{}; std::vector<Point> to{}; }; // `first`: nothing is done before it
+    Quick quick_;           // quick moves that are not written yet; `at_` is already at the end of them
+    double front_{0};       // the Z of a place in front of the whole workpiece
+    int lost_{0};           // how many times there was no free way; then it is not looked for between every two cuts
     Region left_;           // the stock after the moves that are counted
+    Region work_;           // the same, as it lies in the machine
     Polyline insert_;
     std::size_t counted_{0};
     bool told_{false};      // about stock outside the limit
@@ -450,22 +462,98 @@ private:
     // Motion, in canonical nose-centre coordinates.
     void add(MoveKind kind, Point to, double feed, std::optional<Point> center = {}, bool ccw = false) {
         if (cutting_ && distance(at_, to) < 5e-5) return;
+        quickly();
+        write(kind, to, feed, center, ccw);
+    }
+    void write(MoveKind kind, Point to, double feed, std::optional<Point> center = {}, bool ccw = false) {
+        if (cutting_ && distance(at_, to) < 5e-5) return;
         Move m{kind, frame_.map(to + tip_), {}, frame_.mirrors() ? !ccw : ccw, feed};
         if (center) m.center = frame_.map(*center + tip_);
         path_.moves.push_back(m);
         at_ = to;
         cutting_ = true;
     }
+    // The quick moves wait until the next cut, because the whole way there is looked at together.
+    void rapid(Point p) {
+        if (cutting_ && distance(at_, p) < 5e-5) return;
+        if (quick_.to.empty()) { quick_.from = at_; quick_.first = !cutting_; }
+        quick_.to.push_back(p);
+        at_ = p;
+        cutting_ = true;
+    }
+    [[nodiscard]] Point world(Point p) const { return frame_.map(p + tip_); } // the programmed tip
+    // Writes the quick moves that wait: as they are when nothing is in the way, and otherwise another way that is free.
+    // `last`: after this the tool goes home.
+    void quickly(bool last = false) {
+        if (quick_.to.empty() && !(last && cutting_)) return;
+        Quick now = std::exchange(quick_, {});
+        if (now.to.empty()) now.from = at_;
+        at_ = now.from;
+        cutting_ = !now.first;
+        settle();
+        if (const Way& own = now.first ? op_.wayIn : op_.wayOut; (now.first || last) && own.kind != WayKind::Auto) return ownWay(own, now);
+        if ((last || lost_ < 3) && blocked(now, last)) {
+            if (const auto way = around(now, last)) {
+                for (const Point p : *way) write(MoveKind::Rapid, frame_.map(p) - tip_, 0);
+                return;
+            }
+            ++lost_;
+        }
+        for (const Point p : now.to) straight(p);
+    }
+    // Something is in the way of the insert or the holder, also on the way from a tool change or to one.
+    [[nodiscard]] bool blocked(const Quick& q, bool last) const {
+        Polyline tips;
+        if (!q.first) tips.push_back(q.from);
+        tips.insert(tips.end(), q.to.begin(), q.to.end());
+        bool hit = false;
+        for (std::size_t i = 1; i < tips.size() && !hit; ++i) hit = meets(tips[i - 1], tips[i]);
+        for (Point& p : tips) p = world(p);
+        return hit || inTheWay(std::move(tips), q.first, last);
+    }
+    // The same for a way of the programmed tip, with the way from a tool change before it, or to one after it.
+    [[nodiscard]] bool inTheWay(Polyline tips, bool first, bool last) const {
+        // At a tool change Z is in place before X comes in, and X goes home first.
+        double top = 0;
+        for (const Region* r : {&work_, &chuck_}) if (const auto b = bounds(*r)) top = std::max(top, b->xMax);
+        if (first) tips.insert(tips.begin(), {tips.front().z, std::max(tips.front().x, top + 100)});
+        if (last) tips.push_back({tips.back().z, std::max(tips.back().x, top + 100)});
+        return wayHits(tool_, tips, work_) || (!chuck_.empty() && wayHits(tool_, tips, chuck_));
+    }
+    [[nodiscard]] std::optional<Polyline> around(const Quick& q, bool last) const {
+        const Router router(tool_, work_, chuck_, op_.clearance);
+        const Point from = world(q.from);
+        if (last) return router.out(from);
+        return q.first ? router.in(world(q.to.back())) : router.between(from, world(q.to.back()));
+    }
+    // A way that was chosen is gone as it is. What is in the way is told, and not cut.
+    void ownWay(const Way& own, const Quick& q) {
+        const Point outside{front_, op_.approach == Approach::Inside ? world(safe_).x : std::max(world(safe_).x, bounds(frame_.map(stock_))->xMax + op_.clearance)};
+        const Point cut = q.first ? world(q.to.back()) : world(q.from);
+        Polyline way; // from outside and in
+        switch (own.kind) {
+        case WayKind::XFirst: way = {outside, q.first ? Point{outside.z, cut.x} : Point{cut.z, outside.x}}; break;
+        case WayKind::ZFirst: way = {outside, q.first ? Point{cut.z, outside.x} : Point{outside.z, cut.x}}; break;
+        case WayKind::Points: way = own.points; if (!q.first) std::ranges::reverse(way); break;
+        default: way = {outside}; break;
+        }
+        // X comes in from the tool change and goes back there by itself, so there is no corner on that line.
+        if (way.size() > 1 && own.kind != WayKind::Points && op_.approach != Approach::Inside) way.erase(way.begin());
+        way.push_back(cut);
+        if (!q.first) std::ranges::reverse(way);
+        if (inTheWay(way, q.first, !q.first)) path_.warnings.emplace_back(q.first ? "The way in that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way." : "The way out that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way.");
+        if (!q.first) way.erase(way.begin());
+        for (const Point p : way) write(MoveKind::Rapid, frame_.map(p) - tip_, 0);
+    }
     // A rapid move stops before anything that is still there, also what only the side of the insert would meet, and the
     // rest of the way is cut at the feed.
-    void rapid(Point p) {
-        if (!cutting_ || distance(at_, p) < 5e-5) return add(MoveKind::Rapid, p, 0);
-        settle();
-        if (!meets(at_, p)) return add(MoveKind::Rapid, p, 0);
+    void straight(Point p) {
+        if (!cutting_ || distance(at_, p) < 5e-5) return write(MoveKind::Rapid, p, 0);
+        if (!meets(at_, p)) return write(MoveKind::Rapid, p, 0);
         double clear = 0, hit = 1;
         while ((hit - clear) * distance(at_, p) > 0.05) { const double t = (clear + hit) / 2; (meets(at_, lerp(at_, p, t)) ? hit : clear) = t; }
         const double stop = clear - op_.clearance / distance(at_, p);
-        if (stop > 0) add(MoveKind::Rapid, lerp(at_, p, stop), 0);
+        if (stop > 0) write(MoveKind::Rapid, lerp(at_, p, stop), 0);
         // Free again before the end, it goes on as a rapid move.
         const Point from = at_;
         double last = clear, free = 1;
@@ -473,14 +561,16 @@ private:
             while ((free - last) * distance(from, p) > 0.05) { const double t = (last + free) / 2; (meets(lerp(from, p, t), p) ? last : free) = t; }
             free += op_.clearance / distance(from, p);
         }
-        if (free < 1) add(MoveKind::Feed, lerp(from, p, free), op_.feed);
-        add(free < 1 ? MoveKind::Rapid : MoveKind::Feed, p, free < 1 ? 0 : op_.feed);
+        if (free < 1) write(MoveKind::Feed, lerp(from, p, free), op_.feed);
+        write(free < 1 ? MoveKind::Rapid : MoveKind::Feed, p, free < 1 ? 0 : op_.feed);
+        settle();
         const std::string text = "A part of the way in or out goes through stock, so it is cut at the feed.";
         if (std::ranges::find(path_.notes, text) == path_.notes.end()) path_.notes.push_back(text);
     }
     // Takes away what the moves until now have cut.
     void settle() {
-        if (counted_ == 0) { left_ = stock_; insert_ = convexHull(frame_.map(tool_.shape())); }
+        quickly();
+        if (counted_ == 0) { left_ = stock_; work_ = frame_.map(stock_); insert_ = convexHull(frame_.map(tool_.shape())); }
         Region cut;
         for (; counted_ < path_.moves.size(); ++counted_) {
             const Move& m = path_.moves[counted_];
@@ -492,7 +582,7 @@ private:
             }
             last_ = to;
         }
-        if (!cut.empty()) left_ = subtract(left_, unite(cut, {}));
+        if (!cut.empty()) { left_ = subtract(left_, unite(cut, {})); work_ = frame_.map(left_); }
     }
     [[nodiscard]] bool meets(Point a, Point b) const { // the skin of a cut that was just made does not count
         const Region hit = intersect(left_, sweepAlong({a, b}, insert_));
@@ -507,6 +597,7 @@ private:
     // How long the chip already is: what has been cut since the insert came to the work. There can be a wall behind it,
     // so the way it has gone is counted from here.
     void startChip() {
+        quickly();
         chip_ = way_ = 0;
         for (std::size_t i = path_.moves.size(); i-- > 1 && path_.moves[i].kind != MoveKind::Rapid;) {
             const Point a = path_.moves[i - 1].to, b = path_.moves[i].to;
@@ -905,9 +996,7 @@ private:
         double lo = kFar, hi = -kFar;
         for (Point p : line) { lo = std::min(lo, p.x); hi = std::max(hi, p.x); }
         if (hi - lo < 1e-3) return;
-        lead(op_.reverse ? line.back() : line.front(), shadowed);
-        followInPieces(op_.reverse ? turned(fit(line)) : fit(line), shadowed);
-        leave(shadowed);
+        cutAlong(fit(line), shadowed, shadowed);
     }
 
     // Rapid close to the first point from a direction that is free, then feed in.
@@ -1037,44 +1126,53 @@ private:
             }
         lead(start, solid);
     }
+    void runAlong(const Profile& cut, const Region& solid, const Region& part) {
+        rapid(safe_);
+        cutAlong(cut, solid, part);
+        retreat();
+    }
+    // An entry or an exit that was asked for. `right`: the tool is to the right of the cut.
+    [[nodiscard]] static Profile ownLead(const Lead& lead, const Profile& cut, bool right, bool exit) {
+        if (!lead.on) return {};
+        const Segment& s = exit ? cut.back() : cut.front();
+        const Point at = exit ? s.b : s.a;
+        Point along = s.b - s.a;
+        if (s.center) { const Point o = at - *s.center; along = s.ccw ? Point{-o.x, o.z} : Point{o.x, -o.z}; }
+        return leadPath(lead, at, along, right, exit);
+    }
+    void checkLead(const Profile& lead, const Region& part, const char* text) { // a little outwards, because it touches the cut
+        const Region inner = part.empty() || lead.empty() ? Region{} : inflate(part, -0.005);
+        if (std::ranges::any_of(toPolyline(lead, 0.005), [&](Point q) { return strictlyInside(inner, q); })) path_.warnings.emplace_back(text);
+    }
+    static constexpr const char* kEntryCuts = "The entry cuts into the shape. Change its radius, angle or line.";
+    static constexpr const char* kExitCuts = "The exit cuts into the shape. Change its radius, angle or line.";
     // Entry, cut and exit. `solid` is what an entry of its own has to stay clear of, `part` what must not be cut.
-    void runAlong(Profile cut, const Region& solid, const Region& part) {
+    void cutAlong(Profile cut, const Region& solid, const Region& part) {
         // With an entry of its own the cut starts on its first line, not on the way around the corner before it.
         if (op_.reverse) cut = turned(std::move(cut));
         const auto corner = [&](const Segment& s) { return !part.empty() && s.center && s.ccw != op_.reverse && std::abs(s.radius() - r_ - extra()) < 0.005; };
         if (op_.entry.on && cut.size() > 1 && corner(cut.front())) cut.erase(cut.begin());
         if (op_.exit.on && cut.size() > 1 && corner(cut.back())) cut.pop_back();
-        const auto direction = [](const Segment& s, Point p) { // of the cut, at one of its ends
-            if (!s.center) return s.b - s.a;
-            const Point o = p - *s.center;
-            return s.ccw ? Point{-o.x, o.z} : Point{o.x, -o.z};
-        };
         // The tool is to the right of the cut here, and to the left when it runs the other way.
-        const Profile in = op_.entry.on ? leadPath(op_.entry, cut.front().a, direction(cut.front(), cut.front().a), !op_.reverse, false) : Profile{};
-        const Profile out = op_.exit.on ? leadPath(op_.exit, cut.back().b, direction(cut.back(), cut.back().b), !op_.reverse, true) : Profile{};
-        const auto hits = [&](const Profile& p) { // a little outwards, because it touches the cut
-            const Region inner = part.empty() ? Region{} : inflate(part, -0.005);
-            return std::ranges::any_of(toPolyline(p, 0.005), [&](Point q) { return strictlyInside(inner, q); });
-        };
-        rapid(safe_);
+        const Profile in = ownLead(op_.entry, cut, !op_.reverse, false), out = ownLead(op_.exit, cut, !op_.reverse, true);
         if (in.empty() && part.empty()) sink(cut.front().a, solid);
         else if (in.empty()) lead(cut.front().a, solid);
         else {
-            const Region all = unite(part, sweep(stock_, circle(r_)));
+            settle();
+            const Region all = unite(part, sweep(left_, circle(r_)));
             const Point p = in.front().a;
-            if (free({p.z, safe_.x}, p, all)) { rapid({p.z, safe_.x}); rapid(p); }
-            else if (free({safe_.z, p.x}, p, all)) { rapid({safe_.z, p.x}); rapid(p); }
+            if (free({p.z, safe_.x}, p, all)) { rapid({at_.z, std::max(at_.x, safe_.x)}); rapid({p.z, safe_.x}); rapid(p); }
+            else if (free({safe_.z, p.x}, p, all)) { rapid({std::max(at_.z, safe_.z), at_.x}); rapid({safe_.z, p.x}); rapid(p); }
             else lead(p, all);
-            if (hits(in)) path_.warnings.emplace_back("The entry cuts into the shape. Change its radius, angle or line.");
+            checkLead(in, part, kEntryCuts);
             follow(in);
         }
         followInPieces(cut, part);
         if (out.empty()) leave(part);
         else {
-            if (hits(out)) path_.warnings.emplace_back("The exit cuts into the shape. Change its radius, angle or line.");
+            checkLead(out, part, kExitCuts);
             follow(out);
         }
-        retreat();
     }
     // The nose centre on the shape itself; there is no side to keep clear of.
     std::expected<void, Error> along() {
@@ -1165,7 +1263,7 @@ private:
             if (b && (!roughing || area(skin) > 1e-3)) finish(fine, *b, skin, roughing && sized ? Region{} : slimmer(extra()), nose ? kSlim : 0.0, top);
         }
         if (path_.moves.size() <= none) return std::unexpected("There is no material to groove here. Is the insert wider than the groove?");
-        rapid({at_.z, top});
+        rapid({at_.z, std::max(at_.x, top)});
         retreat();
         return {};
     }
@@ -1364,7 +1462,11 @@ private:
         for (const RollStep& step : rollGroove(intersect(cut, room), room, s)) {
             switch (step.kind) {
             case RollStep::Kind::Rapid:
-                if (!begun) { checkRange(s.right ? b->zMin : b->zMax, {b->xMin, b->xMax}); rapid({at_.z, std::max(at_.x, s.top)}); }
+                if (!begun) { // in front of the work until it is over the groove
+                    checkRange(s.right ? b->zMin : b->zMax, {b->xMin, b->xMax});
+                    rapid({at_.z, std::max(at_.x, s.top)});
+                    rapid({step.points.front().z, at_.x});
+                }
                 for (const Point p : step.points) rapid(p);
                 break;
             case RollStep::Kind::Ease: // through the air first, when there are two
@@ -1515,23 +1617,32 @@ private:
         std::size_t first = line.size(), last = 0;
         for (std::size_t i = 0; i < line.size(); ++i)
             if (line[i].x < low + 1e-5) { first = std::min(first, i); last = i; }
-        const auto cut = [&](const Polyline& way) {
+        // `right`: the wall is on the front side, and the tool to the right of the cut. The plunge that makes both walls has no side.
+        const auto cut = [&](const Polyline& way, std::optional<bool> right) {
             if (way.size() < 2) return;
+            const Profile along = fit(way);
+            const Profile in = right ? ownLead(op_.entry, along, *right, false) : Profile{}, out = right ? ownLead(op_.exit, along, *right, true) : Profile{};
+            const Point begin = in.empty() ? way.front() : in.front().a;
             rapid({at_.z, std::max(at_.x, top)});
-            rapid({way.front().z, at_.x});
-            rapid({at_.z, top});
+            rapid({begin.z, at_.x});
+            rapid({at_.z, std::max(top, begin.x)});
+            quickly();
             const std::size_t start = path_.moves.size();
-            feed(way.front());
-            follow(fit(way));
+            feed(begin);
+            checkLead(in, forbidden_, kEntryCuts);
+            checkLead(out, forbidden_, kExitCuts);
+            follow(in);
+            follow(along);
+            follow(out);
             finished_.push_back({start, path_.moves.size(), way.front().z < way.back().z - 1e-9});
-            rapid({at_.z, top});
+            rapid({at_.z, std::max(at_.x, top)});
         };
         if (first > 0 && last + 1 < line.size()) twoWalls_ = true;
         // Open on one side there is only one wall to cut down along.
         const bool oneCut = op_.grooveFinish == GrooveFinish::OneCut;
         if (oneCut || first == 0 || last + 1 == line.size()) {
             const bool back = first == 0 && last + 1 == line.size() ? op_.grooveReverse : oneCut && first > 0 && last + 1 < line.size() ? op_.grooveReverse : first == 0;
-            cut(back ? Polyline(line.rbegin(), line.rend()) : line);
+            cut(back ? Polyline(line.rbegin(), line.rend()) : line, !back);
             return;
         }
         const Point a = line[first], b = line[last];
@@ -1539,7 +1650,8 @@ private:
         const bool corner = op_.grooveFinish == GrooveFinish::CornerFirst;
         Polyline near(line.begin(), line.begin() + static_cast<std::ptrdiff_t>(first) + 1);
         Polyline far(line.rbegin(), line.rbegin() + static_cast<std::ptrdiff_t>(line.size() - last));
-        if (corner && op_.grooveReverse) std::swap(near, far);
+        const bool swapped = corner && op_.grooveReverse;
+        if (swapped) std::swap(near, far);
         // The two cuts meet in the middle of the bottom, or just past the corner that is cut first.
         const double left = near.back().z > far.back().z ? 1.0 : -1.0; // from the far wall towards the near one
         const double meet = corner ? far.back().z + left * std::min(flat / 2, std::max(r_, 0.5)) : (a.z + b.z) / 2;
@@ -1548,8 +1660,8 @@ private:
             far.push_back({meet + (corner ? 0.0 : left * overlap), low});
         }
         const bool same = flat < 1e-6 && near.size() == 2 && far.size() == 2 && std::abs(near[0].z - far[0].z) < 1e-6; // one plunge does both
-        if (same) cut(near);
-        else if (corner) { cut(far); cut(near); } else { cut(near); cut(far); }
+        if (same) cut(near, {});
+        else if (corner) { cut(far, swapped); cut(near, !swapped); } else { cut(near, true); cut(far, false); }
     }
 };
 
@@ -1874,7 +1986,17 @@ Profile fitArcs(const Polyline& pts, const std::vector<Segment>& arcs, const std
     return out;
 }
 
-std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& tool, const Workpiece& work) {
+std::array<std::vector<Point>, 2> waysOf(const Toolpath& path) {
+    const auto& m = path.moves;
+    std::array<std::vector<Point>, 2> out;
+    std::size_t first = 0, last = m.size();
+    while (first < m.size() && m[first].kind == MoveKind::Rapid) ++first;
+    while (last > first && m[last - 1].kind == MoveKind::Rapid) --last;
+    for (std::size_t i = 0; i + 1 < first || (i < first && first == 1); ++i) out[0].push_back(m[i].to);
+    for (std::size_t i = last; i < m.size(); ++i) out[1].push_back(m[i].to);
+    return out;
+}
+std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& tool, const Workpiece& work, const Region& chuck) {
     if (!usesTool(op.process)) return Toolpath{};
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (op.feed <= 0) return std::unexpected("The feed must be positive.");
@@ -1894,20 +2016,21 @@ std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& too
     if (op.approach == Approach::Inside && !tool.inside()) return std::unexpected("Use an inside tool for inside turning.");
     if (tool.facing() && op.approach != Approach::Face) return std::unexpected("A face grooving tool only works on the front face.");
     if (tool.groove() && !tool.facing() && op.approach == Approach::Face && op.process != Process::Contour) return std::unexpected("Use a face grooving tool for the front face.");
+    for (const Way* way : {&op.wayIn, &op.wayOut}) if (way->kind == WayKind::Points && way->points.empty()) return std::unexpected(way == &op.wayIn ? "The way in has no points. Add them, or choose another way." : "The way out has no points. Add them, or choose another way.");
     // A contour with a grooving insert has two edges to keep clear of the walls, so a groove is finished like one.
     if (op.process == Process::Contour && tool.groove() && tool.facing() == (op.approach == Approach::Face) && !op.onLine && !op.entry.on && !op.exit.on) {
         Operation finish = op;
         finish.process = Process::Groove;
         finish.grooveRough = GrooveRough::None;
-        Planner planner(finish, tool, work);
+        Planner planner(finish, tool, work, chuck);
         planner.inStages(op);
         if (auto path = planner.run(); path && planner.twoWalls()) return path;
         if (op.part == 1) { // the finished size has room, and then the cut before it does not go over the top of the groove instead
-            Planner last(finish, tool, work);
+            Planner last(finish, tool, work, chuck);
             if (const auto path = last.run(); path && last.twoWalls()) return std::unexpected("There is no room in the groove for a cut before the stop. Use less between the cuts.");
         }
     }
-    Planner planner(op, tool, work);
+    Planner planner(op, tool, work, chuck);
     if (op.process == Process::Contour && !op.onLine) planner.inStages(op);
     return planner.run();
 }

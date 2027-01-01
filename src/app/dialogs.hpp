@@ -73,6 +73,7 @@ struct MillAt {
     std::function<double(nc::Side)> stockRadius;
     std::function<std::vector<NamedAim>(nc::Side)> aims; // the coordinate systems that an operation can be locked to
     ToolData kept{};
+    std::function<std::array<std::vector<nc::Point>, 2>()> ways{}; // in and out, in the toolpath of the process as it is now
 };
 Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick,
                                     const TransferAt& transferAt = {}, const MillAt& mill = {}, const std::function<nc::RpmLimit(nc::Side)>& limits = {});

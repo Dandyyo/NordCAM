@@ -4,6 +4,7 @@
 #include "graphics_card.hpp"
 #include "icons.hpp"
 #include "mill_form.hpp"
+#include "way_ui.hpp"
 #include "theme.hpp"
 #include "units.hpp"
 #include <QButtonGroup>
@@ -1086,31 +1087,13 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         count();
     }
 
-    struct LeadRow { QCheckBox* on; QDoubleSpinBox *radius, *angle, *length; };
-    std::vector<LeadRow> leads;
-    if (op.process == Process::Contour) {
-        auto* box = new QGroupBox(Text::tr("Entry and exit"));
-        auto* t = new QGridLayout(box);
-        left->addWidget(box);
-        const QStringList head{Text::tr("Radius"), Text::tr("Angle"), Text::tr("Line")};
-        for (int i = 0; i < 3; ++i) t->addWidget(new QLabel(head[i]), 0, i + 1);
-        for (const bool out : {false, true}) {
-            const Lead& l = out ? op.exit : op.entry;
-            const LeadRow r{check(out ? Text::tr("Own exit") : Text::tr("Own entry"), l.on), takes(number(l.radius, 0, 500), Takes::Radius), number(l.angle, 0, 180, "°", 1), number(l.length, 0, 500)};
-            const QString name = out ? "exit" : "entry";
-            tells(r.radius, Text::tr("The radius of the arc between the line and the shape. 0 gives only the line."));
-            tells(r.angle, Text::tr("How far the arc turns away from the shape. With 90° the line stands straight out from it."));
-            tells(r.length, Text::tr("The length of the straight line at the other end of the arc."));
-            r.on->setObjectName(name); r.radius->setObjectName(name + "Radius"); r.angle->setObjectName(name + "Angle"); r.length->setObjectName(name + "Line");
-            const int row = out ? 2 : 1;
-            t->addWidget(r.on, row, 0);
-            t->addWidget(r.radius, row, 1); t->addWidget(r.angle, row, 2); t->addWidget(r.length, row, 3);
-            for (auto* f : {r.radius, r.angle, r.length}) { f->setEnabled(l.on); QObject::connect(r.on, &QCheckBox::toggled, f, &QWidget::setEnabled); }
-            leads.push_back(r);
-        }
-        auto* about = new QLabel(Text::tr("The arc touches the shape and turns this angle away from it, and the line continues the arc. Radius 0 gives only a line at the angle. Unticked, the shortest free way is found."));
-        about->setWordWrap(true);
-        t->addWidget(about, 3, 0, 1, 4);
+    const WayBox ways = choosesWay(op.process) ? wayBox(op, mill.ways) : WayBox{};
+    if (ways.box) {
+        if (op.process == Process::Contour) left->addWidget(ways.box); // in the others the left side is the higher one
+        const auto rows = [=] { ways.finishing(op.process == Process::Rough ? finish->isChecked() : op.process != Process::Groove || grooveFinish->currentIndex() < 3); };
+        QObject::connect(finish, &QCheckBox::toggled, w, rows);
+        QObject::connect(grooveFinish, &QComboBox::currentIndexChanged, w, rows);
+        rows();
     }
 
     auto* g2 = group(Text::tr("Machining markers"));
@@ -1204,6 +1187,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     }
     const auto coolants = coolantRows(group(Text::tr("Coolant")), machine, op);
     if (several) right->addWidget(several); // the left side is the higher one
+    if (ways.box && op.process != Process::Contour) right->addWidget(ways.box);
     auto* fromMaterial = new QPushButton;
     fromMaterial->setObjectName("suggestTurn");
     g3->addRow(dataButtons(fromMaterial, mill.kept));
@@ -1249,7 +1233,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.onLine = shaped ? on->currentIndex() == 1 : op.onLine;
         n.within = shaped ? on->currentIndex() == 2 : op.within;
         if (const bool back = turn->currentIndex() == 1; op.process != Process::Groove && back != op.reverse) n.reverse = n.grooveReverse = back;
-        for (std::size_t i = 0; i < leads.size(); ++i) (i ? n.exit : n.entry) = Lead{leads[i].on->isChecked(), leads[i].radius->value(), leads[i].angle->value(), leads[i].length->value()};
+        if (ways.read) ways.read(n);
         if (op.process == Process::Groove) {
             n.grooveRough = static_cast<GrooveRough>(grooveRough->currentIndex());
             if (grooveFinish->currentIndex() < 3) n.grooveFinish = static_cast<GrooveFinish>(grooveFinish->currentIndex());

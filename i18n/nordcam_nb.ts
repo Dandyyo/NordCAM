@@ -2191,6 +2191,26 @@
         <source>The shape around the work has to be flat.</source>
         <translation>Formen rundt arbeidet må ligge i ett plan.</translation>
     </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="318"/>
+        <source>The way in that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way.</source>
+        <translation>Veien inn som er valgt, går gjennom arbeidsstykket eller chucken. Velg Automatisk, eller en annen vei.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="319"/>
+        <source>The way out that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way.</source>
+        <translation>Veien ut som er valgt, går gjennom arbeidsstykket eller chucken. Velg Automatisk, eller en annen vei.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="320"/>
+        <source>The way in has no points. Add them, or choose another way.</source>
+        <translation>Veien inn har ingen punkter. Legg dem til, eller velg en annen vei.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="321"/>
+        <source>The way out has no points. Add them, or choose another way.</source>
+        <translation>Veien ut har ingen punkter. Legg dem til, eller velg en annen vei.</translation>
+    </message>
 </context>
 <context>
     <name>CsPanel</name>
@@ -7209,6 +7229,96 @@
         <location filename="../src/app/own_start.cpp" line="26"/>
         <source>The folder for process groups cannot be made: %1</source>
         <translation>Mappen for prosessgrupper kan ikke lages: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="33"/>
+        <source>Add a point</source>
+        <translation>Legg til et punkt</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="36"/>
+        <source>From the toolpath</source>
+        <translation>Fra verktøybanen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="38"/>
+        <source>Takes the corners of the way in the toolpath as it is now. Choose Automatic and press Redo first to start from the automatic way.</source>
+        <translation>Henter hjørnene på veien fra verktøybanen slik den er nå. Velg Automatisk og trykk Redo først for å gå ut fra den automatiske veien.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="65"/>
+        <source>Take the point away</source>
+        <translation>Ta bort punktet</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="99"/>
+        <source>Way in and out</source>
+        <translation>Inn- og utkjøring</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="110"/>
+        <source>Automatic, clear of the work</source>
+        <translation>Automatisk, klar av delen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="110"/>
+        <source>X first, then Z</source>
+        <translation>X først, så Z</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="110"/>
+        <source>Z first, then X</source>
+        <translation>Z først, så X</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="110"/>
+        <source>Straight, X and Z together</source>
+        <translation>Rett på, X og Z sammen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="110"/>
+        <source>Own points</source>
+        <translation>Egne punkter</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="112"/>
+        <source>How the tool goes from the cut to where it can go home. Automatic finds a way where neither the insert nor the holder meets the workpiece or the chuck. The others are run as they are chosen, and the process turns red when something is in the way.</source>
+        <translation>Hvordan verktøyet går fra kuttet til der det kan gå hjem. Automatisk finner en vei der verken skjæret eller holderen treffer arbeidsstykket eller chucken. De andre kjøres slik de er valgt, og operasjonen blir rød når noe er i veien.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="113"/>
+        <source>How the tool goes from the tool change to the cut. Automatic finds a way where neither the insert nor the holder meets the workpiece or the chuck. The others are run as they are chosen, and the process turns red when something is in the way.</source>
+        <translation>Hvordan verktøyet går fra verktøybyttet til kuttet. Automatisk finner en vei der verken skjæret eller holderen treffer arbeidsstykket eller chucken. De andre kjøres slik de er valgt, og operasjonen blir rød når noe er i veien.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="115"/>
+        <source>The places the tip goes through, from the top and down. After the last one X goes home, and then Z. The points can also be dragged in the picture.</source>
+        <translation>Stedene spissen går gjennom, ovenfra og ned. Etter det siste går X hjem, og så Z. Punktene kan også dras i bildet.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="116"/>
+        <source>The places the tip goes through, from the top and down. Z is in place before X comes in to the first one, and after the last one it goes straight to the cut. The points can also be dragged in the picture.</source>
+        <translation>Stedene spissen går gjennom, ovenfra og ned. Z er på plass før X kommer inn til det første, og etter det siste går den rett til kuttet. Punktene kan også dras i bildet.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="117"/>
+        <source>Way out</source>
+        <translation>Vei ut</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="117"/>
+        <source>Way in</source>
+        <translation>Vei inn</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="126"/>
+        <source>Own entry, finish cut</source>
+        <translation>Egen inngang, finkutt</translation>
+    </message>
+    <message>
+        <location filename="../src/app/way_ui.cpp" line="126"/>
+        <source>Own exit, finish cut</source>
+        <translation>Egen utgang, finkutt</translation>
     </message>
 </context>
 <context>
@@ -13350,6 +13460,21 @@
         <source>&lt;b&gt;The time in the program&lt;/b&gt;&lt;br&gt;How much has passed, and how long all of it takes. When only one operation is simulated, it is the time of that one. It is a guess: the machine needs time to speed up and slow down, and the time of a tool change comes from the machine definition (MDD).</source>
         <translation>&lt;b&gt;Tiden i programmet&lt;/b&gt;&lt;br&gt;Hvor mye som har gått, og hvor lang tid alt tar. Simuleres bare én operasjon, er det tiden for den. Det er et anslag: maskinen bruker tid på å akselerere og bremse, og tiden for et verktøybytte kommer fra maskindefinisjonen (MDD).</translation>
     </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="2500"/>
+        <source>Way out</source>
+        <translation>Vei ut</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="2500"/>
+        <source>Way in</source>
+        <translation>Vei inn</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="2503"/>
+        <source>X %1, Z %2. Press Redo to use the point.</source>
+        <translation>X %1, Z %2. Trykk Redo for å bruke punktet.</translation>
+    </message>
 </context>
 <context>
     <name>ModelProperties</name>
@@ -15432,6 +15557,26 @@
         <location filename="../src/app/viewer.cpp" line="617"/>
         <source>&lt;b&gt;On the line&lt;/b&gt;&lt;br&gt;The centre of the tool nose follows the shape itself.</source>
         <translation>&lt;b&gt;På linjen&lt;/b&gt;&lt;br&gt;Sentrum av neseradien følger selve formen.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/viewer.cpp" line="620"/>
+        <source>Out</source>
+        <translation>Ut</translation>
+    </message>
+    <message>
+        <location filename="../src/app/viewer.cpp" line="620"/>
+        <source>In</source>
+        <translation>Inn</translation>
+    </message>
+    <message>
+        <location filename="../src/app/viewer.cpp" line="651"/>
+        <source>&lt;b&gt;Way out&lt;/b&gt;&lt;br&gt;Drag the point to where the tool should go. Then press Redo.</source>
+        <translation>&lt;b&gt;Vei ut&lt;/b&gt;&lt;br&gt;Dra punktet dit verktøyet skal gå. Trykk så Redo.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/viewer.cpp" line="651"/>
+        <source>&lt;b&gt;Way in&lt;/b&gt;&lt;br&gt;Drag the point to where the tool should go. Then press Redo.</source>
+        <translation>&lt;b&gt;Vei inn&lt;/b&gt;&lt;br&gt;Dra punktet dit verktøyet skal gå. Trykk så Redo.</translation>
     </message>
 </context>
 </TS>

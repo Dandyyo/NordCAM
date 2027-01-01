@@ -69,11 +69,15 @@ void startAs(Operation& to, const Operation& from, const std::vector<CoolantType
         known.push_back({c.id, c.level.empty() || std::ranges::any_of(i->levels, [&](const CoolantLevel& l) { return l.name == c.level; }) ? c.level : i->standardLevel});
     if (from.coolants.empty() || !known.empty()) to.coolants = std::move(known);
     if (from.clearance >= 0) take(&O::clearance);
+    if (choosesWay(to.process)) { // own points are places on that part
+        take(&O::entry, &O::exit);
+        for (const auto way : {&O::wayIn, &O::wayOut}) if ((from.*way).kind != WayKind::Points) to.*way = {(from.*way).kind, {}};
+    }
     switch (to.process) {
     case Process::Rough: take(&O::depthOfCut, &O::pullOff, &O::finishPass); [[fallthrough]];
     case Process::Contour:
         take(&O::finishStock, &O::xStock, &O::zStock, &O::undercuts, &O::chipBreak, &O::chipLength, &O::chipRetract, &O::corners, &O::cornerSize);
-        if (to.process == Process::Contour) take(&O::cuts, &O::cutStep, &O::springCuts, &O::measure, &O::entry, &O::exit);
+        if (to.process == Process::Contour) take(&O::cuts, &O::cutStep, &O::springCuts, &O::measure);
         break;
     case Process::Groove: take(&O::finishStock, &O::xStock, &O::zStock, &O::finishPass, &O::grooveRough, &O::grooveFinish, &O::grooveStock, &O::zigzag, &O::peck, &O::peckFull, &O::peckFirst, &O::peckRetract, &O::firstFeed, &O::thinChips); break;
     case Process::Thread: take(&O::threadAllowance, &O::springPasses, &O::threadCycle, &O::flankInfeed, &O::threadRunOut, &O::threadRunIn, &O::smallestCut, &O::flankFree); break;

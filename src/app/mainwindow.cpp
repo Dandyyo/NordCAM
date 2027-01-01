@@ -251,6 +251,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         QMetaObject::invokeMethod(this, &MainWindow::updateMarkers, Qt::QueuedConnection);
         for (const double d : {m.beyondA, m.beyondB}) if (d > 0) statusBar()->showMessage(tr("The cut goes %1 past the shape.").arg(lenUnit(d)), 6000);
     });
+    connect(viewer_, &Viewer::wayMoved, this, &MainWindow::moveWay, Qt::QueuedConnection);
     connect(viewer_, &Viewer::directionClicked, this, &MainWindow::turnDirection, Qt::QueuedConnection);
     connect(viewer_, &Viewer::offsetClicked, this, &MainWindow::chooseOffset, Qt::QueuedConnection);
     connect(viewer_, &Viewer::dimensionMoved, this, [this](int id, Point at) { doc_.edit(tr("Move dimension"), [&](State& s) { for (Dimension& d : s.dimensions) if (d.id == id) d.at = at; }); });
@@ -1596,7 +1597,7 @@ void MainWindow::openProcess(int tile) {
                                    {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
                                     [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; },
                                     [this](Side side) { return millAims(doc_.state(), side); },
-                                    {[this](const Tool& t) { const int k = toolAt(t.tile); return k < 0 ? t.data : doc_.state().tools[static_cast<std::size_t>(k)].data; }, [this] { keepNumbers(); }}}, [this](Side side) { return limitOn(side); }), p.op, tile);
+                                    {[this](const Tool& t) { const int k = toolAt(t.tile); return k < 0 ? t.data : doc_.state().tools[static_cast<std::size_t>(k)].data; }, [this] { keepNumbers(); }}, [this] { return waysNow(); }}, [this](Side side) { return limitOn(side); }), p.op, tile);
     process_.palette->setTitle(tr("Process %1: %2").arg(tile).arg(processName(p.op.process)));
     processes_->select({tile});
     process_.palette->open();
@@ -2492,6 +2493,38 @@ void MainWindow::askMarker(bool end) {
     geometry_->openForm({end ? tr("Move the end point to") : tr("Move the start point to"), {}, false, {{Field::Number, "past", tr("Past the end of the line"), markerNumber(now.line, now.at, there)}},
         [this, there](const Input& in) { return moveMarker(there, in["past"]); }, tr("A positive number continues the line or arc past its end. A negative number stops before the end. 0 is the end itself."), false});
 }
+void MainWindow::moveWay(bool out, int index, Point to) {
+    commitForms();
+    const ProcessTile* p = markerProcess();
+    if (!p) return;
+    doc_.edit(out ? tr("Way out") : tr("Way in"), [&, tile = p->tile](State& n) {
+        for (ProcessTile& t : n.processes) if (auto& points = (out ? t.op.wayOut : t.op.wayIn).points; t.tile == tile && index < static_cast<int>(points.size())) points[static_cast<std::size_t>(index)] = to;
+    });
+    statusBar()->showMessage(tr("X %1, Z %2. Press Redo to use the point.").arg((doc_.state().setup.diameters ? "⌀" : "R") + len(to.x * (doc_.state().setup.diameters ? 2 : 1)), len(to.z)), 8000);
+}
+void MainWindow::showWays() {
+    const State& s = doc_.state();
+    const ProcessTile* p = markerProcess();
+    std::array<std::vector<Point>, 2> ways;
+    if (p && choosesWay(p->op.process)) for (const bool out : {false, true}) if (const Way& w = out ? p->op.wayOut : p->op.wayIn; w.kind == WayKind::Points) ways[out] = w.points;
+    viewer_->setWays(ways, p && p->op.side == Side::Sub, s.secondZ);
+}
+// The way that the toolpath of the process in the form has now.
+std::array<std::vector<Point>, 2> MainWindow::waysNow() const {
+    const State& s = doc_.state();
+    const int i = processAt(process_.tile);
+    if (waiting_ || i < 0 || !madeFrom_) return {};
+    const Operation& o = s.processes[static_cast<std::size_t>(i)].op;
+    std::optional<std::size_t> from;
+    for (std::size_t k = 0; k < std::min(s.operations.size(), results_.size()); ++k) {
+        const Operation& made = s.operations[k];
+        if (madeThese(made) && made.process == o.process && made.approach == o.approach && (!from || made.tile == madeFrom_->tile)) from = k;
+    }
+    if (!from) return {};
+    auto ways = waysOf(results_[*from].path);
+    for (auto& w : ways) for (Point& p : w) p = {std::round(p.z * 1000) / 1000, std::round(p.x * 1000) / 1000};
+    return ways;
+}
 void MainWindow::turnDirection() {
     if (!shown_) return;
     commitForms();
@@ -2552,6 +2585,7 @@ void MainWindow::followProcess() {
 void MainWindow::updateMarkers() {
     if (loading_) return;
     followProcess();
+    showWays();
     const State& s = doc_.state();
     const ProcessTile* p = markerProcess();
     shown_.reset();

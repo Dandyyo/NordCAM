@@ -36,6 +36,17 @@ inline constexpr int kDrillStarts = 3;
 inline constexpr const char* kStartsTooDeep = "The drill must start over the bottom of the hole.";
 inline constexpr const char* kNoHoleToStartIn = "There is no hole to start in here, so the drill starts at the surface.";
 
+// The way of a turning tool between the tool change and the cut. Automatic finds one that is free. The others are gone as they
+// are, from a place outside the workpiece, and the operation tells when something is in the way.
+enum class WayKind { Auto, XFirst, ZFirst, Both, Points }; // `Both`: straight there, X and Z together
+inline constexpr int kWayKinds = 5;
+struct Way {
+    WayKind kind{WayKind::Auto};
+    std::vector<Point> points;  // of the programmed tip, in the order they are run; Z is in place before X at the first one
+    friend bool operator==(const Way&, const Way&) = default;
+};
+inline bool choosesWay(Process p) { return p == Process::Rough || p == Process::Contour || p == Process::Groove; }
+
 struct Limits { // the machining markers; radius values
     std::optional<double> zStart, zEnd, xMin, xMax;
     friend bool operator==(const Limits&, const Limits&) = default;
@@ -240,7 +251,8 @@ struct Operation {
     bool thinChips{true};       // dynamic: the feed is the thickness of the chip, and a thin cut is fed faster
     // Code
     std::string code;
-    Lead entry, exit;           // contour: the way onto the shape, and off it
+    Lead entry, exit;           // the way onto the shape, and off it: a contour, and the finish cut of roughing and grooving
+    Way wayIn, wayOut;          // from the tool change to there, and back
     // Transfer: the spindle of the operation gives the part to the other one
     std::optional<double> transferW; // machine position of the second spindle where the pressing starts
     double pressDistance{2.0};

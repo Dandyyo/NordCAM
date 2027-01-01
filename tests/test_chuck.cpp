@@ -187,6 +187,13 @@ TEST(Chuck, ToolInTheJawsIsReported) {
     j.chucking[0].on = false;
     r = calculate(j);
     EXPECT_FALSE(has(r[0], insert) || has(r[0], holder));
+    // A way in that is chosen, from behind the front of the jaws.
+    j = job();
+    j.chucking[0].front = -90;
+    j.operations[0].wayIn = {WayKind::Points, {{-100, 35}, {5, 35}}};
+    EXPECT_TRUE(has(calculate(j)[0], "The way in that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way."));
+    j.chucking[0].on = false;
+    EXPECT_FALSE(has(calculate(j)[0], "The way in that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way."));
     j = job();
     j.chucking[0].chuck = "gone";
     EXPECT_TRUE(has(calculate(j)[0], "The chuck is not in the machine definition (MDD)."));

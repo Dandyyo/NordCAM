@@ -1123,6 +1123,98 @@ private slots:
         QVERIFY2(text.contains("G2") && text.count(QRegularExpression("G0?[23](?!\\d)")) >= 2, qPrintable(text));
         if (const QByteArray keep = qgetenv("NORDCAM_SHOTS"); !keep.isEmpty()) { QFile::remove(keep + "/inngang.EIA"); QFile::copy(f, keep + "/inngang.EIA"); }
     }
+    // A groove in the face at the bottom of a hole. The way there is found, and can be chosen, typed and dragged.
+    void waysInAndOut() {
+        doc.edit("groove", [](State& s) {
+            s.setup.stockDiameter = 200; s.setup.partLength = 70; s.setup.faceAllowance = 0;
+            s.part = {{{-70, 0}, {0, 0}, {0, 10}, {-30, 10}, {-30, 38}, {-38, 38}, {-38, 52}, {-30, 52}, {-30, 60}, {0, 60}, {0, 99.5}, {-70, 99.5}}};
+            s.stockFrom = Source::Workgroup;
+            s.stock = {{{-70, 0}, {0, 0}, {0, 9.5}, {-29.8, 9.5}, {-29.8, 59.8}, {0, 59.8}, {0, 100}, {-70, 100}}};
+            Tool face = newTool(ToolKind::GrooveFace);
+            face.number = face.tile = 30; face.width = 4; face.noseRadius = 0.4; face.edgeLength = 20; face.holderWidth = 25; face.holderOffset = -10; face.holderLength = 150;
+            s.tools.push_back(face);
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Groove; a.op.approach = Approach::Face; a.op.toolId = static_cast<int>(s.tools.size()) - 1; a.op.grooveRough = GrooveRough::Dynamic; a.op.depthOfCut = 0.6;
+            a.op.limits.zEnd = -38; a.op.limits.xMin = 38; a.op.limits.xMax = 52;
+            s.processes = {a};
+        });
+        Viewer* v = w->viewer();
+        v->lookAt(doc.state().plane());
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto good = [&] { const auto& r = w->results().back(); QVERIFY2(r.error.empty(), r.error.c_str()); for (const auto& x : r.problems) QVERIFY2(false, x.c_str()); };
+        good();
+        w->operationList()->select({1});
+        v->fitAll();
+        shot("vei_automatisk");
+        w->openOperation(1);
+        auto* p = w->processPalette();
+        auto *in = p->findChild<QComboBox*>("wayIn"), *out = p->findChild<QComboBox*>("wayOut");
+        QVERIFY(in && out && in->currentIndex() == 0 && out->currentIndex() == 0 && p->findChild<QCheckBox*>("entry")->isEnabled());
+        QTest::qWait(100);
+        shot("vei_valg");
+        // Own points begin with the automatic way, so there is something to change.
+        in->setCurrentIndex(4); emit in->activated(4);
+        out->setCurrentIndex(4); emit out->activated(4);
+        const auto box = [&](const char* name) { return p->findChild<QDoubleSpinBox*>(name); };
+        QVERIFY(box("wayInPointX1") && box("wayInPointZ1") && box("wayOutPointX1"));
+        QVERIFY(box("wayInPointZ1")->value() > 0);
+        box("wayInPointZ1")->setValue(5);
+        w->commitForms();
+        QCOMPARE(doc.state().processes[0].op.wayIn.kind, WayKind::Points);
+        QCOMPARE(doc.state().processes[0].op.wayIn.points.at(0).z, 5.0);
+        QTest::qWait(100);
+        shot("vei_egne_punkter");
+        const std::size_t count = doc.state().processes[0].op.wayIn.points.size();
+        p->findChild<QToolButton*>("wayInPointAdd")->click();
+        w->commitForms();
+        QCOMPARE(doc.state().processes[0].op.wayIn.points.size(), count + 1);
+        doc.undo();
+        QCOMPARE(doc.state().processes[0].op.wayIn.points.size(), count);
+        // The point is dragged in the picture, and the form that is open follows.
+        p->close();
+        const auto at = [&](Point q) { return v->onScreen(gp_Pnt(q.x, 0, q.z)); };
+        const QPoint from = v->wayHandle(false, 0), to = from + at({20, 50}) - at({5, 50});
+        QVERIFY(!v->markerHint(from).isEmpty());
+        QTest::mousePress(v, Qt::LeftButton, {}, from); QTest::mouseMove(v, (from + to) / 2); QTest::mouseMove(v, to); QTest::mouseRelease(v, Qt::LeftButton, {}, to);
+        QTest::qWait(50);
+        const double z = doc.state().processes[0].op.wayIn.points.at(0).z;
+        QVERIFY2(std::abs(z - 20) < 1, qPrintable(QString::number(z)));
+        shot("vei_dratt");
+        w->openProcess(1);
+        QCOMPARE(p->findChild<QDoubleSpinBox*>("wayInPointZ1")->value(), z);
+        p->close();
+        QVERIFY(w->doIt(true));
+        w->waitForPaths();
+        good();
+        QVERIFY(std::abs(w->results().back().path.moves.at(0).to.z - z) < 1e-6);
+        // It is saved with the part.
+        const QString f = dir.filePath("vei.ncam");
+        QVERIFY2(doc.save(f).isEmpty(), "save");
+        Document other;
+        QVERIFY(other.load(f).isEmpty());
+        QCOMPARE(other.state().operations.at(0).wayIn.points, doc.state().operations.at(0).wayIn.points);
+        QVERIFY(other.state().operations.at(0).wayOut == doc.state().operations.at(0).wayOut && other.state().operations.at(0).wayOut.kind == WayKind::Points);
+        // A way through the part is told.
+        w->openOperation(1);
+        p->findChild<QComboBox*>("wayIn")->setCurrentIndex(static_cast<int>(WayKind::ZFirst));
+        p->close();
+        QVERIFY(w->doIt(true));
+        w->waitForPaths();
+        const auto& problems = w->results().back().problems;
+        QVERIFY(std::ranges::any_of(problems, [](const Problem& x) { return x.contains("The way in that is chosen goes through"); }));
+        w->operationList()->select({1});
+        shot("vei_gjennom_delen");
+        // The same choices are there for roughing and a contour, and the dialogs still have room on the screen.
+        for (const auto& [kind, name] : {std::pair{Process::Rough, "vei_grov"}, {Process::Contour, "vei_kontur"}}) {
+            doc.edit("one", [kind](State& s) { ProcessTile a{1, true, true, {}}; a.op.process = kind; a.op.wayIn = {WayKind::Points, {{5, 60}, {5, 40}}}; s.processes = {a}; });
+            w->openProcess(1);
+            QVERIFY(p->findChild<QComboBox*>("wayIn") && p->findChild<QDoubleSpinBox*>("wayInPointX2"));
+            QTest::qWait(100);
+            shot(name);
+            p->close();
+        }
+    }
     // The circles beside the shape choose the side with a click.
     void offsetCircles() {
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});

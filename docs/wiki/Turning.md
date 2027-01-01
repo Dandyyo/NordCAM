@@ -67,9 +67,32 @@ The insert must be able to cut in the direction you choose. Otherwise material i
 | **Nose centre on the shape** | The tool cuts one nose radius past the shape |
 | **Inside the shape** | In facing. The tool cuts twice the nose radius past the shape. |
 
+## Way in and out
+
+**Rough**, **Contour** and **Groove** have a box called **Way in and out**. It decides how the tool goes from the tool change to the cut, and from the last cut to where it can go home. The two are chosen separately:
+
+| Choice | How the tool goes |
+|---|---|
+| **Automatic, clear of the work** | The normal choice. NordCAM finds a way where neither the insert nor the holder meets the workpiece or the chuck. |
+| **X first, then Z** | In: X goes to the diameter of the cut in front of the part, then Z goes in. Out: X goes out first. |
+| **Z first, then X** | In: Z goes to its place outside the part, then X goes in. Out: Z goes out in front of the part first. |
+| **Straight, X and Z together** | Both axes move at once from a place in front of the part and outside it |
+| **Own points** | The tip goes through the points you give |
+
+**Own points** start with the way the toolpath has now, so you change only what you want. Type X and Z, or drag the yellow (in) and red (out) squares in the picture. A point snaps to the X or Z of the point next to it, so that one axis moves at a time. Press **Redo** afterwards. **From the toolpath** takes the points from the toolpath again.
+
+- On the way in, Z is in place before X comes in to the first point. After the last point the tool goes straight to the cut.
+- On the way out, X goes home from the last point, and then Z.
+- A chosen way is run as it is. The operation turns red when the insert or the holder meets the workpiece or the chuck. Holders are only checked when their measures are typed in the tool.
+- When X and Z move together in rapid, the machine may not follow a straight line. Leave room, or move one axis at a time.
+
+Between the cuts NordCAM always finds the way itself.
+
 ## Entry and exit
 
-In **Contour**, entry and exit are set by themselves, with radius, angle and line. The arc is tangent to the shape, and radius 0 gives only a line. Without a tick, NordCAM finds the shortest free way. The operation turns red when they cut into the shape.
+**Own entry** and **Own exit** are an arc and a line onto the shape and off it, with a radius, an angle and a length. The arc is tangent to the shape, and radius 0 gives only a line. Without a tick, NordCAM finds the shortest free way. The operation turns red when they cut into the shape.
+
+They are for **Contour**, and for the finish cut in **Rough** and **Groove**. In a groove that is finished from both walls, each wall gets them.
 
 ## What the lines show
 

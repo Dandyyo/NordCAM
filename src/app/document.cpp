@@ -1196,6 +1196,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("beyondA", o.beyondA); f("beyondB", o.beyondB); f("onLine", o.onLine); f("within", o.within); f("reverse", o.reverse);
     f("entry", o.entry.on); f("entryRadius", o.entry.radius); f("entryAngle", o.entry.angle); f("entryLine", o.entry.length);
     f("exit", o.exit.on); f("exitRadius", o.exit.radius); f("exitAngle", o.exit.angle); f("exitLine", o.exit.length);
+    if (choosesWay(o.process)) { f.range("wayIn", o.wayIn.kind, kWayKinds); f("wayInPoints", o.wayIn.points); f.range("wayOut", o.wayOut.kind, kWayKinds); f("wayOutPoints", o.wayOut.points); }
     if (mills(o.process)) {
         Milling& m = o.mill;
         f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("cTurns", m.turning); f("onCylinder", m.onCylinder); f("rolled", m.rolled); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
@@ -1417,7 +1418,7 @@ std::expected<QString, QString> createMachine(const QString& name, Machine from)
 namespace {
 // The lowest version of the file that an older program can read right. Count it up when a field comes that changes the NC code:
 // a program that does not know the field would skip it in silence, and make another program for the machine.
-constexpr int kFileVersion = 6;
+constexpr int kFileVersion = 7;
 QByteArray sumOf(const QByteArray& b) { return QCryptographicHash::hash(b, QCryptographicHash::Sha1); }
 
 // A model as text. Writing a large one takes time, and models are seldom changed, so the last ones are remembered.

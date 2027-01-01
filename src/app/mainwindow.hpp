@@ -89,6 +89,9 @@ public:
     [[nodiscard]] bool markerAtEnd(bool end) const; // where the start or the end of the cut is, for the two above
     void resetMarkers();                       // to where they were before they were moved
     [[nodiscard]] std::optional<nc::Markers> markers() const { return shown_ ? std::optional(marked_[shownSlot_]->at) : std::nullopt; }
+    void moveWay(bool out, int index, nc::Point to); // a point of a way in or out was dragged
+    void showWays();
+    [[nodiscard]] std::array<std::vector<nc::Point>, 2> waysNow() const;
     void turnDirection();                 // the cut runs the other way along the shape
     void chooseOffset(Offset o);          // the side of the shape the tool runs on, or the shape itself
     // Process groups: lists of processes with their tools, kept as files in one folder.

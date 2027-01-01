@@ -10,7 +10,10 @@ using Error = std::string;
 Workpiece makeWorkpiece(const std::vector<Profile>& loops, const Region& stock);
 Region cylinderStock(double length, double diameter, double bore, double faceAllowance, double extraBack);
 
-std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& tool, const Workpiece& work);
+// The corners of the way in to the first cut, without the place where the cut starts, and of the way out from the last one.
+std::array<std::vector<Point>, 2> waysOf(const Toolpath& path);
+// `chuck` is what the quick moves go around besides the workpiece.
+std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& tool, const Workpiece& work, const Region& chuck = {});
 std::vector<double> threadCuts(const Operation& op);   // how deep each cut of a thread goes, in radius
 double threadRunIn(const Operation& op);               // how far in front of the thread the first start begins
 double mostFeed(const Operation& op, const Tool& tool); // per turn; more looks mistyped. 0 where nothing is known

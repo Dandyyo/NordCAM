@@ -102,7 +102,7 @@ Modellen må være rettet inn mot spindelen med fronten i Z0. Du trenger ikke å
 
 En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjøres ikke skulderen; flytt markøren opp for å ta den med. En form som starter bak fronten, lar materialet foran være i fred; står det fortsatt noe der når verktøyet kommer, blir operasjonen merket rød.
 
-### Markører, side og inn- og utgang
+### Markører og side
 
 - **Hvit er start, svart er slutt**, og den blå linjen mellom dem er det som kjøres. Markørene følger veien verktøyet går, uansett hvordan formen er tegnet:
   - **utvendig** fra fronten og innover mot chucken
@@ -121,7 +121,27 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - **Med et tall**: høyreklikk og velg **Flytt startpunktet til…** eller **Flytt sluttpunktet til…**. Et positivt tall går forbi enden av linjen, et negativt stopper før. Tallet virker også på en linje midt i formen. Kuttet kan da gå inn i det som ligger bak, og blir merket rødt når en ferdig del er valgt. Å gå forbi enden av delen gir ingen alarm.
 - **Forbi senter**: ved planing gir et tall på sluttpunktet hvor langt verktøyet går forbi senterlinjen.
 - **De store sirklene** ved formen viser hvor verktøyet går, og den blå er den som er valgt. Klikk på den andre siden for å bytte mellom utvendig og innvendig; prosessene bytter da til et verktøy som passer. Sirkelen midt på setter sentrum av neseradien på selve formen (bare Kontur), så skjæret går en neseradius forbi den. En modell og en lukket form har bare én side, så der velger du utvendig eller innvendig i prosessen.
-- **Inngang og utgang** settes hver for seg i Kontur, med radius, vinkel og linje. Buen tangerer formen. Radius 0 gir bare en linje i vinkelen. Uten hake finner programmet korteste frie vei. Skjærer de i formen, blir operasjonen merket rød.
+
+### Inn- og utkjøring
+
+**Spor**, **Grov** og **Kontur** har boksen **Inn- og utkjøring**. Den bestemmer hvordan verktøyet går fra verktøybyttet til kuttet, og fra det siste kuttet til der det kan gå hjem. **Vei inn** og **Vei ut** velges hver for seg:
+
+| Valg | Slik går verktøyet |
+|---|---|
+| **Automatisk, klar av delen** | Det vanlige valget. Programmet finner en vei der verken skjæret eller holderen treffer arbeidsstykket eller chucken. |
+| **X først, så Z** | Inn: X går til diameteren for kuttet foran delen, og så går Z inn. Ut: X går ut først. |
+| **Z først, så X** | Inn: Z går på plass utenfor delen, og så går X inn. Ut: Z går ut foran delen først. |
+| **Rett på, X og Z sammen** | Begge aksene går samtidig fra et sted foran og utenfor delen. |
+| **Egne punkter** | Spissen går gjennom punktene du gir. |
+
+- **Egne punkter** starter med veien verktøybanen har nå, så du endrer bare det du vil. Skriv X og Z, eller dra de gule (inn) og røde (ut) firkantene i bildet. Et punkt fester seg til X eller Z på punktet ved siden av, så én akse går om gangen. Trykk **Redo** etterpå. **Fra verktøybanen** henter punktene fra banen på nytt.
+- På vei inn er Z på plass før X kommer inn til det første punktet. Fra det siste punktet går verktøyet rett til kuttet.
+- På vei ut går X hjem fra det siste punktet, og så Z.
+- En vei du har valgt, kjøres slik den er. Operasjonen blir rød når skjæret eller holderen treffer arbeidsstykket eller chucken. Holderen kontrolleres bare når målene er skrevet i verktøyet.
+- Når X og Z går samtidig i ilgang, er det ikke sikkert at maskinen følger en rett linje. Hold god avstand, eller flytt én akse om gangen.
+- Mellom kuttene finner programmet alltid veien selv.
+
+**Egen inngang** og **Egen utgang** er en linje og en bue inn på formen og ut av den, med radius, vinkel og linje. Buen tangerer formen. Radius 0 gir bare en linje i vinkelen. Uten hake finner programmet korteste frie vei. Skjærer de i formen, blir operasjonen merket rød. De gjelder Kontur, og finkuttet i Grov og Spor. I et spor som finkjøres fra begge vegger, får begge veggene dem.
 
 ### Målepunkt og siste kutt
 
@@ -141,7 +161,7 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - **Målt hjørne** er hjørnet som er målt inn på maskinen. Det er merket med en ring i bildet.
 - **Grovstikking**: stikk fra én side, fra midten og utover, annethvert stikk med ribbene etterpå, lag for lag, eller stikk og drei sidelengs i hvert lag. De tre første kan ha sponbryting med kort tilbaketrekk eller helt ut.
 - **Igjen til finkjøring** gjelder også når finkjøringen er en egen operasjon. Er det ikke plass til skjæret med det som skal stå igjen, stikkes sporet til ferdig mål.
-- **Bare finkjøring** følger formen mellom markørene, også der en tidligere operasjon har tatt alt. **Kontur** med stikkstål gjør det samme i et spor med to vegger, når inngang og utgang er av.
+- **Bare finkjøring** følger formen mellom markørene, også der en tidligere operasjon har tatt alt. **Kontur** med stikkstål gjør det samme i et spor med to vegger, når egen inngang og utgang er av.
 - **Finkjøring**: fra begge vegger mot midten, alt i ett kutt, eller ett hjørne først og så resten. Med **Ingen, bare finkjøring** kan et annet stål ta finkjøringen i en egen prosess.
 - På plan starter kjøringen på største diameter. **Start ved** snur retningen.
 - Marker sporet på modellen eller i geometrien. Er bare sporet tegnet, blir materialet ved siden av stående.
@@ -569,7 +589,7 @@ En gruppe er en liste prosesser med verktøy og innstillinger. Fyll prosessliste
 
 Bruker du alltid de samme innstillingene i for eksempel grovdreiing, kan nye prosesser starte med dem. Sett opp én prosess slik du vil ha den, høyreklikk på den i prosesslisten, og velg **Bruk disse innstillingene for nye prosesser**. Hver type prosess har sine egne. I dreiing er det også egne for utvendig og innvendig, og for endeflate når det er spor.
 
-- Med er arbeidsmåten: blant annet sletmonn, tilbaketrekk, slettekutt, hakking, fas eller radius på hjørnene, sponbryting, inn- og utgang, kjøling og klaring. I grovdreiing er også kuttdybden med. I gjengefresing følger retningen gjengen, og den er ikke med.
+- Med er arbeidsmåten: blant annet sletmonn, tilbaketrekk, slettekutt, hakking, fas eller radius på hjørnene, sponbryting, inn- og utkjøring (men ikke egne punkter), kjøling og klaring. I grovdreiing er også kuttdybden med. I gjengefresing følger retningen gjengen, og den er ikke med.
 - Verktøyet, grensene, stedene, hulldybden, farten og matingen er ikke med. De følger delen, verktøyet og materialet. Tallene for fart og mating kan du ta vare på i verktøyet, se [Skjæredata i verktøyet](#skjæredata-i-verktøyet).
 - Er klaringen den samme som i dokumentet, følger nye prosesser klaringen i dokumentet i hver del.
 - Overskriften sier «med dine startverdier» når en ny prosess bruker dem. Prosesser og operasjoner som finnes fra før, endres ikke.
@@ -797,7 +817,7 @@ Postene er vanlige tekstfiler i `posts/`. Hver blokk er en mal slik koden skal s
 - Program i tommer, krysningspunktet og snudd kutteretning er ikke prøvd på maskinen. Tørrkjør dem først.
 - I tommer skrives lengder og mating med opptil 5 desimaler.
 - Står emnet høyere enn overflaten der du freser, for eksempel fordi fronten ikke er plandreid, starter arbeidet oppe ved emnet. Det gjelder **Hull**, **Kontur**, **Grov**, **Dynamisk** og **Gjenge (fres)**, og operasjonen sier fra. Den ekstra høyden fordeles på kuttene, og dybden måles fortsatt fra overflaten. Med **Egne dybder** beholdes dybdene, så det første kuttet blir dypere. En høyere vegg ved siden av kuttet teller ikke med. En gjenge freses ikke i det som står over overflaten.
-- Ilgang som ville gått gjennom emne som står igjen, stopper foran det og fortsetter med mating. Operasjonen sier fra når det skjer.
+- I dreiing går ilgangen rundt emne som står igjen. Finnes det ingen vei rundt, stopper den foran det og fortsetter med mating, og operasjonen sier fra. En vei du har valgt selv, blir ikke endret.
 - Holderen kontrolleres i dreieplanet mot emnet slik det er i øyeblikket, med målene i verktøydialogen. Målene som fylles inn av seg selv, er typiske standardmål; sjekk dem mot holderen. Verktøy uten mål kontrolleres ikke, og det står da i simuleringen.
 - Chuck og bakker kontrolleres mot skjæret og holderen når de er slått på i dokumentet, som om bakkene roterer. Målene på chuck og bakker er typiske; segmentbakkene er anslått. For dreieverktøy kontrolleres også den rette veien ut fra det første og det siste punktet, og veien videre til neste operasjon med samme verktøy. Resten av kjøringen til og fra verktøyskift kontrolleres ikke, og heller ikke fresehodet.
 - Overføringen skjer med begge spindlene i ro. Overføringen, og avstikk med delen i begge chuckene, er ikke prøvd på maskinen. Turtallsgrensen i avstikket må passe for begge chuckene.

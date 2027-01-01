@@ -2,6 +2,7 @@
 #include "core/finished.hpp"
 #include "core/milling.hpp"
 #include "core/progress.hpp"
+#include "core/route.hpp"
 #include "core/stickout.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
@@ -216,29 +217,6 @@ Readout readout(const Operation& op, const Toolpath& path, double moves, bool tu
     return out;
 }
 
-namespace {
-// Where the pieces of a holder pass through the stock. The stock is one half; the other is reached across the centre line.
-Region holderOverlap(const Region& pieces, const Polyline& line, const Region& stock) {
-    Region out;
-    for (const Polyline& piece : pieces)
-        for (const double side : {1.0, -1.0}) {
-            Polyline shape = piece, path = line;
-            for (Point& p : shape) p.x *= side;
-            for (Point& p : path) p.x *= side;
-            shape = convexHull(std::move(shape));
-            if (side < 0) {
-                double top = -1e9, reach = -1e9;
-                for (const Point p : path) top = std::max(top, p.x);
-                for (const Point p : shape) reach = std::max(reach, p.x);
-                if (top + reach <= 0) continue;
-            }
-            for (Polyline& p : intersect(stock, sweepAlong(path, shape))) out.push_back(std::move(p));
-        }
-    return out;
-}
-// Skin left by the discretisation is not a collision.
-bool solidHit(const Region& hit) { return !hit.empty() && area(inflate(unite(hit, {}), -0.01)) > 0.005; }
-} // namespace
 bool holderHits(const Tool& tool, Point tip, const Region& stock) {
     return solidHit(holderOverlap(tool.holderShape(), {tip - tool.tipOffset()}, stock));
 }
@@ -392,14 +370,6 @@ namespace {
 void tellReach(std::vector<Problem>& all, const char* hits, double reach, double least) {
     const auto said = std::ranges::find(all, std::string(hits));
     if (const double more = std::ceil(least - reach - 1e-6); said != all.end() && more > 0) *said = Problem("The holder hits the workpiece. The tool has to reach at least %1 further out.", said->move, more);
-}
-bool wayHits(const Tool& tool, const Polyline& tips, const Region& stock) {
-    const Point toCentre = tool.tipOffset() * -1.0;
-    Polyline line;
-    for (const Point p : tips) line.push_back(p + toCentre);
-    Region all;
-    for (const Polyline& piece : tool.pieces()) for (Polyline& hull : intersect(stock, sweepAlong(line, piece))) all.push_back(std::move(hull));
-    return solidHit(all) || solidHit(holderOverlap(tool.holderShape(), line, stock));
 }
 // Far enough out that the tool is clear of everything on its way home.
 Polyline homeward(Point p, const Region& stock, const Region& chuck) {
@@ -694,7 +664,7 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
                 if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.", hit.insertAt);
                 if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.", hit.holderAt);
             } else r.error = path.error();
-        } else if (auto path = makeToolpath(op, *tool, w)) {
+        } else if (auto path = makeToolpath(op, *tool, w, chuck[side])) {
             r.path = std::move(*path);
             std::ranges::copy(doubts(op, *tool), std::back_inserter(r.path.notes));
             for (const std::string& text : r.path.warnings) r.problems.emplace_back(text);
