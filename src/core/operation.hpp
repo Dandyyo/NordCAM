@@ -168,6 +168,9 @@ struct Milling {
     bool threadOutside{false}, threadLeft{false};
     bool threadUp{true};        // from the bottom and out, otherwise down from the surface
     bool evenChip{true};        // several cuts take the same amount each, otherwise the same depth
+    // The tool is measured before the next one comes, to see if it is broken. Operations after each other with one tool share the check.
+    bool toolCheck{false};
+    double checkTolerance{0.5}; // how much it may differ, mm
     [[nodiscard]] double stepAngle() const { return even ? 360.0 / std::max(1, count) : step; }
     friend bool operator==(const Milling&, const Milling&) = default;
 };

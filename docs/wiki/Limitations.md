@@ -9,6 +9,7 @@
 - **3D milling** on a model. The program is long and has many short lines, so look at how the machine keeps the feed.
 - **Drilling cycles and tapping.** They are written from the manual. G84.2 is an option of the control.
 - **Radius compensation** (G41 and G42), and that the tool table holds what the comment in the program says.
+- **The tool check** after milling. Look at the room for B0 at the third reference point, and that the alarm comes at the difference you typed.
 - **Part transfer**, and cut-off with the part in both chucks. Compare the M-codes with the list of your machine.
 - **Grooving**, and the measured corner of the grooving tool.
 - **Programs in inches**, tools measured to where the lines cross, and reversed cuts.

@@ -568,3 +568,74 @@ TEST(Milling, TheLockHoldsForEveryKindOfHole) {
         EXPECT_NE(run(o).find("another plane"), std::string::npos) << which;
     }
 }
+
+namespace {
+int count(const std::string& text, const std::string& part) {
+    int n = 0;
+    for (std::size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) ++n;
+    return n;
+}
+Operation checked(int tool, double tolerance) { // 0 = without
+    Operation o = holes({{20, 0}}, 5);
+    o.toolId = tool;
+    if (tool == 1) { o.mill.work = HoleWork::Spiral; o.mill.holeDiameter = 16; }
+    o.mill.toolCheck = tolerance > 0;
+    if (tolerance > 0) o.mill.checkTolerance = tolerance;
+    return o;
+}
+} // namespace
+TEST(Milling, TheToolIsCheckedForBreakage) {
+    Job j = job();
+    j.operations = {checked(0, 0.3)};
+    const std::string all = "M212\nG69\nG10.9X1.\n( TOOL BREAKAGE DETECTION )\nM5\nM9\nG30P3G91X0.Y0.\nG30P3G91Z0.\nG90G0B0.\nG0G43\nG98G0\nM283\nG136B1J9M1Q52E.3\nM284\nM5\nG0G53X0.Y0.\nG53Z0.\nM9\nM1\n";
+    EXPECT_TRUE(has(post(j), all)) << post(j);
+    // The home position of the document counts afterwards. E follows the unit of the program.
+    j.home = {true, true, -100, -200};
+    EXPECT_TRUE(has(post(j), "M284\nM5\nG0G53X-100.Y0.\nG53Z-200.\nM9\nM1\n")) << post(j);
+    j.inch = true;
+    j.operations[0].mill.checkTolerance = 0.508;
+    EXPECT_TRUE(has(post(j), "Q52E.02\n")) << post(j);
+    j = job();
+    j.operations = {checked(0, 0)};
+    EXPECT_FALSE(has(post(j), "G136"));
+}
+TEST(Milling, TheCheckComesAfterTheLastOperationWithTheTool) {
+    Job j = job();
+    // Ticked in the first of three: once, after the third one, also when the head turns between them and the tool goes home.
+    j.operations = {checked(0, 0.5), checked(0, 0), checked(0, 0), checked(1, 0)};
+    j.operations[1].mill.plane = MillPlane::Around;
+    j.operations[1].mill.top = 40;
+    std::string t = post(j);
+    EXPECT_EQ(count(t, "G136"), 1) << t;
+    EXPECT_GT(t.find("G136"), t.find("OPERATION 3:")) << t;
+    EXPECT_LT(t.find("G136"), t.find("OPERATION 4:")) << t;
+    EXPECT_EQ(count(t, "G53Z0."), 5) << t; // at the start, and after every time the tool goes home
+    // The smallest difference counts.
+    j.operations[2] = checked(0, 0.2);
+    EXPECT_TRUE(has(post(j), "Q52E.2\n"));
+    // A tool that comes back is checked every time it is used, where it is ticked.
+    j.operations = {checked(0, 0.5), checked(1, 0), checked(0, 0.4)};
+    t = post(j);
+    EXPECT_EQ(count(t, "G136"), 2) << t;
+    EXPECT_LT(t.find("E.5\n"), t.find("OPERATION 2:")) << t;
+    EXPECT_GT(t.find("E.4\n"), t.find("OPERATION 3:")) << t;
+    // An operation that is off is not the last one.
+    j.operations = {checked(0, 0.5), checked(0, 0.1)};
+    j.operations[1].off = true;
+    EXPECT_TRUE(has(post(j), "Q52E.5\n"));
+}
+TEST(Milling, ACheckIsNeverLeftOutInSilence) {
+    Job j = job();
+    j.operations = {checked(0, 0.5)};
+    j.machine.toolCheck.on = false;
+    EXPECT_EQ(post(j), "ERROR The machine has no tool check (MDD).");
+    j.machine.toolCheck = {true, "", "", "", 0.5};
+    EXPECT_EQ(post(j), "ERROR The code for the tool check is missing (MDD).");
+    // Without codes before and after there are no empty lines, and a post without the block says so.
+    j.machine.toolCheck.code = "G65P9000";
+    EXPECT_TRUE(has(post(j), "G98G0\nG65P9000E.5\nM5\n")) << post(j);
+    Job f = job(fanucMill());
+    f.operations = j.operations;
+    f.machine.toolCheck = j.machine.toolCheck;
+    EXPECT_TRUE(has(post(f, "fanuc-3-axis.lua"), "the post processor has no mill_check block")) << post(f, "fanuc-3-axis.lua");
+}

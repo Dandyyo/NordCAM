@@ -1,4 +1,8 @@
 {
+    "checkAfter": "M284",
+    "checkBefore": "M283",
+    "checkCode": "G136B1J9M1Q52",
+    "checkTolerance": 0.5,
     "chucks": [
         {
             "bore": 52,
@@ -105,6 +109,7 @@
     "tableY": 0,
     "taper": "",
     "toolChange": 10,
+    "toolCheck": true,
     "toolPlaces": 0,
     "travelX": 695,
     "travelY": 300,

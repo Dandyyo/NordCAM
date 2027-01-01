@@ -112,6 +112,7 @@ Hver spindel i `spindles` har:
 | `hole_end` | Når hullene ved en vinkel er ferdige |
 | `mill_move` | For hver fresebevegelse. Uten blokken skriver NordCAM G0, G1, G2 og G3 selv. Må være en funksjon. |
 | `mill_end` | Etter siste freseoperasjon med verktøyet |
+| `mill_check` | I stedet for `mill_end` når verktøyet skal sjekkes, se [Verktøysjekk](#verktøysjekk) |
 | `sub_call` | Kaller et underprogram. Uten blokken skrives linjene ved hver vinkel. |
 | `subprogram` | Hvert underprogram, etter `program_end` |
 | `code` | For «Legg til G-kode» |
@@ -149,6 +150,7 @@ Brukes slik i `program_start` og `program_end`. I de andre blokkene står `job.`
 | `spindles` | Antall spindler i MDD, 1 eller 2 |
 | `spindle_distance` | Avstanden mellom spindelnesene i MDD |
 | `setup` | Ferdige kommentarlinjer med chuck og bakker for hver spindel som er slått på |
+| `check.before` `check.code` `check.after` | Kodene for verktøysjekken fra MDD. I operasjonen som har sjekken, finnes de som `{check.before}` og så videre, uten `job.`. |
 | `chucks` | Chuckene, `chucks[1]` for hovedspindelen og `chucks[2]` for andre spindel. Leses fra en funksjon. |
 
 Hver chuck har:
@@ -272,6 +274,8 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 |---|---|
 | `mill` | Verdiene under. Bruk `{?mill}` for å se om operasjonen er fresing. |
 | `milling` | Kodene for fresespindelen fra posten |
+| `check` | Finnes bare i den siste freseoperasjonen før verktøybyttet, når verktøyet skal sjekkes. Har kodene fra MDD og `check.tolerance`. |
+| `check.tolerance` | Største avvik, det som står etter E. Det minste når flere operasjoner etter hverandre har sitt eget. |
 | `x` `y` `z` | Det første stedet ved denne vinkelen, og den sikre høyden |
 | `c` | Vinkelen til rotasjonsaksen, fra 0 til 360. For andre spindel er den regnet om til U. |
 | `turned` | Vinkelen er en annen enn den forrige |
@@ -298,6 +302,7 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `mill.comp_centre` | Operasjonen bruker G41 eller G42, og programmet har banen til senteret |
 | `mill.comp_radius` | Radien som skal stå i verktøytabellen når programmet har kanten av fresen |
 | `mill.dwell` | Sekunder i bunnen |
+| `mill.check` `mill.check_tolerance` | Haken for verktøysjekk i denne operasjonen, og avviket som er skrevet der. Bruk `check` for å vite om sjekken skal skrives. |
 | `mill.pitch` | Stigningen til gjengetappen eller til gjengen som freses |
 | `mill.stations` | Vinklene, for funksjoner. Hver har `c`, `holes` med `x` og `y`, og `moves`. |
 | `cycle` | Verdiene under, i `hole_cycle` og `hole_next` |
@@ -515,6 +520,31 @@ Med **C-akse: Dreier under kuttet** i Rotasjon beveger X og C seg sammen, og Y s
 
 > **Ikke prøvd på maskinen.** Linjene for G07.1 er bygd opp som i et program som går i maskinen, på andre spindel. G12.1 er bare hentet fra manualen (side 6-23 til 6-26), og er et tilleggsvalg i styringen. Gir den alarm, sett `polar = false` i posten. Tørrkjør med verktøyet godt unna delen. Se særlig etter at C dreier riktig vei, at den andre vinkelen kommer på riktig sted, og at fronten på andre spindel ikke blir speilvendt.
 
+### Verktøysjekk
+
+Har en freseoperasjon haken **Sjekk om verktøyet er brukket etterpå**, måles verktøyet i måleføleren (TOOL EYE) før neste verktøy kommer inn. Da skrives `mill_check` i stedet for `mill_end`. Kodene for selve sjekken står i MDD, og E kommer fra operasjonen:
+
+| Linje | Hva som skjer |
+|---|---|
+| `M212` `G69` `G10.9X1.` | Som i `mill_end`: aksen løsnes, G68 av og X i diameter. Andre spindel: `M312`. |
+| `M5` `M9` | Fresespindelen og kjølingen av |
+| `G30P3G91X0.Y0.` `G30P3G91Z0.` | Hjem til det tredje referansepunktet, først X og Y og så Z |
+| `G90G0B0.` | Absolutte mål igjen, og B til 0 |
+| `G0G43` `G98G0` | Lengdekorreksjon på, som i programmet linjene er hentet fra |
+| `M283` | Måleføleren ut. Fra MDD. |
+| `G136B1J9M1Q52E.5` | Målingen. Alt foran E er fra MDD, og E er avviket i operasjonen. |
+| `M284` | Måleføleren inn. Fra MDD. |
+| `M5` | Fresespindelen av |
+| `G0G53X0.Y0.` `G53Z0.` | Hjem igjen, til hjemposisjonen i dokumentet når den har en egen |
+| `M9` `M1` | Kjøling av, og valgfri stopp |
+
+- **Flere operasjoner etter hverandre med samme verktøy** får én sjekk, etter den siste av dem, uansett hvilken av dem som har haken. Det gjelder også når verktøyet er hjemme mellom dem. Har flere av dem hvert sitt avvik, brukes det minste.
+- **Kommer verktøyet tilbake** etter et annet verktøy, sjekkes det på nytt der operasjonene har haken.
+- I G136 betyr `B1` at verktøyet sjekkes for brudd, `J` er toleransen for slitasje i Z, `M1` er målestedet (utvendig, normal), og `Q52` er måling i TOOL EYE (manualen side 17-7).
+- **E virker bare når bit 1 i parameter K281 er 1.** Ellers bruker styringen parameter K20 i stedet. Den bruker også K20 når E er større enn K20 (side 17-7 til 17-9).
+
+> **Ikke prøvd på maskinen fra NordCAM.** Linjene er de samme som i et program som går i maskinen, bortsett fra at `GG90B0.` der er skrevet `G90G0B0.`, og at linjen hjem har `G0` foran `G53`. Tørrkjør første gang, og se at verktøyet har plass til B0 ved det tredje referansepunktet.
+
 ### Radiuskorreksjon
 
 Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette linjen inn mot formen, og av med G40 i den rette linjen ut igjen. Med fresespindelen med klokken gir medfresing G41 og motfresing G42. Dokumentet bestemmer hva programmet har, og hva som skal stå i verktøytabellen:
@@ -546,10 +576,10 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 
 | Sted | Verdier |
 |---|---|
-| **MDD** | Navn, antall spindler, avstand, chuckene maskinen har, kjølekodene |
+| **MDD** | Navn, antall spindler, avstand, chuckene maskinen har, kjølekodene, kodene for verktøysjekk |
 | **Dokument** | Enhet, delnavn, programnummer, kommentar, emne og dellengde for hver spindel, chuck og bakker for hver spindel, hjemposisjon |
-| **Operasjon** | Verktøy, fart, mating, kjøling, spindel, gjenger, overføring, egne linjer og stopp |
-| **Posten** | Alle M- og G-koder bortsett fra kjøling, vanlig hjemposisjon, rekkefølgen i programmet |
+| **Operasjon** | Verktøy, fart, mating, kjøling, verktøysjekk og avviket, spindel, gjenger, overføring, egne linjer og stopp |
+| **Posten** | Alle M- og G-koder bortsett fra kjøling og verktøysjekk, vanlig hjemposisjon, rekkefølgen i programmet |
 
 ## Kodene i Mazak-posten
 
@@ -559,8 +589,10 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 | G18 | ZX-planet |
 | G20, G21 | Tommer og millimeter |
 | G90, G91 | Absolutte og inkrementelle mål |
+| G30 | Til et referansepunkt. P3 er det tredje. Skrives med G91, så bare aksene på linjen går dit. |
 | G31 | Bevegelse som stopper på signal, brukes til pressing |
 | G40, G49, G69, G80 | Slår av radiuskorreksjon, lengdekorreksjon, koordinatdreining og borsyklus |
+| G43 | Lengdekorreksjon på, før verktøysjekken |
 | G53 | Maskinkoordinater, gjelder bare linjen den står på |
 | G54, G55 | Nullpunkt for hoved- og andre spindel |
 | G92 | Turtallsgrense |
@@ -599,7 +631,7 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 | M540, M541 | Overføringsmodus på og av |
 | M901, M902 | Velger hoved- og andre spindel |
 
-Kjølekodene (M8, M9, M51, M131 og M100 til M106) står i MDD, ikke i posten.
+Kjølekodene (M8, M9, M51, M131 og M100 til M106) og kodene for verktøysjekken (M283, G136 og M284) står i MDD, ikke i posten.
 
 ## Kodene i Fanuc-posten
 
@@ -644,4 +676,7 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konture
 | `G41 and G42 in the front need polar interpolation when the C axis turns` | Slå av radiuskorreksjonen, eller sett `polar = true` når maskinen har G12.1 |
 | `the post processor has no blocks for milling` | Posten er laget for bare dreiing. Kopier `milling`, `cycles`, `mill_…`, `hole_…`, `sub_…` og `subprogram`, og de nye kodene i `spindles`, fra Mazak-posten. |
 | `the post processor has no cycle for …` | Legg koden inn i `cycles` |
+| `the post processor has no mill_check block …` | Posten er eldre enn verktøysjekken, eller laget for en annen maskin. Kopier blokken `mill_check` fra Mazak-posten og rett den etter maskinen, eller ta bort haken i operasjonene. |
+| Maskinen har ingen verktøysjekk (MDD) | Ta bort haken i operasjonene, eller slå på **Verktøysjekk** i MDD |
+| Koden for verktøysjekken mangler (MDD) | Skriv koden under **Verktøysjekk** i MDD |
 | `the post processor ran for too long` | En funksjon i posten går i ring |

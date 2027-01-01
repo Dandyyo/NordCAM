@@ -27,6 +27,7 @@ Machine integrexMachine() {
     // Travel and speed from the brochure for the 1500U; the tool holders and the magazine are options.
     m.travel = {695, 300, 1585};
     m.millRpm = 12000;
+    m.toolCheck = {true, "M283", "G136B1J9M1Q52", "M284", 0.5}; // as in a program that runs on the machine
     m.post = "mazak-integrex-i450hs.lua";
     return m;
 }

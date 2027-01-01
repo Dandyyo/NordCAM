@@ -49,7 +49,7 @@ Under **Workspace → Stock** the stock is **Round** or **Rectangular**.
 
 ## Machine definition (MDD)
 
-**Document → Edit MDD…** describes the machine: spindles and the distance between them, chucks, coolant, travel, milling spindle, tool holder and magazine.
+**Document → Edit MDD…** describes the machine: spindles and the distance between them, chucks, coolant, tool check, travel, milling spindle, tool holder and magazine.
 
 | Coolant on the i-450H S | Code | Pressure |
 |---|---|---|
@@ -58,6 +58,8 @@ Under **Workspace → Stock** the stock is **Round** or **Rectangular**.
 | Low pressure, through the tool | M51 | |
 
 M9 turns everything off. A process can use several at the same time. When a code or a pressure step is written wrong in the table, its cell turns red, and the text below says what is wrong.
+
+**Tool check** turns on the [tool check](Milling#tool-check) in the milling processes, and has the codes for it: `M283` before, `G136B1J9M1Q52` for the check itself and `M284` after. Leave E out of the code, because it comes from the operation. A machine definition for the i-450H S from an older version gets this by itself.
 
 The measures of the chucks are typical, so correct them to match your own. The height is from the spindle nose to the front of the chuck, without the jaws. The time for a tool change (10 s) and the rapid speed are only used for the total time.
 

@@ -6296,6 +6296,76 @@ private slots:
         shot("mdd_chucker_hake");
         mdd->close();
     }
+    // Every milling process can have the tool checked, when the machine definition says that the machine can.
+    void toolCheckInMilling() {
+        doc.edit("tools", [](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 60; s.refreshPart();
+            Tool drill; drill.number = 40; drill.tile = 40; drill.kind = ToolKind::Drill; drill.name = "D8"; drill.diameter = 8; drill.edgeLength = 45; drill.fitHolder();
+            Tool end; end.number = 41; end.tile = 41; end.kind = ToolKind::Mill; end.diameter = 8; end.setMillForm(MillForm::End); end.diameter = 8; end.name = "D8 END"; end.fitMill(); end.fitHolder();
+            Tool thread = end; thread.number = thread.tile = 42; thread.setMillForm(MillForm::ThreadMulti); thread.pitchMin = thread.pitchMax = 1.5; thread.mill.rows = 10; thread.name = "THREAD"; thread.fitThreadMill(); thread.fitMill(); thread.fitHolder();
+            for (const Tool& t : {drill, end, thread}) s.tools.push_back(t);
+        });
+        int tile = 0;
+        for (const auto& [kind, tool] : {std::pair{Process::Holes, 40}, {Process::MillContour, 41}, {Process::MillRough, 41}, {Process::MillThread, 42}, {Process::MillDynamic, 41}, {Process::Mill3D, 41}}) {
+            w->placeProcess(kind, ++tile, tool);
+            QWidget* form = w->processPalette();
+            auto* on = form->findChild<QCheckBox*>("toolCheck");
+            auto* e = form->findChild<QDoubleSpinBox*>("checkTolerance");
+            QVERIFY2(on && e && !on->isChecked() && !e->isEnabled(), qPrintable(processName(kind)));
+            QCOMPARE(e->value(), 0.5);
+            auto* tabs = form->findChild<QTabWidget*>();
+            for (int i = 0; i < tabs->count(); ++i) if (tabs->widget(i)->isAncestorOf(on)) tabs->setCurrentIndex(i);
+            QVERIFY2(on->isVisible(), qPrintable(processName(kind)));
+            on->click();
+            QVERIFY(e->isEnabled());
+            e->setValue(0.25);
+            QTest::qWait(50);
+            if (kind == Process::MillRough || kind == Process::Holes) shot(kind == Process::Holes ? "verktoysjekk_hull" : "verktoysjekk_grov");
+            w->commitForms();
+            const Milling& m = doc.state().processes.back().op.mill;
+            QVERIFY2(m.toolCheck && m.checkTolerance == 0.25, qPrintable(processName(kind)));
+            w->processPalette()->close();
+        }
+        const QString file = dir.filePath("check.ncam");
+        QCOMPARE(doc.save(file), QString());
+        Document again;
+        QCOMPARE(again.load(file), QString());
+        for (const ProcessTile& p : again.state().processes) QVERIFY(p.op.mill.toolCheck && p.op.mill.checkTolerance == 0.25);
+        // The codes are in the machine definition.
+        w->openMachine();
+        Palette* mdd = w->machinePalette();
+        auto *on = mdd->findChild<QCheckBox*>("toolCheck");
+        auto *code = mdd->findChild<QLineEdit*>("checkCode");
+        auto *wrong = mdd->findChild<QLabel*>("checkProblem");
+        QVERIFY(on && code && wrong && on->isChecked());
+        QCOMPARE(code->text(), QString("G136B1J9M1Q52"));
+        auto* tabs = mdd->findChild<QTabWidget*>("machineTabs");
+        for (int i = 0; i < tabs->count(); ++i) if (tabs->widget(i)->isAncestorOf(on)) tabs->setCurrentIndex(i);
+        QVERIFY(on->isVisible() && !wrong->isVisible());
+        QTest::qWait(50);
+        shot("mdd_verktoysjekk");
+        code->setText("G136B1J9M1Q52E0.5"); // E comes from the operation
+        QVERIFY(wrong->isVisible());
+        code->setText("G136 B1 I-9. J-9. M1 R.2 Q52 S1");
+        QVERIFY(!wrong->isVisible());
+        code->setText("G136B1J9M1Q52");
+        mdd->close();
+        // An older file for this machine has the check too, and one for another machine has not.
+        for (const bool mill : {false, true}) {
+            Machine m = mill ? fanucMill() : integrexMachine();
+            QCOMPARE(saveMachine("old.mdd", m), QString());
+            QCOMPARE(loadMachine("old.mdd"), std::optional(m));
+            QFile f(machineFile("old.mdd"));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            for (const char* k : {"toolCheck", "checkBefore", "checkCode", "checkAfter", "checkTolerance"}) o.remove(QLatin1String(k));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0);
+            f.close();
+            QCOMPARE(loadMachine("old.mdd"), std::optional(m));
+            QVERIFY(QFile::remove(machineFile("old.mdd")));
+        }
+    }
     // An operation on the second spindle says so on its tile and in the simulation, and its menu is in groups.
     void secondSpindleIsNamed() {
         doc.edit("ops", [](State& s) {

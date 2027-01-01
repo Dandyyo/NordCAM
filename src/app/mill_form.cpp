@@ -404,6 +404,19 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     auto* cool = new QGroupBox(Text::tr("Coolant"));
     const auto coolants = coolantRows(new QFormLayout(cool));
     dl->addWidget(cool);
+    auto* checks = named(new QGroupBox(Text::tr("Tool check")), "toolCheckBox");
+    auto* cf = new QFormLayout(checks);
+    auto* check = named(new QCheckBox(Text::tr("Check for a broken tool afterwards")), "toolCheck");
+    check->setChecked(m.toolCheck);
+    check->setToolTip(Text::tr("The tool is measured at home, with the spindle and the coolant off and B at 0. When several operations in a row use the same tool, it is checked once, after the last of them."));
+    auto* differ = named(number(m.checkTolerance, 0.001, 99), "checkTolerance");
+    differ->setToolTip(Text::tr("How much the tool may differ before the machine stops with an alarm. It is E in the program. Operations in a row with the same tool share the smallest one."));
+    differ->setEnabled(m.toolCheck);
+    QObject::connect(check, &QCheckBox::toggled, differ, &QWidget::setEnabled);
+    cf->addRow(check);
+    cf->addRow(Text::tr("Largest difference (E)"), differ);
+    checks->setVisible(machine.toolCheck.on || m.toolCheck); // one that is on can always be turned off
+    dl->addWidget(checks);
     dl->addStretch(1);
     // rpm and mm/min are what is kept; the others are worked out from them.
     const auto follow = [=] {
@@ -452,7 +465,7 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     QObject::connect(suggestion, &QPushButton::clicked, data, suggested);
     SpeedPage out;
     out.widget = data;
-    out.read = [=](Operation& n) { n.rpm = rpm->value(); n.mill.feed = feed->value(); n.mill.plungeFeed = down->value(); n.coolants = coolants(); };
+    out.read = [=](Operation& n) { n.rpm = rpm->value(); n.mill.feed = feed->value(); n.mill.plungeFeed = down->value(); n.coolants = coolants(); n.mill.toolCheck = check->isChecked(); n.mill.checkTolerance = differ->value(); };
     out.follow = follow;
     out.suggest = suggested;
     follow(); // the cutting speed and the feed for each tooth are not kept in the operation

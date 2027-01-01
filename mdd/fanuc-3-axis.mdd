@@ -1,4 +1,8 @@
 {
+    "checkAfter": "",
+    "checkBefore": "",
+    "checkCode": "",
+    "checkTolerance": 0.5,
     "chucks": [],
     "coolantOff": "M9",
     "coolants": [
@@ -23,6 +27,7 @@
     "tableY": 500,
     "taper": "BT40",
     "toolChange": 10,
+    "toolCheck": false,
     "toolPlaces": 24,
     "travelX": 800,
     "travelY": 500,

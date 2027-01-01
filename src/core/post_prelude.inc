@@ -239,7 +239,28 @@ local function milling(op, before)
     if call then emit("sub_call", op) else state.out[#state.out + 1] = bodies[i] end
   end
   state.c, state.last = c, {}
-  if op.last_of_tool then emit("mill_end", op) end
+  if op.last_of_tool then emit(op.check and "mill_check" or "mill_end", op) end
+end
+
+-- The tool is checked once, after the last milling operation before another tool comes. The smallest difference counts when they have several.
+local function tool_checks(real)
+  local last, tolerance
+  local function finish()
+    if tolerance then
+      if state.post.mill_check == nil then error("the post processor has no mill_check block, which the tool check needs", 0) end
+      local codes = state.job.check
+      last.check = { before = codes.before, code = codes.code, after = codes.after, tolerance = tolerance }
+    end
+    last, tolerance = nil, nil
+  end
+  for i, op in ipairs(real) do
+    if i > 1 and real[i - 1].tool ~= op.tool then finish() end
+    if op.mill then
+      last = op
+      if op.mill.check then tolerance = math.min(tolerance or op.mill.check_tolerance, op.mill.check_tolerance) end
+    end
+  end
+  finish()
 end
 
 return function(post, job)
@@ -314,6 +335,8 @@ return function(post, job)
     op.last_of_tool = not (after and after.same_tool)
     op.stop_spindle = op.last_of_tool and not (after and ops[op.index + 1] == after and after.turn == op.turn and not (op.stop == 2 or op.measured and (op.stop or 0) > 0)) or op.sync
   end
+
+  tool_checks(real)
 
   emit("program_start", job)
   local parts = { table.concat(state.out, "\n") }

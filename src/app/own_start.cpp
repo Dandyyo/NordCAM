@@ -69,6 +69,7 @@ void startAs(Operation& to, const Operation& from, const std::vector<CoolantType
         known.push_back({c.id, c.level.empty() || std::ranges::any_of(i->levels, [&](const CoolantLevel& l) { return l.name == c.level; }) ? c.level : i->standardLevel});
     if (from.coolants.empty() || !known.empty()) to.coolants = std::move(known);
     if (from.clearance >= 0) take(&O::clearance);
+    if (mills(to.process)) { milled(&M::toolCheck); if (from.mill.toolCheck) milled(&M::checkTolerance); }
     if (choosesWay(to.process)) { // own points are places on that part
         take(&O::entry, &O::exit);
         for (const auto way : {&O::wayIn, &O::wayOut}) if ((from.*way).kind != WayKind::Points) to.*way = {(from.*way).kind, {}};

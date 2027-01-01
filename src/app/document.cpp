@@ -1221,7 +1221,7 @@ template <class V> void fields(V&& f, Operation& o) {
         f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("cTurns", m.turning); f("onCylinder", m.onCylinder); f("rolled", m.rolled); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
         f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("typedPlaces", m.typedPlaces); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip); f("depthOfHole", m.depthOfHole); f("pastHole", m.pastHole);
         f("ownAim", m.ownAim); f.range("aimPlane", m.aimPlane, kMillPlanes); f("aimAngle", m.aimAngle); f("aimTilt", m.aimTilt); f("aimName", m.aimName);
-        f("plungeFeed", m.plungeFeed); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount); f("modelParts", m.from); f("modelChanged", m.modelChanged);
+        f("plungeFeed", m.plungeFeed); f("toolCheck", m.toolCheck); f("checkTolerance", m.checkTolerance); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount); f("modelParts", m.from); f("modelChanged", m.modelChanged);
         if (followsShape(o.process) || clearsArea(o.process)) {
             f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("startAbove", m.above); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
             f("sideCuts", m.sideCuts); f("sideStep", m.sideStep); f("nullCuts", m.nullCuts); f("overlap", m.overlap); f("roundCorners", m.roundCorners); f("compensation", m.compensation);
@@ -1266,6 +1266,7 @@ template <class V> void fields(V&& f, JawPlace& p) { f("radius", p.radius); f("a
 template <class V> void fields(V&& f, Machine& m) { // what came with milling; the rest is read and written by hand
     f.range("kind", m.kind, 3); f("travelX", m.travel[0]); f("travelY", m.travel[1]); f("travelZ", m.travel[2]); f("rapid", m.rapid); f("millRpm", m.millRpm); f("mainRpm", m.turnRpm[0]); f("secondRpm", m.turnRpm[1]);
     f("taper", m.taper); f("toolPlaces", m.toolPlaces); f("tableX", m.tableX); f("tableY", m.tableY); f("post", m.post);
+    f("toolCheck", m.toolCheck.on); f("checkBefore", m.toolCheck.before); f("checkCode", m.toolCheck.code); f("checkAfter", m.toolCheck.after); f("checkTolerance", m.toolCheck.tolerance);
 }
 template <class V> void fields(V&& f, ChuckType& c) { f("id", c.id); f("name", c.name); f("diameter", c.diameter); f("height", c.height); f("bore", c.bore); f("main", c.main); f("second", c.second); f("maxRpm", c.maxRpm); }
 template <class V> void fields(V&& f, Element& e) {
@@ -1386,6 +1387,7 @@ std::optional<Machine> readMachine(const QString& file) {
         for (const auto v : o["chucks"].toArray()) { const QJsonObject c = v.toObject(); fields(Reader{c}, m.chucks.emplace_back()); }
     }
     fields(Reader{o}, m);
+    if (!o.contains("toolCheck") && (m.kind != MachineKind::MillTurn || m.post != integrexMachine().post)) m.toolCheck = {}; // only known for this one
     for (const auto v : o["coolants"].toArray()) {
         const QJsonObject c = v.toObject();
         CoolantType t{text(c["id"]), text(c["name"]), text(c["code"]), {}, c["standard"].toBool(), text(c["standardLevel"])};
@@ -1439,7 +1441,7 @@ std::expected<QString, QString> createMachine(const QString& name, Machine from)
 namespace {
 // The lowest version of the file that an older program can read right. Count it up when a field comes that changes the NC code:
 // a program that does not know the field would skip it in silence, and make another program for the machine.
-constexpr int kFileVersion = 8;
+constexpr int kFileVersion = 9;
 QByteArray sumOf(const QByteArray& b) { return QCryptographicHash::hash(b, QCryptographicHash::Sha1); }
 
 // A model as text. Writing a large one takes time, and models are seldom changed, so the last ones are remembered.
