@@ -3338,6 +3338,8 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
             for (std::size_t k = 0; k < 2; ++k) if (parts[k].empty()) parts[k] = seenFromOther(k ? job_.work.part : job_.second.part, k ? job_.partLength : job_.secondLength);
             // An edge that an operation breaks is a part of the finished part, also after it has come over to the other spindle.
             for (std::size_t n = 0; n < results_.size() && n < job_.operations.size(); ++n) if (const Region& broken = results_[n].path.broken; !broken.empty()) {
+                // One that leaves stock for the next has not made the corner. That is for the last one.
+                if (const Operation& o = job_.operations[n]; (o.process == Process::Rough || o.process == Process::Contour) && (o.finishStock > 0 || o.xStock > 0 || o.zStock > 0 || o.part == 1)) continue;
                 const std::size_t k = job_.operations[n].side == Side::Sub ? 1 : 0;
                 if (!parts[k].empty()) parts[k] = subtract(parts[k], broken);
                 if (!parts[1 - k].empty() && job_.second.stock.empty()) parts[1 - k] = subtract(parts[1 - k], seenFromOther(broken, k ? job_.secondLength : job_.partLength));

@@ -172,6 +172,22 @@ Diameterne gjelder rette sylindere som er lengre enn 1 mm. På endeflaten, og p�
 
 Har du valgt flere former, er det ett stopp for alle. Deaktiverer eller sletter du operasjonen som har stoppet, sier den andre fra at stoppet mangler.
 
+### Bryte skarpe hjørner
+
+**Skarpe hjørner** i **Kontur** og **Grov** gir de skarpe hjørnene på formen en **Fas 45°** eller en **Radius**, uten at du tegner den. **Størrelse** er hvor mye fasen tar langs hver side av hjørnet, eller radien. I **Grov** gjøres det av **Sluttkutt langs formen**.
+
+- Det gjelder hjørner som peker ut av materialet, både utvendig, i hull og på endeflater, og bare mellom rette linjer. Et hjørne mot en bue blir stående.
+- Hjørner som er mindre skarpe enn 110°, blir stående. En fas som alt er tegnet, blir derfor ikke rørt.
+- Der formen går ned igjen bak hjørnet, for eksempel bakerst på en flens, blir det stående skarpt.
+- Hjørnet foran på delen blir brutt også når startmarkøren står på det. Skal det være skarpt, flytter du startmarkøren litt inn på linjen, eller skriver en **Start Z** bak hjørnet.
+- Andre hjørner må ligge mellom markørene, med plass til neseradien foran seg. Operasjonen sier fra når et hjørne ligger for nær starten. Hjørnet der sluttmarkøren står, blir stående skarpt.
+- Ved planing er det kantene på endeflaten som brytes. Ytterkanten tar en utvendig kontur.
+- Fasen tar like mye langs begge sidene, så den er 45° bare når hjørnet er rett.
+- **Grov** bryter ikke hjørner som ligger bak en høyere del av formen, for eksempel i et spor. Bruk **Kontur** til dem.
+- Er det ikke plass til fasen, eller kommer skjæret bare til en del av hjørnet, sier operasjonen fra.
+- Sammenligningen med den ferdige delen regner de brutte hjørnene som riktige, når operasjonen ikke lar det stå igjen sletmonn.
+- Valget finnes ikke for stikkstål. Det er ikke prøvd på maskinen, så tørrkjør den første gangen.
+
 ### Lange spon
 
 **Bryt sponen** i **Grov** og **Kontur** får skjæret til å slippe emnet med jevne mellomrom, så sponen ikke blir for lang. Det er avslått fra starten av.

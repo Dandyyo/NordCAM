@@ -901,8 +901,14 @@ std::string refreshShape(const State& s, Operation& op) {
         else if (const Point mouth = line.front().a; m.beyondA <= 0 && edge && edge->xMax > mouth.x + 1e-3) line = {{{mouth.z, edge->xMax + 1}, mouth, {}, false}}; // only the hole is drawn
         whole = line;
     } else if (!op.features.empty()) if (const auto drawn = latheProfile(s, op.features, op.side); drawn && isClosed(*drawn, 1e-3)) whole = *drawn;
-    const bool longer = m.beyondA > 0 || m.beyondB > 0;
-    auto c = cutShape(longer ? markedMaterial(line, m) : whole, op.approach, stock);
+    // A corner at the front that is going to be broken is there on the shape as it was drawn. The cut comes from the air to it anyway.
+    Markers made = m;
+    if (const Profile way = markedLine(*cut, m); op.corners != Corners::Sharp && m.beyondA > 0 && !way.empty() && !way.front().center) {
+        const Point u = (way.front().a - m.a) * (1 / m.beyondA);
+        if (op.approach != Approach::Face && u.z > 0.93 && (op.approach == Approach::Inside ? -u.x : u.x) < 1e-3 && m.a.z > -1e-3) made.beyondA = 0; // sharp enough to be broken, and not inside the part
+    }
+    const bool longer = made.beyondA > 0 || made.beyondB > 0;
+    auto c = cutShape(longer ? markedMaterial(line, made) : whole, op.approach, stock);
     if (!c && !(op.onLine && op.process == Process::Contour)) return c.error();
     if (!c) c = CutShape{}; // a straight line across has no area, but the tool can still follow it
     // Facing that starts past the end of a line inside the part leaves what is outside the start.
@@ -1154,6 +1160,7 @@ template <class V> void fields(V&& f, Operation& o) {
     f("threadRunIn", o.threadRunIn); f("smallestCut", o.smallestCut); f("flankFree", o.flankFree); f("peckShort", o.peckShort);
     f("chipBreak", o.chipBreak); f("chipLength", o.chipLength); f("chipRetract", o.chipRetract);
     f("cuts", o.cuts); f("cutStep", o.cutStep); f("springCuts", o.springCuts); f("measure", o.measure); f("part", o.part);
+    f.range("corners", o.corners, kCorners); f("cornerSize", o.cornerSize);
     f("slowLast", o.slowLast); f("slowFeed", o.slowFeed); f("slowRpm", o.slowRpm); f("edgeBreak", o.edgeBreak);
     f.range("grooveRough", o.grooveRough, kGrooveRoughs); f("roll", o.rollRadius); f("thinChips", o.thinChips); f.range("grooveFinish", o.grooveFinish, 3); f("grooveStock", o.grooveStock); f("stepover", o.stepover); f("grooveReverse", o.grooveReverse);
     f("zigzag", o.zigzag); f("peckFull", o.peckFull); f("peckFirst", o.peckFirst); f("peckRetract", o.peckRetract); f("firstFeed", o.firstFeed);
@@ -1384,7 +1391,7 @@ std::expected<QString, QString> createMachine(const QString& name, Machine from)
 namespace {
 // The lowest version of the file that an older program can read right. Count it up when a field comes that changes the NC code:
 // a program that does not know the field would skip it in silence, and make another program for the machine.
-constexpr int kFileVersion = 5;
+constexpr int kFileVersion = 6;
 QByteArray sumOf(const QByteArray& b) { return QCryptographicHash::hash(b, QCryptographicHash::Sha1); }
 
 // A model as text. Writing a large one takes time, and models are seldom changed, so the last ones are remembered.

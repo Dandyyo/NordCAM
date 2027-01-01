@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [55](#rev-55) | 2027-01-01 | Sharp corners get a chamfer or a radius in contours and roughing | Yes | PR 55 |
 | [54](#rev-54) | 2027-01-01 | Contours in several cuts with a stop to measure, and turning that breaks long chips | Yes | PR 54 |
 | [53](#rev-53) | 2027-01-01 | Cut-off with lower speed and a chamfer, short pecks in drilling, and run-in and smallest cut for threads | Yes | PR 53 |
 | [52](#rev-52) | 2027-01-01 | Sums in number fields, and Do It and Redo that say what they do | No | PR 52 |
@@ -60,6 +61,14 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 55
+2027-01-01 · [PR 55](https://github.com/Dandyyo/NordCam/pull/55)
+
+- **Added:** **Sharp corners** in Contour, and in the finish cut of Rough: a chamfer of 45° or a radius on the sharp corners that point out of the material, outside, in holes and on faces, without drawing it. It is for corners between straight lines that are sharper than 110°. The comparison with the finished part takes the broken corners as right.
+- **Note:** It is off from the start, so parts you already have are as before. It has not been tried on the machine. Dry-run the first program that uses it.
+
+**Files saved with this revision cannot be opened in revision 54 or older.** They answer that the file was made with a newer version. Older files open as before.
 
 ## Rev. 54
 2027-01-01 · [PR 54](https://github.com/Dandyyo/NordCam/pull/54)

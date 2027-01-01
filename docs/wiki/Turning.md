@@ -96,6 +96,22 @@ The diameters are those of straight cylinders longer than 1 mm. On the face, and
 
 With several shapes there is one stop for all of them. If you deactivate or delete the operation that has the stop, the other one tells that it is missing.
 
+## Sharp corners
+
+**Sharp corners** in **Contour** and **Rough** gives the sharp corners of the shape a **Chamfer 45°** or a **Radius**, without drawing it. **Size** is how much the chamfer takes along each side of the corner, or the radius. In **Rough** it is done by the **Finish pass along the shape**.
+
+- It is for corners that point out of the material, outside, in holes and on faces, and only between straight lines. A corner at an arc stays as it is.
+- Corners less sharp than 110° stay as they are. A chamfer that is already drawn is therefore left alone.
+- Where the shape goes down again behind the corner, such as at the back of a flange, it stays sharp.
+- The corner at the front of the part is broken also when the start marker is on it. To keep it sharp, move the start marker a little in along the line, or type a **Start Z** behind it.
+- Other corners have to be between the markers, with room for the nose radius in front of them. The operation tells when a corner is too close to the start. The corner where the end marker is stays sharp.
+- In facing it is the edges on the face that are broken. The one at the outside belongs to an outside contour.
+- The chamfer takes the same along both sides, so it is 45° only when the corner is square.
+- **Rough** does not break corners behind a higher part of the shape, such as in a groove. Use **Contour** for those.
+- When there is no room for the chamfer, or the insert only gets to a part of the corner, the operation says so.
+- The comparison with the finished part takes the broken corners as right when the operation leaves no finish stock.
+- Grooving inserts don't have the choice. It has not been tried on the machine, so dry-run it the first time.
+
 ## Long chips
 
 **Break the chips** in **Rough** and **Contour** makes the insert let go of the work so often that the chips stay short. It is off from the start.

@@ -147,6 +147,10 @@ struct Milling {
     friend bool operator==(const Milling&, const Milling&) = default;
 };
 
+// What is done with the sharp corners of the shape.
+enum class Corners { Sharp, Chamfer, Round };
+inline constexpr int kCorners = 3;
+
 struct Operation {
     int id{0};
     Process process{Process::Rough};
@@ -172,6 +176,8 @@ struct Operation {
     int springCuts{0};          // the last one once more
     bool measure{false};        // stop before the last one; Do It makes two operations of it
     int part{0};                // 1: the cuts before that stop, 2: the last one
+    Corners corners{Corners::Sharp}; // contour, and the finish cut of roughing: the sharp corners of the shape are broken
+    double cornerSize{0.3};     // the sides of the chamfer, or the radius
     bool css{true};
     double cuttingSpeed{200.0}; // m/min
     double rpm{1000.0};

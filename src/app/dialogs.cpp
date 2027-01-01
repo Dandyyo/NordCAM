@@ -717,6 +717,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     auto* depth = number(op.depthOfCut, 0.01, 100), *stock = number(op.finishStock, 0, 50), *xs = number(op.xStock * 2, 0, 50), *zs = number(op.zStock, 0, 50);
     auto* clr = number(op.clearance, 0.1, 100), *pull = number(op.pullOff, 0, 20), *peck = number(op.peck, 0, 500), *hole = number(op.depth, 0.1, 5000), *cut = takes(number(op.cutOffX * 2, -10, 5000), Takes::Diameter);
     auto* finish = check(Text::tr("Finish pass along the shape"), op.finishPass), *under = check(Text::tr("Rough undercuts"), op.undercuts);
+    finish->setObjectName("finishPass");
     tells(depth, op.process == Process::Groove ? Text::tr("The most that is taken in each layer, measured into the groove: in radius, or along Z in the face.")
                                                : Text::tr("The most that is taken in each cut, in radius: 2 mm makes the diameter 4 mm smaller. In facing it is measured along Z. All the cuts are made equal, so they can be a little thinner."));
     tells(pull, Text::tr("How far the insert goes away from the surface after each cut, before it goes back with rapid. The same in X (radius) and Z."));
@@ -851,6 +852,18 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         QObject::connect(measure, &QCheckBox::toggled, w, rows);
         QObject::connect(on, &QComboBox::currentIndexChanged, w, rows);
         rows();
+    }
+    // Sharp corners.
+    auto* corners = new QComboBox;
+    auto* cornerSize = number(op.cornerSize, 0.01, 50);
+    corners->addItems({Text::tr("As they are"), Text::tr("Chamfer 45°"), Text::tr("Radius")});
+    corners->setCurrentIndex(static_cast<int>(op.corners));
+    if (op.process == Process::Rough || op.process == Process::Contour) {
+        corners->setObjectName("corners"); cornerSize->setObjectName("cornerSize");
+        corners->setToolTip(Text::tr("Breaks the sharp corners that point out of the material, outside, in holes and on faces, between straight lines. Corners less sharp than 110 degrees, such as on a chamfer that is drawn, stay as they are. So do those where the shape goes down again behind them, and the one where the end marker is. The corner at the front is broken also when the start marker is on it."));
+        tells(cornerSize, Text::tr("How much the chamfer takes along each side of the corner, or the radius. The chamfer is 45 degrees when the corner is square."));
+        g1->addRow(Text::tr("Sharp corners"), corners);
+        g1->addRow(Text::tr("Size"), cornerSize);
     }
     // Long chips.
     auto* chips = check(Text::tr("Break the chips"), op.chipBreak);
@@ -1167,14 +1180,19 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
     if (op.process != Process::Thread) g3->addRow(Text::tr("Feed"), feed);
     if (canBreak) {
         const auto rows = [=] {
-            const bool blade = toolNow().groove(), yes = chips->isChecked() && !blade;
+            const bool blade = toolNow().groove(), yes = chips->isChecked() && !blade, along = on->currentIndex() == 0 && (op.process != Process::Rough || finish->isChecked());
+            g1->setRowVisible(corners, !blade);
+            g1->setRowVisible(cornerSize, !blade && corners->currentIndex() > 0);
+            corners->setEnabled(along);
+            cornerSize->setEnabled(along);
             g1->setRowVisible(chips, !blade); // the strategies for grooves break the chips in their own way
             for (QWidget* r : std::initializer_list<QWidget*>{chipLength, chipBack, everyMm}) g1->setRowVisible(r, yes);
             const double step = std::max({1.0, 2 * chipBack->value(), chipLength->value() * 1000 * feed->value() / (std::numbers::pi * 50)});
             everyMm->setText(Text::tr("At Ø%1 it lets go every %2.").arg(len(50), lenUnit(std::round(step * 10) / 10)));
         };
         for (QDoubleSpinBox* b : {chipLength, chipBack, feed}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, rows);
-        QObject::connect(chips, &QCheckBox::toggled, w, rows);
+        for (QCheckBox* b : {chips, finish}) QObject::connect(b, &QCheckBox::toggled, w, rows);
+        for (QComboBox* b : {corners, on}) QObject::connect(b, &QComboBox::currentIndexChanged, w, rows);
         QObject::connect(tool, &QComboBox::currentIndexChanged, w, rows);
         rows();
     }
@@ -1225,6 +1243,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speed->value();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
         if (op.process == Process::Contour) { n.cuts = cuts->value(); n.cutStep = apart->value(); n.springCuts = springCuts->value(); n.measure = measure->isChecked(); }
+        if (canBreak) { n.corners = static_cast<Corners>(corners->currentIndex()); n.cornerSize = cornerSize->value(); }
         if (canBreak) { n.chipBreak = chips->isChecked(); n.chipLength = chipLength->value(); n.chipRetract = chipBack->value(); }
         n.coolants = coolants();
         n.threadDiameter = major->value(); n.pitch = pitch->value(); n.threadDepth = tdepth->value(); n.firstCut = first->value();

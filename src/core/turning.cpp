@@ -38,6 +38,11 @@ struct Frame {
     }
 };
 
+double cross(Point a, Point b) { return a.z * b.x - a.x * b.z; }
+double dot(Point a, Point b) { return a.z * b.z + a.x * b.x; }
+Point unit(Point p) { const double l = length(p); return l > 0 ? p * (1 / l) : Point{1, 0}; }
+double toLine(Point p, Point a, Point b) { return distance(p, lerp(a, b, std::clamp(dot(p - a, b - a) / std::max(1e-12, dot(b - a, b - a)), 0.0, 1.0))); }
+
 struct Window { double uEnd{-kFar}, uStart{kFar}, vMin{-kFar}, vMax{kFar}; };
 
 Polyline negated(Polyline p) {
@@ -121,6 +126,10 @@ public:
 
     std::expected<Toolpath, Error> run() {
         if (stock_.empty() || !bounds(stock_)) return std::unexpected("There is no stock left to machine.");
+        if (op_.corners != Corners::Sharp && !tool_.groove() && (op_.process == Process::Contour || (op_.process == Process::Rough && op_.finishPass))) {
+            if (part_.empty() || past_ > 0) path_.notes.emplace_back("The corners stay sharp, because they are only broken when the tool goes beside the shape.");
+            else { breakCorners(); breaks_ = true; }
+        }
         if (!part_.empty()) {
             // Material hides everything below it for a tool that comes from above.
             const Box pb = *bounds(part_);
@@ -149,6 +158,7 @@ public:
         }
         if (missing) path_.notes.emplace_back("There is no room for all the cuts, so there are fewer of them.");
         if (op_.part == 1) measure();
+        if (breaks_) cornersTaken();
         for (auto* texts : {&path_.warnings, &path_.notes}) {
             std::vector<std::string> once;
             for (std::string& t : *texts) if (std::ranges::find(once, t) == once.end()) once.push_back(std::move(t));
@@ -156,6 +166,106 @@ public:
         }
         touched();
         return std::move(path_);
+    }
+    // The sharp corners of the part get a chamfer or a radius, where the insert comes to them from the front and there is room.
+    // Those with a slope of 45 or 60 degrees on one side are already broken, and an arc needs more than a line of its own.
+    void breakCorners() {
+        const double size = op_.cornerSize;
+        bool small = false, early = false, hidden = false;
+        part_ = unite(part_, {});
+        const std::vector<Segment> drawn = arcs_;
+        const auto round = [&](Point a, Point b) {
+            return std::ranges::any_of(drawn, [&](const Segment& s) { return std::ranges::all_of(std::array{a, lerp(a, b, 0.5), b}, [&](Point q) { return std::abs(distance(q, *s.center) - s.radius()) < 3e-3; }); });
+        };
+        const Point start = frame_.map(op_.markerA), end = frame_.map(op_.markerB);
+        const Region whole = part_;
+        // Facing without an end Z stops at the front, and does not go down beside it.
+        const double lowest = op_.approach == Approach::Face && !op_.limits.zEnd ? bounds(part_)->xMax : window_.vMin;
+        for (Polyline& p : part_) {
+            // A point in the middle of a line is no corner, and the line is as long as it looks.
+            const auto straight = [](Point a, Point b, Point c) { return std::abs(cross(b - a, c - b)) < 1e-7 * std::max(1.0, distance(a, b) * distance(b, c)) && dot(b - a, c - b) > 0; };
+            for (std::size_t i = 0; p.size() > 3 && i < p.size();) {
+                if (straight(p[(i + p.size() - 1) % p.size()], p[i], p[(i + 1) % p.size()])) p.erase(p.begin() + static_cast<std::ptrdiff_t>(i)); else ++i;
+            }
+            const std::size_t n = p.size();
+            if (n < 3) continue;
+            std::vector<double> back(n, 0.0); // how far from the corner it begins, on both lines
+            for (std::size_t i = 0; i < n; ++i) {
+                const Point a = p[(i + n - 1) % n], b = p[i], c = p[(i + 1) % n], in = unit(b - a), out = unit(c - b);
+                const double turn = std::atan2(cross(in, out), dot(in, out)); // the material is on the left side
+                if (turn < radians(70)) continue;
+                // Lines that face the front or the outside. The insert does not get to the others.
+                if (in.x < -1e-3 || out.x < -1e-3 || -in.z < -1e-3 || -out.z < -1e-3) continue;
+                if (round(a, b) || round(b, c)) continue;
+                // Where the shape was made longer for a marker past its end there is no corner.
+                if (op_.beyondA > 0 && std::abs(distance(b, start) - op_.beyondA) < 1e-3 && toLine(start, b, c) < 1e-3) continue;
+                if (op_.beyondB > 0 && std::abs(distance(b, end) - op_.beyondB) < 1e-3 && toLine(end, a, b) < 1e-3) continue;
+                const double need = op_.corners == Corners::Round ? size * std::tan(turn / 2) : size;
+                // All of it has to be inside the limits, and the nose too when it cuts there.
+                const Point from = b - in * need, to = b + out * need, nose = unit(Point{to.x - from.x, from.z - to.z}) * r_;
+                if (std::min(from.z, to.z) < window_.uEnd - 1e-3 || from.x + nose.x < lowest - 1e-3 || to.x + nose.x > window_.vMax + 1e-3) continue;
+                if (from.z + nose.z > window_.uStart + 1e-3) { early = early || (b.z < window_.uStart + 1e-3 && distance(b, start) > 1e-3); continue; }
+                // The finish cut of roughing goes straight over what lies behind something higher.
+                if (op_.process == Process::Rough && std::ranges::any_of(whole, [&](const Polyline& q) { return std::ranges::any_of(q, [&](Point v) { return v.z > b.z + 1e-3 && v.x > from.x + 1e-3; }); })) { hidden = true; continue; }
+                back[i] = need;
+            }
+            const auto length = [&](std::size_t i) { return distance(p[i], p[(i + 1) % n]); };
+            for (std::size_t i = 0; i < n; ++i) { // no room for it, or for two of them on one line
+                const std::size_t next = (i + 1) % n;
+                if (back[i] + back[next] <= length(i) + 1e-6) continue;
+                small = true;
+                back[i] = back[next] = 0;
+            }
+            Polyline shape;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (back[i] <= 0) { shape.push_back(p[i]); continue; }
+                const Point b = p[i], in = unit(b - p[(i + n - 1) % n]), out = unit(p[(i + 1) % n] - b), from = b - in * back[i], to = b + out * back[i];
+                Polyline edge{from, to};
+                if (op_.corners == Corners::Round) {
+                    const Segment arc{from, to, from + Point{-in.x, in.z} * size, true};
+                    edge.clear();
+                    appendPoints(arc, kTolerance, edge);
+                    if (edge.empty() || distance(edge.front(), from) > 1e-9) edge.insert(edge.begin(), from);
+                    arcs_.push_back(arc);
+                }
+                shape.insert(shape.end(), edge.begin(), edge.end());
+                Polyline piece{b};
+                piece.insert(piece.end(), edge.rbegin(), edge.rend());
+                taken_.push_back({piece, lerp(from, to, 0.5)});
+                if (op_.corners == Corners::Round) taken_.back().middle = *arcs_.back().center + unit(b - *arcs_.back().center) * size;
+            }
+            p = std::move(shape);
+        }
+        if (small) path_.notes.emplace_back("A corner has no room for the chamfer or the radius, so it stays sharp.");
+        if (early) path_.notes.emplace_back("A corner is too close to where the cut starts, so it stays sharp. The nose needs room in front of it.");
+        if (hidden) path_.notes.emplace_back("Corners behind a higher part of the shape stay sharp in roughing. A contour can break them.");
+    }
+    // Only the corners that the cuts came to are a part of what the operation makes.
+    void cornersTaken() {
+        const double stock = extra() + std::max(axisStock().first, axisStock().second), reach = r_ + stock + 0.02;
+        settle();
+        Point from = frame_.map(path_.moves.front().to) - tip_;
+        std::vector<char> done(taken_.size(), 0);
+        for (const Move& m : path_.moves) {
+            const Point to = frame_.map(m.to) - tip_;
+            if (m.kind != MoveKind::Rapid) {
+                Polyline line{from};
+                appendPoints(Segment{from, to, m.center ? std::optional(frame_.map(*m.center) - tip_) : std::nullopt, frame_.mirrors() ? !m.ccw : m.ccw}, 0.005, line);
+                for (std::size_t k = 0; k < taken_.size(); ++k) if (!done[k])
+                    for (std::size_t i = 1; i < line.size() && !done[k]; ++i) done[k] = toLine(taken_[k].middle, line[i - 1], line[i]) < reach;
+            }
+            from = to;
+        }
+        bool partly = false;
+        for (std::size_t k = 0; k < taken_.size(); ++k) {
+            const Region piece{normalized({taken_[k].piece})};
+            const double left = area(intersect(piece, left_));
+            if (!done[k] && area(intersect(piece, stock_)) - left < 1e-3) continue;
+            partly = partly || (op_.part != 1 && stock < 1e-6 && left > 0.1 * area(piece));
+            for (Polyline& q : frame_.map(piece)) path_.broken.push_back(std::move(q));
+        }
+        if (partly) path_.notes.emplace_back("The insert does not come to all of a corner, so the chamfer or the radius there is not whole.");
+        if (path_.broken.empty() && std::ranges::none_of(path_.notes, [](const std::string& n) { return n.contains("stay sharp") || n.contains("stays sharp"); })) path_.notes.emplace_back("There is no sharp corner that this operation comes to, so nothing is broken.");
     }
     // From the outermost cut to the finished size. The stop to measure divides them between two operations.
     void inStages(const Operation& o) {
@@ -225,6 +335,9 @@ private:
         else if (air) path_.notes.emplace_back("Some of the surfaces have less stock than the last cut takes, so nothing is cut there before the stop. They are not among the sizes to measure.");
     }
 
+    struct Taken { Polyline piece; Point middle; }; // of a corner, and where the insert touches what is left
+    std::vector<Taken> taken_;
+    bool breaks_{false};
     bool twoWalls_{false};
     std::vector<double> stages_{0.0}; // what is left on the shape by each cut of a contour
     double more_{0};                  // by the one that is made now
@@ -1767,6 +1880,7 @@ std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& too
     if (op.feed <= 0) return std::unexpected("The feed must be positive.");
     if (op.process == Process::Contour && (op.cuts > 1 || op.part) && op.cutStep <= 0) return std::unexpected("The distance between the cuts must be positive.");
     if (op.chipBreak && !tool.groove() && (op.process == Process::Rough || op.process == Process::Contour) && (op.chipLength <= 0 || op.chipRetract <= 0)) return std::unexpected("Give the longest chip and the retract that breaks it.");
+    if (op.corners != Corners::Sharp && (op.process == Process::Rough || op.process == Process::Contour) && op.cornerSize <= 0) return std::unexpected("The size of the chamfer or the radius must be positive.");
     if ((op.css && (op.cuttingSpeed <= 0 || op.maxRpm <= 0)) || (!op.css && op.rpm <= 0)) return std::unexpected("The spindle speed must be positive.");
     switch (op.process) {
     case Process::Drill: return drill(op, tool, work);

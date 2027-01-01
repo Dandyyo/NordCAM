@@ -5682,6 +5682,88 @@ private slots:
         QCOMPARE(doc.state().secondZ, real);
     }
     // The end of a cut-off, what a drill does between the pecks, and the start of a thread.
+    void sharpCornersAreBroken() {
+        draw({line(0, 0, 0, 40), line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60), line(-60, 60, -60, 0), line(-60, 0, 0, 0)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 40; s.part = {{{0, 0}, {0, 20}, {-30, 20}, {-30, 30}, {-60, 30}, {-60, 0}}}; });
+        auto* form = w->processPalette();
+        const auto good = [&] { w->waitForPaths(); for (const auto& r : w->results()) { if (!r.error.empty()) return QString::fromStdString(r.error); for (const auto& p : r.problems) return QString::fromStdString(p); for (const auto& n : r.path.notes) return QString::fromStdString(n); } return QString(); };
+        w->viewer()->select(doc.state().sketch.connected(doc.state().sketch.items.front().id).features);
+        w->placeProcess(Process::Rough, 1, 1);
+        form->close();
+        w->placeProcess(Process::Contour, 2, 1);
+        auto* corners = form->findChild<QComboBox*>("corners");
+        auto* size = form->findChild<QDoubleSpinBox*>("cornerSize");
+        QVERIFY(corners && size && !size->isVisibleTo(form));
+        QCOMPARE(corners->currentIndex(), 0);
+        corners->setCurrentIndex(1);
+        QVERIFY(size->isVisibleTo(form));
+        size->setValue(1);
+        shot("hjorner_prosess");
+        form->close();
+        QVERIFY(w->doIt());
+        const QString says = good();
+        QCOMPARE(says, QString());
+        QVERIFY(w->results()[0].path.broken.empty() && !w->results()[1].path.broken.empty());
+        w->simPalette()->open();
+        w->setPlayback(w->playbackLength());
+        w->viewer()->fitAll();
+        shot("hjorner_simulering");
+        w->simPalette()->close();
+        // It is in the file, and comes back when the operation is opened.
+        const QString file = dir.filePath("hjorner.ncam");
+        QCOMPARE(doc.save(file), QString());
+        const auto before = doc.state().operations;
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, before);
+        QVERIFY(doc.state().operations[1].corners == Corners::Chamfer && doc.state().operations[1].cornerSize == 1);
+        QCOMPARE(good(), QString());
+        w->openOperation(2);
+        QCOMPARE(form->findChild<QComboBox*>("corners")->currentIndex(), 1);
+        QCOMPARE(form->findChild<QDoubleSpinBox*>("cornerSize")->value(), 1.0);
+        QVERIFY(form->findChild<QComboBox*>("corners")->isEnabled());
+        // Only beside the shape, and for roughing only with its finish cut.
+        const auto side = [&] { return form->findChild<QComboBox*>("noseSide"); };
+        QVERIFY(side());
+        side()->setCurrentIndex(1);
+        QVERIFY(!form->findChild<QComboBox*>("corners")->isEnabled() && !form->findChild<QDoubleSpinBox*>("cornerSize")->isEnabled());
+        side()->setCurrentIndex(0);
+        QVERIFY(form->findChild<QComboBox*>("corners")->isEnabled());
+        form->close();
+        w->openOperation(1);
+        auto* finish = form->findChild<QCheckBox*>("finishPass");
+        QVERIFY(finish);
+        finish->setChecked(false);
+        QVERIFY(!form->findChild<QComboBox*>("corners")->isEnabled());
+        finish->setChecked(true);
+        QVERIFY(form->findChild<QComboBox*>("corners")->isEnabled());
+        form->close();
+    }
+    // The front corner of a line that is drawn open, with the start marker on it, past it and behind it.
+    void sharpCornersAndTheMarkers() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
+        doc.edit("stock", [](State& s) { s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 40; });
+        w->viewer()->select(doc.state().sketch.connected(doc.state().sketch.items.front().id).features);
+        w->placeProcess(Process::Contour, 1, 1);
+        auto* form = w->processPalette();
+        form->findChild<QComboBox*>("corners")->setCurrentIndex(1);
+        form->findChild<QDoubleSpinBox*>("cornerSize")->setValue(1);
+        form->close();
+        const auto broken = [&] { // how many, and the Z of the first
+            w->waitForPaths();
+            const auto& r = w->results().back();
+            const auto b = bounds(r.path.broken);
+            return QString("%1 %2 %3").arg(std::round(area(r.path.broken) / 0.5)).arg(b ? std::round(b->zMax * 10) / 10 : -99).arg(QString::fromStdString(r.error));
+        };
+        QVERIFY(w->doIt());
+        QCOMPARE(broken(), QString("2 0 "));
+        QCOMPARE(w->moveMarker(false, 2), QString()); // past the end: still the corner that is drawn
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations[0].beyondA, 2.0);
+        QCOMPARE(broken(), QString("2 0 "));
+        QCOMPARE(w->moveMarker(false, -5), QString());
+        QVERIFY(w->doIt(true));
+        QCOMPARE(broken(), QString("1 -30 "));
+    }
     void severalCutsAndAStopToMeasure() {
         doc.edit("part", [](State& s) {
             s.setup.partLength = 80; s.setup.stockDiameter = 62; s.setup.faceAllowance = 0; s.setup.backAllowance = 40;

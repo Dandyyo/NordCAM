@@ -740,7 +740,7 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             }
             // A cut that goes past its shape may meet another part of the finished part. Only what lies at the extension counts:
             // the finished part can be older than the shape, and then differs from it at a corner somewhere else.
-            if (const Region& whole = here.base.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty()) {
+            if (const Region whole = subtract(here.base.part, r.path.broken); !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty()) {
                 Region extension;
                 for (const auto& [mark, past] : {std::pair{op.markerA, op.beyondA}, std::pair{op.markerB, op.beyondB}})
                     if (past > 0) extension = unite(extension, rectangle({mark.z - past, mark.z + past, mark.x - past, mark.x + past}));
