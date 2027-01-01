@@ -3360,6 +3360,12 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
         if (compare_->isChecked()) {
             parts = {job_.work.part, job_.second.part};
             for (std::size_t k = 0; k < 2; ++k) if (parts[k].empty()) parts[k] = seenFromOther(k ? job_.work.part : job_.second.part, k ? job_.partLength : job_.secondLength);
+            // An edge that an operation breaks is a part of the finished part, also after it has come over to the other spindle.
+            for (std::size_t n = 0; n < results_.size() && n < job_.operations.size(); ++n) if (const Region& broken = results_[n].path.broken; !broken.empty()) {
+                const std::size_t k = job_.operations[n].side == Side::Sub ? 1 : 0;
+                if (!parts[k].empty()) parts[k] = subtract(parts[k], broken);
+                if (!parts[1 - k].empty() && job_.second.stock.empty()) parts[1 - k] = subtract(parts[1 - k], seenFromOther(broken, k ? job_.secondLength : job_.partLength));
+            }
         }
         viewer_->setFinished(parts);
         viewer_->showStock(stocks, {threads[0].cuts, threads[1].cuts}, length, cut_->isChecked(), glass_->isChecked(), solids, made);

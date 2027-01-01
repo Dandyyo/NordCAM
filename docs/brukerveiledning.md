@@ -130,6 +130,7 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - **Boring** inn i den ferdige delen blir oppdaget når den ferdige delen er en modell, se [Fresing og boring mot den ferdige delen](#fresing-og-boring-mot-den-ferdige-delen). Er den tegnet, må du kontrollere diameter og dybde på hullet selv.
 - **75° holdere for C-skjær**: velg C-skjær og så holder **K** for planing (DCKNR) eller **R** for utvendig langsdreiing (DCRNR). R virker også innvendig. Skjæret snus da til 100°-hjørnet, slik det sitter i holderen. Verktøy som er lagret med 80°-hjørnet fra før, endres først når du velger holderen på nytt.
 - **Målt til** i verktøydialogen sier hva verktøyet er målt til på maskinen. **Neseradien** er det vanlige. **Krysningspunktet** er de ytterste punktene i X og Z, og brukes når verktøyet står i en vinkel der du ikke får målt på nesen. Punktet er merket i bildet. **Velg det samme som på maskinen**, ellers blir målene feil.
+- Har du skrevet en grense der kuttene i **Grov** starter, og det står emne utenfor den, blir det første kuttet dypere enn skjæredybden. Da blir operasjonen rød. Drei bort det utenfor først, eller flytt grensen.
 - Heller skjæret framover (liten innstillingsvinkel), stopper grovkuttene før en skulder der hele eggen ville ha skåret, og du får en melding om det. Det gjelder utvendig, innvendig og på plan.
 
 ### Stikking
@@ -158,6 +159,25 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 - En side uten vegg kjøres rett inn og ut. Har et annet verktøy åpnet midten, gjøres den ene siden ferdig før den andre.
 - Der sporet er nesten like smalt som skjæret, stikkes det rett ned.
 - Tallene bygger på det skjærprodusenter oppgir generelt. De er ikke prøvd på maskinen, så start forsiktig og tørrkjør først.
+
+### Avstikk
+
+Under **Før delen løsner** i prosessen **Avstikk** bestemmer du hva som skjer på slutten:
+
+- **Saktere i de siste** er hvor mye av veien inn som går med lavere mating, i radius. Det regnes fra der delen løsner: sluttdiameteren, eller hullet når delen har et. **Mating der** er hvor mange prosent av matingen som er igjen. Vanlig er 4 mm og 50 %, også når det stikkes i steg.
+- **Største turtall der** hindrer at spindelen går for fort når delen løsner. Turtallet er fast (G97) til verktøyet er ute igjen. Med **Ingen endring** er det som før.
+- **Fas på den ferdige delen** bryter kanten ved den ferdige flaten med 45°. Skjæret stikker litt dypere enn fasen, går ut, kutter fasen med hjørnet og stikker så av delen. En stor fas tas i flere kutt. Sammenligningen med den ferdige delen regner fasen som riktig, også når den ikke er tegnet.
+
+Koden for lavere turtall og fas er ikke prøvd på maskinen. Tørrkjør den først.
+
+### Gjenger i dreiing
+
+- **Innløp** er hvor langt foran gjengen verktøyet starter, så aksen har full fart når skjæret møter emnet. Automatisk er det klaringen, og minst to omdreininger av gjengen. Linjen under viser hvor langt det blir, og matingen i mm/min. Et innløp under én omdreining gjør operasjonen rød.
+- **Minste kutt** og **Brattere enn flanken** gjelder når **Bruk gjengesyklusen i maskinen** er av. Minste kutt hindrer at grovkuttene blir så tynne at skjæret gnir. Sletkuttet er så tykt som **Sletmonn**. Med 0,5 til 1° brattere enn flanken får den bakre eggen også kutte litt.
+
+### Boring i steg
+
+Med et tall i **Sponbryting** velger du under **Mellom hvert steg** om boret går **Helt ut**, som får sponene ut av et dypt hull, eller har **Kort tilbaketrekk**, som bare bryter sponen og er raskere. Stegene skrives ut ett for ett i programmet.
 
 ### Bore videre i et hull
 

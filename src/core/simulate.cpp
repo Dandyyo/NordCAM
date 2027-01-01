@@ -144,7 +144,7 @@ double moveMinutes(const Operation& op, Point from, const Move& m, double rapid)
     for (std::size_t i = 1; i < line.size(); ++i) len += distance(line[i - 1], line[i]);
     if (m.kind == MoveKind::Rapid) return len / (1000.0 * std::max(0.1, rapid));
     const double x = std::max(0.5, (from.x + m.to.x) / 2.0);
-    const double rpm = op.css ? std::min(op.maxRpm, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * x)) : op.rpm;
+    const double rpm = m.rpm > 0 ? m.rpm : op.css ? std::min(op.maxRpm, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * x)) : op.rpm;
     return m.feed > 0 && rpm > 0 ? len / (m.feed * rpm) : 0.0;
 }
 namespace {
@@ -192,7 +192,7 @@ Readout readout(const Operation& op, const Toolpath& path, double moves, bool tu
         out.kind = m.kind;
         out.ccw = m.ccw != sub;
         out.feed = m.kind == MoveKind::Rapid ? 0 : m.feed;
-        out.rpm = !op.css ? op.rpm : std::abs(p.x) < 1e-6 ? op.maxRpm : std::min(op.maxRpm, op.cuttingSpeed * 1000 / (2 * std::numbers::pi * std::abs(p.x)));
+        out.rpm = m.rpm > 0 ? m.rpm : !op.css ? op.rpm : std::abs(p.x) < 1e-6 ? op.maxRpm : std::min(op.maxRpm, op.cuttingSpeed * 1000 / (2 * std::numbers::pi * std::abs(p.x)));
         return out;
     }
     const MillPlaceNow now = millPosition(path, moves, !cutterCentre);
@@ -701,6 +701,7 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             // Without an offset the nose is meant to cut into the shape.
             const double beside = op.past(tool->noseRadius);
             const bool on = op.onLine || beside > 0;
+            if (!r.path.broken.empty() && !w.part.empty()) w.part = r.before.part = subtract(w.part, r.path.broken); // the edge that is broken is meant to go
             Simulation s = simulate(op, *tool, r.path, !on ? w.part : op.onLine && op.process == Process::Contour ? Region{} : inflate(w.part, -beside), w.stock, r.threadsBefore, 0, 1e12, job.machine.rapid);
             r.threadsAfter = s.threads;
             r.problems.insert(r.problems.end(), s.problems.begin(), s.problems.end());

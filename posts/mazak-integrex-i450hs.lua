@@ -107,6 +107,9 @@ G0G95{z}
 M250
 ]],
 
+  -- A lower speed in the last part of a cut-off. It is constant, and it stays until the next operation or the tool change.
+  spindle_speed = "G97S{rpm}{spindle.r}",
+
   tool_end = [[
 G97
 {?stop_spindle}{spindle.stop}

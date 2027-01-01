@@ -362,6 +362,7 @@ int buildJob(lua_State* L) {
             set(L, "x", m.to.x * 2.0 * u);
             set(L, "z", m.to.z * zs * u);
             if (m.feed > 0) set(L, "f", m.feed * u);
+            if (m.rpm > 0) set(L, "rpm", static_cast<int>(std::lround(m.rpm)));
             if (m.center) {
                 set(L, "r", distance(m.to, *m.center) * u);
                 set(L, "ccw", m.ccw != sub);

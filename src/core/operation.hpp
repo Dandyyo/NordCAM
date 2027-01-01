@@ -182,12 +182,20 @@ struct Operation {
     bool flankInfeed{true};     // in along the back flank, otherwise straight in
     int threadStarts{1};
     double threadRunOut{0};     // length of the run-out, as a part of the lead
+    double threadRunIn{0};      // how far in front of the thread it starts; 0 = the clearance, and at least two leads
+    double smallestCut{0};      // without the cycle of the machine: no roughing cut is thinner than this
+    double flankFree{0};        // the same: the way in is this many degrees steeper than the back flank
     // Drill / cut-off
     double depth{30.0};
     double peck{0.0};
+    bool peckShort{false};      // drill: only peckRetract back between the pecks, to break the chip
     DrillStart drillStart{DrillStart::Surface};
     double startDepth{0};       // of the tip, from the surface; the feed starts `clearance` over it
     double cutOffX{0.0};
+    double slowLast{4.0};       // cut-off: the last part of the way in, in radius, goes with slowFeed percent of the feed ..
+    double slowFeed{50};
+    double slowRpm{0};          // .. and no faster than this; 0 = as before
+    double edgeBreak{0};        // cut-off: a chamfer on the edge of the finished part, before it comes loose
     // Groove; depthOfCut is the height of a layer
     GrooveRough grooveRough{GrooveRough::Side};
     GrooveFinish grooveFinish{GrooveFinish::BothWalls};
@@ -248,6 +256,7 @@ struct Move {
     std::optional<Point> center;
     bool ccw{};
     double feed{};
+    double rpm{};               // the spindle turns with this speed from here on; 0 = as the operation says
 };
 struct MillMove {               // in the plane of the operation
     MoveKind kind{MoveKind::Rapid};
@@ -269,6 +278,7 @@ struct Toolpath {
     std::vector<Move> moves;
     std::vector<std::string> warnings;
     std::vector<std::string> notes;   // good to know, but nothing is wrong
+    Region broken{};                  // what it takes of the finished part on purpose, where an edge is broken
     std::vector<Polyline> shown{};    // one line for each move, where the insert touches the work; empty = draw the programmed point
     std::vector<MillStation> stations{}; // milling, instead of `moves`
     double safe{0};                   // milling: a height over everything, where the C axis can turn

@@ -53,6 +53,7 @@ The blue line between the markers is what will be cut. **White is the start, bla
 - Limits you type in **Start Z** and **End Z** go before the markers. **End Z** is where the tip of the insert stops.
 - A contour stops at the end marker. If the marker is in the corner at a shoulder, the shoulder is not cut. Move the marker up to include it.
 - Facing without a limit stops at the front face.
+- When there is stock outside a limit where the cuts of **Rough** start, the first cut is deeper than the depth of cut, and the operation turns red. Turn it off first, or move the limit.
 
 The insert must be able to cut in the direction you choose. Otherwise material is left standing.
 
@@ -80,9 +81,24 @@ Choose the thread form and a standard thread, or type your own measures. The dia
 
 The thread cycle returns to the X where it started, so the start must be clear of the stock. Left-hand turned threads are not supported.
 
+- **Run-in** is how far in front of the thread the tool starts, so that the axis is up to speed when the insert meets the work. Automatic is the clearance, and at least two turns of the thread. The line below shows how long it gets, and the feed per minute. A run-in of less than one turn turns the operation red.
+- **Smallest cut** and **Steeper than the flank** are for threads that are written out, without the cycle of the machine. The smallest cut keeps the roughing cuts from being so thin that the insert rubs. The finishing cut is as thick as the finishing allowance. With 0.5 to 1° steeper than the flank, the back edge cuts a little too.
+
+## Cut-off
+
+**Before the part comes loose** decides what happens at the end of the cut:
+
+- **Slower in the last** is how much of the way in has a lower feed, in radius. It counts from where the part comes loose: the end diameter, or the hole when there is one. **Feed there** is how many per cent of the feed is left. The usual is 4 mm and 50 %, also with pecks.
+- **Largest spindle speed there** keeps the spindle from turning too fast when the part comes loose. The speed is constant (G97) until the tool is out again.
+- **Chamfer on the finished part** breaks the edge at the finished face at 45°. The insert cuts a little deeper than the chamfer, goes out, cuts the chamfer with its corner, and then cuts the part off. A large chamfer is taken in several cuts. The comparison with the finished part takes the chamfer as right, also when it is not drawn.
+
+The code for the lower speed and the chamfer has not been tried on the machine, so dry-run it the first time.
+
 ## Holes
 
-Type **Depth to the tip** or **Diameter at the front** for a centre drill, and the other number is worked out. **Peck** breaks the chips.
+Type **Depth to the tip** or **Diameter at the front** for a centre drill, and the other number is worked out.
+
+With **Peck** you choose what the drill does between the pecks. **All the way out** gets rid of the chips in a deep hole, and **Short retract** only breaks the chip and is faster. The pecks are written out one by one in the program.
 
 ### A drill in a hole that is already drilled
 

@@ -97,6 +97,7 @@ Hver spindel i `spindles` har:
 | `tool_change` | Når operasjonen har et annet verktøy, en annen B-vinkel, en annen spindel eller en annen dreieretning enn den forrige. Også når samme verktøy må hjem først: når noe står i veien, og etter et stopp. |
 | `same_tool` | Når operasjonen fortsetter med samme verktøy rett etter den forrige, og veien dit er fri |
 | `move` | For hver bevegelse. Uten denne blokken skriver NordCAM G0, G1, G2, G3 og G32 selv. Må være en funksjon, se under. |
+| `spindle_speed` | Inne i et avstikk, der turtallet går ned før delen løsner. `rpm` er det nye turtallet, og det gjelder til neste `same_tool` eller `tool_end`. |
 | `thread_cycle` | Én gang for hver inngang når gjengesyklusen er valgt. Uten blokken skrives gjengen med G32. |
 | `tool_end` | Etter siste operasjon med verktøyet |
 | `transfer` | For en overføring mellom spindlene (Utility) |
@@ -327,6 +328,7 @@ En funksjon kan gå gjennom `moves`. Hver bevegelse har:
 | `move.kind` | `rapid`, `feed`, `arc` eller `thread` |
 | `move.x` `move.z` | Sluttpunktet. X er diameter. |
 | `move.f` | Mating |
+| `move.rpm` | Fast turtall fra og med denne bevegelsen. Finnes bare der turtallet er satt ned i et avstikk. |
 | `move.r` | Radius på buen |
 | `move.ccw` | Buen går mot klokken (G3) |
 | `move.i` `move.k` | Fra start av buen til sentrum, som radius |
@@ -627,6 +629,7 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konture
 | Melding | Hva du gjør |
 |---|---|
 | `unknown name {…}` | En mal bruker et navn som ikke finnes. Sammenlign med tabellene over. |
+| `the post processor has no spindle_speed block …` | Posten er eldre enn valget av turtall i slutten av et avstikk. Kopier blokken `spindle_speed` fra Mazak-posten, eller sett **Største turtall der** til **Ingen endring**. |
 | `the post processor has no transfer block` | Posten er eldre enn Utility. Kopier blokken `transfer`, og `open` og `close` for spindlene, fra Mazak-posten. |
 | `the codes that open and close the chuck are missing for …` | Fyll inn `open` og `close` for spindelen i `spindles` |
 | `the codes that run the spindles together are missing for …` | Fyll inn `sync` og `sync_off` for spindelen i `spindles`, og kopier blokkene `transfer`, `tool_change` og `tool_end` fra Mazak-posten |

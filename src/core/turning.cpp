@@ -176,6 +176,7 @@ private:
     Region left_;           // the stock after the moves that are counted
     Polyline insert_;
     std::size_t counted_{0};
+    bool told_{false};      // about stock outside the limit
     struct Run { std::size_t first, last; bool reverse; };
     std::vector<Run> finished_; // the moves of every cut that finishes a groove; `reverse` is towards +z
     Point last_{};
@@ -511,6 +512,7 @@ private:
         rapid(safe_);
         if (const auto b = bounds(direct); b && b->xMax - b->xMin > 1e-3) {
             levels(direct, *b, false);
+            outsideLimit(*b);
             // Nothing but the limit stops the cuts, so all of them end at the same Z.
             if (leaning(tool_) && b->zMin < window_.uEnd + 1e-3 && b->xMax - b->xMin > op_.depthOfCut + 1e-6 && endsAtLimit(direct))
                 path_.notes.emplace_back("The front edge leans forward, so more and more of it cuts at the end of each pass. Use an insert with a larger lead angle, or a smaller depth of cut.");
@@ -523,6 +525,7 @@ private:
                 if (area(one) < 0.05 || !b) continue;
                 retreat();
                 levels(one, *b, true);
+                outsideLimit(*b);
             }
         }
         if (path_.moves.size() < 2) return std::unexpected("There is no material to rough here.");
@@ -530,6 +533,18 @@ private:
         return {};
     }
 
+    // The cuts are laid out from the limit, so what stands outside it comes off together with the first of them.
+    void outsideLimit(const Box& b) {
+        const Window w = centreWindow();
+        if (told_ || w.vMax > kFar / 2 || b.xMax < w.vMax - 1e-3) return;
+        // A cut before this one leaves a little at its ends, and that does not count.
+        const double from = std::max(w.uEnd, b.zMin), to = std::min(w.uStart, b.zMax), ends = std::min((to - from) / 4, 2 * r_ + 1);
+        const auto outside = bounds(intersect(subtract(stock_, forbidden_), rectangle({from + ends, to - ends, w.vMax + 0.05, kFar})));
+        const double deep = b.xMax - b.xMin, first = deep / std::max(1.0, std::ceil(deep / op_.depthOfCut - 1e-9));
+        if (!outside || outside->xMax - w.vMax + first + r_ < 1.5 * op_.depthOfCut) return;
+        told_ = true;
+        path_.warnings.emplace_back("There is stock outside the limit where the cuts start, so the first cut is deeper than the depth of cut. Turn it off first, or move the limit.");
+    }
     // One cut the other way: down to its end, along the wall when there is one, and out at the front.
     void backwards(Point start, Point end, double from, double top) {
         Polyline wall = clip(chain(forbidden_), {-kFar, end.z + 1e-6, end.x, from}); // it runs from the front
@@ -1274,6 +1289,7 @@ private:
 std::expected<Toolpath, Error> drill(const Operation& op, const Tool& tool, const Workpiece& work) {
     if (tool.kind != ToolKind::Drill) return std::unexpected("Drilling needs a drill.");
     if (op.depth <= 0) return std::unexpected("The drilling depth must be positive.");
+    if (op.peck > 0 && op.peckShort && (op.peckRetract <= 0 || op.peckRetract >= op.peck)) return std::unexpected("The retract between the pecks must be shorter than the peck.");
     const auto sb = bounds(work.stock);
     if (!sb) return std::unexpected("There is no stock left to machine.");
     const double r = tool.diameter / 2.0;
@@ -1311,6 +1327,7 @@ std::expected<Toolpath, Error> drill(const Operation& op, const Tool& tool, cons
     while (op.peck > 0 && z - op.peck > bottom + 1e-6) {
         z -= op.peck;
         go(MoveKind::Feed, z, op.feed);
+        if (op.peckShort) { go(MoveKind::Rapid, z + op.peckRetract); continue; }
         go(MoveKind::Rapid, sb->zMax + op.clearance);
         go(MoveKind::Rapid, z + std::min(0.5, op.peck / 2));
     }
@@ -1319,6 +1336,31 @@ std::expected<Toolpath, Error> drill(const Operation& op, const Tool& tool, cons
     return t;
 }
 
+} // namespace
+std::vector<double> threadCuts(const Operation& op) {
+    std::vector<double> out;
+    const double rough = std::max(op.firstCut, op.threadDepth - op.threadAllowance), full = std::min(rough, op.threadDepth);
+    const double least = op.threadCycle ? 0.0 : std::min(op.smallestCut, op.firstCut); // the machine decides in its cycle
+    double last = 0;
+    for (int n = 1; n < 500; ++n) {
+        double d = op.firstCut * std::sqrt(n);
+        if (n > 1) d = std::max(d, last + least);
+        if (d >= full - 1e-4) break;
+        // What is left after this one would be too thin, so the rest is taken in one cut, or in two halves.
+        if (n > 1 && least > 0 && d + least > full + 1e-9) {
+            if (full - last > op.firstCut + 1e-9) out.push_back((last + full) / 2);
+            break;
+        }
+        out.push_back(last = d);
+    }
+    if (op.threadAllowance > 0 && rough < op.threadDepth) out.push_back(rough);
+    for (int i = 0; i < std::max(1, op.springPasses); ++i) out.push_back(op.threadDepth);
+    return out;
+}
+double threadRunIn(const Operation& op) {
+    return op.threadRunIn > 0 ? op.threadRunIn : std::max(op.clearance, 2.0 * op.pitch * std::max(1, op.threadStarts));
+}
+namespace {
 std::expected<Toolpath, Error> thread(const Operation& op, const Tool& tool, const Workpiece& work) {
     if (!tool.threading()) return std::unexpected("Threading needs a threading tool.");
     if (op.pitch <= 0 || op.threadDepth <= 0 || op.firstCut <= 0) return std::unexpected("Pitch, thread depth and first cut must be positive.");
@@ -1346,20 +1388,13 @@ std::expected<Toolpath, Error> thread(const Operation& op, const Tool& tool, con
     if (tool.pitchMax > 0 && (op.pitch < tool.pitchMin - 0.01 || op.pitch > tool.pitchMax + 0.01)) t.warnings.emplace_back("The insert is not made for this pitch.");
     if (tool.toothHeight > 0 && op.threadDepth > tool.toothHeight) t.warnings.emplace_back("The thread is deeper than the tooth of the insert.");
 
-    const double z0 = first + std::max(op.clearance, 2.0 * lead);
+    const double z0 = first + threadRunIn(op);
+    if (op.threadRunIn > 0 && op.threadRunIn < lead) t.warnings.emplace_back("The run-in is shorter than one turn, so the pitch can be wrong at the start of the thread.");
     const double clear = in ? std::min(crest(z0), crest(z1)) - op.clearance : std::max(crest(z0), crest(z1)) + op.clearance;
     if (clear <= 0) return std::unexpected("The threading tool does not fit in the hole.");
-    const double rough = std::max(op.firstCut, op.threadDepth - op.threadAllowance);
-    std::vector<double> depths;
-    for (int n = 1; n < 500; ++n) {
-        const double d = op.firstCut * std::sqrt(n);
-        if (d >= std::min(rough, op.threadDepth)) break;
-        depths.push_back(d);
-    }
-    if (op.threadAllowance > 0 && rough < op.threadDepth) depths.push_back(rough);
-    for (int i = 0; i < std::max(1, op.springPasses); ++i) depths.push_back(op.threadDepth);
+    const std::vector<double> depths = threadCuts(op);
     const double out = std::clamp(op.threadRunOut * lead, 0.0, (first - z1) * 0.9);
-    const double lean = op.flankInfeed ? std::tan(radians(form.trail)) : 0.0;
+    const double lean = op.flankInfeed ? std::tan(radians(std::max(0.0, form.trail - (op.threadCycle ? 0.0 : op.flankFree)))) : 0.0;
     for (int k = 0; k < std::max(1, op.threadStarts); ++k) {
         for (const double d : depths) {
             // Earlier cuts start further out, so that they follow the back flank of the finished thread.
@@ -1397,18 +1432,63 @@ std::expected<Toolpath, Error> cutOff(const Operation& op, const Tool& tool, con
     const double z = *op.limits.zEnd - (tool.otherCorner ? 0.0 : tool.width);
     const double top = sb->xMax + op.clearance;
     if (op.cutOffX >= top) return std::unexpected("The cut-off end diameter is larger than the stock.");
-    Toolpath t;
-    t.moves.push_back({MoveKind::Rapid, {z, top}, {}, false, 0});
-    double x = top;
-    while (op.peck > 0 && x - op.peck > op.cutOffX) {
-        x -= op.peck;
-        t.moves.push_back({MoveKind::Feed, {z, x}, {}, false, op.feed});
-        t.moves.push_back({MoveKind::Rapid, {z, x + 0.2}, {}, false, 0});
+    // The part comes loose at the end, or at the hole: when the blade is through at one place, nothing holds it any more.
+    const double face = *op.limits.zEnd;
+    double loose = op.cutOffX, past = -kFar;
+    for (int k = 0; k < 10; ++k) {
+        const double slice = face - tool.width * (k + 1) / 10;
+        if (const auto b = bounds(intersect(work.stock, rectangle({slice, slice + tool.width / 10, 0, kFar}))); b && b->xMin > loose + 0.01) { loose = b->xMin; past = loose - 1; }
     }
-    const double slow = std::min(sb->xMax, op.cutOffX + 4.0);
-    if (slow < x) t.moves.push_back({MoveKind::Feed, {z, slow}, {}, false, op.feed});
-    t.moves.push_back({MoveKind::Feed, {z, op.cutOffX}, {}, false, op.feed * 0.5});
-    t.moves.push_back({MoveKind::Rapid, {z, top}, {}, false, 0});
+    // Where the slow part begins, or further in when the spindle does not turn that fast there yet. In the hole there is nothing more to cut.
+    const double slow = std::min(sb->xMax, loose + op.slowLast);
+    double braked = -kFar;
+    if (op.slowLast > 0 && op.slowRpm > 0 && op.slowRpm < (op.css ? op.maxRpm : op.rpm)) braked = op.css ? std::min(slow, op.cuttingSpeed * 1000.0 / (2.0 * std::numbers::pi * op.slowRpm)) : slow;
+    Toolpath t;
+    double x = top, at = z, rpm = 0;
+    const auto go = [&](MoveKind kind, Point to, double feed) {
+        if (x <= braked + 1e-9) rpm = op.slowRpm; // and it stays there
+        t.moves.push_back({kind, to, {}, false, feed, rpm});
+    };
+    const auto cutTo = [&](double to) {
+        while (x > to) {
+            double next = to;
+            for (const double stop : {slow, braked, past}) if (stop < x - 1e-9 && stop > next) next = stop;
+            go(MoveKind::Feed, {at, next}, x <= slow + 1e-9 && x > past + 1e-9 ? op.feed * op.slowFeed / 100.0 : op.feed);
+            x = next;
+        }
+    };
+    const auto cutIn = [&](double to) {
+        while (op.peck > 0 && x - op.peck > to) {
+            cutTo(x - op.peck);
+            go(MoveKind::Rapid, {at, x + 0.2}, 0);
+        }
+        cutTo(to);
+    };
+    go(MoveKind::Rapid, {at, top}, 0);
+    if (op.edgeBreak > 0) {
+        // The edge is broken with the corner of the insert that cuts the face, while the part still is held by the rest of the bar.
+        const double c = op.edgeBreak, r = tool.noseRadius;
+        const auto edge = bounds(intersect(work.part.empty() ? work.stock : work.part, rectangle({face, face + c, 0, kFar})));
+        const auto metal = bounds(intersect(work.stock, rectangle({face - tool.width, face + c, 0, kFar})));
+        if (!edge || !metal) return std::unexpected("There is no edge to break at the finished face. Check its Z.");
+        const double low = edge->xMax - c - r * (2.0 - std::numbers::sqrt2); // X where the nose goes from the chamfer to the face
+        if (low - 0.3 < std::max(op.cutOffX, metal->xMin) + 0.5) return std::unexpected("The chamfer is too large for what holds the part at the cut-off.");
+        cutIn(low - 0.3);
+        // More than the front edge can take is cut in several passes, so the side of the blade never goes into metal.
+        const double high = std::max(0.0, metal->xMax - low), room = std::min(op.clearance, 1.0);
+        const int passes = std::max(1, static_cast<int>(std::ceil(high / (0.8 * tool.width) - 1e-9)));
+        for (int k = passes - 1; k >= 0; --k) {
+            const double end = low + high * k / passes, up = metal->xMax - end + room; // along the chamfer until it is free
+            go(MoveKind::Rapid, {at, top}, 0);
+            go(MoveKind::Rapid, {at + up, top}, 0);
+            go(MoveKind::Rapid, {at + up, end + up}, 0);
+            go(MoveKind::Feed, {at, end}, op.feed);
+        }
+        t.broken = {{{face, edge->xMax - c}, {face + c, edge->xMax}, {face, edge->xMax}}};
+        x = low;
+    }
+    cutIn(op.cutOffX);
+    go(MoveKind::Rapid, {z, top}, 0);
     return t;
 }
 

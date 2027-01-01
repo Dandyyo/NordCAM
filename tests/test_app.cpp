@@ -861,9 +861,9 @@ private slots:
         v->fitAll();
         QTest::qWait(200);
         const QPoint at = v->onScreen(gp_Pnt(20, 0, -15));
-        QTest::mouseMove(v, at + QPoint(2, 0));
-        QTest::mouseMove(v, at);
-        QVERIFY(v->hovered() && v->hovered()->elsewhere);
+        // The first picture can be late when the computer has much to do, so the mouse moves until it is there.
+        const auto over = [&] { QTest::mouseMove(v, at + QPoint(2, 0)); QTest::mouseMove(v, at); return v->hovered() && v->hovered()->elsewhere; };
+        QTRY_VERIFY(over());
         shot("valg_annen_gruppe");
         QTest::mouseClick(v, Qt::LeftButton, {}, at);
         QTest::qWait(50);
@@ -5681,6 +5681,92 @@ private slots:
         close->setChecked(false);
         QCOMPARE(doc.state().secondZ, real);
     }
+    // The end of a cut-off, what a drill does between the pecks, and the start of a thread.
+    void partingPecksAndRunIn() {
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 50; s.setup.stockDiameter = 60; s.setup.faceAllowance = 0; s.setup.backAllowance = 60;
+            s.part = rectangle({-50, 0, 0, 30});
+            Tool blade; blade.kind = ToolKind::Groove; blade.width = 3; blade.noseRadius = 0.2; blade.edgeLength = 35; blade.number = 40; blade.tile = 40; blade.name = "Blad";
+            Tool drill; drill.kind = ToolKind::Drill; drill.diameter = 20; drill.edgeLength = 80; drill.number = 41; drill.tile = 41; drill.name = "Bor";
+            s.tools.push_back(blade);
+            s.tools.push_back(drill);
+        });
+        auto* form = w->processPalette();
+        const auto box = [&](const char* name) { auto* b = form->findChild<QDoubleSpinBox*>(name); if (!b) qFatal("no field %s", name); return b; };
+        const auto good = [&] { w->waitForPaths(); for (const auto& r : w->results()) { if (!r.error.empty()) return QString::fromStdString(r.error); for (const auto& p : r.problems) return QString::fromStdString(p); } return QString(); };
+        w->placeProcess(Process::Drill, 1, 41);
+        auto* way = form->findChild<QComboBox*>("peckWay");
+        QVERIFY(way && !way->isVisibleTo(form)); // without pecks there is nothing between them
+        box("peck")->setValue(8);
+        QVERIFY(way->isVisibleTo(form) && !box("peckRetract")->isVisibleTo(form));
+        QCOMPARE(way->currentIndex(), 1);
+        way->setCurrentIndex(0);
+        QVERIFY(box("peckRetract")->isVisibleTo(form));
+        box("peckRetract")->setValue(0.5);
+        box("holeDepth")->setValue(40);
+        shot("boring_steg");
+        form->close();
+        QVERIFY(w->doIt());
+        QCOMPARE(good(), QString());
+        QVERIFY(doc.state().operations[0].peckShort && doc.state().operations[0].peckRetract == 0.5);
+
+        w->clearProcesses();
+        w->placeProcess(Process::CutOff, 1, 40);
+        QCOMPARE(box("slowLast")->value(), 4.0);
+        box("slowLast")->setValue(0);
+        QVERIFY(!box("slowFeed")->isEnabled() && !box("slowRpm")->isEnabled());
+        box("slowLast")->setValue(6);
+        QVERIFY(box("slowFeed")->isEnabled());
+        box("slowFeed")->setValue(40);
+        box("slowRpm")->setValue(600);
+        box("edgeBreak")->setValue(1);
+        shot("avstikk_slutt");
+        form->close();
+        doc.edit("limits", [](State& s) { Operation& o = s.processes[0].op; o.limits.zEnd = -50; o.cutOffX = 10; o.limits.zStart.reset(); });
+        QVERIFY(w->doIt());
+        QCOMPARE(good(), QString());
+        const QString nc = dir.filePath("avstikk_slutt.EIA");
+        QVERIFY(w->post(nc));
+        QFile f(nc);
+        QVERIFY(f.open(QIODevice::ReadOnly) && f.readAll().contains("G97S600"));
+        w->simPalette()->open();
+        w->setPlayback(w->playbackLength());
+        w->viewer()->fitAll();
+        shot("avstikk_fas");
+        w->simPalette()->close();
+        // They are in the file, and come back with the operation.
+        const auto before = doc.state().operations;
+        const QString file = dir.filePath("avstikk.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, before);
+        w->openOperation(2);
+        QCOMPARE(box("edgeBreak")->value(), 1.0);
+        QCOMPARE(box("slowRpm")->value(), 600.0);
+        form->close();
+
+        w->clearProcesses();
+        w->placeProcess(Process::Thread, 1);
+        auto* cycle = form->findChild<QCheckBox*>("threadCycle");
+        auto* passes = form->findChild<QLabel*>("passes");
+        QVERIFY(cycle && passes);
+        cycle->setChecked(true);
+        QVERIFY(!box("smallestCut")->isEnabled() && !box("flankFree")->isEnabled() && box("runIn")->isEnabled());
+        const QString automatic = passes->text();
+        box("runIn")->setValue(12);
+        QVERIFY(passes->text() != automatic && passes->text().contains("12"));
+        cycle->setChecked(false);
+        QVERIFY(box("smallestCut")->isEnabled() && box("flankFree")->isEnabled());
+        const QString many = passes->text();
+        box("smallestCut")->setValue(0.3);
+        QVERIFY(passes->text() != many); // fewer of them
+        box("flankFree")->setValue(0.5);
+        shot("gjenge_innlop");
+        w->commitForms();
+        const Operation o = doc.state().processes[0].op;
+        QVERIFY(o.threadRunIn == 12 && o.smallestCut == 0.3 && o.flankFree == 0.5 && !o.threadCycle);
+        form->close();
+    }
     // Colours for what is left, and how long an edge lasts.
     void comparisonAndToolLife() {
         doc.edit("part", [](State& s) {
@@ -7125,9 +7211,11 @@ private slots:
             Document d;
             return d.load(f.fileName());
         };
-        QVERIFY(good.contains("\"version\":3"));
-        QCOMPARE(with("\"version\":3", "\"version\":2"), QString());
-        QVERIFY(with("\"version\":3", "\"version\":4").contains("nyere"));
+        const int version = QJsonDocument::fromJson(good).object()["version"].toInt();
+        const auto named = [](int v) { return QByteArray("\"version\":") + QByteArray::number(v); };
+        QVERIFY(version >= 4);
+        QCOMPARE(with(named(version), named(version - 1)), QString());
+        QVERIFY(with(named(version), named(version + 1)).contains("nyere"));
         QVERIFY(good.contains("\"process\":6"));
         QVERIFY(with("\"process\":6", "\"process\":99").contains("kjenner"));
     }

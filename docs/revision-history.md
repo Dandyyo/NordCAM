@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [53](#rev-53) | 2027-01-01 | Cut-off with lower speed and a chamfer, short pecks in drilling, and run-in and smallest cut for threads | Yes | PR 53 |
 | [52](#rev-52) | 2027-01-01 | Sums in number fields, and Do It and Redo that say what they do | No | PR 52 |
 | [51](#rev-51) | 2027-01-01 | Position, feed, speed and time in the simulation, keys for it, and how far a tool has to reach out of the holder | No | PR 51 |
 | [50](#rev-50) | 2027-01-01 | Milling and drilling are checked against the finished part, and a problem leads to its place in the simulation | No | PR 50 |
@@ -58,6 +59,20 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 53
+2027-01-01 · [PR 53](https://github.com/Dandyyo/NordCam/pull/53)
+
+- **Added:** In a cut-off: how much of the end goes slower, with what feed, and the largest spindle speed there. The lower speed is written as `G97S…` in the middle of the cut.
+- **Added:** A chamfer on the finished part, made by the cut-off insert before the part comes loose.
+- **Changed:** A cut-off with pecks has half the feed in the last 4 mm, as it always had without pecks. Before, only the last peck had it.
+- **Added:** A short retract between the pecks of a drill, which only breaks the chip. The usual is still all the way out.
+- **Added:** Threads show their run-in and the feed per minute, and the run-in can be typed. Without the cycle of the machine there is also a smallest cut, and an angle that is a little steeper than the flank.
+- **Changed:** In a cut-off of a part with a hole, the slow part counts from the hole, where the part comes loose. Before, it counted from the end diameter, so with an end diameter of 0 the part came loose at full feed.
+- **Added:** Rough turns red when there is stock outside the limit where the cuts start, because the first cut is then deeper than the depth of cut. Operations in parts you already have can get this sign. The cuts are the same.
+- **Note:** Nothing of this has been tried on the machine. Dry-run the first cut-off. A post of your own needs the new block `spindle_speed` for the lower spindle speed.
+
+**Files saved with this revision cannot be opened in revision 52 or older.** They answer that the file was made with a newer version. Update all the computers that share a folder at the same time. Older files open as before.
 
 ## Rev. 52
 2027-01-01 · [PR 52](https://github.com/Dandyyo/NordCam/pull/52)

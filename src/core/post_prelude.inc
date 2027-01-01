@@ -349,11 +349,18 @@ return function(post, job)
         if entry then raw("G0Z" .. M.number(entry)) end
         state.last = {}
       else
+        local speed = op.rpm
         for i = skip + 1, #op.moves do
           local m = op.moves[i]
+          if m.rpm and m.rpm ~= op.rpm_now then -- from here on the spindle turns with this speed
+            if post.spindle_speed == nil then error("the post processor has no spindle_speed block, which a lower speed in the last part of a cut needs", 0) end
+            op.rpm, op.rpm_now = m.rpm, m.rpm
+            emit("spindle_speed", op)
+          end
           local text = (post.move or default_move)(m, M)
           if text and text ~= "" then state.out[#state.out + 1] = text end
         end
+        op.rpm = speed
       end
       if op.last_of_tool then emit("tool_end", op) end
     end
