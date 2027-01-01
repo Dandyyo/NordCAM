@@ -46,7 +46,7 @@ A *process* is a type of machining with its tool and settings. An *operation* is
 5. **Select what to machine**: a shape, a model, or faces on it, as in [Select on a model](Geometry-and-models#select-on-a-model). The blue line is what will be cut. Drag the [markers](Turning#markers) to machine only a part of it.
 6. **Do It** makes the operations. When it takes time, a small window [shows how far it has come](#while-it-is-calculated).
 7. **Simulation** plays the cut. Operations with a problem turn red.
-8. **Post** writes the NC program and opens it in the editor chosen under **File → Preferences…**.
+8. **Post** writes the NC program and shows it. **Open in editor** opens it in the editor chosen under **File → Preferences…**. See [The program file](Post-processors#the-program-file).
 9. **Report** makes a setup sheet for the one at the machine.
 
 ### Change an operation

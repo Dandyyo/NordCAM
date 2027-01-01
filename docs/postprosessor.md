@@ -133,8 +133,13 @@ Brukes slik i `program_start` og `program_end`. I de andre blokkene står `job.`
 | Navn | Betydning |
 |---|---|
 | `name` | Navnet på delen, slik det er skrevet |
-| `title` | Navnet i store bokstaver, uten parenteser |
+| `title` | Navnet i store bokstaver, uten parenteser. Tegn styringen ikke har, skrives om: Æ blir AE, Ø blir OE, Å blir AA, og ⌀ blir D. Ø foran et tall blir også D. Det gjelder alle tekstene du skriver i delen og i verktøyene, også din egen G-kode. Det som står i selve posten, skrives som det er. |
 | `number` | Programnummer |
+| `file` | Navnet på filen til delen. Tomt før delen er lagret. |
+| `revision` | Revisjonen fra jobbrapporten |
+| `date` | Når programmet ble laget, for eksempel `2027-01-01 14:32` |
+| `version` | Versjonen av NordCAM. Skriv `{date}`, `{version}`, `{file}` og numrene på operasjonene i malene, ikke i egne funksjoner. Da vet NordCAM at de ikke er en endring i delen. |
+| `excerpt` | Operasjonene i programmet når bare noen er valgt, for eksempel `3-5`. Ellers tomt. |
 | `part_comment` | Kommentaren fra dokumentet, én linje i parentes for hver linje |
 | `length` | Lengden på delen |
 | `inch` | Dokumentet er i tommer |
@@ -169,7 +174,8 @@ Finnes i alle blokkene.
 
 | Navn | Betydning |
 |---|---|
-| `index` | Nummer på operasjonen i programmet |
+| `operation` | Nummeret på operasjonen i operasjonslisten |
+| `index` | Nummer på operasjonen i programmet, fra 1 uten hull |
 | `sequence` | Løpenummer for verktøyskift, brukes etter N |
 | `process` | `rough`, `contour`, `groove`, `thread`, `drill`, `cutoff`, `code`, `transfer`, `holes`, `mill_contour`, `mill_rough`, `mill_thread`, `mill_dynamic` eller `mill_3d` |
 | `title` | Navnet på prosessen fra `titles` |

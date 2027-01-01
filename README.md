@@ -50,7 +50,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 5. **Select** what to machine: a shape, a model or faces. Drag the markers to machine only a part of it.
 6. **Do It** makes the operations. Double-click an operation to get its processes back, and use **Redo** to replace it. Click the line between two operations to put new ones there.
 7. **Simulation** plays the cut and shows collisions.
-8. **Post** writes the NC program and opens it in your editor.
+8. **Post** writes the NC program and shows it. **Open in editor** opens it in your editor.
 
 **Balloons** (Ctrl+B) explain whatever the mouse points at. The wiki has the same steps with more detail, in [Getting started](https://github.com/Dandyyo/NordCam/wiki/Getting-started).
 

@@ -339,6 +339,9 @@ struct Job {
     std::string comment;
     bool comments{true};        // write operation comments
     int programNumber{1};
+    // Where the program comes from, for the comments at its top. What is empty is not written.
+    std::string file, revision, date, version;
+    std::string excerpt;        // the operations that are in it, when it is not all of them
     bool inch{false};           // the program is written in inches; everything here is in millimetres
     double partLength{100.0};
     Machine machine;

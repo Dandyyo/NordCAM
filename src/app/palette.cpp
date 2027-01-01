@@ -127,6 +127,9 @@ void Palette::paintEvent(QPaintEvent*) {
     p.setBrush(Qt::NoBrush);
     p.drawRoundedRect(r, round, round);
 }
+void Palette::grow() {
+    QTimer::singleShot(0, this, [this] { if (const int need = layout()->totalMinimumHeightForWidth(width()); isVisible() && height() < need) resize(width(), need); });
+}
 void Palette::open() {
     if (!placed_) {
         adjustSize();

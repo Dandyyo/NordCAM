@@ -190,6 +190,7 @@ QString reportHtml(const State& s, const ReportData& d) {
     out += "<h1>" + esc(setup.name) + "</h1>\n<p class=\"dim\">" + Text::tr("Job report") + " · " + Text::tr("program %1").arg(setup.programNumber) + " · " + esc(d.job.machine.name) + "</p>\n";
     out += facts({{Text::tr("Customer"), esc(i.customer)}, {Text::tr("Order"), esc(i.order)}, {Text::tr("Drawing"), esc(i.drawing)}, {Text::tr("Revision"), esc(i.revision)},
                   {Text::tr("Quantity"), esc(i.quantity)}, {Text::tr("Programmed by"), esc(i.programmer)}, {Text::tr("Date"), esc(i.date)},
+                  {Text::tr("File"), esc(d.file)}, {Text::tr("NC program"), esc(d.program) + (d.older ? "<br><span class=\"bad\">" + Text::tr("The part has been changed since the program was made.") + "</span>" : QString())},
                   {Text::tr("Total time"), ready ? clockText(d.minutes) + " <span class=\"dim\">(" + Text::tr("tool changes %1").arg(clockText(d.changing)) + ")</span>" : QString()}});
     if (!setup.comment.trimmed().isEmpty()) out += "<p>" + esc(setup.comment) + "</p>\n";
 

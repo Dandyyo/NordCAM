@@ -1,6 +1,7 @@
 // Drives the real window: import, workgroups, stock, moving, simulation, posting.
 // Needs a display; run it with xvfb-run to keep it off the desktop.
 #include "editor.hpp"
+#include "posted.hpp"
 #include "graphics_card.hpp"
 #include "mainwindow.hpp"
 #include "part_files.hpp"
@@ -15,6 +16,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QSaveFile>
+#include <QStatusBar>
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -105,13 +108,16 @@ class AppTest : public QObject {
         connect(t, &QTimer::timeout, this, [this, seen] {
             if (auto* b = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
                 *seen << b->text();
-                if (auto* yes = b->button(answer)) yes->click(); else b->reject();
+                QAbstractButton* yes = b->button(answer);
+                if (!press.isEmpty()) for (auto* one : b->buttons()) if (one->text() == press) yes = one;
+                if (yes) yes->click(); else b->reject();
             }
         });
         t->start(50);
     }
     QStringList boxes;
     QMessageBox::StandardButton answer{QMessageBox::NoButton}; // what the boxes are answered with; else with escape
+    QString press; // ... or the text of the button
     static Segment line(double z0, double d0, double z1, double d1) { return {{z0, d0 / 2}, {z1, d1 / 2}, {}, false}; }
     void draw(const Profile& p) { doc.edit("draw", [&](State& n) { n.pen().shape(p); }); }
 
@@ -172,6 +178,7 @@ private slots:
         }
         boxes.clear();
         answer = QMessageBox::NoButton;
+        press.clear();
     }
     void cleanup() { QVERIFY2(boxes.isEmpty(), qPrintable(boxes.join("; "))); }
 
@@ -253,7 +260,7 @@ private slots:
         QVERIFY(w->post(dir.filePath("again.EIA")));
         QFile g(dir.filePath("again.EIA"));
         QVERIFY(g.open(QIODevice::ReadOnly));
-        QCOMPARE(g.readAll(), text);
+        QCOMPARE(withoutOrigin(g.readAll()), withoutOrigin(text));
     }
 
     void moveModelsAndGeometryInEveryAxis() {
@@ -1996,7 +2003,7 @@ private slots:
         QCOMPARE(w->playbackLength(), one + two + three);
         QVERIFY(off->isHidden());
         QVERIFY(w->post(file));
-        QCOMPARE(read(file), read(all));
+        QCOMPARE(withoutOrigin(read(file)), withoutOrigin(read(all)));
 
         // The tool of an operation that is off is not changed to, so the simulation does not stop there.
         doc.edit("same tool", [](State& n) { n.operations[2].toolId = 0; });
@@ -6047,6 +6054,396 @@ private slots:
         boxes.clear();
         QCOMPARE(other.load(part), QString());
         QCOMPARE(other.state().setup.partLength, 33.0);
+    }
+    static QByteArray contentsOf(const QString& file) { QFile f(file); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }
+    static bool put(const QString& file, const QByteArray& text) { QFile f(file); return f.open(QIODevice::WriteOnly) && f.write(text) == text.size(); }
+    static bool replaceFile(const QString& file, const QByteArray& text) { QSaveFile f(file); return f.open(QIODevice::WriteOnly) && f.write(text) == text.size() && f.commit(); }
+    // The lines that say from which part the program was made, and when.
+    static QByteArray withoutOrigin(const QByteArray& program) {
+        QByteArray out;
+        for (const QByteArray& l : program.split('\n')) if (!l.startsWith("( FILE ") && !l.startsWith("( MADE ")) out += l + '\n';
+        return out;
+    }
+    void codeOperations(int count) {
+        doc.edit("op", [&](State& s) {
+            s.setup.name = "AKSEL";
+            s.operations.clear();
+            for (int i = 1; i <= count; ++i) { Operation o; o.process = Process::Code; o.tile = i; o.code = "M" + std::to_string(50 + i); s.operations.push_back(o); }
+        });
+    }
+    // What somebody has changed in a program is not lost when it is made again.
+    void programsAreNotWrittenOver() {
+        const QString part = dir.filePath("post.ncam"), nc = dir.filePath("AKSEL.EIA");
+        codeOperations(4);
+        doc.edit("revision", [](State& s) { s.setup.info.revision = "C"; });
+        QVERIFY(w->write(part));
+        QVERIFY(w->post(nc));
+        QVERIFY(contentsOf(nc).contains("( FILE POST.NCAM )") && contentsOf(nc).contains("( REVISION C )") && contentsOf(nc).contains("( MADE 20") && !contentsOf(nc).contains("ONLY OPERATION"));
+        QCOMPARE(programFile(nc), ProgramFile::Same);
+        QVERIFY(w->post(nc)); // it is as NordCAM made it, so there is nothing to ask about
+        QVERIFY(put(nc, "RETTET FOR HAND"));
+        QCOMPARE(programFile(nc), ProgramFile::Changed);
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        QCOMPARE(contentsOf(nc), QByteArray("RETTET FOR HAND"));
+        press = "Erstatt";
+        QVERIFY(w->post(nc));
+        QCOMPARE(boxes.size(), 2);
+        QVERIFY(contentsOf(nc).contains("M51"));
+        // The one that was changed is among the earlier programs, and can be put back.
+        const auto earlier = versionsOf(nc);
+        QVERIFY(!earlier.empty());
+        QCOMPARE(contentsOf(earlier.front().file), QByteArray("RETTET FOR HAND"));
+        w->postPalette()->open();
+        auto* name = w->findChild<QLineEdit*>("postFile");
+        QCOMPARE(QFileInfo(name->text()), QFileInfo(nc)); // where it was written the last time
+        QTimer::singleShot(300, this, [this] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || !d->findChild<QListWidget*>("versions")) return;
+            shot("tidligere_programmer");
+            d->accept();
+        });
+        QVERIFY(w->findChild<QPushButton*>("earlierPrograms")->isEnabled());
+        w->earlierPrograms();
+        QCOMPARE(contentsOf(nc), QByteArray("RETTET FOR HAND"));
+        auto* state = w->findChild<QLabel*>("postState");
+        QVERIFY2(state->text().contains("endret etter det"), qPrintable(state->text()));
+        QVERIFY(w->post(nc));
+        boxes.clear();
+        // A file from somewhere else, and one that was made from another part.
+        const QString other = dir.filePath("ANNEN.EIA");
+        QVERIFY(put(other, "FRA MASKINEN"));
+        press.clear();
+        QVERIFY(!w->post(other));
+        QCOMPARE(contentsOf(other), QByteArray("FRA MASKINEN"));
+        QVERIFY(w->write(dir.filePath("post2.ncam")));
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 2);
+        QVERIFY2(boxes[1].contains("post.ncam"), qPrintable(boxes[1]));
+        boxes.clear();
+        // Some of the operations get a file of their own, and it says so.
+        doc.load(part);
+        w->waitForPaths();
+        w->operationList()->select({2, 3, 4});
+        w->findChild<QComboBox*>("postWhich")->setCurrentIndex(1);
+        QCOMPARE(QFileInfo(name->text()).fileName(), QString("AKSEL-OP2-4.EIA"));
+        QVERIFY(w->post(name->text(), true));
+        QVERIFY(contentsOf(name->text()).contains("( ONLY OPERATION 2-4 )"));
+        QVERIFY(contentsOf(nc).contains("M51"));
+        w->findChild<QComboBox*>("postWhich")->setCurrentIndex(0);
+        QCOMPARE(QFileInfo(name->text()), QFileInfo(nc));
+        QCOMPARE(excerptName("/a.b/DEL 12.5.EIA", {7, 1, 2, 3, 5}), QString("/a.b/DEL 12.5-OP1-3_5_7.EIA"));
+        QCOMPARE(excerptName("O1234", {2}), QString("O1234-OP2"));
+        const QString many = excerptName("O1234", {1, 3, 5, 7, 9, 11, 13, 15, 17, 19});
+        QVERIFY2(many.startsWith("O1234-OP1-19x10") && many.size() == 18, qPrintable(many));
+        QVERIFY(many != excerptName("O1234", {1, 4, 5, 7, 9, 11, 13, 15, 17, 19}));
+        // The folder of the machine: what the operator has changed there is asked about too.
+        const QString machine = dir.filePath("maskin");
+        QVERIFY(QDir().mkpath(machine));
+        QSettings().setValue("sendFolder", machine);
+        w->postPalette()->close();
+        w->postPalette()->open();
+        auto* send = w->postPalette()->findChild<QCheckBox*>("postSend");
+        QVERIFY(send && send->isEnabled());
+        send->setChecked(true);
+        QVERIFY(w->post(nc));
+        QVERIFY(w->post(nc));
+        QCOMPARE(contentsOf(machine + "/AKSEL.EIA"), contentsOf(nc));
+        QVERIFY(put(machine + "/AKSEL.EIA", "MATING NED"));
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QCOMPARE(contentsOf(machine + "/AKSEL.EIA"), QByteArray("MATING NED"));
+        send->setChecked(false);
+        QSettings().remove("sendFolder");
+        w->postPalette()->close();
+    }
+    // Where the program goes when nobody has chosen, and where a name that was typed belongs.
+    void theNameOfTheProgram() {
+        const QString place = dir.filePath("navn"), part = place + "/navn.ncam", machine = place + "/maskin";
+        QVERIFY(QDir().mkpath(machine));
+        const auto same = [](const QString& a, const QString& b) { return QFileInfo(a) == QFileInfo(b); };
+        QSettings().setValue("folder", place);
+        codeOperations(3);
+        w->postPalette()->open();
+        auto* name = w->findChild<QLineEdit*>("postFile");
+        auto* which = w->findChild<QComboBox*>("postWhich");
+        auto* state = w->findChild<QLabel*>("postState");
+        QCOMPARE(name->text(), place + "/AKSEL.EIA");
+        doc.edit("name", [](State& s) { s.setup.name = "BOLT 1:2"; });
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        // It can be emptied to write another one. Left empty, it is the one that is suggested.
+        name->setFocus();
+        name->selectAll();
+        QTest::keyClick(name, Qt::Key_Delete);
+        QCOMPARE(name->text(), QString());
+        QTest::keyClicks(name, "x");
+        QCOMPARE(name->text(), QString("x"));
+        QTest::keyClick(name, Qt::Key_Backspace);
+        QTest::keyClick(name, Qt::Key_Return);
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        // All of them selected is all of them.
+        w->operationList()->select({1, 2, 3});
+        which->setCurrentIndex(1);
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        w->operationList()->select({1, 2});
+        QCOMPARE(name->text(), place + "/BOLT 1-2-OP1-2.EIA");
+        // A name that is typed is for the ones that are selected then.
+        name->selectAll();
+        QTest::keyClicks(name, "egen.EIA");
+        QCOMPARE(name->text(), QString("egen.EIA"));
+        w->operationList()->select({3});
+        QCOMPARE(name->text(), place + "/BOLT 1-2-OP3.EIA");
+        which->setCurrentIndex(0);
+        // A part that has not been saved is known by what was posted from it here.
+        const QString nc = place + "/ny.EIA";
+        QVERIFY(w->post(nc));
+        QVERIFY(w->post(nc));
+        QVERIFY(same(name->text(), nc));
+        QVERIFY(contentsOf(nc).contains("( MADE ") && !contentsOf(nc).contains("( FILE "));
+        QVERIFY2(state->text().contains("Ingenting er endret") && !state->text().contains("annen del"), qPrintable(state->text()));
+        QVERIFY(w->write(part));
+        QTRY_VERIFY(w->changesSincePosting());
+        QVERIFY(!w->changesSincePosting()->any()); // the name of the file is not the part
+        QVERIFY(same(name->text(), nc));
+        QVERIFY(w->post(nc));
+        QVERIFY(contentsOf(nc).contains("( FILE NAVN.NCAM )"));
+        // The same file in the folder of the machine is written once.
+        QSettings().setValue("sendFolder", place);
+        w->postPalette()->close();
+        w->postPalette()->open();
+        auto* send = w->postPalette()->findChild<QCheckBox*>("postSend");
+        send->setChecked(true);
+        QVERIFY(w->post(nc));
+        QVERIFY(!postedTo(nc)->copy);
+        QSettings().setValue("sendFolder", machine);
+        QVERIFY(w->post(nc));
+        QVERIFY(postedTo(machine + "/ny.EIA")->copy);
+        QVERIFY(same(name->text(), nc));
+        // What the operator has changed there can be had back, to where it was.
+        QVERIFY(put(machine + "/ny.EIA", "MATING NED"));
+        press = "Erstatt";
+        QVERIFY(w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        press.clear();
+        QTimer::singleShot(300, this, [this] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto* list = d ? d->findChild<QListWidget*>("versions") : nullptr;
+            if (!list) return;
+            for (int i = 0; i < list->count(); ++i) if (list->item(i)->text().contains("endret for hånd, i mappen til maskinen")) list->setCurrentRow(i);
+            QTest::qWait(50);
+            shot("tidligere_programmer_maskinen");
+            d->accept();
+        });
+        w->earlierPrograms();
+        QCOMPARE(contentsOf(machine + "/ny.EIA"), QByteArray("MATING NED"));
+        QVERIFY(contentsOf(nc).contains("M51"));
+        send->setChecked(false);
+        QSettings().remove("sendFolder");
+        // Saved as another part, it gets a program of its own.
+        QVERIFY(w->write(place + "/navn 2.ncam"));
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        QVERIFY(!w->changesSincePosting());
+        QVERIFY(!w->post(nc));
+        QCOMPARE(boxes.size(), 1);
+        QVERIFY2(boxes[0].contains("navn.ncam"), qPrintable(boxes[0]));
+        boxes.clear();
+        // Another part that has not been saved does not get it either.
+        doc.reset();
+        codeOperations(2);
+        QVERIFY(w->post(place + "/uten.EIA"));
+        doc.reset();
+        codeOperations(2);
+        QVERIFY(!w->post(place + "/uten.EIA"));
+        QCOMPARE(boxes.size(), 1);
+        QVERIFY2(boxes[0].contains("ikke var lagret"), qPrintable(boxes[0]));
+        boxes.clear();
+        QSettings().remove("folder");
+        w->postPalette()->close();
+    }
+    // Only what is worth it is kept, and what somebody has written by hand is not pushed out.
+    void earlierProgramsAreWorthKeeping() {
+        const QString nc = dir.filePath("verdt.EIA");
+        codeOperations(1);
+        QVERIFY(w->write(dir.filePath("verdt.ncam")));
+        QVERIFY(w->post(nc));
+        QVERIFY(w->post(nc));
+        QVERIFY(versionsOf(nc).empty()); // nothing but the date was another
+        press = "Erstatt";
+        QVERIFY(put(nc, "RETTET"));
+        QVERIFY(w->post(nc));
+        for (int i = 0; i < 13; ++i) {
+            doc.edit("code", [i](State& s) { s.operations[0].code = "M" + std::to_string(60 + i); });
+            QVERIFY(w->post(nc));
+        }
+        const auto all = versionsOf(nc);
+        QCOMPARE(std::ranges::count(all, PartVersion::Ours, &PartVersion::kind), 10);
+        QCOMPARE(std::ranges::count(all, PartVersion::Changed, &PartVersion::kind), 1);
+        QCOMPARE(contentsOf(all.back().file), QByteArray("RETTET"));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        press.clear();
+        // One that was put back is known, and the part is compared with it.
+        const auto older = std::ranges::find(all, PartVersion::Ours, &PartVersion::kind);
+        const auto changed = [&] {
+            QElapsedTimer t;
+            for (t.start(); !w->changesSincePosting() && t.elapsed() < 10000;) QTest::qWait(20);
+            return w->changesSincePosting().value_or(ProgramChanges{}).changed;
+        };
+        const QByteArray newest = contentsOf(nc);
+        QCOMPARE(changed(), std::vector<int>{});
+        QVERIFY(w->putBack(nc, older->file));
+        QCOMPARE(programFile(nc), ProgramFile::Same);
+        QCOMPARE(changed(), std::vector<int>{1});
+        doc.undo();
+        QTRY_VERIFY(w->changesSincePosting() && !w->changesSincePosting()->any());
+        doc.redo();
+        QVERIFY(w->post(nc)); // nobody has changed it, so there is no question
+        QCOMPARE(withoutOrigin(contentsOf(nc)), withoutOrigin(newest));
+        QCOMPARE(changed(), std::vector<int>{});
+        // One from somewhere else is not said to be changed by hand.
+        const QString other = dir.filePath("fremmed.EIA");
+        QVERIFY(put(other, "FRA EN ANNEN PC"));
+        press = "Erstatt";
+        QVERIFY(w->post(other));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QCOMPARE(versionsOf(other).front().kind, PartVersion::Unknown);
+        QVERIFY(w->post(nc)); // the last one again
+        // Moved to another folder it is known by what is in it.
+        const QString moved = dir.filePath("flyttet");
+        QVERIFY(QDir().mkpath(moved) && QFile::copy(nc, moved + "/verdt.EIA") && QFile::copy(nc, moved + "/annet.EIA"));
+        QCOMPARE(programFile(moved + "/verdt.EIA"), ProgramFile::Same);
+        QCOMPARE(programFile(moved + "/annet.EIA"), ProgramFile::Unknown);
+        // So is one that is changed in the editor here.
+        QSettings().setValue("editor", "builtin");
+        QCOMPARE(openInEditor(nc, w.get()), QString());
+        auto* e = w->findChild<Editor*>();
+        QVERIFY(e);
+        const QByteArray before = contentsOf(nc);
+        e->text()->insertPlainText("M8\n");
+        QVERIFY(e->save());
+        QCOMPARE(programFile(nc), ProgramFile::Changed);
+        QCOMPARE(contentsOf(versionsOf(nc).front().file), before);
+        QVERIFY(e->close());
+        QSettings().remove("editor");
+    }
+    void whatHasChangedInTheProgram() {
+        const auto p = [](const QByteArray& start, std::vector<std::pair<int, QByteArray>> operations) {
+            Posted out;
+            out.start = start;
+            out.sum = start;
+            for (const auto& [n, o] : operations) out.sum += QByteArray::number(n) + o;
+            out.operations = std::move(operations);
+            return out;
+        };
+        const auto test = [&](const Posted& then, const Posted& now, std::vector<int> changed, std::vector<int> gone, bool rest = false, bool numbers = false) {
+            const auto c = changesSince(then, now);
+            return c.changed == changed && c.gone == gone && c.rest == rest && c.numbers == numbers && !c.broken;
+        };
+        const Posted one = p("S", {{1, "a"}, {2, "b"}, {3, "c"}, {4, "d"}});
+        QVERIFY(test(one, one, {}, {}));
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "x"}, {3, "c"}, {4, "d"}}), {2}, {}));
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "c"}, {3, "d"}}), {}, {2})); // those after it got other numbers
+        QVERIFY(test(one, p("S", {{1, "a"}, {3, "c"}, {4, "d"}}), {}, {2})); // turned off
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "n"}, {3, "b"}, {4, "c"}, {5, "d"}}), {2}, {})); // a new one between them
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "c"}, {3, "b"}, {4, "d"}}), {3}, {}) || test(one, p("S", {{1, "a"}, {2, "c"}, {3, "b"}, {4, "d"}}), {2}, {})); // one of them was moved
+        QVERIFY(test(one, p("S", {{1, "a"}, {2, "b"}, {3, "c"}, {6, "d"}}), {}, {}, false, true)); // to an empty place
+        QVERIFY(test(one, p("T", {{1, "a"}, {2, "b"}, {3, "c"}, {4, "d"}}), {}, {}, true));
+        QVERIFY(test(p("S", {}), one, {1, 2, 3, 4}, {}));
+        QVERIFY(test(one, p("S", {}), {}, {1, 2, 3, 4}));
+    }
+    // The part was changed, and nobody made the program again.
+    void programOlderThanThePart() {
+        const QString place = dir.filePath("eldre"), part = place + "/eldre.ncam", nc = place + "/ELDRE.EIA";
+        QVERIFY(QDir().mkpath(place));
+        codeOperations(5);
+        QVERIFY(w->write(part));
+        w->postPalette()->open();
+        auto* state = w->findChild<QLabel*>("postState");
+        QVERIFY(!state->isVisible());
+        QVERIFY(w->post(nc));
+        QVERIFY(w->changesSincePosting() && !w->changesSincePosting()->any()); // there is nothing to wait for
+        QCOMPARE(QFileInfo(w->findChild<QLineEdit*>("postFile")->text()), QFileInfo(nc));
+        doc.load(part);
+        QVERIFY2(state->text().contains("Sjekker om delen er endret"), qPrintable(state->text()));
+        QTRY_VERIFY(state->text().contains("Ingenting er endret"));
+        shot("post_uendret");
+        const auto changes = [&] {
+            QElapsedTimer t;
+            for (t.start(); !w->changesSincePosting() && t.elapsed() < 10000;) QTest::qWait(20);
+            return w->changesSincePosting().value_or(ProgramChanges{});
+        };
+        doc.edit("change", [](State& s) { s.operations[1].code = "M99"; s.operations[3].comment = "NY"; s.operations.erase(s.operations.begin() + 4); });
+        QVERIFY(!w->changesSincePosting()); // it has not been looked at yet
+        QCOMPARE(changes().changed, (std::vector<int>{2, 4}));
+        QCOMPARE(changes().gone, (std::vector<int>{5}));
+        QVERIFY(!changes().rest);
+        QVERIFY2(state->text().contains("operasjon 2, 4") && state->text().contains("operasjon 5 er borte"), qPrintable(state->text()));
+        shot("post_eldre_enn_delen");
+        w->report()->open();
+        QTRY_VERIFY(w->report()->html().contains("ELDRE.EIA") && w->report()->html().contains("endret siden programmet"));
+        w->report()->close();
+        // Undone, so the program is right again.
+        doc.undo();
+        QVERIFY(!changes().any());
+        QTRY_VERIFY(state->text().contains("Ingenting er endret"));
+        // One that is turned off or moved does not make the others look changed.
+        w->activate({2}, false);
+        QCOMPARE(changes().gone, (std::vector<int>{2}));
+        QVERIFY(changes().changed.empty() && !changes().rest);
+        doc.undo();
+        doc.edit("move", [](State& s) { s.operations[4].tile = 7; });
+        QVERIFY(changes().numbers && changes().changed.empty() && changes().gone.empty() && !changes().rest);
+        doc.undo();
+        doc.edit("name", [](State& s) { s.setup.name = "ANNET"; });
+        QVERIFY(changes().rest && changes().changed.empty());
+        // Nothing can be made from it.
+        doc.edit("error", [](State& s) { Operation o; o.process = Process::Rough; o.tile = 6; o.toolId = -1; s.operations.push_back(o); });
+        QVERIFY(changes().broken);
+        QCOMPARE(changes().changed, (std::vector<int>{6}));
+        QVERIFY2(state->text().contains("kan ikke lages") && state->text().contains("operasjon 6"), qPrintable(state->text()));
+        doc.undo();
+        QVERIFY(w->post(nc));
+        QVERIFY(!changes().any());
+        doc.reset();
+        QVERIFY(!w->changesSincePosting());
+        w->postPalette()->close();
+    }
+    void editorFollowsTheFile() {
+        const QString nc = dir.filePath("redigert.nc");
+        QVERIFY(put(nc, "G0\r\nG1\r\n"));
+        QSettings().setValue("editor", "builtin");
+        QCOMPARE(openInEditor(nc, w.get()), QString());
+        QPointer<Editor> e = w->findChild<Editor*>();
+        QVERIFY(e && e->text()->toPlainText() == "G0\nG1\n");
+        // Made again by NordCAM, twice: a new file takes the place of the old one each time.
+        for (const char* made : {"G0\nG7\n", "G0\nG2\n"}) {
+            QVERIFY(replaceFile(nc, QByteArray(made).replace("\n", "\r\n")));
+            QTRY_COMPARE(e->text()->toPlainText(), QString(made));
+        }
+        e->text()->insertPlainText("M8\n");
+        QVERIFY(replaceFile(nc, "G0\r\nG3\r\n"));
+        QTRY_VERIFY(e->statusBar()->currentMessage().contains("ikke lagret"));
+        QVERIFY(e->text()->toPlainText().contains("M8")); // what is written here stays
+        QVERIFY(!e->save());
+        QCOMPARE(contentsOf(nc), QByteArray("G0\r\nG3\r\n"));
+        press = "Lagre over den";
+        QVERIFY(e->save());
+        QCOMPARE(contentsOf(nc), QByteArray("M8\r\nG0\r\nG2\r\n"));
+        QCOMPARE(boxes.size(), 2);
+        // The main window goes: first the question.
+        e->text()->insertPlainText("M9\n");
+        press.clear();
+        QVERIFY(!closeEditors(w.get()));
+        QVERIFY(e && e->isVisible());
+        answer = QMessageBox::Save;
+        QVERIFY(closeEditors(w.get()));
+        QVERIFY(contentsOf(nc).contains("M9"));
+        QCOMPARE(boxes.size(), 4);
+        boxes.clear();
+        QSettings().remove("editor");
     }
     // A program that does not know what is in the file must not guess.
     void filesFromANewerProgram() {

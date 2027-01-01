@@ -1,5 +1,6 @@
 // Floating palettes, tile lists and the trashcan: the pieces the interface is made of.
 #pragma once
+#include <QApplication>
 #include <QIcon>
 #include <QLabel>
 #include <QScrollArea>
@@ -9,6 +10,14 @@
 #include <functional>
 #include <set>
 #include <vector>
+
+// The hourglass, for as long as it lives.
+struct Wait {
+    Wait() { QApplication::setOverrideCursor(Qt::WaitCursor); }
+    ~Wait() { QApplication::restoreOverrideCursor(); }
+    Wait(const Wait&) = delete;
+    Wait& operator=(const Wait&) = delete;
+};
 
 // A small window that stays above the main window and never blocks it.
 class Palette : public QWidget {
@@ -20,6 +29,7 @@ public:
     void addHeader(QWidget* w);                 // extra buttons in the title bar
     void place(QPoint offset);                  // where it opens, from the top left of the main window
     void open();
+    void grow();                                // what is in it has become higher
     std::function<bool()> onClose;              // false keeps it open
 signals:
     void closed();

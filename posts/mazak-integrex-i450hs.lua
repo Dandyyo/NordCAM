@@ -47,6 +47,10 @@ return {
 
   program_start = [[
 O{number}( {title} )
+{?file}( FILE {file} )
+{?revision}( REVISION {revision} )
+{?date}( MADE {date}{version? WITH NORDCAM }{version} )
+{?excerpt}( ONLY OPERATION {excerpt} )
 {?part_comment}{part_comment}
 {?setup}{setup}
 {!inch}G21G90G40G80G49
@@ -62,7 +66,7 @@ G53Z{home.z}
 
   tool_change = [[
 
-( OPERATION {index}: {title} )
+( OPERATION {operation}: {title} )
 {?comment}( {comment} )
 ( TOOL ID {tool:3}: {tool_name} )
 ( {spindle.label} )
@@ -90,7 +94,7 @@ M250
 
   same_tool = [[
 
-( OPERATION {index}: {title} )
+( OPERATION {operation}: {title} )
 {?comment}( {comment} )
 ( TOOL ID {tool:3}: {tool_name} )
 ( {spindle.label} )
@@ -123,7 +127,7 @@ M1
   -- A tool change is not allowed while G68 is on, so mill_end turns it off.
   mill_start = [[
 
-( OPERATION {index}: {title} )
+( OPERATION {operation}: {title} )
 {?comment}( {comment} )
 ( TOOL ID {tool:3}: {tool_name} )
 ( {spindle.label} )
@@ -156,7 +160,7 @@ G17
 
   mill_same_tool = [[
 
-( OPERATION {index}: {title} )
+( OPERATION {operation}: {title} )
 {?comment}( {comment} )
 ( TOOL ID {tool:3}: {tool_name} )
 ( {spindle.label} )
@@ -238,7 +242,7 @@ M1
   --   M540/M541 transfer mode on/off    M508/M509 pressing on/off    #3030 thrust in percent
   transfer = [[
 
-( OPERATION {index}: {title} )
+( OPERATION {operation}: {title} )
 {?comment}( {comment} )
 ( {from.label} TO {to.label} )
 G90G94G97G40G80
@@ -277,7 +281,7 @@ G0
 
   code = [[
 
-( OPERATION {index}: ADD G-CODE )
+( OPERATION {operation}: ADD G-CODE )
 {?comment}( {comment} )
 {code}
 ]],

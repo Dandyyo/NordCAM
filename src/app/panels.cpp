@@ -31,12 +31,6 @@ QIcon white(const QString& name) {
 }
 constexpr int kNumber = Qt::UserRole; // -1 heading, -2 new item, -3 new category
 constexpr int kCategory = Qt::UserRole + 1; // the name behind a heading, or the category of a row
-struct Wait {
-    Wait() { QApplication::setOverrideCursor(Qt::WaitCursor); }
-    ~Wait() { QApplication::restoreOverrideCursor(); }
-    Wait(const Wait&) = delete;
-    Wait& operator=(const Wait&) = delete;
-};
 CategoryTree* list(const QStringList& columns, const std::vector<int>& widths) {
     auto* t = new CategoryTree;
     t->setHeaderLabels(columns);

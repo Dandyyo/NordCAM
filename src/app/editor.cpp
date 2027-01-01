@@ -1,5 +1,7 @@
 #include "editor.hpp"
 #include "graphics_card.hpp"
+#include "part_files.hpp"
+#include "posted.hpp"
 #include "theme.hpp"
 #include <QAction>
 #include <QCloseEvent>
@@ -9,6 +11,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -21,7 +24,9 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QSyntaxHighlighter>
+#include <QScrollBar>
 #include <QTextBlock>
+#include <QTimer>
 #include <QToolBar>
 #include <QUrl>
 #include <algorithm>
@@ -90,21 +95,17 @@ private:
 };
 } // namespace
 
-Editor::Editor(const QString& file, bool lua, QWidget* parent) : QMainWindow(parent), file_(file), text_(new NumberedEdit) {
+Editor::Editor(const QString& file, bool lua, QWidget* parent) : QMainWindow(parent), file_(file), watcher_(new QFileSystemWatcher(this)), text_(new NumberedEdit) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QFileInfo(file).fileName() + "[*]");
     text_->setFont(codeFont());
     text_->setLineWrapMode(QPlainTextEdit::NoWrap);
     new Highlighter(text_->document(), lua);
     setCentralWidget(text_);
-    QFile f(file);
-    if (f.open(QIODevice::ReadOnly)) {
-        const QByteArray bytes = f.readAll();
-        crlf_ = bytes.contains("\r\n");
-        text_->setPlainText(QString::fromUtf8(bytes));
-    } else {
-        statusBar()->showMessage(f.errorString());
-    }
+    read();
+    // Files are often replaced by a new one instead of being written in, and there is nothing there for a moment.
+    watcher_->addPath(file);
+    connect(watcher_, &QFileSystemWatcher::fileChanged, this, [this] { QTimer::singleShot(200, this, &Editor::changedOutside); });
     auto* bar = addToolBar(tr("Editor"));
     bar->setMovable(false);
     auto* save = bar->addAction(tr("Save"), QKeySequence::Save, this, [this] { this->save(); });
@@ -121,14 +122,50 @@ Editor::Editor(const QString& file, bool lua, QWidget* parent) : QMainWindow(par
     connect(text_->document(), &QTextDocument::modificationChanged, this, [this, save](bool m) { setWindowModified(m); save->setEnabled(m); });
     resize(760, 820);
 }
+bool Editor::read() {
+    QFile f(file_);
+    if (!f.open(QIODevice::ReadOnly)) { statusBar()->showMessage(f.errorString()); return false; }
+    known_ = f.readAll();
+    crlf_ = known_.contains("\r\n");
+    text_->setPlainText(QString::fromUtf8(known_));
+    text_->document()->setModified(false);
+    return true;
+}
+// NordCAM has made the program again, or another program has saved it.
+void Editor::changedOutside() {
+    if (!QFile::exists(file_)) return;
+    if (!watcher_->files().contains(file_)) watcher_->addPath(file_);
+    QFile f(file_);
+    if (!f.open(QIODevice::ReadOnly) || f.readAll() == known_) return;
+    f.close();
+    if (text_->document()->isModified()) { statusBar()->showMessage(tr("The file has been changed by something else. What you have written here is not saved.")); return; }
+    const int line = text_->textCursor().blockNumber(), top = text_->verticalScrollBar()->value();
+    if (!read()) return;
+    QTextCursor at(text_->document()->findBlockByNumber(std::min(line, text_->blockCount() - 1)));
+    text_->setTextCursor(at);
+    text_->verticalScrollBar()->setValue(top);
+    statusBar()->showMessage(tr("The file has been changed by something else, and is read again."), 8000);
+}
 bool Editor::save() {
+    if (QFile now(file_); now.open(QIODevice::ReadOnly) && now.readAll() != known_) {
+        QMessageBox box(QMessageBox::Warning, tr("Editor"), tr("%1 has been changed by something else since it was opened here.").arg(QFileInfo(file_).fileName()), QMessageBox::NoButton, this);
+        auto* over = box.addButton(tr("Save over it"), QMessageBox::DestructiveRole);
+        auto* again = box.addButton(tr("Read it again"), QMessageBox::ActionRole);
+        box.setDefaultButton(box.addButton(QMessageBox::Cancel));
+        box.exec();
+        if (box.clickedButton() == again) { read(); return false; }
+        if (box.clickedButton() != over) return false;
+    }
+    if (const ProgramFile now = programFile(file_); now == ProgramFile::Same || now == ProgramFile::Changed) keepVersion(file_, now == ProgramFile::Changed ? PartVersion::Changed : PartVersion::Ours);
     QSaveFile f(file_);
     QString t = text_->toPlainText();
     if (crlf_) t.replace("\n", "\r\n");
-    if (!f.open(QIODevice::WriteOnly) || f.write(t.toUtf8()) < 0 || !f.commit()) {
+    const QByteArray bytes = t.toUtf8();
+    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) < 0 || !f.commit()) {
         QMessageBox::warning(this, tr("Editor"), f.errorString());
         return false;
     }
+    known_ = bytes;
     text_->document()->setModified(false);
     emit saved(file_);
     return true;
@@ -136,7 +173,12 @@ bool Editor::save() {
 void Editor::closeEvent(QCloseEvent* e) {
     if (!text_->document()->isModified()) return;
     const auto a = QMessageBox::question(this, tr("Editor"), tr("Save the changes?"), QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-    if (a == QMessageBox::Cancel || (a == QMessageBox::Save && !save())) e->ignore();
+    if (a != QMessageBox::Discard && (a != QMessageBox::Save || !save())) e->ignore();
+}
+
+bool closeEditors(QWidget* parent) {
+    for (auto* e : parent->findChildren<Editor*>(Qt::FindDirectChildrenOnly)) if (e->isVisible() && !e->close()) return false;
+    return true;
 }
 
 QString findChipHappens() {

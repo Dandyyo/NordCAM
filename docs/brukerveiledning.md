@@ -25,7 +25,7 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 7. **Simulering** viser kjøringen, også gjenger som ekte skruelinjer. Glidebryteren styrer farten, der 1× er tiden maskinen bruker. Den kan også gjøre det simulerte emnet til en modell.
    Under **Simuler** velger du alle operasjonene eller bare én, se [Simulere én operasjon, og stoppe underveis](#simulere-én-operasjon-og-stoppe-underveis).
    Holderen vises sammen med skjæret og blir rød der den treffer emnet. Operasjonen blir også merket rød, og posten spør før den skriver programmet.
-8. **Post** skriver NC-programmet og åpner det i editoren som er valgt under Innstillinger.
+8. **Post** skriver NC-programmet og viser det. **Åpne i editor** åpner det i editoren som er valgt under Innstillinger. Se [NC-programmet](#nc-programmet).
 9. **Rapport** lager [jobbrapporten](#jobbrapport) til den som står ved maskinen.
 
 **Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
@@ -442,7 +442,7 @@ Programmet merker også tall som ser ut som skrivefeil i dreiing og boring: mati
 
 ### Jobbrapport
 
-**Rapport** (også **Fil → Jobbrapport…**) har felter for kunde, ordre, tegning, revisjon, antall, dato, oppspenning og merknader. Resten kommer fra delen: emnet med omtrentlig vekt, chuck og bakker for hver spindel med det største turtallet, verktøyene som brukes, operasjonene og tidene. Den kan skrives ut, eller lagres som PDF eller nettside. Det du fyller inn, lagres i delen. **Bilde av arbeidsområdet** tas slik det står, så roter og zoom det først.
+**Rapport** (også **Fil → Jobbrapport…**) har felter for kunde, ordre, tegning, revisjon, antall, dato, oppspenning og merknader. Resten kommer fra delen: emnet med omtrentlig vekt, chuck og bakker for hver spindel med det største turtallet, verktøyene som brukes, operasjonene, tidene, og hvilket NC-program som sist ble laget fra delen. Den kan skrives ut, eller lagres som PDF eller nettside. Det du fyller inn, lagres i delen. **Bilde av arbeidsområdet** tas slik det står, så roter og zoom det først.
 
 ### Millimeter og tommer
 
@@ -560,6 +560,22 @@ MDD er en vanlig fil i mappen `mdd` ved siden av programmet, for eksempel `mdd/m
 - Har du flere maskiner, ta en kopi av filen med et nytt navn og velg den under **Dokument → Maskin (MDD)**. Delen husker hvilken MDD den bruker.
 - Mangler filen når en del åpnes, sier programmet fra og bruker standarden for Integrex i-450H S.
 - Ta med filene dine fra `mdd`, `jaws` og `posts` når du pakker ut en ny versjon.
+
+## NC-programmet
+
+**Post** foreslår filen programmet ble skrevet i forrige gang, eller navnet på delen i mappen til delen.
+
+- **Rettelser for hånd:** NordCAM husker hva den skrev i hver fil. Er filen endret etter det, laget fra en annen del, eller er det en NordCAM ikke kjenner, spør den før den skriver: **Erstatt**, **Nytt navn…** eller **Avbryt**. Det gjelder også kopien i mappen til maskinen.
+- **Tidligere programmer…** har programmet slik det var før hver gang NordCAM skrev noe annet i filen, og kan legge et av dem tilbake. De ti siste beholdes, og det siste fra hver av de ti siste dagene. De som er endret for hånd, og de NordCAM ikke har laget her, er merket og telles for seg. De fra mappen til maskinen er også med. Er bare datoen ny, kommer det ikke et nytt.
+- **Gul prikk på Post:** Delen er endret siden programmet ble laget. Paletten sier hvilke operasjoner det gjelder. Det vises også i jobbrapporten. NordCAM lager programmet på nytt i bakgrunnen for å se etter, så også endringer i posten og verktøyene kommer med. En ny versjon av NordCAM kan også gi et annet program, og da står det.
+- **Valgte operasjoner** får en egen fil, for eksempel `AKSEL-OP3-5.EIA`, og programmet sier øverst at det bare har dem.
+- Kommentaren foran hver operasjon har nummeret fra operasjonslisten.
+- Øverst i programmet står filen til delen, revisjonen fra jobbrapporten, og når og med hvilken versjon av NordCAM det ble laget.
+- Styringen har bare vanlige bokstaver. I kommentarene og i din egen G-kode blir Æ til AE, Ø til OE, Å til AA og ⌀ til D.
+
+Den innebygde editoren leser filen på nytt når programmet lages igjen. Har du skrevet noe der som ikke er lagret, beholdes det, og den spør før den lagrer over det nye.
+
+NordCAM vet bare om programmer den har laget på denne PC-en, og husker dem etter mappen til programmet og delen. Den spør derfor den første gangen du skriver over et program fra før denne versjonen, og når mappen til delen er flyttet.
 
 ## Postprosessor
 

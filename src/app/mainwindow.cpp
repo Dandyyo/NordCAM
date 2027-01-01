@@ -60,12 +60,6 @@
 using namespace nc;
 
 namespace {
-struct Wait {
-    Wait() { QApplication::setOverrideCursor(Qt::WaitCursor); }
-    ~Wait() { QApplication::restoreOverrideCursor(); }
-    Wait(const Wait&) = delete;
-    Wait& operator=(const Wait&) = delete;
-};
 QString partFilter() { return MainWindow::tr("NordCAM part (*.ncam)"); }
 QString modelFilter() { return MainWindow::tr("Models (*.step *.stp *.stl *.igs *.iges *.brep)"); }
 // The way of the cut. A grooving insert has a choice of its own, which is about the walls as well.
@@ -107,7 +101,6 @@ std::optional<Box> threadSpan(const Profile& shape, const Operation& o) {
     return best ? best : bounds({toPolyline(shape, 0.01)});
 }
 // A part can be called "Shaft 12/5", but a file cannot.
-QString fileName(QString name) { return name.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-"); }
 // The name with the ending of the kind that is chosen, unless it has one of the endings already. "Shaft 12.5" has none.
 QString withEnding(const QString& file, const QString& filters, const QString& chosen) {
     static const QRegularExpression ending(R"(\*(\.\w+))");
@@ -143,6 +136,9 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         if (const auto t = times()) { d.job = job_; d.results = results_; d.minutes = t->all(); d.changing = t->changing; }
         else d.job = doc_.state().job();
         d.job.machine = machine_;
+        d.file = QFileInfo(doc_.path).fileName();
+        if (const auto last = lastProgram()) d.program = QFileInfo(last->file).fileName() + ", " + QLocale().toString(last->at, "dd.MM.yyyy HH:mm");
+        d.older = checked_ && checked_->changes.any();
         return d;
     };
     report_->photograph = [this] {
@@ -309,15 +305,15 @@ MainWindow::~MainWindow() {
 }
 void MainWindow::error(const QString& text) { if (!text.isEmpty()) QMessageBox::warning(this, "NordCAM", text); }
 
-QString MainWindow::askFile(bool save, const QString& title, const QString& filter, const QString& name) {
+QString MainWindow::askFile(bool save, const QString& title, const QString& filter, const QString& name, const QString& in, bool remember) {
     QSettings s;
-    const QString dir = s.value("folder", QDir::homePath()).toString();
+    const QString dir = in.isEmpty() ? s.value("folder", QDir::homePath()).toString() : in;
     QString used, f = save ? QFileDialog::getSaveFileName(this, title, dir + "/" + fileName(name), filter, &used) : QFileDialog::getOpenFileName(this, title, dir, filter);
     if (save && !f.isEmpty()) if (const QString full = withEnding(f, filter, used); full != f) {
         if (QFile::exists(full) && QMessageBox::question(this, "NordCAM", tr("%1 exists already. Replace it?").arg(QDir::toNativeSeparators(full))) != QMessageBox::Yes) return {};
         f = full;
     }
-    if (!f.isEmpty()) s.setValue("folder", QFileInfo(f).path());
+    if (!f.isEmpty() && remember) s.setValue("folder", QFileInfo(f).path());
     return f;
 }
 QString MainWindow::postDir() const { return ::postDir(); }
@@ -617,67 +613,6 @@ void MainWindow::buildSim() {
     });
 }
 
-void MainWindow::buildPost() {
-    post_ = new Palette(tr("Post"), this, true);
-    post_->place({330, 170});
-    auto* form = new QFormLayout;
-    postChoice_ = new QComboBox;
-    postChoice_->setObjectName("postChoice");
-    postChoice_->addItems(QDir(postDir()).entryList({"*.lua"}, QDir::Files));
-    postFile_ = new QLineEdit;
-    postFile_->setObjectName("postFile");
-    postFile_->setMinimumWidth(320);
-    auto* browse = new QPushButton(tr("Browse…"));
-    connect(browse, &QPushButton::clicked, this, [this] { if (const QString f = askFile(true, tr("Save the NC program"), tr("NC programs (*.EIA *.nc *.txt);;All files (*)"), doc_.state().setup.name + ".EIA"); !f.isEmpty()) postFile_->setText(f); });
-    postWhich_ = new QComboBox;
-    postWhich_->setObjectName("postWhich");
-    postWhich_->addItems({tr("All operations"), tr("Selected operations")});
-    postSend_ = new QCheckBox(tr("Also copy to the folder of the machine"));
-    form->addRow(tr("Post processor"), postChoice_);
-    form->addRow(tr("Program file"), rowWidget({postFile_, browse}));
-    form->addRow(tr("Output"), postWhich_);
-    form->addRow(postSend_);
-    post_->body()->addLayout(form);
-    postOff_ = new QLabel;
-    postOff_->setObjectName("postOff");
-    postOff_->setWordWrap(true);
-    postOff_->hide();
-    setLook(postOff_, "warning");
-    post_->body()->addWidget(postOff_);
-    postNotes_ = new ScrolledText(170);
-    postNotes_->setObjectName("postNotes");
-    connect(postWhich_, &QComboBox::currentIndexChanged, this, &MainWindow::showPostNotes);
-    connect(operations_, &TileList::selectionChanged, this, &MainWindow::showPostNotes);
-    post_->body()->addWidget(postNotes_);
-    postText_ = new QPlainTextEdit;
-    postText_->setReadOnly(true);
-    postText_->setFont(codeFont());
-    postText_->setMinimumHeight(260);
-    postText_->setPlaceholderText(tr("The program is shown here."));
-    post_->body()->addWidget(postText_, 1);
-    auto* row = new QHBoxLayout;
-    const auto button = [&](const QString& t, auto f) { auto* b = new QPushButton(t); connect(b, &QPushButton::clicked, this, f); row->addWidget(b); return b; };
-    button(tr("Make the program"), [this] {
-        if (postFile_->text().isEmpty()) return error(tr("Choose the program file first."));
-        post(postFile_->text(), postWhich_->currentIndex() == 1);
-    });
-    button(tr("Open in editor"), [this] { if (!QFile::exists(postFile_->text())) return error(tr("Make the program first.")); error(openInEditor(postFile_->text(), this)); });
-    button(tr("Print…"), [this] { QPrinter p; QPrintDialog d(&p, this); if (d.exec() == QDialog::Accepted) postText_->print(&p); });
-    button(tr("Edit the post processor…"), [this] { error(openInEditor(postDir() + "/" + postChoice_->currentText(), this)); });
-    post_->body()->addLayout(row);
-    connect(postChoice_, &QComboBox::textActivated, this, [this](const QString& t) { doc_.edit(tr("Post processor"), [&](State& s) { s.setup.post = t; }); });
-    connect(post_, &Palette::visibilityChanged, this, [this](bool on) {
-        if (!on) return;
-        commitForms();
-        fillPost();
-    });
-}
-void MainWindow::fillPost() {
-    postChoice_->setCurrentText(doc_.state().setup.post);
-    if (postFile_->text().isEmpty()) postFile_->setText((doc_.path.isEmpty() ? QSettings().value("folder", QDir::homePath()).toString() : QFileInfo(doc_.path).path()) + "/" + fileName(doc_.state().setup.name + ".EIA"));
-    postSend_->setEnabled(!QSettings().value("sendFolder").toString().isEmpty());
-}
-
 void MainWindow::buildPalettes() {
     const auto form = [this](const QString& title, QPoint at) {
         auto* p = new Palette(title, this);
@@ -791,7 +726,7 @@ void MainWindow::buildMenus() {
     bar_->addSeparator();
     panel("cam", tr("Machining"), tr("The machining functions that are dragged to the process list."), cam_, false);
     panel("sim", tr("Simulation"), tr("Runs the operations on the stock."), sim_, false, [this] { sim_->open(); showPlayback(); });
-    panel("post", tr("Post"), tr("Writes the program for the machine."), post_, false);
+    postAction_ = panel("post", tr("Post"), tr("Writes the program for the machine."), post_, false);
     panel("report", tr("Report"), tr("The job report for the one at the machine: job, stock, jaws, tools, operations and times. Print it or save it as a PDF."), report_, false, [this] { commitForms(); report_->open(); });
     panel("library", tr("Library"), tr("Saved tools and operations. They are files, so they can be shared with other computers."), library_, false);
     bar_->addSeparator();
@@ -826,7 +761,11 @@ void MainWindow::buildMenus() {
         const QVariant language = QSettings().value("language", "nb");
         if (!editSettings(this)) return;
         setLevel(QSettings().value("level", 2).toInt());
-        if (QSettings().value("language", "nb") != language) { commitForms(); emit appearanceChanged(); }
+        checkAgain();
+        if (QSettings().value("language", "nb") == language) return;
+        if (!closeEditors(this)) return QSettings().setValue("language", language); // the window keeps the one it has
+        commitForms();
+        emit appearanceChanged();
     });
     file->addAction(tr("Quit"), QKeySequence::Quit, this, &QWidget::close);
 
@@ -871,7 +810,14 @@ void MainWindow::buildMenus() {
     auto* looks = view->addMenu(tr("Colours"));
     auto* one = new QActionGroup(looks);
     for (const auto& [name, id] : {std::pair{tr("Dark"), "dark"}, {tr("Light"), "light"}, {tr("Same as the desktop"), "system"}}) {
-        auto* a = looks->addAction(name, this, [this, id] { if (themeChoice() == id) return; QSettings().setValue("theme", id); commitForms(); emit appearanceChanged(); });
+        auto* a = looks->addAction(name, this, [this, id, one] {
+            if (themeChoice() == id) return;
+            if (!closeEditors(this)) { for (QAction* o : one->actions()) o->setChecked(o->data() == themeChoice()); return; }
+            QSettings().setValue("theme", id);
+            commitForms();
+            emit appearanceChanged();
+        });
+        a->setData(QString(id));
         a->setCheckable(true);
         a->setChecked(themeChoice() == id);
         one->addAction(a);
@@ -1020,7 +966,7 @@ void MainWindow::changeEvent(QEvent* e) {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::WindowStateChange && !isMinimized()) viewer_->update(); // nothing was drawn while it was minimized
 }
-void MainWindow::closeEvent(QCloseEvent* e) { if (!confirmDiscard()) e->ignore(); }
+void MainWindow::closeEvent(QCloseEvent* e) { if (!closeEditors(this) || !confirmDiscard()) e->ignore(); }
 
 // ---- Files --------------------------------------------------------------------
 void MainWindow::newPart() {
@@ -1084,36 +1030,15 @@ void MainWindow::fillRecent(QMenu* menu) {
     if (menu->isEmpty()) menu->addAction(tr("No parts yet"))->setEnabled(false);
 }
 void MainWindow::earlierVersions() {
-    const auto all = versionsOf(doc_.path);
-    if (all.empty()) return;
-    QDialog d(this);
-    d.setWindowTitle(tr("Earlier versions of %1").arg(QFileInfo(doc_.path).completeBaseName()));
-    auto* list = new QListWidget;
-    list->setObjectName("versions");
-    list->setAccessibleName(tr("Earlier versions"));
-    for (const PartVersion& v : all) list->addItem(QLocale().toString(v.saved, "dd.MM.yyyy  HH:mm:ss"));
     auto* text = new QLabel;
     text->setWordWrap(true);
     text->setAlignment(Qt::AlignTop);
     text->setFixedWidth(230);
     setLook(text, "note");
-    connect(list, &QListWidget::currentRowChanged, text, [text, &all](int r) { text->setText(r < 0 ? QString() : shortText(all[static_cast<std::size_t>(r)].file)); });
-    auto* about = new QLabel(tr("The part as it was before each time it was saved. The one you open becomes the part when you save, and the one you have now is then kept here. Until then the file of the part is not changed."));
-    about->setWordWrap(true);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Open"));
-    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
-    connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
-    auto* grid = new QGridLayout(&d);
-    grid->addWidget(about, 0, 0, 1, 2);
-    grid->addWidget(list, 1, 0);
-    grid->addWidget(text, 1, 1);
-    grid->addWidget(buttons, 2, 0, 1, 2);
-    d.resize(560, 420);
-    list->setCurrentRow(0);
-    if (d.exec() != QDialog::Accepted || list->currentRow() < 0) return;
-    openVersion(all[static_cast<std::size_t>(list->currentRow())].file);
+    const auto chosen = chooseVersion(this, tr("Earlier versions of %1").arg(QFileInfo(doc_.path).completeBaseName()),
+        tr("The part as it was before each time it was saved. The one you open becomes the part when you save, and the one you have now is then kept here. Until then the file of the part is not changed."),
+        versionsOf(doc_.path), text, [text](const QString& f) { text->setText(shortText(f)); }, tr("Open"));
+    if (chosen) openVersion(chosen->file);
 }
 void MainWindow::openVersion(const QString& version) {
     // The part may be saved first, and the oldest version goes when there is a new one.
@@ -1237,10 +1162,19 @@ void MainWindow::refresh() {
         report_->partChanged();
         operations_->setInsertAt(0);
         onlyTile_ = 0;
+        for (auto* f : {&postAll_, &postSome_}) f->reset();
         postFile_->clear();
         postText_->clear();
+        checked_.reset();
         viewer_->clearSelection();
+    } else if (doc_.path != partPath_ && partPath_.isEmpty()) { // saved for the first time, so now the programs have a part
+        for (Posted& p : std::exchange(doc_.posted, {})) if (postedTo(p.file) == p) { p.part = doc_.path; rememberPosted(p); }
+    } else if (doc_.path != partPath_) { // saved as another part, with programs of its own
+        for (auto* f : {&postAll_, &postSome_}) f->reset();
+        checked_.reset();
     }
+    partPath_ = doc_.path;
+    checkAgain();
     undo_->setEnabled(doc_.canUndo());
     redo_->setEnabled(doc_.canRedo());
     undo_->setText(tr("Undo") + (doc_.canUndo() ? ": " + doc_.undoText() : QString()));
@@ -1278,7 +1212,7 @@ void MainWindow::refresh() {
         job_.machine = machine_;
         if (sim_->isVisible()) showPicture(0, 0, {});
     }
-    if (post_->isVisible()) fillPost();
+    if (post_->isVisible()) fillPost(); else if (another) showProgram();
     showSetting();
     updateMarkers();
     recalculate();
@@ -1288,33 +1222,6 @@ void MainWindow::lookFromCorner() {
     else viewer_->setView(gp_Dir(0.5, -1, 0.7), gp_Dir(0, 0, 1));
 }
 // What to look at before the program is used: red and yellow operations, and what nobody has checked.
-void MainWindow::showPostNotes() {
-    const State& s = doc_.state();
-    const auto chosen = postWhich_->currentIndex() == 1 ? std::optional(operations_->selection()) : std::nullopt;
-    const auto counts = [&](const Operation& o) { return !o.off && (!chosen || std::ranges::contains(*chosen, o.tile)); };
-    postNotes_->setVisible(std::ranges::any_of(s.operations, counts));
-    if (waiting_ || results_.size() != s.operations.size()) return postNotes_->setText(tr("Calculating") + "…");
-    QStringList red, yellow, holders, own, free;
-    std::set<int> tools;
-    for (std::size_t i = 0; i < s.operations.size(); ++i) {
-        const Operation& o = s.operations[i];
-        if (!counts(o)) continue;
-        const QString n = QString::number(o.tile);
-        const auto line = [&](const QColor& c, const std::string& text) { return QStringLiteral("<span style='color:%1'>▲</span> ").arg(c.name()) + tr("Operation %1: %2").arg(n, coreText(text).toHtmlEscaped()); };
-        if (!results_[i].error.empty()) red << line(theme().error, results_[i].error);
-        for (const auto& p : results_[i].problems) red << line(theme().error, p);
-        for (const auto& p : results_[i].path.notes) yellow << line(theme().warn, p);
-        if (o.process == Process::Code || !o.textBefore.empty() || !o.textAfter.empty()) own << n;
-        if (usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size())) if (const Tool& t = s.tools[static_cast<std::size_t>(o.toolId)]; t.holderShape().empty() && tools.insert(t.number).second) holders << "T" + QString::number(t.number);
-        if (machine_.turns() && usesTool(o.process)) if (const std::size_t k = o.side == Side::Sub ? 1 : 0; !s.setup.chucking[k].on) if (const QString name = k ? tr("the chuck on the second spindle") : tr("the chuck on the main spindle"); !free.contains(name)) free << name;
-    }
-    QStringList lines = red + yellow; // what is wrong comes first
-    if (lines.isEmpty()) lines << tr("No operation has a warning.");
-    if (!holders.isEmpty()) free << tr("the holder of %1").arg(holders.join(", "));
-    if (!own.isEmpty()) free << tr("your own G-code in operation %1").arg(own.join(", "));
-    if (!free.isEmpty()) lines << QStringLiteral("<span style='color:%1'>").arg(theme().dim.name()) + tr("Not checked: %1.").arg(free.join(", ")) + "</span>";
-    postNotes_->setText(lines.join("<br>"));
-}
 void MainWindow::refreshTiles() {
     const State& s = doc_.state();
     std::vector<Tile> t;
@@ -3108,6 +3015,7 @@ void MainWindow::showResults() {
     viewer_->showPaths(paths_->isChecked() && !chosen.empty() ? results_ : std::vector<OperationResult>{}, doc_.state(), chosen);
     if (sim_->isVisible()) showPlayback(); else showSetting();
     if (report_->isVisible()) report_->partSeen();
+    checkAgain();
 }
 int MainWindow::playbackLength() const {
     std::size_t n = 0;
@@ -3403,55 +3311,4 @@ bool MainWindow::stockToModel() {
     doc_.edit(tr("Make model"), [&](State& s) { for (const auto& m : made) s.addBody(tr("Simulated stock"), m, shownSub_); });
     sim_->close(); // the models are hidden while the simulation is shown
     return !made.empty();
-}
-
-// ---- Post --------------------------------------------------------------------------------------------
-std::optional<PostResult> MainWindow::program(bool selectedOnly) {
-    waitForPaths();
-    Job job = job_;
-    job.machine = machine_;
-    job.comments = QSettings().value("comments", true).toBool();
-    std::vector<OperationResult> results = results_;
-    if (selectedOnly) {
-        job.operations.clear();
-        results.clear();
-        for (std::size_t i = 0; i < job_.operations.size(); ++i) if (operations_->selection().contains(job_.operations[i].tile)) { job.operations.push_back(job_.operations[i]); results.push_back(results_[i]); }
-    }
-    if (results.empty()) { error(tr("There are no operations to post.")); return {}; }
-    if (std::ranges::all_of(job.operations, &Operation::off)) { error(tr("The operations are deactivated, so there is nothing to post.")); return {}; }
-    QStringList bad;
-    for (std::size_t i = 0; i < results.size(); ++i) {
-        if (!results[i].error.empty()) { error(tr("Operation %1 has no toolpath: %2").arg(job.operations[i].tile).arg(coreText(results[i].error))); return {}; }
-        for (const auto& p : results[i].problems) bad << tr("Operation %1: %2").arg(job.operations[i].tile).arg(coreText(p));
-    }
-    if (!bad.isEmpty() && QMessageBox::warning(this, "NordCAM", bad.join("\n") + "\n\n" + tr("Post anyway?"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return {};
-    QFile f(postDir() + "/" + doc_.state().setup.post);
-    if (!f.open(QIODevice::ReadOnly)) { error(tr("Could not read the post processor: %1").arg(f.errorString())); return {}; }
-    const Wait wait;
-    auto r = runPost(f.readAll().toStdString(), doc_.state().setup.post.toStdString(), job, results);
-    if (!r) {
-        const QString e = QString::fromStdString(r.error()), missing = "The coolant is not in the machine definition (MDD): ";
-        error(e.startsWith(missing) ? tr("The coolant is not in the machine definition (MDD): %1").arg(e.mid(missing.size())) : coreText(r.error()));
-        return {};
-    }
-    return std::move(*r);
-}
-bool MainWindow::post(const QString& file, bool selectedOnly) {
-    const auto r = program(selectedOnly);
-    if (!r) return false;
-    postText_->setPlainText(QString::fromStdString(r->text));
-    const auto write = [&](const QString& to) {
-        QSaveFile out(to);
-        if (!out.open(QIODevice::WriteOnly) || out.write(r->text.data(), static_cast<qint64>(r->text.size())) < 0 || !out.commit()) { error(to + "\n" + out.errorString()); return false; }
-        return true;
-    };
-    if (!write(file)) return false;
-    const QString folder = QSettings().value("sendFolder").toString();
-    if (postSend_->isChecked() && !folder.isEmpty()) {
-        const QString to = folder + "/" + QFileInfo(file).fileName();
-        if (QFile::exists(to) && QMessageBox::question(this, "NordCAM", tr("%1 exists already. Replace it?").arg(to)) != QMessageBox::Yes) return true;
-        if (!write(to)) return false;
-    }
-    statusBar()->showMessage(tr("Saved %1").arg(file), 5000);
-    return true;
 }

@@ -6,10 +6,12 @@
 #include "dialogs.hpp"
 #include "geometry_ui.hpp"
 #include "panels.hpp"
+#include "part_files.hpp"
 #include "pick_ui.hpp"
 #include "report.hpp"
 #include "viewer.hpp"
 #include "playback.hpp"
+#include "posted.hpp"
 #include "progress_ui.hpp"
 #include <QElapsedTimer>
 #include <QFutureWatcher>
@@ -65,7 +67,10 @@ public:
     [[nodiscard]] int playbackLength() const;
     [[nodiscard]] const nc::Region& shownStock() const { return shownStock_; }
     [[nodiscard]] bool pictureIsShown() const { return !cutting_; } // the simulation has no picture on its way
-    bool post(const QString& file, bool selectedOnly = false);
+    bool post(const QString& file, bool selectedOnly = false); // false when the program is not written everywhere it should be
+    void earlierPrograms();                // asks which one to put back
+    bool putBack(const QString& file, const QString& earlier);
+    [[nodiscard]] std::optional<ProgramChanges> changesSincePosting() const { return stale_ || !checked_ ? std::nullopt : std::optional(checked_->changes); }
     [[nodiscard]] const std::vector<nc::OperationResult>& results() const { return results_; }
     [[nodiscard]] Viewer* viewer() const { return viewer_; }
     void selectBody(Uid uid) { viewer_->selectBodies({uid}); }
@@ -200,7 +205,21 @@ private:
     void print();
     void operationToGeometry(int tile);
     void applyState(const QString& what, State next, const std::string& e);
-    std::optional<nc::PostResult> program(bool selectedOnly);
+    [[nodiscard]] nc::Job programJob() const;
+    std::optional<std::pair<nc::PostResult, Posted>> program(bool selectedOnly);
+    QString writeProgram(QString file, const std::string& text, Posted made, bool copy = false);
+    QString askProgram(const QString& now, bool copy);
+    [[nodiscard]] std::pair<std::vector<int>, bool> toPost(bool selectedOnly) const; // the operations, and whether those are all of them
+    void chooseProgram(const std::optional<QString>& file);
+    [[nodiscard]] QString suggestedProgram() const;
+    [[nodiscard]] std::vector<PartVersion> programVersions(const QString& file) const;
+    void showProgram();
+    void checkProgram();
+    void checkAgain();                  // something that the program is made of has changed
+    void edit(const QString& file);     // in the editor that was chosen
+    void fileChanged();                 // the program or the post, perhaps
+    [[nodiscard]] std::optional<Posted> lastProgram() const; // from this part, with all the operations
+    [[nodiscard]] bool fromAnotherPart(const std::optional<Posted>& p) const;
     std::pair<Source, int> source() const;
     std::optional<nc::Box> limitsFromSelection(nc::Side side) const;
     std::vector<nc::Point> profileFromSelection() const; // for a milling tool of one's own
@@ -240,7 +259,7 @@ private:
     static void addProcess(State& s, const State& from, ProcessTile p);
     [[nodiscard]] QString postDir() const;
     [[nodiscard]] QString defaultsFile() const;
-    QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {});
+    QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {}, const QString& in = {}, bool remember = true); // `in`: another folder than the last one
 
     Document& doc_;
     Viewer* viewer_;
@@ -278,6 +297,16 @@ private:
     QLabel* speedText_;
     double played_{0};                  // moves, with a part of the one that is running
     QLineEdit* postFile_;
+    std::optional<QString> postAll_, postSome_; // the program file that was chosen for all the operations, and for some of them
+    QString partPath_;                   // where the part was the last time
+    QLabel* postState_;
+    QPushButton* postEarlier_;
+    QAction* postAction_;
+    QTimer checkLater_;
+    struct Checked { Posted then; ProgramChanges changes; }; // the part as it is now against a program from before
+    std::optional<Checked> checked_;
+    bool stale_{false};                  // that was before the last change
+    QFutureWatcher<Checked> checker_;
     QCheckBox* postSend_;
     QPlainTextEdit* postText_;
     QLabel* difference_;                 // what the comparison says

@@ -5,6 +5,7 @@
 #include "core/milling.hpp"
 #include "core/simulate.hpp"
 #include "core/sketch.hpp"
+#include "posted.hpp"
 #include <QByteArray>
 #include <QJsonObject>
 #include <QObject>
@@ -193,6 +194,7 @@ public:
     [[nodiscard]] QByteArray onDisk() const { return onDisk_; } // a sum of what the file held then
     QString path; // with the whole folder
     QString savedWith; // the version of NordCAM that saved the file
+    std::vector<Posted> posted; // programs that were made from this part before it was saved
     int opened{0}; // counts the parts that have been opened or started
     int saves{0};  // and how many times one has been saved
 

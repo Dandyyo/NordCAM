@@ -215,6 +215,11 @@ int buildJob(lua_State* L) {
     set(L, "name", job->name);
     set(L, "part_comment", job->comment);
     set(L, "number", job->programNumber);
+    set(L, "file", job->file);
+    set(L, "revision", job->revision);
+    set(L, "date", job->date);
+    set(L, "version", job->version);
+    set(L, "excerpt", job->excerpt);
     set(L, "length", job->partLength * u);
     set(L, "machine", job->machine.name);
     set(L, "spindles", job->machine.spindles);
@@ -249,6 +254,7 @@ int buildJob(lua_State* L) {
         const double zs = sub ? -1.0 : 1.0;
         lua_newtable(L);
         set(L, "index", index + 1);
+        set(L, "operation", op.tile > 0 ? op.tile : index + 1);
         set(L, "process", std::string(name(op.process)));
         set(L, "approach", std::string(op.approach == Approach::Outside ? "outside" : op.approach == Approach::Inside ? "inside" : "face"));
         set(L, "sub", sub);
@@ -426,7 +432,9 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
         rest.operations.clear();
         for (std::size_t i = 0; i < job.operations.size() && i < results.size(); ++i)
             if (!job.operations[i].off) { rest.operations.push_back(job.operations[i]); kept.push_back(results[i]); }
-        return runPost(source, chunk, rest, kept);
+        auto made = runPost(source, chunk, rest, kept);
+        if (made) for (std::size_t i = 0; i < job.operations.size() && i < results.size(); ++i) if (job.operations[i].off) made->parts.insert(made->parts.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::string());
+        return made;
     }
     if (job.machine.spindles < 2 && std::ranges::any_of(job.operations, [](const Operation& o) { return o.side == Side::Sub || o.process == Process::Transfer; }))
         return std::unexpected("The machine has only one spindle (MDD).");
@@ -460,8 +468,16 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
     lua_pushcfunction(L, buildJob);
     lua_pushlightuserdata(L, &input);
     if (lua_pcall(L, 1, 1, 0) != LUA_OK) return std::unexpected(message(L));
-    if (lua_pcall(L, 2, 2, 0) != LUA_OK) return std::unexpected(message(L));
+    if (lua_pcall(L, 2, 4, 0) != LUA_OK) return std::unexpected(message(L));
     PostResult out;
+    out.frame = message(L);
+    lua_pop(L, 1);
+    for (lua_Integer i = 1, n = static_cast<lua_Integer>(lua_rawlen(L, -1)); i <= n; ++i) {
+        lua_rawgeti(L, -1, i);
+        out.parts.push_back(message(L));
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
     out.extension = message(L);
     lua_pop(L, 1);
     out.text = message(L);

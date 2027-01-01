@@ -1005,6 +1005,7 @@ void Document::reset() {
     at_ = 0;
     saved_ = s;
     path.clear();
+    posted.clear();
     ++opened;
     emit changed();
 }
@@ -1457,9 +1458,7 @@ QString Document::saveDefault(const QString& file) {
     return d.save(file);
 }
 void Document::begin(const QString& defaults) {
-    if (!QFile::exists(defaults) || !load(defaults).isEmpty()) { reset(); return; }
-    path.clear();
-    emit changed();
+    if (!QFile::exists(defaults) || !open(defaults, QString(), true).isEmpty()) reset();
 }
 
 namespace {
@@ -1672,6 +1671,7 @@ QString Document::open(const QString& file, const QString& part, bool saved) {
     }
     path = full;
     savedWith = with;
+    posted.clear();
     ++opened;
     emit changed();
     return {};

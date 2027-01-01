@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [49](#rev-49) | 2027-01-01 | Programs changed by hand are not written over, and a program that is older than the part is marked | Yes | PR 49 |
 | [48](#rev-48) | 2027-01-01 | Unsaved work comes back after a crash, earlier versions and recent parts | No | PR 48 |
 | [47](#rev-47) | 2027-01-01 | Yellow warnings, and the largest speed of the spindle, the chuck and the clamping | No | PR 47 |
 | [46](#rev-46) | 2027-01-01 | A drill can start to feed down in a hole that is already drilled | Yes | PR 46 |
@@ -54,6 +55,22 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 49
+2027-01-01 · [PR 49](https://github.com/Dandyyo/NordCam/pull/49)
+
+Only the comments in the program are new. The moves and the codes are as before.
+
+- **Added:** NordCAM remembers what it wrote in each program file. When the file has been changed after that, was made from another part, or is one that NordCAM does not know, it asks: **Replace**, **New name…** or **Cancel**. It asks in the same way for the folder of the machine. Until now, a change by hand was written over without a word.
+- **Added:** **Earlier programs…** in **Post** has the program as it was before each time NordCAM wrote something else in the file, and can put one back. Those that were changed by hand are marked, also the ones from the folder of the machine.
+- **Added:** A yellow dot on **Post** when the part has been changed since the program was made. The palette says which operations. The job report names the program, and says when the part has been changed since.
+- **Added:** The program starts with the name of the part file, the revision from the job report, and the time and the version of NordCAM it was made with. Own post processors can use `file`, `revision`, `date`, `version` and `excerpt`.
+- **Changed:** **Selected operations** suggests a file name of its own, such as `SHAFT-OP3-5.EIA`, and the program says that it only has those. Until now it got the same name as the whole program.
+- **Changed:** **Post** suggests the file the program was written in the last time.
+- **Changed:** The comment before each operation has the number from the operation list. Until now the operations were counted from 1, also when some of them were deactivated or not selected. Own post processors can use `operation`.
+- **Changed:** Letters that the control does not have are rewritten in the comments and in your own G-code: Æ becomes AE, Ø becomes OE, Å becomes AA and ⌀ becomes D.
+- **Changed:** The built-in editor reads the file again when it has been changed by something else, and asks before it saves over such a change.
+- **Fixed:** Text that was not saved in the built-in editor was lost without a question when NordCAM was closed, or when the language or the colours were changed.
 
 ## Rev. 48
 2027-01-01 · [PR 48](https://github.com/Dandyyo/NordCam/pull/48)

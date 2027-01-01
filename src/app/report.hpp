@@ -11,6 +11,8 @@ struct ReportData {
     std::vector<nc::OperationResult> results; // empty while the toolpaths are being calculated
     double minutes{0}, changing{0};           // everything, and the tool changes in it
     QImage picture;                           // may be empty
+    QString file, program;                    // the file of the part, and the program that was made from it with the time
+    bool older{false};                        // the part has been changed since then
 };
 [[nodiscard]] QString clockText(double minutes);
 [[nodiscard]] QString partsText(const nc::ToolUse& use, double life); // how many parts an edge makes; empty when that is not known
