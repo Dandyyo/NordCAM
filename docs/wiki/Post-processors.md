@@ -13,6 +13,8 @@
 - **Changes by hand are safe.** NordCAM remembers what it wrote in each file. When the file has been changed after that, was made from another part, or is one that NordCAM does not know, it asks before it writes: **Replace**, **New name…** or **Cancel**. This also goes for the copy in the folder of the machine.
 - **Earlier programs…** has the program as it was before each time NordCAM wrote something else in the file, and can put one back. The last ten are kept, and the last one from each of the last ten days. Those that were changed by hand, and those that NordCAM did not make here, are marked and counted on their own. The ones from the folder of the machine are there too.
 - **A yellow dot on Post** means that the part has been changed since the program was made. The palette says which operations.
+- **The text** is always that of the file in **Program file**. Choose another file, and the program in that one is shown, or nothing when there is none.
+- **Also copy to the folder of the machine** is grey until the folder is chosen in **File → Preferences…**. Its balloon says where the copy goes.
 - **Selected operations** get a file of their own, such as `SHAFT-OP3-5.EIA`, and the program says at the top that it only has those.
 - The comment before each operation has the number from the operation list.
 - The program starts with the file of the part, the revision from the job report, and when and with which NordCAM it was made.

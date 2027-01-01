@@ -81,7 +81,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     standard->setMaxVisibleItems(24);
     auto *major = named(takes(number(op.threadDiameter, 0.1, 5000), Takes::Diameter), "threadDiameter"), *pitch = named(number(op.pitch, 0.05, 100, QStringLiteral(" mm"), 4), "pitch"), *tpi = named(number(25.4 / op.pitch, 0.25, 600, Text::tr(" per inch")), "tpi"), *deep = named(number(op.threadDepth, 0.001, 50), "threadDepth");
     auto* starts = whole(op.threadStarts, 1, 12, "threadStarts");
-    if (machine.turns()) { f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else for (QWidget* b : std::initializer_list<QWidget*>{plane, tilt}) { b->setParent(w); b->hide(); }
+    if (machine.turns()) { f->addRow(Text::tr("The tool comes"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else for (QWidget* b : std::initializer_list<QWidget*>{plane, tilt}) { b->setParent(w); b->hide(); }
     f->addRow(Text::tr("The thread is"), kind);
     f->addRow(Text::tr("Hand"), hand);
     f->addRow(Text::tr("Thread form"), form);
@@ -173,7 +173,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
             major->setValue(fit ? threadDiameterOf(*fit, inside()) : g.diameter);
             return QString();
         }, aimNow});
-    const FormPage rotation = rotationPage(op, machine);
+    const FormPage rotation = rotationPage(op, machine, [=] { Operation n = aimNow(); places.read(n.mill); return n; });
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, false, at.kept);
 
     const auto read = [=] {
@@ -211,14 +211,16 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     };
     QObject::connect(best, &QPushButton::clicked, w, calculate);
     QObject::connect(form, &QComboBox::activated, w, [=] { fill(); calculate(); });
+    const auto sideNow = std::make_shared<int>(kind->currentIndex()); // another tool changes it too
     QObject::connect(kind, &QComboBox::activated, w, [=](int i) { // the same thread, on the other side of the material
+        if (std::exchange(*sideNow, i) == i) return;
         if (const int k = standard->currentData().toInt(); k >= 0) major->setValue(threadDiameterOf(threadSizes()[static_cast<std::size_t>(k)], i == 0));
         Operation n = read();
         up->setCurrentIndex(n.mill.threadOutside == n.mill.threadLeft ? 0 : 1);
         fill();
         calculate();
     });
-    QObject::connect(hand, &QComboBox::activated, w, [=] { up->setCurrentIndex(1 - up->currentIndex()); }); // climb milling stays that
+    QObject::connect(hand, &QComboBox::activated, w, [=, last = hand->currentIndex()](int i) mutable { if (std::exchange(last, i) != i) up->setCurrentIndex(1 - up->currentIndex()); }); // climb milling stays that
     QObject::connect(standard, &QComboBox::activated, w, [=](int i) {
         const int k = standard->itemData(i).toInt();
         if (k < 0) return;
@@ -235,7 +237,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
         if (std::exchange(last, i) == i) return;
         Operation n = read();
         fitMillThread(n, head.toolNow());
-        kind->setCurrentIndex(n.mill.threadOutside);
+        kind->setCurrentIndex(*sideNow = n.mill.threadOutside);
         up->setCurrentIndex(n.mill.threadUp ? 0 : 1);
         form->setCurrentIndex(static_cast<int>(n.threadForm));
         pitch->setValue(n.pitch);

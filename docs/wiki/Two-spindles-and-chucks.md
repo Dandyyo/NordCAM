@@ -4,7 +4,7 @@ With two spindles in the [machine definition](Document-and-machine#machine-defin
 
 ![Machining at the second spindle](images/second-spindle.png)
 
-- Choose a **Sub** coordinate system to work at the second spindle. What you draw or import there has Z0 on the front of the part in that spindle, and **Do It** puts the operations there.
+- Choose a **Sub** coordinate system to work at the second spindle. What you draw or import there has Z0 on the front of the part in that spindle, and **Do It** puts the operations there. They have **Second spindle** in the line below their name.
 - The second spindle can have a **stock of its own** (**Document → Workspace → Second spindle**). Without it, the part comes from the main spindle.
 - Right-click a model and choose **Copy to the other spindle** to have it in both.
 - **View → Only one spindle** hides the other one, and **Spindles close together** draws them closer. Both only change the picture.
@@ -31,6 +31,8 @@ Tick **Keep both chucks closed for a cut-off** in Utility, and make a cut-off th
 
 **Document → Chuck and jaws** has one side for each spindle: which chuck is mounted, the type of jaws (soft, hard, high, segment, drawn or your own measures), and how far the work goes into them.
 
+The picture has the measures of the grip, the clamping diameter and how far the stock sticks out, also as a number of diameters. With the chuck off it shows the stock alone. **Closer to the centre** and **Further out** move the jaws 1 mm for each press.
+
 With **Show and check the chuck** on, an operation turns red when the insert or the holder hits the chuck or the jaws. The check treats the jaws as turning. The measures of chucks and jaws are typical, and the segment jaws are estimated, so check them against your own.
 
 ### Largest spindle speed
@@ -56,8 +58,8 @@ A new process does not start above the limit of the spindle it is placed on, and
 **Document → Chuck and jaws → Draw jaws…** opens the drawing window. The picture shows the jaw from the side and the whole set from the front.
 
 1. Type length, width and height, the diameter of the inner end and the radius of the outer end.
-2. Add up to eight steps, from the front and in, with depth, diameter, wall angle and corner radius. The step you select holds the work.
-3. **Save as…** keeps the jaw as a `.ncamjaw` file in the folder `jaws`.
+2. Add up to eight steps, from the front and in, with depth, diameter, wall angle and corner radius. The step you select holds the work, and is blue in the picture. The angle of the pointed sides can only be used when the inner end is narrower than the jaw.
+3. **Save as…** keeps the jaw as a `.ncamjaw` file in the folder `jaws`. When the file has been changed since the jaw was taken from it, NordCAM asks before it writes over it.
 4. **Use in the chuck** puts it in the part. The part has its own copy, so it can be opened on a computer without the file.
 
 The diameter is the one the jaws were bored to. If the work is larger or smaller, the jaws move out or in and keep the bored radius. Four examples come with the program. Jaws that grip inside the work cannot be drawn yet.

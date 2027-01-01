@@ -120,7 +120,7 @@ std::vector<int> replaceOperations(State& s, const std::set<int>& tiles, std::ve
         if (!self) continue;
         o.mayCutPart = self->mayCutPart;
         o.off = self->off;
-        if (self->lockData) {
+        if (self->lockData && self->process == o.process) { // the numbers of one function mean nothing in another
             const Operation asked = o;
             keepData(o, *self);
             if (!(o == asked)) kept.push_back(o.tile);

@@ -5,6 +5,8 @@ The **Groove** process works outside, inside and on the front face. Choose the s
 
 Select the groove on the model or in the drawing. When only the groove is drawn, the material beside it is left alone.
 
+![The Groove process, with a picture of the plunges and their measures](images/groove-process.png)
+
 ## Roughing
 
 | Way | Use |

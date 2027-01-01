@@ -133,6 +133,15 @@ const CutData* Tool::dataFor(int of, int process) const {
     }
     return best;
 }
+bool mixedUp(const Tool& a, const Tool& b) {
+    const auto edge = [](const Tool& t) {
+        const Mill m = t.milling() ? t.mill : Mill{};
+        const bool pitch = t.threading() || t.threadMill() || (t.milling() && m.form == MillForm::Tap);
+        return std::tuple(t.kind, t.noseRadius, t.onAxis() ? 0 : t.tipAngle, t.groove() ? t.width : 0, t.onAxis() ? t.diameter : 0, t.centre, t.kind == ToolKind::Drill && t.centre.empty() ? t.pointAngle : 0,
+            m.form, m.corner, m.angle, m.tip, m.form == MillForm::Slot ? m.cut : 0, m.drawn, pitch ? t.threadForm : ThreadForm::Metric, pitch ? t.pitchMin : 0, pitch ? t.pitchMax : 0);
+    };
+    return a.number == b.number && a.suffix == b.suffix && edge(a) != edge(b);
+}
 double Tool::smallestHole() const {
     if (!inside()) return 0;
     if (minHole > 0) return minHole;
@@ -141,7 +150,7 @@ double Tool::smallestHole() const {
 }
 void Tool::fitHolder() {
     struct Size { double width, f, length; }; // f: from the tip to the far side of a shank, or to the middle of a bar
-    mountDiameter = minHole = 0;
+    mountDiameter = 0;
     if (kind == ToolKind::Drill) {
         holderWidth = diameter <= 20.0 ? 50.0 : diameter + 30.0;
         holderOffset = 0;

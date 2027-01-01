@@ -22,6 +22,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 - **Milling**: holes, contours, chamfers, pockets, dynamic milling, surfaces of a model in 3D, and threads, in the front, from the side, or in a plane tilted with the B axis. A process can be locked to a coordinate plane. The C axis is locked, or turns in the cut (G12.1 and G7.1). The hole recipe puts a centre drill, a drill, a chamfer and a tap together for all the holes of a model at once.
 - **Directly on models**: import STEP, STL, IGES or BREP and machine the whole model or only the faces you pick. A double-click takes a whole pocket, an outline or all the holes that are alike. Drawing geometry is optional.
 - **Tools from the insert code**: type `CNMG 120408` or `16ER 1.5 ISO`, or choose the insert shape and holder with buttons. Milling tools, taps and centre drills have shapes of their own.
+- **Pictures with measures**: the windows for tools, turning processes, stock and chucks draw what the numbers mean. Click a measure to go to its field.
 - **Simulation**: material removal in 3D, with threads as real helices. Run everything or one operation, stop where you want, and compare the result with the finished part.
 - **Collision checks**: tool and holder against the stock, chuck and jaws. An operation that hits something turns red.
 - **Two spindles**: a stock, chuck and jaws for each, and part transfer between them. You can draw your own jaws.

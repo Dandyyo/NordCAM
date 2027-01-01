@@ -299,9 +299,9 @@ std::vector<Group> PartMap::around(const Pieces& p, const std::vector<gp_Dir>& w
                 // Which end of the hole it is at: the one at the front or the outside of the part, or the other.
                 const auto high = [&](int hole, const TopoDS_Shape& e) {
                     const Bore& h = bores_[static_cast<std::size_t>(hole)];
-                    const auto out = [&](double t) { const gp_Pnt q = h.axis.Location().Translated(gp_Vec(h.axis.Direction()) * t); return std::abs(h.axis.Direction().Z()) > 0.5 ? q.Z() : std::hypot(q.X(), q.Y()); };
+                    const auto outward = [&](double t) { const gp_Pnt q = h.axis.Location().Translated(gp_Vec(h.axis.Direction()) * t); return std::abs(h.axis.Direction().Z()) > 0.5 ? q.Z() : std::hypot(q.X(), q.Y()); };
                     const double at = gp_Vec(h.axis.Location(), BRepAdaptor_Curve(TopoDS::Edge(e)).Circle().Location()).Dot(gp_Vec(h.axis.Direction()));
-                    return (out(h.to) >= out(h.from)) == (at > (h.from + h.to) / 2);
+                    return (outward(h.to) >= outward(h.from)) == (at > (h.from + h.to) / 2);
                 };
                 const Bend sharp = bend(edges_.FindIndex(first));
                 const bool top = high(k, first);

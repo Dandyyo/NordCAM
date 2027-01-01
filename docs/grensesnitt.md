@@ -45,6 +45,16 @@ Alt i vinduet må si hva det er. Testen `everythingHasAName` feiler når en knap
 - Menyene har forklaringene i listen `about` i `MainWindow::buildMenus`.
 - `sections()` deler knappene i en palett i grupper med små overskrifter.
 
+## Bilder med mål
+
+Bildene som forklarer tallene i et vindu, arver `MeasurePicture` (`measure_picture.hpp`): verktøyet i `tool_ui.cpp`, dreieprosessene i `turn_picture.cpp`, emnet i `dialogs.cpp` og chucken i `chuck_ui.cpp`.
+
+- Tegn målene med `measure()`, `angle()`, `pointTo()` og `label()`, og gi hvert mål en nøkkel.
+- Koble feltet til målet med `explains(felt, nøkkel)`. Da lyser målet mens feltet er i bruk, og et klikk på målet går til feltet.
+- `shown()` og `placeOf()` er for testene. De sier hvilke mål som er i bildet, og hvor de står.
+
+Tall som er regnet ut, og ikke skrevet av brukeren, vises grå i feltet. Tekster under feltene får `helpText()` når de forklarer, og utseendet `warning` når noe bør sees på.
+
 ## Lengder
 
 Skriv aldri en lengde med ` mm` direkte. `len()` og `lenUnit()` i `src/app/units.hpp` gir tallet i enheten til dokumentet, og `unitBox(" mm", 3)` gir et felt som bytter enhet av seg selv. Verdien er alltid i millimeter.

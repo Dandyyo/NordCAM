@@ -113,6 +113,37 @@ TEST(Turning, BoringAfterDrilling) {
     const Region bore = rectangle({-39.9, -0.1, 0, 25});
     EXPECT_LT(area(subtract(intersect(r.back().stockAfter, bore), j.work.part)), 0.25);
 }
+// The stock stands at the centre of a blind hole, and there is a little left on the bottom by the point of the drill.
+TEST(Turning, BoringABlindHole) {
+    Job j;
+    j.partLength = 60;
+    j.work.part = subtract(rectangle({-60, 0, 0, 40}), rectangle({-30, 1, -1, 25}));
+    Tool drill; drill.number = 66; drill.kind = ToolKind::Drill; drill.diameter = 40;
+    Tool bar; bar.number = 17; bar.kind = ToolKind::Inside; bar.tipAngle = 55; bar.leadAngle = 93; bar.noseRadius = 0.4;
+    bar.inscribed = 6.35;
+    bar.fitHolder(); // it has room in the hole of the drill, but not where the point ends
+    ASSERT_NEAR(bar.smallestHole(), 19, 1e-9);
+    j.tools = {drill, bar};
+    Operation d; d.process = Process::Drill; d.depth = 22; d.css = false; // its point is then 29.3 down
+    Operation b; b.approach = Approach::Inside; b.toolId = 1; b.finishStock = 0.2; b.depthOfCut = 1.5; b.limits.zEnd = -30; b.endByMarker = true; b.markerA = {0, 25}; b.markerB = {-30, 0};
+    Operation f = b; f.process = Process::Contour; f.finishStock = 0;
+    const Region hole = rectangle({-29.95, -0.1, 0.5, 24.95}), open = rectangle({0, 50, 0, 100});
+    for (const double flat : {0.0, 30.0}) { // after a drill, and a hole with a flat bottom
+        j.work.stock = flat > 0 ? subtract(rectangle({-60, 0, 0, 42}), rectangle({-flat, 1, -1, 20})) : rectangle({-60, 0, 0, 42});
+        j.operations = flat > 0 ? std::vector{b, f} : std::vector{d, b, f};
+        const auto r = calculate(j);
+        // While the cone of the drill is cut at the centre, the back of the bar is in the cone on the other side. That is said, and nothing else.
+        for (const auto& k : r) { EXPECT_EQ(k.error, "") << flat; for (const auto& p : k.problems) EXPECT_TRUE(flat == 0 && &k == &r[1] && p == "The tool holder hits the workpiece.") << flat << " " << p; }
+        if (flat == 0) EXPECT_EQ(r[1].problems.size(), 1u);
+        EXPECT_LT(area(intersect(r.back().stockAfter, hole)), 0.3) << flat;
+        EXPECT_LT(area(subtract(j.work.part, unite(r.back().stockAfter, open))), 0.05) << flat;
+        for (const Move& m : r.back().path.moves) { EXPECT_GT(m.to.z, -30.001) << flat; EXPECT_GT(m.to.x, -0.65) << flat; } // no dimple in the bottom, and hardly past the centre
+    }
+    d.depth = 15; // the hole is not deep enough for the bar
+    j.operations = {d, b};
+    j.work.stock = rectangle({-60, 0, 0, 42});
+    EXPECT_NE(calculate(j)[1].error, "");
+}
 TEST(Turning, BoringSolidStockIsRefused) {
     Job j;
     j.work = makeWorkpiece(bush(), cylinderStock(40, 85, 0, 1, 10));
@@ -570,6 +601,29 @@ TEST(Post, Coolant) {
     out = runPost(post, "mazak", j, r);
     ASSERT_FALSE(out);
     EXPECT_NE(out.error().find("80 bar"), std::string::npos);
+    // G-code has none to choose, so a level that is gone from the machine does not stop it.
+    j.operations[0].coolants = {{"high", "70 bar"}};
+    Operation stop;
+    stop.process = Process::Code; stop.code = "M0"; stop.coolants = {{"nothing", ""}};
+    j.operations.push_back(stop);
+    out = runPost(post, "mazak", j, calculate(j));
+    EXPECT_TRUE(out) << out.error();
+}
+// A part can have been saved with a constant cutting speed in an operation that never has one.
+TEST(Post, ADrillHasAFixedSpeed) {
+    Job j = shaftJob();
+    Tool t = j.tools[0];
+    t.number = 77; t.kind = ToolKind::Drill; t.diameter = 20;
+    j.tools.push_back(t);
+    Operation o;
+    o.process = Process::Drill; o.toolId = static_cast<int>(j.tools.size()) - 1; o.css = true; o.rpm = 500; o.depth = 20;
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_TRUE(r[0].error.empty()) << r[0].error;
+    const auto out = runPost(read("posts/mazak-integrex-i450hs.lua"), "mazak", j, r);
+    ASSERT_TRUE(out) << out.error();
+    EXPECT_EQ(out->text.find("G96"), std::string::npos) << out->text;
+    EXPECT_NE(out->text.find("G97S500"), std::string::npos) << out->text;
 }
 
 // An operation that is off is the same as one that was never made, for the stock, the warnings and the program.
@@ -648,6 +702,18 @@ TEST(Post, FunctionsAndErrors) {
     EXPECT_FALSE(runPost("while true do end", "t", j, r));
     EXPECT_FALSE(runPost("local s = 'x' while true do s = s .. s end", "t", j, r));
     EXPECT_FALSE(runPost("os.execute('true') return {}", "t", j, r));
+}
+TEST(Post, WhatIsSet) {
+    Job j = shaftJob();
+    const std::string post = "return { tool_change = 'A{comment?( }{comment}{comment? )}B{peck?P}C' }";
+    for (Operation& o : j.operations) { o.comment.clear(); o.peck = 0; }
+    auto out = runPost(post, "t", j, calculate(j));
+    ASSERT_TRUE(out) << out.error();
+    EXPECT_NE(out->text.find("ABC"), std::string::npos) << out->text; // 0 and no text are not set
+    for (Operation& o : j.operations) { o.comment = "GROV"; o.peck = 2; }
+    out = runPost(post, "t", j, calculate(j));
+    ASSERT_TRUE(out) << out.error();
+    EXPECT_NE(out->text.find("A( GROV )BPC"), std::string::npos) << out->text;
 }
 // The comments at the top say where the program comes from, and only the plain letters are written.
 TEST(Post, SaysWhereTheProgramComesFrom) {
@@ -1315,6 +1381,33 @@ TEST(Tools, SameNumberForTwoTools) {
     EXPECT_TRUE(told(calculate(j)[1]));
     j.tools.back().suffix += 1;
     EXPECT_FALSE(told(calculate(j)[1]));
+    // Tools that turn around their own axis
+    Tool small;
+    small.kind = ToolKind::Mill; small.number = 9; small.diameter = 10; small.setMillForm(MillForm::End); small.fitHolder();
+    Operation hole;
+    hole.process = Process::Holes; hole.depth = 5; hole.rpm = 1000; hole.mill.feed = 100; hole.mill.holes = {{0, 0}};
+    const auto two = [&](Tool a, Tool b) { j.tools = {std::move(a), std::move(b)}; j.operations = {hole, hole}; j.operations[1].toolId = 1; return told(calculate(j)[1]); };
+    Tool large = small, tap = small, coarse, drill = small, flat;
+    large.diameter = 20; large.setMillForm(MillForm::End); large.fitHolder();
+    EXPECT_TRUE(two(small, large));
+    EXPECT_FALSE(two(small, small));
+    large.suffix = 2;
+    EXPECT_FALSE(two(small, large));
+    tap.setMillForm(MillForm::Tap); tap.pitchMin = tap.pitchMax = 1.25;
+    coarse = tap; coarse.pitchMin = coarse.pitchMax = 1.5;
+    EXPECT_TRUE(two(tap, coarse));
+    drill.kind = ToolKind::Drill; drill.pointAngle = 140;
+    flat = drill; flat.pointAngle = 180;
+    EXPECT_TRUE(two(drill, flat));
+}
+// Faced towards the centre, the spindle turns faster and faster until it may not turn faster.
+TEST(Simulation, TheTimeOfAFacingCut) {
+    Operation o;
+    o.css = true; o.cuttingSpeed = 200; o.maxRpm = 1200;
+    const auto minutes = [&](double to) { return moveMinutes(o, {0, 50}, {MoveKind::Feed, {0, to}, {}, false, 0.2}, 30); };
+    const auto sum = [&](double to) { double t = 0; const int n = 20000; for (int i = 0; i < n; ++i) { const double x = 50 + (to - 50) * (i + 0.5) / n; t += (50 - to) / n / (0.2 * std::min(1200.0, 200000 / (2 * std::numbers::pi * x))); } return t; };
+    EXPECT_NEAR(minutes(0), 0.2516, 1e-4);
+    for (const double to : {0., 10., 26.5, 27., 40.}) EXPECT_NEAR(minutes(to), sum(to), 1e-5) << to;
 }
 TEST(Holder, SmallestHoleForABar) {
     Tool bar;

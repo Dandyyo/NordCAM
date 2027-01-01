@@ -159,6 +159,7 @@ struct State : Work {           // the work on the main spindle, and everything 
     std::vector<int> transformGeometry(const std::vector<int>& items, const gp_Trsf& t, bool copy);
     [[nodiscard]] nc::Job job() const;
     [[nodiscard]] int freeTile(const std::vector<int>& used) const;
+    [[nodiscard]] std::string freePlaneName(const std::string& wanted) const; // operations find their coordinate system by its name
     void sortOperations();
     void removeTool(int index);
 };
@@ -253,6 +254,7 @@ std::vector<NamedAim> millAims(const State& s, nc::Side side);
 void followAim(const State& s, nc::Operation& op); // its coordinate system may have been turned
 // After the choice of plane has changed from what it `was`: typed places go along, and of the others only those in the plane stay. Gives how many went.
 std::size_t moveLock(nc::Operation& op, const nc::Milling& was);
+void settleAim(const State& s, nc::Operation& op); // from another part: a system with that name that points another way is not the one it was locked to
 void renamePlane(State& s, int plane, const std::string& name); // together with what is locked to it
 nc::cad::Result<MillOutline> millOutline(const State& s, const std::vector<int>& features, nc::Side side, const std::optional<nc::MillLock>& lock = {});
 // The same out of picked faces and edges. A face gives its outline and the outlines of the holes in it.

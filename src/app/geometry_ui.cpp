@@ -93,16 +93,27 @@ void FormPalette::show(const Form& f, const QString& h, const QString& v, double
         else if (d.type == Field::Choice) { auto* c = new QComboBox; c->addItems(d.choices); c->setCurrentIndex(static_cast<int>(d.value)); if (!d.text.isEmpty()) c->setCurrentText(d.text); c->setMaxVisibleItems(20); w = c; }
         else { auto* e = new QLineEdit(d.text); e->setMinimumWidth(180); w = e; }
         edits_[d.key] = w;
+        if (auto* s = qobject_cast<QDoubleSpinBox*>(w)) connect(s, &QDoubleSpinBox::valueChanged, this, &FormPalette::changed);
+        if (auto* c = qobject_cast<QCheckBox*>(w)) connect(c, &QCheckBox::toggled, this, &FormPalette::changed);
+        if (auto* c = qobject_cast<QComboBox*>(w)) connect(c, &QComboBox::currentIndexChanged, this, &FormPalette::changed);
         if (d.type == Field::Check) left->addRow(w); else left->addRow(d.label, w);
     }
     auto* buttons = new QVBoxLayout;
     line->addLayout(buttons);
-    auto* one = iconButton(uiIcon("one"), tr("Create (Enter)"), tr("Creates the feature and goes back to the geometry palette."));
-    connect(one, &QToolButton::clicked, this, [this] { apply(false); });
-    auto* many = iconButton(uiIcon("many"), tr("Create and continue (Shift+Enter)"), tr("Creates the feature and keeps the dialog open for the next one."));
-    connect(many, &QToolButton::clicked, this, [this] { apply(true); });
-    if (f.stays) buttons->addWidget(many);
-    buttons->addWidget(one);
+    if (f.stays) {
+        auto* many = iconButton(uiIcon("many"), tr("Create and continue (Shift+Enter)"), tr("Creates the feature and keeps the dialog open for the next one."));
+        connect(many, &QToolButton::clicked, this, [this] { apply(true); });
+        buttons->addWidget(many);
+        auto* one = iconButton(uiIcon("one"), tr("Create (Enter)"), tr("Creates the feature and goes back to the geometry palette."));
+        connect(one, &QToolButton::clicked, this, [this] { apply(false); });
+        buttons->addWidget(one);
+    } else { // a name, a question or a list: nothing is drawn
+        auto* ok = new QPushButton(tr("OK"));
+        ok->setObjectName("ok");
+        setBalloon(ok, "<b>" + tr("OK (Enter)") + "</b><br>" + tr("Does what the form says, and closes it. Esc closes it, and nothing is changed."));
+        connect(ok, &QPushButton::clicked, this, [this] { apply(false); });
+        buttons->addWidget(ok);
+    }
     buttons->addStretch(1);
     body()->addWidget(content_);
     body()->addWidget(problem_);
@@ -124,6 +135,7 @@ void FormPalette::offerPoints(const std::vector<Point>& s) {
 }
 void FormPalette::setTyped(bool on) { for (const Row& r : rows_) { r.typed->setChecked(on); r.h->setEnabled(on); r.v->setEnabled(on); } }
 void FormPalette::setPoint(int i, Point p) { const Row& r = rows_[static_cast<std::size_t>(i)]; r.typed->setChecked(true); r.h->setValue(p.z); r.v->setValue(p.x * scale_); }
+Point FormPalette::point(int i) const { const Row& r = rows_[static_cast<std::size_t>(i)]; return {r.h->value(), r.v->value() / scale_}; }
 void FormPalette::set(const QString& key, double v) {
     QWidget* w = edits_[key];
     if (auto* s = qobject_cast<QDoubleSpinBox*>(w)) s->setValue(v);
@@ -131,14 +143,19 @@ void FormPalette::set(const QString& key, double v) {
     if (auto* c = qobject_cast<QComboBox*>(w)) c->setCurrentIndex(static_cast<int>(v));
 }
 void FormPalette::setText(const QString& key, const QString& t) { if (auto* e = qobject_cast<QLineEdit*>(edits_[key])) e->setText(t); }
-bool FormPalette::apply(bool stay) {
+Input FormPalette::values() const {
     Input in;
     for (const auto& [key, w] : edits_) {
-        if (auto* s = qobject_cast<QDoubleSpinBox*>(w)) { s->interpretText(); in.values[key] = s->value(); }
+        if (auto* s = qobject_cast<QDoubleSpinBox*>(w)) in.values[key] = s->value();
         if (auto* c = qobject_cast<QCheckBox*>(w)) in.values[key] = c->isChecked();
         if (auto* c = qobject_cast<QComboBox*>(w)) { in.values[key] = c->currentIndex(); in.texts[key] = c->currentText(); }
         if (auto* e = qobject_cast<QLineEdit*>(w)) in.texts[key] = e->text();
     }
+    return in;
+}
+bool FormPalette::apply(bool stay) {
+    for (const auto& [key, w] : edits_) if (auto* s = qobject_cast<QDoubleSpinBox*>(w)) s->interpretText();
+    Input in = values();
     std::size_t next = 0;
     QString error;
     for (const Row& r : rows_) {
@@ -149,11 +166,12 @@ bool FormPalette::apply(bool stay) {
         else error = tr("Select the points, or press the button in front to type them.");
     }
     if (form_.anyNumber && !in.typed) in.points = selected_;
+    in.last = !stay;
     if (error.isEmpty()) error = form_.make(in);
     problem_->setText(error);
     problem_->setVisible(!error.isEmpty());
     if (!error.isEmpty()) return false;
-    if (!stay) { close(); emit finished(); }
+    if (!stay) { emit applied(); close(); emit finished(); }
     return true;
 }
 void FormPalette::keyPressEvent(QKeyEvent* e) {
@@ -172,7 +190,13 @@ GeometryUi::GeometryUi(Document& doc, Viewer* viewer, QWidget* owner) : QObject(
     dims_->place({820, 190});
     ask_->place({700, 210});
     build();
+    connect(form_, &FormPalette::applied, this, [this] { if (draw_ == Draw::Line && clicked_.size() > 1) finishDraw(); }); // Enter ends the line
     connect(form_, &FormPalette::finished, this, &GeometryUi::back);
+    connect(form_, &FormPalette::changed, this, [this] { // what is drawn with the mouse follows the form at once
+        if (draw_ == Draw::None) return;
+        drawInput_ = form_->values();
+        viewer_->setSnap(drawInput_["grid"]);
+    });
     connect(viewer_, &Viewer::selectionChanged, this, [this] {
         std::vector<Point> pts;
         for (const Element& e : picked().points) pts.push_back(e.p);
@@ -198,16 +222,18 @@ GeometryUi::GeometryUi(Document& doc, Viewer* viewer, QWidget* owner) : QObject(
         chosen_[static_cast<std::size_t>(i)] = !chosen_[static_cast<std::size_t>(i)];
         showAnswers();
     });
-    connect(ask_, &Palette::closed, this, [this] { answers_.clear(); viewer_->setCandidates({}, {}); });
-    connect(expert_, &ExpertPalette::choose, this, [this](const std::vector<Point>& pts, int row) {
+    connect(ask_, &Palette::closed, this, [this] { expertAsks_ = false; answers_.clear(); viewer_->setCandidates({}, {}); });
+    connect(expert_, &ExpertPalette::choose, this, [this](const std::vector<Point>& pts, int row, bool centre) {
         std::vector<Element> a;
         for (const Point p : pts) a.push_back(asPoint(p));
-        choose(tr("Where do the features meet?"), a, false, [this, row](const std::vector<int>& i) { expert_->pick(row, i[0]); });
+        choose(centre ? tr("Where is the centre of the arc?") : tr("Where do the features meet?"), a, false, [this, row](const std::vector<int>& i) { expert_->pick(row, i[0]); });
+        expertAsks_ = ask_->isVisible();
     });
+    connect(expert_, &ExpertPalette::settled, this, [this] { if (expertAsks_) ask_->close(); });
     connect(main_, &Palette::closed, this, [this] { back(); });
 }
 QString GeometryUi::h() const { return doc_.state().lathe() ? "Z" : "H"; }
-QString GeometryUi::v() const { return !doc_.state().lathe() ? "V" : doc_.state().setup.diameters ? "Xd" : "Xr"; }
+QString GeometryUi::v() const { return !doc_.state().lathe() ? "V" : doc_.state().setup.diameters ? QStringLiteral("X⌀") : QStringLiteral("X R"); }
 
 QString GeometryUi::edit(const QString& what, const std::function<QString(State&)>& f) {
     State n = doc_.state();
@@ -238,6 +264,7 @@ void GeometryUi::selectShape(int f) {
     emit viewer_->selectionChanged();
 }
 void GeometryUi::choose(const QString& title, const std::vector<Element>& answers, bool several, std::function<void(std::vector<int>)> done) {
+    expertAsks_ = false;
     if (answers.empty()) return report(tr("There is no solution for this selection."));
     if (answers.size() == 1) return done({0});
     answers_ = answers;
@@ -335,6 +362,7 @@ void GeometryUi::openForm(const Form& f) {
 void GeometryUi::sub(const QString& name, const QString& title, const std::vector<Tool>& tools) {
     auto* p = new Palette(title, owner_);
     p->place({450, 196});
+    p->under(main_);
     auto* row = new QHBoxLayout;
     for (const Tool& t : tools) {
         auto* b = iconButton(uiIcon(t.name), t.label, t.balloon);
@@ -645,7 +673,8 @@ void GeometryUi::build() {
             show("p_matrix", {tr("Pattern in rows"), {"P"}, false, {{F::Number, "nh", tr("Number along %1").arg(h()), 3}, {F::Number, "nv", tr("Number along %1").arg(v()), 3}, {F::Number, "dh", tr("Distance along %1").arg(h()), 10}, {F::Number, "dv", tr("Distance along %1").arg(v()), 10}, {F::Check, "outline", tr("Only the outside")}}, [this](const Input& in) {
                 const int a = static_cast<int>(in["nh"]), b = static_cast<int>(in["nv"]);
                 if (a < 1 || b < 1 || a * b > 5000) return tr("The numbers are not valid.");
-                return edit(tr("Pattern in rows"), [&](State& s) { for (int j = 0; j < b; ++j) for (int i = 0; i < a; ++i) if (in["outline"] == 0 || i == 0 || j == 0 || i == a - 1 || j == b - 1) s.pen().point(in.points[0] + Point{i * in["dh"], j * in["dv"]}); return QString(); });
+                const double dv = in["dv"] / doc_.state().vScale(); // shown along the same scale as the point
+                return edit(tr("Pattern in rows"), [&](State& s) { for (int j = 0; j < b; ++j) for (int i = 0; i < a; ++i) if (in["outline"] == 0 || i == 0 || j == 0 || i == a - 1 || j == b - 1) s.pen().point(in.points[0] + Point{i * in["dh"], j * dv}); return QString(); });
             }});
         }},
         {"p_centre", tr("Centre of circles"), tr("A point in the centre of every selected circle."), [=, this] {
@@ -687,7 +716,7 @@ void GeometryUi::build() {
             });
         }},
         {"mouse_point", tr("With the mouse"), tr("Places points on a grid with the mouse."), [this] {
-            show("mouse_point", {tr("Points with the mouse"), {"P"}, false, {{F::Number, "grid", tr("Grid"), 1}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); click(in.points[0]); return QString(); }});
+            show("mouse_point", {tr("Points with the mouse"), {"P"}, false, {{F::Number, "grid", tr("Grid"), 1}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); if (draw_ == Draw::None) startDraw(Draw::Point); click(in.points[0]); return QString(); }});
             viewer_->setSnap(1);
             startDraw(Draw::Point);
         }},
@@ -736,7 +765,8 @@ void GeometryUi::build() {
         }},
         {"mouse_line", tr("With the mouse"), tr("Connected lines from click to click."), [this] {
             drawInput_ = {};
-            show("mouse_line", {tr("Lines with the mouse"), {"P"}, false, {{F::Number, "grid", tr("Grid"), 1}, {F::Check, "rapid", tr("Rapid")}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); drawInput_ = in; click(in.points[0]); return QString(); }, tr("Click in the workspace, or type a position and press Shift+Enter.")});
+            show("mouse_line", {tr("Lines with the mouse"), {"P"}, false, {{F::Number, "grid", tr("Grid"), 1}, {F::Check, "rapid", tr("Rapid")}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); drawInput_ = in; if (draw_ == Draw::None) startDraw(Draw::Line); if (!in.last || clicked_.empty() || form_->point(0) != typedLast_) click(in.points[0]); typedLast_ = form_->point(0); return QString(); }, tr("Click in the workspace, or type a position and press Shift+Enter.")});
+            typedLast_ = form_->point(0);
             viewer_->setSnap(1);
             startDraw(Draw::Line);
         }},
@@ -766,6 +796,7 @@ void GeometryUi::build() {
         }},
         {"c_touch", tr("Radius and two features"), tr("The circles with this radius that touch two selected points, lines or circles."), [=, this] {
             show("c_touch", {tr("Circle touching two features"), {}, false, {{F::Number, "radius", rad, 10}}, [this](const Input& in) {
+                if (in["radius"] <= 0) return tr("The radius must be positive.");
                 std::vector<Element> f;
                 for (const int id : viewer_->selection().geometry) f.push_back(*doc_.state().sketch.find(id));
                 if (f.size() != 2) return tr("Select two features first.");
@@ -786,7 +817,7 @@ void GeometryUi::build() {
         }},
         {"mouse_circle", tr("With the mouse"), tr("Click the centre or the edge, move, and click again."), [this] {
             drawInput_ = {};
-            show("mouse_circle", {tr("Circles with the mouse"), {}, false, {{F::Number, "grid", tr("Grid"), 1}, {F::Number, "radius", tr("Radius (0 = with the mouse)"), 0}, {F::Check, "edge", tr("The first click is on the edge")}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); drawInput_ = in; startDraw(Draw::Circle); return QString(); }, tr("Press Shift+Enter after changing a number.")});
+            show("mouse_circle", {tr("Circles with the mouse"), {}, false, {{F::Number, "grid", tr("Grid"), 1}, {F::Number, "radius", tr("Radius (0 = with the mouse)"), 0}, {F::Check, "edge", tr("The first click is on the edge")}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); drawInput_ = in; startDraw(Draw::Circle); return QString(); }});
             viewer_->setSnap(1);
             startDraw(Draw::Circle);
         }},
@@ -890,7 +921,7 @@ void GeometryUi::build() {
             }});
         }},
         {"mouse_shape", tr("With the mouse"), tr("Click, move and click again to draw a rectangle, polygon or ellipse."), [this] {
-            const Form f{tr("Shapes with the mouse"), {}, false, {{F::Choice, "kind", tr("Shape"), 0, {tr("Rectangle"), tr("Polygon"), tr("Ellipse")}}, {F::Number, "sides", tr("Number of sides"), 6}, {F::Number, "fillet", tr("Fillet radius"), 0}, {F::Number, "grid", tr("Grid"), 1}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); drawInput_ = in; startDraw(Draw::Shape); return QString(); }, tr("Press Shift+Enter after changing a number.")};
+            const Form f{tr("Shapes with the mouse"), {}, false, {{F::Choice, "kind", tr("Shape"), 0, {tr("Rectangle"), tr("Polygon"), tr("Ellipse")}}, {F::Number, "sides", tr("Number of sides"), 6}, {F::Number, "fillet", tr("Fillet radius"), 0}, {F::Number, "grid", tr("Grid"), 1}}, [this](const Input& in) { viewer_->setSnap(in["grid"]); drawInput_ = in; startDraw(Draw::Shape); return QString(); }};
             show("mouse_shape", f);
             form_->apply(true);
         }},
@@ -1018,18 +1049,28 @@ ExpertPalette::ExpertPalette(Document& doc, Viewer* viewer, QWidget* owner) : Pa
     table_->installEventFilter(this);
     for (int c = 0; c < cCount; ++c) table_->setColumnWidth(c, c == cType ? 34 : c == cRef ? 40 : c == cCount - 1 || c == cCount - 2 ? 112 : 78);
     connect(table_, &QTableWidget::cellChanged, this, [this](int r, int c) { if (!filling_) edited(r, c); });
-    connect(table_, &QTableWidget::currentCellChanged, this, [this](int r) { if (r >= 0 && r < static_cast<int>(rows_.size())) for (int i = 0; i < 6; ++i) types_[static_cast<std::size_t>(i)]->setChecked(static_cast<int>(rows_[static_cast<std::size_t>(r)].type) == i); solve(); });
+    connect(table_, &QTableWidget::currentCellChanged, this, [this](int r) { if (r >= 0 && r < static_cast<int>(rows_.size())) for (int i = 0; i < 6; ++i) types_[static_cast<std::size_t>(i)]->setChecked(static_cast<int>(rows_[static_cast<std::size_t>(r)].type) == i); headAngle(); if (!filling_) solve(); }); // the table has other rows than rows_ while it is being filled
     body()->addWidget(table_, 1);
     prompt_ = new QLabel;
     prompt_->setMinimumHeight(20);
     body()->addWidget(prompt_);
-    connect(this, &Palette::closed, this, [this] { viewer_->setPreview({}); });
+    connect(this, &Palette::closed, this, [this] { viewer_->setPreview({}); emit settled(); });
+}
+void ExpertPalette::headings() {
+    const bool lathe = doc_.state().lathe();
+    const QString h = lathe ? "Z" : "H", v = !lathe ? "V" : doc_.state().setup.diameters ? "X⌀" : "X R";
+    table_->setHorizontalHeaderLabels({"", tr("Ref"), tr("End ") + h, tr("End ") + v, {}, tr("Length"), tr("Point/centre ") + h, tr("Point/centre ") + v});
+    table_->horizontalHeader()->setStretchLastSection(true);
+    headAngle();
+}
+// The fifth column is an angle for a line and a radius for what is round.
+void ExpertPalette::headAngle() {
+    const int r = table_->currentRow();
+    const RowType t = r >= 0 && r < static_cast<int>(rows_.size()) ? rows_[static_cast<std::size_t>(r)].type : RowType::Close;
+    if (auto* i = table_->horizontalHeaderItem(cAngle)) i->setText(t == RowType::Line ? tr("Angle") : t == RowType::Cw || t == RowType::Ccw || t == RowType::Fillet ? tr("Radius") : tr("Angle/R"));
 }
 void ExpertPalette::begin() {
-    const bool lathe = doc_.state().lathe();
-    const QString h = lathe ? "Z" : "H", v = !lathe ? "V" : doc_.state().setup.diameters ? "Xd" : "Xr";
-    table_->setHorizontalHeaderLabels({"", tr("Ref"), tr("End ") + h, tr("End ") + v, tr("Angle/R"), tr("Length"), tr("Point/centre ") + h, tr("Point/centre ") + v});
-    table_->horizontalHeader()->setStretchLastSection(true);
+    headings();
     if (!isVisible()) { rows_ = {ExpertRow{}}; order_ = {{}}; loaded_.clear(); }
     fill();
     open();
@@ -1039,11 +1080,20 @@ void ExpertPalette::begin() {
     solve();
 }
 void ExpertPalette::load(int f) {
-    const OrderedShape s = doc_.state().sketch.connected(f);
-    rows_ = toExpert(s);
-    if (rows_.empty()) return;
+    const Sketch& all = doc_.state().sketch;
+    const OrderedShape s = all.connected(f);
+    const Element* e = all.find(f);
+    if (!e || std::ranges::any_of(s.features, [&](int id) { return all.find(id)->kind == Kind::Curve || all.segments(id).empty(); })) { prompt_->setText(tr("Only connected lines and arcs can be changed here.")); return; }
+    auto rows = toExpert(s);
+    if (rows.empty()) return;
+    rows_ = std::move(rows);
     order_.assign(rows_.size(), {});
     loaded_ = s.features;
+    air_ = std::ranges::all_of(s.features, [&](int id) { return all.find(id)->air; });
+    rapid_ = std::ranges::all_of(s.features, [&](int id) { return all.find(id)->rapid; });
+    // The numbers are in the coordinate system of the shape.
+    if (const int plane = e->plane, group = e->group; plane != doc_.state().activePlane || group != doc_.state().activeGroup) doc_.edit(tr("Current coordinate system"), [=](State& n) { n.activePlane = plane; n.activeGroup = group; });
+    headings();
     fill();
     solve();
 }
@@ -1053,7 +1103,13 @@ void ExpertPalette::setRow(int r, const ExpertRow& v) {
     fill();
     solve();
 }
-void ExpertPalette::pick(int r, int answer) { rows_[static_cast<std::size_t>(r)].pick = answer; solve(); }
+void ExpertPalette::pick(int r, int answer) {
+    const ExpertResult now = solveExpert(rows_); // the rows may have changed since the question was asked
+    if (!now.askRow || static_cast<int>(*now.askRow) != r || answer < 0 || answer >= static_cast<int>(now.choices.size())) return;
+    ExpertRow& row = rows_[static_cast<std::size_t>(r)];
+    (now.askCentre ? row.pickCentre : row.pick) = answer;
+    solve();
+}
 void ExpertPalette::fill() {
     filling_ = true;
     const double k = doc_.state().vScale();
@@ -1075,6 +1131,7 @@ void ExpertPalette::fill() {
         table_->setItem(r, cType, t);
         put(cRef, {}, false);
         table_->item(r, cRef)->setText((arc || e.type == RowType::Fillet ? "C" : e.type == RowType::Close ? "" : "L") + (e.type == RowType::Close ? QString() : QString::number(r + 1)));
+        if (r == 0 && line && !e.angle && !e.length && !e.lpH && !e.lpV) table_->item(r, cRef)->setText(tr("Start")); // only the point that the shape starts in
         put(cEpH, e.epH, line || arc);
         put(cEpV, e.epV ? std::optional(*e.epV * k) : std::nullopt, line || arc);
         put(cAngle, e.angle, line || arc || e.type == RowType::Fillet);
@@ -1083,6 +1140,7 @@ void ExpertPalette::fill() {
         put(cLpV, e.lpV ? std::optional(*e.lpV * k) : std::nullopt, line || arc);
     }
     if (row >= 0) table_->setCurrentCell(std::min(row, table_->rowCount() - 1), column);
+    headAngle(); // the row that is chosen can be of another kind now
     filling_ = false;
 }
 void ExpertPalette::setType(int r, RowType t) {
@@ -1109,6 +1167,7 @@ void ExpertPalette::edited(int r, int c) {
     if (c < cEpH) return;
     cell(c) = ok ? std::optional(v) : std::nullopt;
     e.pick.reset();
+    e.pickCentre.reset();
     auto& order = order_[static_cast<std::size_t>(r)];
     std::erase(order, c);
     if (ok) order.push_back(c);
@@ -1119,8 +1178,23 @@ void ExpertPalette::edited(int r, int c) {
         const std::size_t most = r == 0 && !arc ? 3 : started ? (arc ? 3 : 2) : (arc ? 5 : 3);
         std::size_t used = 0;
         for (int k = cEpH; k < cCount; ++k) used += cell(k).has_value();
-        for (int k = cEpH; used > most && k < cCount; ++k) if (cell(k) && std::ranges::find(order, k) == order.end()) { cell(k).reset(); --used; } // defaults first
+        // Of the numbers that were there, those that fit the new one stay: the other half of an end point, or the length with an angle.
+        const bool end = c == cEpH || c == cEpV, place = c == cLpH || c == cLpV;
+        const std::vector<int> spare = arc ? (place ? std::vector<int>{cEpH, cEpV, cAngle, cLpH, cLpV} : std::vector<int>{cLpH, cLpV, cAngle, cEpH, cEpV})
+            : end ? std::vector<int>{cLength, cAngle, cLpH, cLpV, cEpH, cEpV}
+            : place ? std::vector<int>{cLength, cEpH, cEpV, cAngle, cLpH, cLpV} : std::vector<int>{cEpH, cEpV, cLpH, cLpV, cAngle, cLength};
+        for (const int k : spare) if (used > most && cell(k) && std::ranges::find(order, k) == order.end()) { cell(k).reset(); --used; }
         while (used > most && !order.empty()) { cell(order.front()).reset(); order.erase(order.begin()); --used; }
+    }
+    // A loaded line that follows starts somewhere else now. Its end point holds, so its angle and length are others.
+    if (r + 1 < static_cast<int>(rows_.size())) {
+        ExpertRow& n = rows_[static_cast<std::size_t>(r) + 1];
+        const auto& typed_ = order_[static_cast<std::size_t>(r) + 1];
+        if (n.type == RowType::Line && n.epH && n.epV && n.angle && n.length && std::ranges::find(typed_, int{cAngle}) == typed_.end() && std::ranges::find(typed_, int{cLength}) == typed_.end()) {
+            n.angle.reset();
+            n.length.reset();
+            if (e.epH && e.epV) { const auto way = toExpert({{}, {{{{*e.epH, *e.epV}, {*n.epH, *n.epV}, {}, false}}}, false}); n.angle = way[1].angle; n.length = way[1].length; }
+        }
     }
     fill();
     solve();
@@ -1148,15 +1222,29 @@ void ExpertPalette::solve() {
     }
     filling_ = false;
     if (const int c = table_->currentRow(); c >= 0 && c < static_cast<int>(rows_.size())) prompt_->setText(coreText(r.prompt[static_cast<std::size_t>(c)]));
-    if (r.askRow) emit choose(r.choices, static_cast<int>(*r.askRow));
+    if (r.askRow) emit choose(r.choices, static_cast<int>(*r.askRow), r.askCentre); else emit settled();
 }
 bool ExpertPalette::finish() {
     const ExpertResult r = solveExpert(rows_);
     if (r.base.empty()) { prompt_->setText(tr("There is no finished feature yet.")); return false; }
+    // Nothing that is typed may get lost. The row that Enter added at the end does not count before something is typed in it.
+    const auto untouched = [&](std::size_t k) { const ExpertRow& v = rows_[k]; return order_[k].empty() && !v.epH && !v.epV && !v.lpH && !v.lpV && !v.length; }; // an angle it can have from the start
+    for (std::size_t k = 0; k < rows_.size(); ++k) {
+        if (r.askRow != k && (r.status[k] == RowStatus::Done || (k > 0 && k + 1 == rows_.size() && untouched(k)))) continue;
+        table_->setCurrentCell(static_cast<int>(k), cEpH);
+        prompt_->setText(tr("Row %1 is not finished. Finish it or delete it first.").arg(k + 1));
+        return false;
+    }
     std::string error;
     State n = doc_.state();
-    if (!loaded_.empty()) { std::erase_if(loaded_, [&](int id) { return !n.sketch.find(id); }); n.sketch.erase(loaded_); }
-    if (const auto ids = drawExpert(r, n.pen()); !ids) error = ids.error();
+    std::erase_if(loaded_, [&](int id) { return !n.sketch.find(id); });
+    const bool changed = !loaded_.empty();
+    const Element was = changed ? *n.sketch.find(loaded_.front()) : Element{};
+    if (changed) n.sketch.erase(loaded_);
+    Sketch& pen = n.pen();
+    if (changed) { pen.depth = was.depth; pen.plane = was.plane; pen.group = was.group; } // it stays where it is, also when another one has become the current one
+    if (const auto ids = drawExpert(r, pen); !ids) error = ids.error();
+    else if (changed) for (const int id : *ids) { Element* e = n.sketch.find(id); e->air = air_; e->rapid = rapid_; }
     if (!error.empty()) { prompt_->setText(coreText(error)); return false; }
     rows_ = {ExpertRow{}};
     order_ = {{}};

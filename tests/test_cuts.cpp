@@ -58,6 +58,45 @@ TEST(Cuts, GoFromTheOutermostToTheFinishedSize) {
     o.cutStep = 0;
     EXPECT_NE(calculate(j)[0].error, "");
 }
+TEST(Cuts, GoDownBehindTheFrontCorner) {
+    Job j = shaft();
+    Tool& t = j.tools[0];
+    t.tipAngle = 35;
+    // A neck between two collars of the same size, and a relief behind a chamfered end.
+    j.work.part = unite(unite(rectangle({-20, 0, 0, 30}), rectangle({-50, -20, 0, 20})), rectangle({-80, -50, 0, 30}));
+    j.work.stock = intersect(inflate(j.work.part, 0.5), rectangle({-120, 0, 0, 60}));
+    auto r = calculate(j);
+    EXPECT_EQ(wrong(r[0]), "");
+    EXPECT_EQ(diameters(r[0].path), (Sizes{60, 40, 60}));
+    j.work.part = unite(normalized({{{0, 0}, {0, 14}, {-1, 15}, {-20, 15}, {-20, 0}}}), unite(rectangle({-30, -20, 0, 12.5}), rectangle({-80, -30, 0, 20})));
+    j.work.stock = intersect(inflate(j.work.part, 0.5), rectangle({-120, 0, 0, 60}));
+    r = calculate(j);
+    EXPECT_EQ(wrong(r[0]), "");
+    EXPECT_EQ(diameters(r[0].path), (Sizes{30, 25, 40}));
+    // The cut still begins at the corner in front, and not down at the centre line.
+    for (const Move& m : r[0].path.moves) EXPECT_GT(m.to.x, 12.4);
+    // A part that is thinner behind, and a hole that is wider behind its opening.
+    j.work.part = unite(rectangle({-20, 0, 0, 30}), rectangle({-80, -20, 0, 20}));
+    j.work.stock = intersect(inflate(j.work.part, 0.5), rectangle({-120, 0, 0, 60}));
+    EXPECT_EQ(diameters(calculate(j)[0].path), (Sizes{60, 40}));
+    j.work.part = subtract(subtract(rectangle({-80, 0, 0, 50}), rectangle({-81, 1, 0, 25})), rectangle({-50, -20, 0, 30}));
+    j.work.stock = intersect(inflate(j.work.part, 0.5), rectangle({-120, 0, 0, 60}));
+    t.kind = ToolKind::Inside;
+    j.operations[0].approach = Approach::Inside;
+    r = calculate(j);
+    EXPECT_EQ(wrong(r[0]), "");
+    EXPECT_EQ(diameters(r[0].path), (Sizes{50, 60, 50}));
+    // With a limit behind the part it stops at the corner there, and does not go down the back.
+    t.kind = ToolKind::Outside;
+    j.operations[0].approach = Approach::Outside;
+    j.operations[0].limits.zEnd = -84;
+    j.work.part = unite(rectangle({-20, 0, 0, 20}), rectangle({-80, -20, 0, 30}));
+    j.work.stock = unite(intersect(inflate(j.work.part, 0.5), rectangle({-80, 0, 0, 60})), rectangle({-120, -80, 0, 40}));
+    r = calculate(j);
+    EXPECT_EQ(r[0].error, "");
+    for (const Move& m : r[0].path.moves) EXPECT_GT(m.to.x, 19.5); // it begins at the corner in front
+    for (const Move& m : r[0].path.moves) if (m.to.z < -70) { EXPECT_GT(m.to.x, 29.5); }
+}
 TEST(Cuts, StopToMeasureBeforeTheLastOne) {
     Job j = shaft();
     Operation a = j.operations[0];

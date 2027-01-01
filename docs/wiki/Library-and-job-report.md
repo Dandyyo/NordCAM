@@ -3,7 +3,8 @@
 **Library** keeps tools and operations in files, so they can be used in other parts and on other computers.
 
 - **Save**: select tools or operations in the lists, and save them from the library.
-- **Tools** are put in the part with a double-click. If the tool is already there, the existing one is used.
+- **Tools** are in the order of their numbers, with a dim check mark on those that are in the part already. The search finds name, number, type and holder. A double-click puts a tool in the part. If the tool is already there, the existing one is used.
+- When another tool in the part has the number already, the new tool gets the next free one. The status line says so, and so does the balloon of its tile until the tool is opened. Check the number against the magazine. This also holds for tools that come along with operations, processes and process groups.
 - **Operations** are saved with their tools and shapes. Put them last in the operation list, or in the process list to use the settings on another shape.
 - **Folder…** chooses where the files are. Choose a network drive when several computers share one library.
 
@@ -38,6 +39,8 @@ The values are in `own-start.ncamstart` in the same folder as the process groups
 
 - You fill in customer, order, drawing, revision, quantity, clamping and notes. They are saved in the part.
 - The rest comes from the part: stock and approximate weight, chuck and jaws for each spindle with the largest speed, the tools, the operations, the times, and the NC program that was made last from the part. It says when the part has been changed since. For milling tools and drills it says how far they reach out of the holder, and [the least they have to](Simulation-and-checks#how-far-the-tool-has-to-reach-out). Deactivated operations are left out.
-- **Picture of the workspace** is taken as it stands, so turn and zoom the view first.
+- **The setup** has the zero point, such as "G54, Z0 = finished front face", and how far the stock sticks out of the jaws. There is a time for all the parts when **Quantity** is a whole number above 1. When the date is empty, the report gets the date of today.
+- **The tools** have the icon, the insert code when the tool has another name, pitch and form of threading inserts, width and largest depth of grooving tools, the first cut in face grooving, and which corner is measured. The column for the holder has the B angle and the way the spindle turns. How far the tool is out of the holder and how far the holder is out of the mount are told apart.
+- **Picture of the workspace** is taken as the part is turned, with room for all of it, so turn it first. Your own view is the same afterwards.
 
 Print it, or save it as a PDF or web page.

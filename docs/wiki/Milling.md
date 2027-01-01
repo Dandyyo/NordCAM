@@ -39,7 +39,7 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 
 - **To mill a flat on the side of a flange from the front**, choose **Main XY** in **Rough (mill)** or **Dynamic (mill)**, click the flat and press **Do It**. Faces that stand on the plane are milled directly on the model, with the side of the tool, and NordCAM tells you. In **Contour (mill)**, the line at the foot of the flat is followed instead.
 - The lock follows the coordinate system. When you turn it or give it another name, the operations that are locked to it follow.
-- **Several processes at once**: select them in the process list, right-click, and choose **Lock to coordinate plane**.
+- **Several processes at once**: select them in the process list, right-click, and choose **Lock to coordinate plane**. Processes at the other spindle have coordinate systems of their own, so they stay as they were, and the status line says how many.
 - Geometry that does not lie in the plane is refused, and the message says why. Nothing is turned or projected without you knowing.
 - The C axis can still turn in the cut when the plane is the front or the side. A pocket that follows the cylinder can be locked to the side.
 - An operation turns red, and says why, when its holes or its shape no longer lie in the plane. That happens when you turn the coordinate system away from holes that are picked on a model.
@@ -60,7 +60,7 @@ All six milling processes have **Coordinate plane** right below **Spindle**. It 
 
 - **The depth of the hole in the model** is ticked in new processes. Each hole then gets the depth it has in the model, at the full diameter. Holes that go through the part get what is in **Past a hole that goes through** on top of that, so the whole tip comes out. When you type a depth yourself, the tick goes away, and the number counts for all the holes. A hole that goes on as a narrower one, as under the head of a screw, does not count as going through. Points and circles have no depth, and always use the number. Centre drills, chamfer mills and taps do not have this choice.
 - The depth is to the full diameter or to the tip. A centre drill or chamfer mill can use the diameter at the surface.
-- **Mill the hole in a spiral** goes round and down, and takes one round at the bottom. A tool that does not cut over the centre needs a hole to go down in, and NordCAM warns when a core would be left.
+- **Mill the hole in a spiral** goes round and down, and takes one round at the bottom. A tool that does not cut over the centre needs a hole to go down in, and NordCAM warns when a core would be left. In a hole more than twice as wide as the tool, a core is left in the middle. Use a larger tool, or **Rough (mill)**.
 - A tap uses its own pitch, so the feed follows the speed.
 - **The feed starts** lets a drill go down with rapid in a [hole that is already drilled](Turning#a-drill-in-a-hole-that-is-already-drilled).
 
@@ -120,14 +120,14 @@ The NC code is the same as when the processes are made one by one, but check the
 
 1. Put a milling tool and **Contour (mill)** in the process list.
 2. Select connected geometry, or [faces, holes and edges on a model](Geometry-and-models#select-on-a-model). The plane follows from what you select. Of a whole pocket the bottom is used, and of walls or a hole alone the line at their foot.
-3. The markers set start, end and side, as in [turning](Turning#markers). Click the arrow to change between climb and conventional milling. On a closed shape the start and the end are at the same place. Drag the black one back along the shape to mill only a part of it.
+3. The markers set start, end and side, as in [turning](Turning#markers). Click the arrow to change between climb and conventional milling, or choose the **Milling direction** in the window. On a closed shape the start and the end are at the same place. Drag the black one back along the shape to mill only a part of it.
 
 | Group | Choices |
 |---|---|
 | Depth | Shared evenly, a last cut of its own, or your own depths such as `5; 9; 12`. A closed shape can go down in a spiral. See also [start above the surface](#start-above-the-surface). |
 | Wall | Several cuts sideways, null cuts at the finished measure, stock left on wall and bottom |
 | Outside corners | Rolled around, or run out to a point |
-| Entry and exit | A line and an arc that are worked out to fit, or typed. A ramp along the shape replaces the plunge. |
+| Entry and exit | A line and an arc that are worked out to fit, or typed. A ramp along the shape replaces the plunge. A yellow text tells when it is steeper than the tool can take. With several depths the ramp goes on from the depth before. Radius compensation needs the entry at every depth, so the tool then cuts over to where the next entry starts before it goes deeper. |
 | Radius compensation | G41 or G42, see [edge or centre of the cutter](Document-and-machine#edge-or-centre-of-the-cutter) |
 
 When the cutter goes down at the same place more than once, it moves with rapid to 0.5 mm above where it has been before, and feeds on from there.
@@ -140,9 +140,9 @@ When the cutter goes down at the same place more than once, it moves with rapid 
 
 - **Way of the tool**: rings from the middle or from the wall, or rows back and forth or one way, at any angle.
 - **Open sides** have no wall. The tool goes past them and prefers to go down there. In drawn geometry the elements marked as **Air** are open, and the tool stays inside all the others. On a model, the sides of a face are open where nothing stands beside it. Tick **Sides at the edge of the stock are open** to open those too.
-- **Way down**: automatic, spiral, ramp along the cut, straight down, or in a hole that is there.
+- **Way down**: automatic, spiral, ramp along the cut, straight down, or in a hole that is there. To fetch the hole, select it in the workspace and press **From the selection**. The window then says whether the tool goes down in it. With several rooms the hole is only for the room that it lies in, and the tool goes down in a spiral in the others.
 - **Entry and exit along the wall**: tick them when this operation also finishes the wall. The last cut along the wall then starts and ends on an arc that touches it. Where there is no room, they are made smaller and NordCAM tells you.
-- **Rest milling**: tick **Only what a larger tool left** and type the diameter of that tool, or tick **Only where stock is left** to take what the simulation says still stands after the operations before this one.
+- **Rest milling**: tick **Only what a larger tool left** and type the diameter of that tool, or tick **Only where stock is left** to take what the simulation says still stands after the operations before this one. On walls the simulation cannot see less than about 0.3 mm on a small workpiece, and over 1 mm on a very large one, so thinner than that is left there.
 - **The shape lies: Automatic** uses a face or an edge on a model as the bottom, and works out the depth from the stock.
 
 ### Start above the surface

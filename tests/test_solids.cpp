@@ -71,6 +71,9 @@ TEST(Solids, ShellOffsetSliceSeparateDraft) {
 TEST(Solids, HolesAndSilhouette) {
     auto s = cylinder(60, 20, -20);
     for (const double x : {-18.0, 18.0}) s = combine(*s, *move(*cylinder(8, 40, -30), {x, 0, 0}), Boolean::Cut);
+    const Plane middle{"", gp_Pnt(0, 0, -25), gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)};
+    s = combine(*s, *extrude({rectangleShape({0, 0}, 20, 12, 3)}, 30, middle), Boolean::Cut); // a pocket, and its corners are no holes
+    ASSERT_TRUE(s) << s.error();
     const auto h = holes(*s, kFace, 0.01);
     ASSERT_TRUE(h) << h.error();
     ASSERT_EQ(h->size(), 2u);

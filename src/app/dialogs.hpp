@@ -35,6 +35,9 @@ struct ToolPlace {
     double millRpm{0};             // the limit of the milling spindle; 0 = not known
     int material{0};
     std::function<std::vector<nc::Point>()> drawing; // the selected lines as a profile, from the tip and back; empty when there is none
+    std::vector<nc::Tool> others{};                  // the other tools in the part
+    std::vector<int> usedIn{};                       // the operations that are made with it
+    std::function<void(const nc::Tool&)> named{};    // its number or name is another one now
 };
 Sheet<nc::Tool> toolEditor(const nc::Tool& t, const ToolPlace& at = {});
 QString millFormName(nc::MillForm f);
@@ -45,6 +48,7 @@ void suggestMilling(nc::Tool& t, int material); // cautious cutting data for car
 struct MillPage { QWidget* widget{nullptr}; std::function<void(const nc::Tool&)> show; };
 MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::function<void(nc::Tool&)>)> change, std::function<const nc::Tool&()> now);
 nc::Tool newTool(nc::ToolKind kind, bool inch = false); // a complete standard tool to start from
+void likeTheOthers(nc::Tool& t, const std::vector<nc::Tool>& others); // the spindle direction and the B axis of the last one of its kind
 // `pick` returns the extents (z min, z max, x min, x max) of the
 // selection in the model, in the frame of the given spindle.
 using PickLimits = std::function<std::optional<nc::Box>(nc::Side)>;
@@ -73,10 +77,14 @@ struct MillAt {
     std::function<double(nc::Side)> stockRadius;
     std::function<std::vector<NamedAim>(nc::Side)> aims; // the coordinate systems that an operation can be locked to
     ToolData kept{};
+    std::function<std::optional<nc::Operation>(const nc::Operation&)> made{}; // the operation of what is selected now, with its heights
     std::function<std::array<std::vector<nc::Point>, 2>()> ways{}; // in and out, in the toolpath of the process as it is now
 };
+// What the shape that is selected now gives an operation: the limits at its markers, the diameter of a thread on it, and the largest radius that is turned.
+struct ShapeFacts { nc::Limits limits; std::optional<double> diameter; double widest{0}; };
+using ShapeNow = std::function<std::optional<ShapeFacts>(const nc::Operation&)>;
 Sheet<nc::Operation> operationEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const PickLimits& pick,
-                                    const TransferAt& transferAt = {}, const MillAt& mill = {}, const std::function<nc::RpmLimit(nc::Side)>& limits = {});
+                                    const TransferAt& transferAt = {}, const MillAt& mill = {}, const std::function<nc::RpmLimit(nc::Side)>& limits = {}, const ShapeNow& shapeNow = {});
 QString limitText(const nc::RpmLimit& limit); // how fast the spindle may turn, and what decides it
 Sheet<nc::Operation> millEditor(const nc::Operation& op, const std::vector<nc::Tool>& tools, const nc::Machine& machine, int material, const MillAt& at,
                                 const std::function<std::function<std::vector<nc::CoolantUse>()>(class QFormLayout*)>& coolantRows);
@@ -124,11 +132,11 @@ QString dataText(const nc::CutData& d, const nc::Tool& t);                  // t
 QString dataOffer(const nc::Tool& t, int material, nc::Process p);          // the text on the button that fills in the speed and the feed
 QString dataSource(const nc::Tool& t, int material, nc::Process p);         // where those numbers come from
 QWidget* dataButtons(class QPushButton* fill, const ToolData& data);        // that button, and the one that keeps the numbers
-std::optional<std::vector<nc::CutData>> editData(QWidget* parent, const nc::Tool& t, int material);
+std::optional<std::vector<nc::CutData>> editData(QWidget* parent, const nc::Tool& t, int material, double millRpm = 0); // the limit of the milling spindle; 0 = not known
 
 struct MoveValues { std::array<double, 3> offset{}, angle{}; int copies{0}; };
 std::optional<MoveValues> askMove(QWidget* parent, const QString& planeName);
-bool editPlane(QWidget* parent, nc::cad::Plane& p);
+bool editPlane(QWidget* parent, nc::cad::Plane& p, bool diameters = false); // `diameters`: X of the origin is typed as a diameter
 bool editSettings(QWidget* parent); // language, editor; true when something changed
 
 QWidget* rowWidget(const QList<QWidget*>& widgets);

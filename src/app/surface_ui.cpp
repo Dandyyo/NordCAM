@@ -115,7 +115,7 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     f->addRow(Text::tr("Method"), method);
     f->addRow(Text::tr("Pattern"), way);
     f->addRow(Text::tr("Angle of the rows"), angle);
-    f->addRow(Text::tr("Direction"), climb);
+    f->addRow(Text::tr("Milling direction"), climb);
     f->addRow(Text::tr("Stepover"), beside);
     f->addRow(Text::tr("Height between the levels"), down);
     f->addRow(Text::tr("Height of the ridges"), ridge);
@@ -170,7 +170,12 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     right->addWidget(moves);
     right->addStretch(1);
 
-    const FormPage rotation = rotationPage(op, machine);
+    const FormPage rotation = rotationPage(op, machine, [=] {
+        Operation n = op;
+        head.read(n);
+        if (Milling& k = n.mill; k.ownAim) k.shapeAngle = k.aimPlane == MillPlane::Front ? 0 : k.aimAngle; // as in Do It
+        return n;
+    });
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true, at.kept);
 
     const auto read = [=] {

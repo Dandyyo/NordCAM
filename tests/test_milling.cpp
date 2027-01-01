@@ -139,6 +139,34 @@ TEST(Milling, TheSameLinesAreWrittenOnce) {
     EXPECT_TRUE(has(t, "G3X18.5Y2.5981Z4.3889R3.")) << t;
     EXPECT_EQ(t.substr(t.size() - 4), "M99\n");
 }
+TEST(Milling, AHoleThatIsMoreThanTwiceAsWideAsTheTool) {
+    Job j = job();
+    Operation o = holes({{0, 0}}, 6);
+    o.toolId = 1;
+    o.mill.work = HoleWork::Spiral;
+    o.mill.holeDiameter = 30;
+    o.depthOfCut = 2;
+    j.operations = {o};
+    const auto middle = [](const OperationResult& r) { // is it fed to the middle at the bottom?
+        for (const auto& m : r.path.stations[0].moves) if (m.kind == MoveKind::Feed && m.to.z < 0 && std::hypot(m.to.x, m.to.y) < 1e-6) return true;
+        return false;
+    };
+    auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    ASSERT_EQ(r[0].problems.size(), 1u);
+    EXPECT_NE(r[0].problems[0].find("a core is left in the middle"), std::string::npos);
+    EXPECT_FALSE(middle(r[0]));
+    EXPECT_TRUE(r[0].solidAfter->contains({0, 0, -31}));
+    // With a hole there from before there is no core.
+    Operation first = o;
+    first.mill.holeDiameter = 18;
+    j.operations = {first, o};
+    r = calculate(j);
+    EXPECT_TRUE(r[0].problems.empty());
+    EXPECT_TRUE(r[1].problems.empty()) << r[1].problems[0];
+    EXPECT_TRUE(middle(r[1]));
+    EXPECT_NEAR(r[1].solidBefore->volume() - r[1].solidAfter->volume(), kPi * (225 - 81) * 6, 100);
+}
 TEST(Milling, TheMachineWithThreeAxes) {
     Job j = job(fanucMill());
     j.work.stock = cylinderStock(20, 100, 0, 0, 0);

@@ -96,6 +96,20 @@ TEST(MillTurning, NoBlockTurnsHalfWayRound) {
     for (std::string line; std::getline(in, line) && line != "G07.1C0.";) { if (line[0] != 'G' || line.starts_with("G1") || line.starts_with("G3") || line.starts_with("G2")) { last = word(line, 'C', c); EXPECT_LE(std::abs(last - c), 90.01) << line; c = last; } EXPECT_EQ(line.find('Y'), std::string::npos); EXPECT_FALSE(line.starts_with("G0Z")); }
     EXPECT_NEAR(last, 720, 1e-3);
 }
+// The edge of a pocket is further out than the centre of the cutter. It is the edge that is written with G41.
+TEST(MillTurning, TheEdgeIsNotBelowZeroEither) {
+    Operation o = along({}, 3, MillPlane::Around);
+    o.onLine = false; o.within = true;
+    o.line = rectangleOf(20, -15, 60, 15);
+    o.mill.shapeAngle = 15;
+    o.mill.compensation = true;
+    const std::string t = post(bar({mill(10)}, {o}));
+    EXPECT_NE(t.find("G41"), std::string::npos) << t;
+    EXPECT_EQ(t.find("C-"), std::string::npos) << t;
+    o.mill.compensation = false;
+    const std::string centre = post(bar({mill(10)}, {o}));
+    EXPECT_EQ(centre.find("C-"), std::string::npos) << centre;
+}
 TEST(MillTurning, AShapeOnTheSideKeepsItsMeasures) {
     // A pocket of 40 x 60 mm on the surface, over 68.75 degrees, with the C axis at 100 degrees.
     Operation o = along({}, 4, MillPlane::Around);

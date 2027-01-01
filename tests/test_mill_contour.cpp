@@ -191,6 +191,62 @@ TEST(MillContour, RampsDownWhereThereIsNoRoomBeside) {
     o.mill.ramp = false;
     EXPECT_NE(all(calculate(plate({t}, {o}))[0].problems).find("cut over its centre"), std::string::npos);
 }
+TEST(MillContour, RampsOnFromTheDepthBefore) { // and does not go straight down beside the shape
+    Tool t = endMill(10);
+    t.mill.centre = false;
+    for (const bool open : {false, true}) {
+        Operation o = contour(open ? Profile{line(-20, 0, 20, 0)} : rounded(30, 20, 5), 12);
+        o.depthOfCut = 3;
+        o.mill.ramp = true;
+        o.mill.rampAngle = 5;
+        if (open) o.mill.nullCuts = 1;
+        const auto r = calculate(plate({t}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "") << open;
+    }
+    // G41 needs the entry at each depth. What stands where it starts is taken from the side, at the depth before.
+    for (const bool within : {false, true}) for (const int cuts : {1, 2}) {
+        Operation o = contour(rounded(30, 20, 5), 12);
+        o.depthOfCut = 3;
+        o.within = within;
+        o.mill.ramp = true;
+        o.mill.rampAngle = 5;
+        o.mill.compensation = true;
+        o.mill.sideCuts = cuts;
+        o.mill.sideStep = 2;
+        const auto r = calculate(plate({t}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "") << within << cuts;
+        EXPECT_EQ(all(r[0].path.notes).find("straight down"), std::string::npos) << within << cuts;
+        int starts = 0, ends = 0;
+        for (const auto& m : r[0].path.stations[0].moves) { starts += m.compensation == 1 || m.compensation == 2; ends += m.compensation == 3; }
+        EXPECT_EQ(starts, 4 * cuts);
+        EXPECT_EQ(ends, 4 * cuts);
+    }
+}
+TEST(MillContour, SaysWhenItDoesNotComeIntoANarrowPlace) {
+    // A pocket of 40 x 40 with a slot out of one side.
+    const auto with = [](double w) { Profile p; const Polyline c{{-20, -20}, {20, -20}, {20, -w / 2}, {40, -w / 2}, {40, w / 2}, {20, w / 2}, {20, 20}, {-20, 20}, {-20, -20}}; for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false}); return p; };
+    const auto notes = [](Profile p, bool within) { Operation o = contour(std::move(p), 3); o.within = within; return all(calculate(plate({endMill(10)}, {o}))[0].path.notes); };
+    EXPECT_NE(notes(with(6), true).find("too large for a part"), std::string::npos);
+    EXPECT_EQ(notes(rectangleOf(-30, -20, 30, 20), true), "");
+    EXPECT_EQ(notes(rounded(30, 20, 5), false), "");
+}
+TEST(MillContour, TheTravelHoldsForAnArcToo) { // and not only for where it ends
+    Job j;
+    j.machine = integrexMachine();
+    j.partLength = 60;
+    j.work.part = rectangle({-60, 0, 0, 170});
+    j.work.stock = cylinderStock(60, 340, 0, 0, 0);
+    j.tools = {endMill(10)};
+    for (const double radius : {155.0, 140.0}) {
+        Operation o = contour({{{radius, 0}, {radius, 0}, Point{0, 0}, true}}, 3);
+        j.operations = {o};
+        const auto r = calculate(j);
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems).find("Y is outside the travel") != std::string::npos, radius > 150) << radius;
+    }
+}
 TEST(MillContour, ChamferFollowsTheEdge) {
     Tool t = endMill(12, MillForm::Chamfer);
     t.mill.angle = 90;

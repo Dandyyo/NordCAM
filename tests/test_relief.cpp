@@ -230,6 +230,7 @@ TEST(Relief, AModelBecomesTriangles) {
     ring.push_back(ring.front());
     const Profile arcs = withArcs(ring, 0.01);
     EXPECT_LE(arcs.size(), 6u);
+    for (const Segment& s : arcs) EXPECT_LT(std::abs(sweepAngle(s)), radians(131)); // near half a circle, R says too little about the centre
     // The same model on the second spindle, which looks at it from behind
     gp_Trsf turned;
     turned.SetRotation(gp_Ax1({}, {1, 0, 0}), kPi);

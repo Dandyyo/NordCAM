@@ -107,6 +107,13 @@ std::optional<Box> bounds(const Region& r) {
         }
     return out;
 }
+std::optional<double> holeInFront(const Region& stock, double z) {
+    constexpr double kFar = 1e5, kStep = 0.5;
+    const auto wide = [&](double from) { const auto b = bounds(intersect(stock, rectangle({from, kFar, -kFar, kFar}))); return b ? std::min(std::abs(b->xMin), std::abs(b->xMax)) : kFar; };
+    double x = wide(z);
+    for (double next = wide(z += kStep); next < kFar && next > x + 1e-3; next = wide(z += kStep)) x = next;
+    return x < kFar ? std::optional(x) : std::nullopt;
+}
 
 double area(const Region& r) { return Clipper2Lib::Area(toClipper(r)) / (kScale * kScale); }
 

@@ -1,4 +1,5 @@
 #include "cad/solids.hpp"
+#include "cad/holes.hpp"
 #include "core/turning.hpp"
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
@@ -98,10 +99,15 @@ Shape flatSheet(const std::vector<Profile>& loops, const Plane& plane) {
     return guarded([&]() -> Shape {
         const auto solid = extrude(loops, 1.0, plane); // the start face of an extrusion has the holes in place
         if (!solid) return solid;
+        TopoDS_Compound sheets;
+        BRep_Builder make;
+        make.MakeCompound(sheets);
+        std::vector<TopoDS_Shape> faces;
         for (const auto& f : all(*solid, TopAbs_FACE)) {
             const BRepAdaptor_Surface s(TopoDS::Face(f));
-            if (s.GetType() == GeomAbs_Plane && s.Plane().Axis().IsParallel(gp_Ax1(plane.origin, plane.normal()), 1e-9) && s.Plane().Distance(plane.origin) < 1e-7) return checked(f);
+            if (s.GetType() == GeomAbs_Plane && s.Plane().Axis().IsParallel(gp_Ax1(plane.origin, plane.normal()), 1e-9) && s.Plane().Distance(plane.origin) < 1e-7) { faces.push_back(f); make.Add(sheets, f); }
         }
+        if (!faces.empty()) return checked(faces.size() == 1 ? faces[0] : TopoDS_Shape(sheets));
         return std::unexpected("The operation gave no shape.");
     });
 }
@@ -244,13 +250,9 @@ Shapes separate(const TopoDS_Shape& s) {
 Result<std::vector<Hole>> holes(const TopoDS_Shape& s, const Plane& plane, double tol) {
     return guarded([&]() -> Result<std::vector<Hole>> {
         std::vector<Hole> out;
-        for (const auto& f : all(s, TopAbs_FACE)) {
-            const BRepAdaptor_Surface a(TopoDS::Face(f));
-            if (a.GetType() != GeomAbs_Cylinder || !a.Cylinder().Axis().IsParallel(gp_Ax1(plane.origin, plane.normal()), 1e-4)) continue;
-            // Material outside the cylinder: the face normal points at the axis.
-            const bool outwardNormal = a.Cylinder().Direct() == (f.Orientation() != TopAbs_REVERSED);
-            if (outwardNormal) continue;
-            const Hole h{plane.local(a.Cylinder().Location()), a.Cylinder().Radius()};
+        for (const Bore& b : bores(s)) { // not the corners of a pocket or the end of a slot
+            if (!b.axis.IsParallel(gp_Ax1(plane.origin, plane.normal()), 1e-4)) continue;
+            const Hole h{plane.local(b.axis.Location()), b.radius};
             if (std::ranges::none_of(out, [&](const Hole& o) { return distance(o.centre, h.centre) < tol && std::abs(o.radius - h.radius) < tol; })) out.push_back(h);
         }
         if (out.empty()) return std::unexpected("No holes run along the depth axis of the coordinate system.");

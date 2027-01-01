@@ -34,6 +34,30 @@ QDoubleSpinBox* number(double lo, double hi, const QString& unit = QStringLitera
 }
 bool any(MillForm f, std::initializer_list<MillForm> of) { return std::ranges::find(of, f) != of.end(); }
 bool threads(MillForm f) { return any(f, {MillForm::ThreadSingle, MillForm::ThreadMulti}); }
+// One short word, for under the picture.
+QString shortName(MillForm f) {
+    switch (f) {
+    case MillForm::End: return Text::tr("Flat");
+    case MillForm::Bull: return Text::tr("Corner R");
+    case MillForm::Ball: return Text::tr("Ball");
+    case MillForm::Shoulder: return Text::tr("Shoulder");
+    case MillForm::Face: return Text::tr("Face");
+    case MillForm::HighFeed: return Text::tr("High feed");
+    case MillForm::Chamfer: return Text::tr("Chamfer");
+    case MillForm::Lollipop: return Text::tr("Lollipop");
+    case MillForm::ThreadSingle: return Text::tr("Thread, 1");
+    case MillForm::ThreadMulti: return Text::tr("Thread, n");
+    case MillForm::Slot: return Text::tr("T-slot");
+    case MillForm::Dovetail: return Text::tr("Dovetail");
+    case MillForm::CornerRound: return Text::tr("Rounding");
+    case MillForm::Taper: return Text::tr("Tapered");
+    case MillForm::Tap: return Text::tr("Tap");
+    case MillForm::Reamer: return Text::tr("Reamer");
+    case MillForm::BoringHead: return Text::tr("Boring");
+    case MillForm::Own: return Text::tr("Own");
+    }
+    return {};
+}
 } // namespace
 
 QString millFormName(MillForm f) {
@@ -131,6 +155,9 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
         auto* b = new QToolButton;
         b->setIcon(toolIcon(sample));
         b->setIconSize({32, 32});
+        b->setText(shortName(sample.mill.form));
+        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        { QFont small = b->font(); small.setPointSizeF(small.pointSizeF() * 0.82); b->setFont(small); }
         b->setToolTip(millFormName(sample.mill.form));
         b->setAccessibleName(b->toolTip());
         b->setCheckable(true);
@@ -179,9 +206,11 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
     auto* result = new QLabel;
     result->setObjectName("millResult");
     result->setWordWrap(true);
-    auto* typical = new QPushButton(Text::tr("Typical values"));
+    auto* typical = new QPushButton(Text::tr("Typical for %1").arg(materials()[static_cast<std::size_t>(std::clamp(at.material, 0, 9))].name));
     typical->setObjectName("millTypical");
     typical->setToolTip(Text::tr("Cautious values for coated carbide in the material of the document. They are estimates; the table of the maker is better."));
+    for (auto* b : {speed, feed}) b->setToolTip(Text::tr("For all materials that have no row of their own in Cutting data."));
+    for (auto* b : {neck, neckLength}) b->setSpecialValueText(Text::tr("None"));
 
     auto* profile = new QWidget;
     auto* pl = new QVBoxLayout(profile);
@@ -247,7 +276,7 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
         f->setRowVisible(profile, own);
         f->setRowVisible(cut, !own && !screw && m.form != MillForm::Lollipop);
         label(cut, m.form == MillForm::Slot ? Text::tr("Width") : m.form == MillForm::Dovetail ? Text::tr("Height") : any(m.form, {MillForm::Shoulder, MillForm::Face, MillForm::HighFeed}) ? Text::tr("Largest depth") : Text::tr("Cutting length"));
-        f->setRowVisible(ramp, !screw && !any(m.form, {MillForm::Tap, MillForm::Reamer, MillForm::BoringHead}));
+        f->setRowVisible(ramp, !screw && !any(m.form, {MillForm::Tap, MillForm::Reamer, MillForm::BoringHead, MillForm::Slot, MillForm::Dovetail, MillForm::CornerRound})); // the last three go in from the side
         f->setRowVisible(centre, any(m.form, {MillForm::End, MillForm::Bull, MillForm::Ball, MillForm::Chamfer, MillForm::Taper, MillForm::Lollipop, MillForm::Own}));
         f->setRowVisible(hole, any(m.form, {MillForm::Shoulder, MillForm::HighFeed}));
         f->setRowVisible(feed, !tap);
@@ -268,6 +297,8 @@ MillPage millPage(QWidget* owner, const ToolPlace& at, std::function<void(std::f
         const double rpm = t.millRpm(at.millRpm), wanted = rpm > 0 && t.largest() > 0 ? m.speed * 1000 / (std::numbers::pi * t.largest()) : 0;
         QString says = rpm <= 0 ? Text::tr("With speed and feed, the spindle speed is worked out here.") : num(rpm, 0) + Text::tr(" rpm");
         if (const double v = t.millFeed(at.millRpm); v > 0) says += ", " + num(t.inch ? v / 25.4 : v, t.inch ? 1 : 0) + (t.inch ? " in/min" : " mm/min");
+        if (tap && threadShape(t.threadForm).lead == 30 && t.diameter > t.pitchMax) says += ". " + Text::tr("Drill ⌀%1 first.").arg(len(t.diameter - t.pitchMax, t.inch)); // leaves about 3/4 of the thread
+        if (const double slender = t.diameter > 0 && !tap ? t.edgeLength / t.diameter : 0; slender > 4.05) says += ". " + Text::tr("It reaches out %1 × its diameter, so cut lightly.").arg(num(slender, 1));
         if (at.millRpm > 0 && wanted > at.millRpm + 1) says += ". " + Text::tr("Held at the limit of the machine.");
         result->setText(says);
     };

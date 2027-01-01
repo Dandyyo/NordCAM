@@ -111,12 +111,13 @@ QWidget* dataButtons(QPushButton* fill, const ToolData& data) {
     return w;
 }
 
-std::optional<std::vector<CutData>> editData(QWidget* parent, const Tool& t, int material) {
+std::optional<std::vector<CutData>> editData(QWidget* parent, const Tool& t, int material, double millRpm) {
     QDialog d(parent);
     d.setObjectName("cutData");
     d.setWindowTitle(Text::tr("Cutting data in T%1  %2").arg(t.number).arg(QString::fromStdString(t.name)));
     auto* all = new QVBoxLayout(&d);
-    auto* about = new QLabel(Text::tr("Suggestions in the processes come from the row that fits the material and the process best. Without one, they are a cautious estimate. Nothing that is made already is changed."));
+    const QString what = Text::tr("Suggestions in the processes come from the row that fits the material and the process best. Without one, they are a cautious estimate. Nothing that is made already is changed.");
+    auto* about = new QLabel(what);
     about->setWordWrap(true);
     setLook(about, "note");
     all->addWidget(about);
@@ -162,9 +163,13 @@ std::optional<std::vector<CutData>> editData(QWidget* parent, const Tool& t, int
     f->addRow(Text::tr("Process"), use);
     f->addRow(Text::tr("Cutting speed"), speed);
     f->addRow(t.milling() ? Text::tr("Feed for each tooth") : Text::tr("Feed for each turn"), feed);
-    f->addRow(Text::tr("Depth of cut"), depth);
-    f->addRow(Text::tr("Sideways"), side);
+    f->addRow(Text::tr("Depth of cut (ap)"), depth);
+    f->addRow(Text::tr("Sideways (ae)"), side);
     f->setRowVisible(side, t.milling());
+    auto* turns = new QLabel; // what the machine is set to by these numbers
+    turns->setObjectName("dataTurns");
+    setLook(turns, "dim");
+    f->addRow(QString(), turns);
     f->addRow(tried);
     f->addRow(Text::tr("Note"), note);
     all->addWidget(row);
@@ -175,12 +180,22 @@ std::optional<std::vector<CutData>> editData(QWidget* parent, const Tool& t, int
     const auto now = [&]() -> CutData* { const int r = table->currentRow(); return r >= 0 && r < static_cast<int>(data.size()) ? &data[static_cast<std::size_t>(r)] : nullptr; };
     const auto put = [&](int r) {
         const CutData& k = data[static_cast<std::size_t>(r)];
+        const QString unit = t.inch ? " in" : " mm";
         QStringList cut;
-        if (k.depth > 0) cut << shown(k.depth, " mm", 3, t.inch);
-        if (k.side > 0) cut << shown(k.side, " mm", 3, t.inch);
+        if (k.depth > 0) cut << Text::tr("%1 deep").arg(len(k.depth, t.inch) + unit);
+        if (k.side > 0) cut << Text::tr("%1 sideways").arg(len(k.side, t.inch) + unit);
         const QStringList text{materialName(k.material), k.process < 0 ? Text::tr("All") : processName(static_cast<Process>(k.process)), shown(k.speed, " m/min", 0, t.inch), k.feed > 0 ? shown(k.feed, perText(t), 4, t.inch) : QString(),
                                cut.join(" × "), k.tried ? Text::tr("Yes") : QString(), QString::fromStdString(k.note)};
         for (int c = 0; c < text.size(); ++c) table->setItem(r, c, new QTableWidgetItem(text[c]));
+    };
+    // A tool that turns has one diameter, and for the others an example is shown.
+    const auto count = [&] {
+        const double across = t.milling() ? t.largest() : t.kind == ToolKind::Drill ? drillSpeedDiameter(t) : t.inch ? 50.8 : 50.0;
+        if (speed->value() <= 0 || across <= 0) return turns->setText(QString());
+        const double wanted = speed->value() * 1000 / (std::numbers::pi * across), rpm = t.milling() && millRpm > 0 ? std::min(wanted, millRpm) : wanted;
+        const double minute = rpm * feed->value() * (t.milling() ? std::max(1, t.mill.teeth) : 1);
+        turns->setText((t.onAxis() ? QStringLiteral("⌀%1") : Text::tr("For example on ⌀%1")).arg(len(across, t.inch)) + ": " + num(rpm, 0) + Text::tr(" rpm") + (minute > 0 ? ", " + num(t.inch ? minute / 25.4 : minute, t.inch ? 1 : 0) + (t.inch ? " in/min" : " mm/min") : QString())
+                       + (rpm < wanted - 1 ? ". " + Text::tr("Held at the limit of the machine.") : QString()));
     };
     const auto look = [&] { // the row that is chosen, in the fields
         const CutData* k = now();
@@ -194,13 +209,14 @@ std::optional<std::vector<CutData>> editData(QWidget* parent, const Tool& t, int
         speed->setValue(v.speed); feed->setValue(v.feed); depth->setValue(v.depth); side->setValue(v.side);
         tried->setChecked(v.tried);
         note->setText(QString::fromStdString(v.note));
+        count();
     };
-    const auto change = [&](const auto& what) { if (CutData* k = now()) { what(*k); put(table->currentRow()); } };
+    const auto change = [&](const auto& with) { if (CutData* k = now()) { with(*k); put(table->currentRow()); about->setText(what); } };
     QObject::connect(table, &QTableWidget::currentCellChanged, &d, [&](int r, int, int from, int) { if (r != from) look(); });
     QObject::connect(of, &QComboBox::activated, &d, [&] { change([&](CutData& k) { k.material = of->currentData().toInt(); }); });
     QObject::connect(use, &QComboBox::activated, &d, [&] { change([&](CutData& k) { k.process = use->currentData().toInt(); }); });
     for (const auto& [b, x] : {std::pair{speed, &CutData::speed}, {feed, &CutData::feed}, {depth, &CutData::depth}, {side, &CutData::side}})
-        QObject::connect(b, &QDoubleSpinBox::valueChanged, &d, [&change, x](double v) { change([&](CutData& k) { k.*x = v; }); });
+        QObject::connect(b, &QDoubleSpinBox::valueChanged, &d, [&change, &count, x](double v) { change([&](CutData& k) { k.*x = v; }); count(); });
     QObject::connect(tried, &QCheckBox::toggled, &d, [&](bool on) { change([&](CutData& k) { k.tried = on; }); });
     QObject::connect(note, &QLineEdit::textEdited, &d, [&](const QString& s) { change([&](CutData& k) { k.note = s.trimmed().toStdString(); }); });
     QObject::connect(add, &QPushButton::clicked, &d, [&] {
@@ -218,6 +234,7 @@ std::optional<std::vector<CutData>> editData(QWidget* parent, const Tool& t, int
         if (r < 0) return;
         data.erase(data.begin() + r);
         { const QSignalBlocker quiet(table); table->removeRow(r); }
+        about->setText(what);
         look();
     });
     QObject::connect(ok, &QDialogButtonBox::accepted, &d, [&] {

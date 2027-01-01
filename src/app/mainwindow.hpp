@@ -13,6 +13,7 @@
 #include "playback.hpp"
 #include "posted.hpp"
 #include "progress_ui.hpp"
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QMainWindow>
@@ -49,6 +50,8 @@ public:
     void openVersion(const QString& version); // an earlier version of the part that is open
     void earlierVersions();                // asks which one to open
     bool write(const QString& file);       // the part, with what is in the file now kept as an earlier version
+    void saveCopy();                       // beside the part that is open
+    [[nodiscard]] static QString defaultsFile(); // what new parts start with
     bool importModel(const QString& file);
     bool exportModel(const QString& file);
     bool usePart();                       // the selected model, or the current workgroup
@@ -111,7 +114,7 @@ public:
     void openSetup();
     void openMachine();
     void newMachine();                                   // from a template or another machine                   // the machine definition (MDD)
-    void commitForms();
+    void commitForms(bool give = true); // `give`: a process without a tool gets the one that its form shows
     [[nodiscard]] nc::Region stockFor(int spindle) const;    // what a spindle takes hold of, seen from it
     nc::cad::Result<double> transferAt(nc::Side giver);      // suggested W for a transfer
     void setLevel(int level);
@@ -170,6 +173,7 @@ private:
     void refresh();
     void refreshTiles();
     void showPostNotes();
+    void showNoted(const QString& link);  // the operations that a note is about
     void lookFromCorner();
     void refreshForms();
     void recalculate(bool force = false);
@@ -201,6 +205,7 @@ private:
     [[nodiscard]] bool sourceAtSecond(Source from, int id) const;
     void copyToOther(const std::vector<Uid>& bodies);
     void updateMarkers();
+    void showMarkers();
     void updateButtons();
     void showChanged();                          // marks the operations that their processes have been changed after
     [[nodiscard]] std::set<int> changedSince() const;
@@ -220,7 +225,6 @@ private:
     void newPart();
     void openFile();
     bool save(bool as);
-    void saveCopy();
     void fillRecent(QMenu* menu);
 
     void print();
@@ -233,8 +237,10 @@ private:
     [[nodiscard]] std::pair<std::vector<int>, bool> toPost(bool selectedOnly) const; // the operations, and whether those are all of them
     void chooseProgram(const std::optional<QString>& file);
     [[nodiscard]] QString suggestedProgram() const;
+    [[nodiscard]] QString programEnding() const; // .EIA, or what the post says
     [[nodiscard]] std::vector<PartVersion> programVersions(const QString& file) const;
     void showProgram();
+    void showText(const QString& file);
     void checkProgram();
     void checkAgain();                  // something that the program is made of has changed
     void edit(const QString& file);     // in the editor that was chosen
@@ -261,6 +267,8 @@ private:
     };
     struct Marked { Cut cut; nc::Side side{nc::Side::Main}; nc::Profile line; nc::Markers at; bool second{false}; std::optional<nc::cad::Plane> plane{}; bool around{false}, round{false}, own{false}; }; // the plane is for milling. `second`: drawn at the second spindle. `round`: goesRound(). `own`: the markers were moved
     [[nodiscard]] std::vector<Cut> cuts() const;
+    [[nodiscard]] std::optional<ShapeFacts> shapeFacts(const nc::Operation& of) const;
+    [[nodiscard]] std::optional<nc::Operation> madeNow(const nc::Operation& of) const;
     std::vector<Cut> reopened_; // shapes from a model that came back with an operation; used until something is selected
     [[nodiscard]] nc::cad::Result<std::vector<Cut>> millCuts(const nc::Operation& process) const; // for milling along a shape
     [[nodiscard]] std::expected<std::vector<nc::Operation>, std::string> roughOperations(const State& s, const nc::Operation& process) const; // clearing what is selected
@@ -276,11 +284,13 @@ private:
     void chooseTool(nc::Process p, int processTile);
     [[nodiscard]] nc::Operation freshProcess(const State& s, nc::Process kind, int toolId, bool hasTool, nc::Side side, bool* own = nullptr, QString* trouble = nullptr) const;
     void makeToolFor(nc::Process p, int processTile);
+    void tellNumbers(const std::vector<NewNumber>& changed);
+    std::map<std::pair<int, int>, NewNumber> renumbered_; // by the number and the suffix it has now
+    QMetaObject::Connection afterTool_; // opens the process when the tool that is made for it is finished
     void groupMenu(const QString& name, int processTile, QPoint at);
     QString writeProcesses(const QString& file);
-    static void addProcess(State& s, const State& from, ProcessTile p);
+    static void addProcess(State& s, class ToolsAlong& tool, ProcessTile p);
     [[nodiscard]] QString postDir() const;
-    [[nodiscard]] QString defaultsFile() const;
     QString askFile(bool save, const QString& title, const QString& filter, const QString& name = {}, const QString& in = {}, bool remember = true); // `in`: another folder than the last one
 
     Document& doc_;
@@ -302,7 +312,10 @@ private:
     Open<nc::Tool> tool_;
     Open<nc::Operation> process_;
     int processMaterial_{0};            // that its form was made for
-    bool otherMaterial();               // and then it is made again
+    std::vector<nc::Tool> processTools_; // and the tools it had then
+    nc::Operation processFilled_;        // what it gives back when nobody touches it
+    bool otherInProcess();              // and when one of them is another, it is made again
+    void fillProcess(const ProcessTile& p);
     void ownTitle(int tile);            // it started with the user's own values
     int own_{0};                        // the last new process, when it did
     Open<Setup> setup_;
@@ -331,7 +344,7 @@ private:
     std::optional<QString> postAll_, postSome_; // the program file that was chosen for all the operations, and for some of them
     QString partPath_;                   // where the part was the last time
     QLabel* postState_;
-    QPushButton* postEarlier_;
+    QPushButton *postEarlier_, *postOpen_, *postPrint_;
     QAction* postAction_;
     QTimer checkLater_;
     struct Checked { Posted then; ProgramChanges changes; }; // the part as it is now against a program from before
@@ -340,6 +353,7 @@ private:
     QFutureWatcher<Checked> checker_;
     QCheckBox* postSend_;
     QPlainTextEdit* postText_;
+    struct TextOf { QString file; QDateTime at; qint64 size{0}; bool operator==(const TextOf&) const = default; } textOf_; // where the text comes from
     QLabel* difference_;                 // what the comparison says
     QToolButton *cut_, *glass_, *compare_, *playButton_;
     QToolButton *oneSpindle_, *close_;   // how the spindles are drawn

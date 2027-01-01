@@ -14,6 +14,8 @@
 
 The workpiece is worked out in the background, on several cores, and only where the tool has been since the last picture. When the computer cannot keep up, some pictures are left out and the speed stays the same.
 
+**Operation manager** and **Process manager** list speed and feed with units, as in the job report: mm/rev for turning and drilling, mm/min for milling. The depth of cut is empty where the process does not use it, and the feed is empty for threads.
+
 ## Keys
 
 They work while the simulation is open, but not in a field, in a drop-down list, or in another palette that has fields. The lists at the sides scroll with Page Up and Page Down.
@@ -53,7 +55,7 @@ The **M1** button turns on the stops. The list beside it chooses the operations 
 
 An operation with a **red** sign has something wrong. After a collision or a speed that is too high, the post asks before it writes the program. When the toolpath cannot be made, there is no program until the operation is corrected or deactivated. A **yellow** sign is something to look at.
 
-Hold the mouse over the operation to read it. When there is a toolpath, it is also written below the slider in the simulation. **Post** lists all of them before you make the program, with the red ones first.
+Hold the mouse over the operation to read it. When there is a toolpath, it is also written below the slider in the simulation. **Post** lists all of them before you make the program, with the red ones first. Notes that are the same stand on one line: "Operation 2, 4-14: …". Click a number to go to the operation, and to the place on the part when the problem is in the toolpath. What was not checked stands in yellow.
 
 **Not checked:** the milling head, the rest of the way to and from tool changes, and tools without holder measures. **Post** lists the holders, the chucks that are turned off and your own G-code.
 
@@ -79,6 +81,7 @@ For milling tools and drills, NordCAM works out how far the tool has to reach ou
 - When the holder hits the workpiece, the message says how much further out the tool has to reach.
 - When a milling tool can be shorter, the simulation says how long is enough. A shorter tool is stiffer.
 - The [job report](Library-and-job-report) has both lengths, for all the operations the tool is used in.
+- When the work is made at several places around the part, the place that needs the most counts.
 - When it is the shank that hits, a longer reach does not help. The tool needs longer edges or a neck, and the message says so.
 
 A milling tool is never said to be shorter than its cutting edges and its neck. How long the flutes of a drill are is not known, and the holder must not be on them, so look at that yourself. The milling head, the chuck and the jaws are not included, so look at them before you shorten a tool. The length is not worked out for a tool without holder measures, or when a shape is milled around the cylinder with the C axis turning.
@@ -105,4 +108,4 @@ A milling tool is never said to be shorter than its cutting edges and its neck. 
 
 ![Comparing with the finished part](images/compare.png)
 
-The largest value and its place are shown below. Hold the mouse over the edge of the workpiece to read the number there. The comparison is only for what is turned, and threads are not included.
+The largest value and its place are shown below. Hold the mouse over the edge of the workpiece to read the number there. Click the place with the most left, or with the deepest cut, and the picture moves there and shows the number. The comparison is only for what is turned, and threads are not included.

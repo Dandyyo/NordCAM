@@ -130,6 +130,24 @@ TEST(Groove, InsertAsWideAsTheGroove) {
         j.tools[0].width = 3;
     }
 }
+// The nose reaches over a marker to finish up to it, but a limit that was typed is for the edge of the insert.
+TEST(Groove, ATypedLimitIsKeptWhenTheOtherEndIsAMarker) {
+    Job j;
+    j.partLength = 60;
+    j.work.part = subtract(rectangle({-60, 0, 0, 30}), rectangle({-30, -20, 20, 50}));
+    j.work.stock = rectangle({-60, 0, 0, 32});
+    j.tools = {blade(ToolKind::Groove, 6, 3)};
+    Operation o = grooving(Approach::Outside);
+    o.limits.zStart = -15; o.limits.zEnd = -30; o.endByMarker = true;
+    o.markerA = {-20, 30}; o.markerB = {-30, 30};
+    j.operations = {o};
+    const auto r = calculate(j);
+    ASSERT_EQ(r[0].error, "");
+    const auto b = bounds(subtract(j.work.stock, r[0].stockAfter));
+    ASSERT_TRUE(b);
+    EXPECT_LT(b->zMax, -14.99);
+    EXPECT_GT(b->zMax, -18.5);
+}
 TEST(Groove, WithoutAPartTheLimitsAreTheEdgesOfTheGroove) {
     Job j;
     j.work.stock = cylinderStock(40, 80, 0, 0, 0);

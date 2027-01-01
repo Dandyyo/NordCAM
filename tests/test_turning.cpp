@@ -251,9 +251,21 @@ TEST(Thread, RunInSmallestCutAndAngle) {
         const auto all = threadCuts(n);
         EXPECT_EQ(all.size(), 9u);
         for (std::size_t i = 1; i < all.size(); ++i) EXPECT_GT(all[i] - all[i - 1], 0.049) << i;
+        n.firstCut = 0.25; n.smallestCut = 0.05; n.threadDepth = 0.31; // also the one after the first
+        const auto three = threadCuts(n);
+        ASSERT_EQ(three.size(), 3u);
+        EXPECT_NEAR(three[0], 0.13, 1e-9);
+        EXPECT_NEAR(three[1], 0.26, 1e-9);
+        n.threadDepth = 0.5;
         n.firstCut = 0.12; n.smallestCut = 0.2;
         EXPECT_NEAR(threadCuts(n)[0], 0.12, 1e-9); // the first cut is the thickest
         for (std::size_t i = 1; i < threadCuts(n).size(); ++i) EXPECT_LT(threadCuts(n)[i] - threadCuts(n)[i - 1], 0.121) << i;
+    }
+    {
+        Job tiny = j; // hundreds of cuts, and then all the rest in one
+        tiny.operations[0].firstCut = 0.01;
+        tiny.operations[0].smallestCut = 0;
+        EXPECT_NE(calculate(tiny)[0].error.find("first cut"), std::string::npos);
     }
     // Along the flank a deeper cut starts nearer the thread, and one degree less makes the way in steeper.
     const auto angle = [&] { const auto s = starts(); return std::atan((s.front().z - s.back().z) / (s.front().x - s.back().x)) * 180 / std::numbers::pi; };

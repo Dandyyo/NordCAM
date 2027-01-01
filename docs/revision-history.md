@@ -6,6 +6,8 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [62](#rev-62) | 2027-01-01 | Windows that show the measures and work out the numbers | No | PR 51 |
+| [61](#rev-61) | 2027-01-01 | All the code read through, and 108 errors corrected | Yes | PR 51 |
 | [60](#rev-60) | 2027-01-01 | The way in and out of a turned cut: automatic around the work, or chosen | Yes | PR 50 |
 | [59](#rev-59) | 2027-01-01 | Hole recipe: all the tools for the holes at once | No | PR 49 |
 | [58](#rev-58) | 2027-01-01 | Your own start values for new processes | No | PR 49 |
@@ -66,6 +68,111 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 62
+2027-01-01 · [PR 51](https://github.com/Dandyyo/NordCam/pull/51)
+
+How you work with the program is the same. The windows tell more about what the numbers do.
+
+**Tools**
+- **Added:** The picture of a tool has its measures. A measure lights up while you are in its field, and a click on it goes to the field. **Whole tool** shows the holder too.
+- **Added:** A tool that is changed to another kind or form gets its measures back when you change it back.
+- **Added:** The window tells when another tool has the same number and suffix, when the spindle turns the other way than for the other tools of the kind, when a boring bar has no room for a groove that deep, and which operations use the tool.
+- **Added:** The measures, angles, spindle direction and holder of a tool are shown where tools are chosen, and in the balloon of its tile.
+- **Changed:** The cutting data says what is depth and what is sideways, and shows the spindle speed and the feed in a minute.
+- **Added:** A tool that gets another T number when it comes from the library or with operations and processes, is told in the status line and in the balloon of its tile.
+- **Changed:** The library is sorted by tool number, and marks the tools that the part has already.
+
+**Turning processes**
+- **Added:** Rough, Contour, Groove, Thread, Holes and Cut off have a picture with the measures of the process.
+- **Added:** Limits that are not typed show in grey what the markers on the shape give. The tick starts with that number.
+- **Added:** Thread reads the shape when it is selected, and tells which standard thread it is, where the bottom gets, and the core. The cutting speed and the spindle speed of threads and drills follow each other.
+- **Added:** How deep the point of a drill gets, how high the ridges are with this nose and feed, how much the last cut takes, and from which diameter the largest spindle speed takes over.
+
+**Milling processes**
+- **Added:** With the depth set to automatic, Contour and Rough show the depth and the surface as they become for what is selected. What was typed comes back.
+- **Added:** Rough and Dynamic can take the hole to go down in from the model, and tell whether the tool fits in it.
+- **Added:** A yellow text when a ramp is steeper than the tool can take, and when the speed in the tool is for all materials and far above the estimate for this one.
+- **Changed:** Rotation shows the angles that the C axis goes to. "Direction" is called **Milling direction** or **The tool comes**, after what it means.
+
+**Document, chucks and machine**
+- **Added:** The picture of the stock has its measures, and the window says how long to cut the bar and about what it weighs.
+- **Added:** The chuck window tells how far the stock sticks out of the jaws, and has the measures in the picture. It shows no numbers for a chuck that is off.
+- **Added:** The home position is shown as the lines in the program, with a warning when the number is larger than the travel of the machine.
+- **Changed:** Codes that are written wrong in the coolant table are marked and explained. Before, they were left out without a word. The chuck table has units in its headings.
+- **Changed:** The picture of a drawn jaw has the depths, and the step that holds the work stands out.
+
+**Operations, simulation, post and report**
+- **Changed:** Operation tiles show the name of the tool when there is no comment, and say **Second spindle** instead of "· 2". The right-click menu is in groups.
+- **Changed:** The operation and process lists show the values that are used, with units. Before, they showed the turning feed and a depth of cut for milling, drilling and threads too.
+- **Added:** The comparison goes to the place with the most left or the deepest cut when it is clicked.
+- **Changed:** The notes in Post are gathered, one line for each, with the errors first and numbers that lead to the operation. The text in Post is that of the file above it.
+- **Added:** The job report has the zero point, how far the stock sticks out of the jaws, the time for all the parts, what is needed to set up each tool, and a picture with the whole part in it.
+- **Changed:** New process says which tool is needed when none fits, instead of an empty box.
+
+**Geometry and workspace**
+- **Changed:** The cube in the corner names the sides as they are on a lathe, in the language of the program.
+- **Changed:** The origin of a coordinate system is typed as a diameter when the part shows diameters. The status line has no negative diameters.
+- **Changed:** Clearer headings in Geometry Expert: X⌀ or X R, Angle or Radius, and Start for the first point.
+- **Changed:** The eye of the current workgroup no longer looks closed while the workgroup is shown. A palette that belongs below another one no longer opens on top of it.
+
+## Rev. 61
+2027-01-01 · [PR 51](https://github.com/Dandyyo/NordCam/pull/51)
+
+All the code has been read to look for errors. Each one was checked before it was corrected, and has a test where that was possible.
+
+**Turning**
+- **Fixed:** **Contour** left out every part of the shape that goes below the front corner, such as a neck, without telling. The insert now follows the shape as far as its angle allows, and the operation tells what is left.
+- **Fixed:** Inside turning of a hole with a bottom was refused with "Inside turning needs a hole" when the hole did not go past the finished bottom. The cone that a drill leaves is cut too. The back of the bar then often meets the cone on the other side, and the program says that the holder hits the workpiece.
+- **Fixed:** The finish pass of **Groove** could cut up to one nose radius in front of a typed **Start Z**.
+- **Fixed:** A thread that is written out stopped after 499 cuts and took all the rest in one. It now turns red instead. The smallest cut also counts for the cut after the first one.
+- **Fixed:** When **Redo** put an operation with locked data on another kind of process, a thread or a drill could get constant cutting speed (G96). They always have a fixed speed now, also in parts that were saved with it.
+- **Fixed:** The body of a threading insert is checked against the chuck and the jaws.
+- **Fixed:** The time of a facing cut was too short when the spindle reached its largest speed on the way in.
+
+**Milling**
+- **Fixed:** **Dynamic (mill)** could go down in an island or in the part when the pocket was a ring or curved. A hole to go down in is now only used for the room it lies in, and the tool goes down in a spiral in the others. A typed spiral is never so wide that a core is left.
+- **Fixed:** **Rough (mill)** of a shape without walls gave thousands of equal rings, or said that there was no room.
+- **Fixed:** Face mills with a lead angle and tapered mills were counted as flat all the way out, so an edge was left between the rows. The rows are now closer, and ridges from a corner radius are taken.
+- **Fixed:** A ramp along the shape with several depths went straight down for each depth after the first. An entry that you have typed is used at the first depth. G41 and G42 need the entry at every depth, so there the tool cuts over to where the next one starts before it goes deeper. An operation with no room for that has a note.
+- **Fixed:** Milling a hole more than twice as wide as the tool in a spiral fed through the core that was left. It now leaves the core alone, and says so.
+- **Fixed:** **Contour (mill)** tells when the tool is too large for a narrow part of the shape also when the rest is in one piece.
+- **Fixed:** **3D (mill)** at several places looks at the stock of all of them, and not only the first. The whole line of an entry or exit is checked, and not only its end.
+- **Fixed:** Two different milling tools with the same number and suffix are told.
+- **Fixed:** How far a tool has to reach out did not see what the operation had already removed at another place. The travel in Y is checked along arcs too.
+
+**The NC program**
+- **Fixed:** Arcs of almost half a circle in milling are written with their centre, because rounding with R could move them. The limit is 130°.
+- **Fixed:** The angle of the C axis could be written below 0 from the side with G41 or G42 and the edge of the cutter.
+- **Fixed:** `{name?text}` in a post left the text in when the value was 0 or empty.
+- **Fixed:** A program gets the file extension of its post. Coolant on an operation without a tool no longer stops the post.
+- **Fixed:** The Post palette could show and edit another post than the one the part uses. The editor keeps programs that are not UTF-8 as they are.
+
+**Parts, tools and library**
+- **Fixed:** The lines before an operation were lost when a part with **Rough (mill)** or **Dynamic (mill)** was saved and opened again. Check those operations in parts you have saved.
+- **Fixed:** Two coordinate systems could get the same name, so an operation that was locked to one followed the other. Operations from the library lock to their own.
+- **Fixed:** Numbers of deleted geometry were used again after a part was saved, so an old operation could take over new geometry.
+- **Fixed:** Two like tools in one set became one when they were saved in the library.
+- **Fixed:** A copy of a milling part with Z0 at the underside was saved with the wrong surface and depth.
+- **Fixed:** The default for new parts is used for the part that is open when the program starts. Saving again without a change does not make an earlier version.
+- **Fixed:** Saving the job report over a PDF that is open in another program on Windows is told, instead of leaving the old one.
+
+**Windows**
+- **Fixed:** Opening the simulation dropped the models and faces that were selected, so **Do It** and **Redo** could take the whole part instead. Models that come into view during the simulation can be selected.
+- **Fixed:** A tool that is deleted, or changed in its own window, while a process is open: the process follows the list, and no longer writes the old speed and feed back.
+- **Fixed:** In the processes, another drill, a standard thread or another milling tool gives the speed, the ramp and the chamfer that belong to it. Your own depths stay in millimetres when the unit is changed. The lock to a coordinate plane follows to the other spindle. In **Thread (mill)**, choosing the same hand again no longer turns climb into conventional milling.
+- **Fixed:** In the tool window, your own names of drills, grooving and threading tools stay when a measure is changed, and the quick buttons are right for tools in inches.
+- **Fixed:** Undo and Redo take what is typed in an open window first. **Delete** works on what you are working with. A process no longer opens by itself after you have made a tool for it and gone on to another tool. After sorting, the same operations are still selected.
+- **Fixed:** Opening an operation whose geometry is deleted could end the program. So could **Curves to lines**, an arc with radius 0, and an old question in Geometry Expert.
+- **Fixed:** Geometry Expert does not throw away rows that are not finished, and a shape that is loaded keeps its coordinate system, depth and marks.
+- **Fixed:** Half circles could turn to the other side when they were moved, copied or filleted. A pattern in rows uses the distance in X as a diameter when the part shows diameters. Extruding several shapes at once makes all of them.
+- **Fixed:** The turned outline of a model was too small where something round beside the axis reaches farthest out. **Operations on such a part can get a larger outline than before.**
+- **Fixed:** On screens with a large scale, labels, markers and the reach of a click are as large as on other screens. Moving the window to a screen with another scale draws it again. Slow scrolling zooms.
+- **Fixed:** The jaws of the second spindle are drawn at the angle they have there, and **Closer to the centre** moves all of them the same way. A jaw file that was changed meanwhile is not written over without asking.
+- **Fixed:** Messages that were only in English are in Norwegian too.
+- **Note:** Contours that go down into necks, holes with a bottom, long arcs in milling and the ways of the milling tool can give another NC code than before, also in parts you already have. Nothing of it has been tried on the machine. Dry-run the first program.
+
+**Files saved with this revision cannot be opened in revision 60 or older.** They answer that the file was made with a newer version. Update all the computers that share a folder at the same time. Older files open as before.
 
 ## Rev. 60
 2027-01-01 · [PR 50](https://github.com/Dandyyo/NordCam/pull/50)

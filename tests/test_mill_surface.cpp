@@ -237,6 +237,21 @@ TEST(MillSurface, OnlyTheChosenFaces) {
     EXPECT_FALSE(makeMillPath(o, ball, block(), fanucMill()));
 }
 
+// A thin rib across the floor is in the way of the line out of the cut, although there is room behind it.
+TEST(MillSurface, TheLineOutOfTheCutIsFree) {
+    const ModelMesh m = *cad::triangles(*cad::combine(*cad::box(40, 20, 10, {-20, -10, -10}), *cad::box(1, 20, 4, {5, -10, -1}), cad::Boolean::Add), {}, 0.01);
+    const Tool ball = mill(MillForm::Ball, 2);
+    Operation o = over(ball);
+    o.entry = o.exit = {true, 0, 30, 10};
+    o.mill.faceCount = m.faceCount;
+    o.mill.faces = faces(m, -0.01, 0.01, [](const Relief& r) { return r.bounds()->zMax < 5.5; });
+    ASSERT_EQ(o.mill.faces.size(), 1u);
+    Reach r;
+    r.front = 3; r.radius = 30; r.back = -10; r.block = Box3{-20, 20, -10, 10, -10, 3}; r.model = &m;
+    const Toolpath p = path(o, ball, r);
+    ASSERT_FALSE(p.stations.empty());
+    EXPECT_EQ(cutsInto(o, ball, p, m), 0);
+}
 TEST(MillSurface, StopsWhereTheFacesEnd) {
     // A shallow round groove across a block. The tool does not go down over the ends of it.
     const TopoDS_Shape block40 = *cad::combine(*cad::box(40, 40, 20, {-20, -20, -20}), BRepPrimAPI_MakeCylinder(gp_Ax2({-30, 0, 16}, {1, 0, 0}), 18, 60).Shape(), cad::Boolean::Cut);
@@ -400,6 +415,23 @@ TEST(MillSurface, FromTheSideAndTiltedAtManyPlaces) {
         const MillRun run = nc::mill(o, ball, *p, std::make_shared<const Solid>(stock));
         EXPECT_NEAR(run.stock->volume(), Solid::revolved(rectangle({-60, 0, 0, 20})).volume() - run.removed, 1);
         EXPECT_GT(run.removed, 4 * 800);
+        // When the first of them is done already, the stock that stands at the others is still the one to look out for.
+        Operation once = o;
+        once.mill.count = 1;
+        const auto one = makeMillPath(once, ball, r, integrexMachine());
+        ASSERT_TRUE(one) << one.error();
+        const auto left = nc::mill(once, ball, *one, std::make_shared<const Solid>(stock)).stock;
+        Reach later = r;
+        later.solid = left.get();
+        for (const bool only : {false, true}) {
+            o.mill.onlyLeft = only;
+            const auto next = makeMillPath(o, ball, later, integrexMachine());
+            ASSERT_TRUE(next) << next.error();
+            const MillRun rest = nc::mill(o, ball, *next, left);
+            EXPECT_EQ(all(rest.problems).find("Rapid move"), std::string::npos) << all(rest.problems);
+            EXPECT_GT(rest.removed, 3 * 800);
+        }
+        o.mill.onlyLeft = false;
         // With other angles the hollows are not there.
         o.mill.even = false;
         o.mill.step = 70;

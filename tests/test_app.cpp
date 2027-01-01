@@ -5,15 +5,18 @@
 #include "graphics_card.hpp"
 #include "hole_recipe_ui.hpp"
 #include "mainwindow.hpp"
+#include "measure_picture.hpp"
 #include "mill_form.hpp"
 #include "own_start.hpp"
 #include "part_files.hpp"
 #include "theme.hpp"
+#include "turn_picture.hpp"
 #include "units.hpp"
 #include "cad/triangles.hpp"
 #include "core/offset.hpp"
 #include "core/turning.hpp"
 #include <QClipboard>
+#include <QHeaderView>
 #include <QSizeGrip>
 #include <QSplitter>
 #include <QScreen>
@@ -28,6 +31,7 @@
 #include <QSaveFile>
 #include <QStatusBar>
 #include <QDialogButtonBox>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
@@ -52,13 +56,19 @@
 #include <QMenuBar>
 #include <QScrollBar>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QDragEnterEvent>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTextBrowser>
+#include <QTextDocument>
+#include <QToolTip>
 #include <clocale>
 #include <QProcess>
 #include <QRegularExpression>
@@ -134,6 +144,11 @@ class AppTest : public QObject {
     QStringList boxes;
     QMessageBox::StandardButton answer{QMessageBox::NoButton}; // what the boxes are answered with; else with escape
     QString press; // ... or the text of the button
+    // The picture with measures that is seen in a window. It is no QObject class of its own.
+    static MeasurePicture* pictureIn(QWidget* in) {
+        for (auto* c : in->findChildren<QWidget*>()) if (auto* m = dynamic_cast<MeasurePicture*>(c); m && m->isVisible()) return m;
+        return nullptr;
+    }
     static Segment line(double z0, double d0, double z1, double d1) { return {{z0, d0 / 2}, {z1, d1 / 2}, {}, false}; }
     void draw(const Profile& p) { doc.edit("draw", [&](State& n) { n.pen().shape(p); }); }
 
@@ -613,6 +628,11 @@ private slots:
         const auto label = [&](std::size_t i) { return at(dims()[i].at) + QPoint(6, -4); };
         click(label(2));
         QCOMPARE(v->selection().dimensions, std::vector<int>{dims()[2].id});
+        w->selectGroup(1); // that is about the geometry
+        QVERIFY(v->selection().dimensions.empty());
+        v->clearSelection();
+        click(label(2));
+        QCOMPARE(v->selection().dimensions, std::vector<int>{dims()[2].id});
         const auto drag = [&](QPoint from, QPoint to) {
             QTest::mousePress(v, Qt::LeftButton, {}, from);
             for (int i = 1; i <= 5; ++i) QTest::mouseMove(v, from + (to - from) * i / 5);
@@ -827,6 +847,16 @@ private slots:
         shot("valg_liste");
         tree->setCurrentItem(line->child(1));
         QCOMPARE(shapes().size(), one);
+        // The list follows a model that is moved while it is open.
+        const auto moved = [&](double z) { doc.edit("move", [&](State& s) { gp_Trsf t; t.SetTranslation(gp_Vec(0, 0, z)); s.bodies[0].shape = BRepBuilderAPI_Transform(s.bodies[0].shape, t, true).Shape(); }); };
+        for (const double z : {10.0, -10.0}) {
+            moved(z);
+            line = nullptr;
+            for (QTreeWidgetItemIterator i(tree); *i; ++i) if ((*i)->text(0).contains(QString::fromUtf8("⌀8"))) { line = *i; break; }
+            QVERIFY(line);
+            tree->setCurrentItem(line);
+            QCOMPARE(shapes().size(), 4 * one);
+        }
         w->partList()->close();
         w->pickBar()->action(PickMode::Auto)->trigger();
 
@@ -966,6 +996,16 @@ private slots:
         w->openOperation(1); // four processes from one Do It
         QCOMPARE(doc.state().processes.size(), 4u);
         w->processPalette()->close();
+        // Redo while the simulation is open, of an operation on a model that is in the bag.
+        doc.edit("bag", [&](State& s) { s.bodies[0].visible = false; });
+        w->waitForPaths();
+        w->setPlayback(0);
+        w->openOperation(6);
+        QCOMPARE(w->viewer()->selection().bodies, std::vector<Uid>{uid});
+        w->processPalette()->close();
+        QVERIFY(w->doIt(true));
+        QCOMPARE(doc.state().operations.back().model, uid);
+        w->simPalette()->close();
         w->viewer()->setPickMode(PickMode::Bodies);
     }
     void secondSpindleOnAModel() {
@@ -978,6 +1018,17 @@ private slots:
         const Operation o = doc.state().operations[0];
         // Seen from the back, the thick end is in front, and the part is 60 long, not the 100 it was before.
         QVERIFY2(std::abs(o.markerA.z) < 1e-3 && std::abs(o.markerB.z + 60) < 1e-3 && std::abs(o.markerB.x - 20) < 1e-3, qPrintable(QString("%1 %2 %3").arg(o.markerA.z).arg(o.markerB.z).arg(o.markerB.x)));
+        // A Do It that comes to nothing leaves the markers where they were.
+        doc.undo();
+        QVERIFY(std::abs(doc.state().setup.partLength - 60) > 1);
+        w->processList()->select({1});
+        QVERIFY(w->markers());
+        w->placeMarker(true, {-40, 20});
+        const Markers was = *w->markers();
+        QVERIFY(!w->doIt(true)); // no operation is selected
+        QTRY_COMPARE(boxes.size(), 1);
+        boxes.clear();
+        QVERIFY(distance(w->markers()->a, was.a) < 1e-6 && distance(w->markers()->b, was.b) < 1e-6);
     }
     // A shaft with a chamfer, cut from outside the shape and past its end.
     void markersOutsideTheShape() {
@@ -1237,7 +1288,7 @@ private slots:
         const auto was = points();
         const QString before = doc.undoText();
         QPoint h = v->wayHandle(false, 0);
-        drag(h, h + QPoint(5, 0));
+        drag(h, h + QPoint(4, 0));
         QCOMPARE(v->wayHandle(false, 0), h);
         drag(h, h);
         QCOMPARE(points(), was);
@@ -1345,6 +1396,24 @@ private slots:
         QVERIFY((v->wayHandle(false, 0) - v->onScreen(gp_Pnt(40, 0, doc.state().secondZ - 5))).manhattanLength() < 3);
     }
     // The circles beside the shape choose the side with a click.
+    // A touchpad and a fine wheel turn a little at a time.
+    void slowScrollingZooms() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});
+        Viewer* v = w->viewer();
+        v->lookAt(doc.state().plane());
+        v->fitAll();
+        const auto apart = [&] { const QPoint d = v->onScreen(gp_Pnt(0, 0, 0)) - v->onScreen(gp_Pnt(0, 0, -30)); return std::hypot(d.x(), d.y()); };
+        const double was = apart();
+        const QPointF at(v->width() / 2.0, v->height() / 2.0);
+        for (int i = 0; i < 30; ++i) { QWheelEvent e(at, v->mapToGlobal(at), {}, {0, 4}, Qt::NoButton, {}, Qt::NoScrollPhase, false); QApplication::sendEvent(v, &e); }
+        QVERIFY2(std::abs(apart() / was - 1) > 0.15, qPrintable(QString("%1 %2").arg(was).arg(apart())));
+        // Another scale on the screen is drawn again.
+        const int n = v->drawings();
+        QEvent e(QEvent::DevicePixelRatioChange);
+        QApplication::sendEvent(v, &e);
+        QTRY_VERIFY(v->drawings() > n);
+        v->fitAll();
+    }
     void offsetCircles() {
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});
         doc.edit("processes", [](State& s) {
@@ -1390,6 +1459,17 @@ private slots:
         doc.edit("model", [](State& s) { s.addBody("Bushing", bushing()); });
         w->selectBody(doc.state().bodies[0].uid);
         QVERIFY(v->offsetCircle(Offset::Outer) && !v->offsetCircle(Offset::Inner));
+        // Two quick clicks on a circle over a model are about the circle.
+        doc.edit("only", [](State& s) { s.bodies.clear(); s.addBody("Block", BRepPrimAPI_MakeBox(gp_Pnt(-100, -5, -100), 200, 1, 200).Shape()); });
+        v->select(chosen);
+        w->processList()->select({2});
+        QVERIFY(v->offsetCircle(Offset::Inner));
+        const QPoint inner = *v->offsetCircle(Offset::Inner);
+        QTest::mouseClick(v, Qt::LeftButton, {}, inner);
+        QTest::mouseDClick(v, Qt::LeftButton, {}, inner);
+        QTest::qWait(50);
+        QCOMPARE(v->selection().geometry, chosen);
+        QVERIFY(v->selection().bodies.empty());
     }
     // A ring that is drawn as a closed shape: outside is away from it, whatever way it was drawn.
     void sidesOfAClosedShape() {
@@ -2332,6 +2412,12 @@ private slots:
             table->item(1, 2)->setText("5");
             QTest::qWait(20);
             table->selectRow(1);
+            auto *nose = d->findChild<QDoubleSpinBox*>("shapeNose"), *sides = d->findChild<QDoubleSpinBox*>("shapeNoseAngle");
+            if (sides->isEnabled()) trouble = "an angle that does nothing"; // the inner end is as wide as the jaw
+            nose->setValue(20);
+            if (!sides->isEnabled()) trouble = "the angle cannot be used";
+            nose->setValue(0);
+            for (int c = 0; c < 4; ++c) if (helpFor(table->horizontalHeader()->viewport(), {table->horizontalHeader()->sectionViewportPosition(c) + 5, 5}, true).isEmpty()) trouble = "a column without a balloon";
             auto* use = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
             if (!use->isEnabled()) trouble = "problem: " + d->findChild<QLabel*>("jawProblem")->text();
             table->item(0, 0)->setText("30"); // deeper than the next one
@@ -2342,7 +2428,7 @@ private slots:
             QTimer::singleShot(200, d, [&] {
                 auto* n = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
                 if (!n) { trouble = "no name"; return; }
-                n->setTextValue("Mine 124");
+                n->setTextValue("Mine & 124");
                 n->accept();
             });
             d->findChild<QPushButton*>("jawSaveAs")->click();
@@ -2352,7 +2438,7 @@ private slots:
         });
         page->findChild<QPushButton*>("drawJaws")->click();
         QVERIFY2(trouble.isEmpty(), qPrintable(trouble));
-        const auto saved = loadJaw("Mine 124.ncamjaw");
+        const auto saved = loadJaw("Mine & 124.ncamjaw");
         QVERIFY(saved);
         QCOMPARE(saved->steps[1].diameter, 124.5);
         QCOMPARE(saved->steps[1].angle, 5.0);
@@ -2364,12 +2450,34 @@ private slots:
         w->setupPalette()->close();
         const Chucking& c = doc.state().setup.chucking[0];
         QVERIFY(c.shape() && *c.drawn == *saved && c.holdStep == 1);
+        // A file that was changed meanwhile is not written over without asking.
+        JawShape other = *saved;
+        other.length += 7;
+        QCOMPARE(saveJaw("Mine & 124.ncamjaw", other), QString());
+        w->openSetup();
+        answer = QMessageBox::No;
+        QTimer::singleShot(300, w.get(), [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d || d->objectName() != "jawDialog") { trouble = "no window"; if (d) d->reject(); return; }
+            auto* name = d->findChild<QLabel*>("jawName");
+            if (name->text() != "Mine & 124" || name->textFormat() != Qt::PlainText) trouble = "name: " + name->text();
+            d->findChild<QPushButton*>("jawSave")->click();
+            d->reject();
+        });
+        page = w->setupPalette()->findChild<QTabWidget*>("setupTabs")->findChild<QWidget*>("chuckPage0");
+        page->findChild<QPushButton*>("drawJaws")->click();
+        QVERIFY2(trouble.isEmpty(), qPrintable(trouble));
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        answer = QMessageBox::NoButton;
+        QCOMPARE(loadJaw("Mine & 124.ncamjaw")->length, other.length);
+        w->setupPalette()->close();
         // The jaw is in the part, so it is there without the file.
         const QString file = dir.filePath("bakker.ncam");
         QVERIFY(doc.save(file).isEmpty());
-        Document other;
-        QVERIFY(other.load(file).isEmpty());
-        QCOMPARE(other.state().setup.chucking[0], c);
+        Document reader;
+        QVERIFY(reader.load(file).isEmpty());
+        QCOMPARE(reader.state().setup.chucking[0], c);
         w->waitForPaths();
         QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
         w->setPlayback(w->playbackLength() / 2);
@@ -2536,6 +2644,9 @@ private slots:
         doc.reset();
         w->placeProcess(Process::Drill, 1);
         QVERIFY(w->newPalette()->isVisible() && !doc.state().processes[0].hasTool);
+        QVERIFY(!w->newPalette()->findChild<QListWidget*>("tools")->isVisible()); // an empty box says nothing
+        QVERIFY2(w->newPalette()->findChild<QLabel*>("chooseTool")->text().contains("Hull trenger et bor."), qPrintable(w->newPalette()->findChild<QLabel*>("chooseTool")->text()));
+        QCOMPARE(w->newPalette()->findChild<QPushButton*>("newTool")->property("look").toString(), QString("go"));
         shot("uten_verktoy");
         QTest::mouseClick(w->newPalette()->findChild<QPushButton*>("newTool"), Qt::LeftButton);
         QTRY_COMPARE(doc.state().tools.size(), 1u);
@@ -2545,6 +2656,31 @@ private slots:
         QVERIFY(doc.state().processes[0].hasTool);
         w->toolPalette()->close();
         QTRY_VERIFY(w->processPalette()->isVisible());
+        w->processPalette()->close();
+        // One that comes from the library is in the list at once.
+        QSettings().setValue("library", dir.filePath("bibliotek_bor"));
+        QCOMPARE(w->library()->saveTools("Bor", {1}), QString());
+        doc.reset();
+        w->placeProcess(Process::Drill, 1);
+        QCOMPARE(w->library()->takeTools("Bor", {}), QString());
+        const auto shownList = [&] { const auto lists = w->newPalette()->findChildren<QListWidget*>("tools"); return !lists.empty() && lists.back()->isVisible() && lists.back()->count() == 1; };
+        QTRY_VERIFY(shownList());
+        QVERIFY(w->newPalette()->isVisible());
+        w->newPalette()->close();
+        // Another part that is opened meanwhile is not about that process.
+        const QString part = dir.filePath("annen.ncam");
+        {
+            Document other;
+            other.edit("part", [](State& s) { s.tools = testTools(); ProcessTile p; p.tile = 1; p.hasProcess = p.hasTool = true; s.processes = {p}; });
+            QCOMPARE(other.save(part), QString());
+        }
+        doc.reset();
+        w->placeProcess(Process::Drill, 1);
+        QTest::mouseClick(w->newPalette()->findChild<QPushButton*>("newTool"), Qt::LeftButton);
+        QTRY_VERIFY(w->toolPalette()->isVisible());
+        QCOMPARE(doc.load(part), QString());
+        QTest::qWait(100);
+        QVERIFY(!w->toolPalette()->isVisible() && !w->processPalette()->isVisible());
         for (int k = 0; k < 9; ++k) { const Tool t = newTool(static_cast<ToolKind>(k)); QCOMPARE(t.kind, static_cast<ToolKind>(k)); QVERIFY2(t.problem().empty() && !t.name.empty() && t.holderWidth > 0, t.name.c_str()); }
     }
     // Double-click an empty place, choose the function, choose the tool, and the dialog opens.
@@ -2557,6 +2693,8 @@ private slots:
         QTRY_VERIFY(w->newPalette()->findChild<QListWidget*>("tools"));
         auto* tools = w->newPalette()->findChild<QListWidget*>("tools");
         for (int i = 0; i < tools->count(); ++i) QVERIFY(toolFits(Process::Rough, doc.state().tools[static_cast<std::size_t>(std::ranges::find(doc.state().tools, tools->item(i)->data(Qt::UserRole).toInt(), &Tool::tile) - doc.state().tools.begin())]));
+        QCOMPARE(tools->item(0)->text(), QString("T1.01   CNMG 120412"));
+        QCOMPARE(tools->item(0)->data(kSecondLine).toString(), QString("Utvendig dreiing  ·  R 1.2 mm, κ 95°  ·  B45°  ·  M204"));
         shot("ny_prosess_2");
         QListWidgetItem* t7 = nullptr;
         for (int i = 0; i < tools->count(); ++i) if (tools->item(i)->data(Qt::UserRole).toInt() == 7) t7 = tools->item(i);
@@ -2699,6 +2837,12 @@ private slots:
         shot("verktoy_bor");
         // The holder follows the tool until it is typed, and is saved with the part.
         click("kind_0");
+        w->commitForms();
+        QCOMPARE(tool(50).name, std::string("CNMG 160612")); // the one from before the other kinds
+        QCOMPARE(tool(50).leadAngle, 75.0);
+        code->selectAll();
+        QTest::keyClicks(code, "CNMG 120408");
+        click("style_L");
         w->commitForms();
         QCOMPARE(tool(50).holderWidth, 25.0);
         QCOMPARE(tool(50).holderOffset, 19.5);
@@ -3446,6 +3590,20 @@ private slots:
             return out;
         };
         QCOMPARE(floor().size(), 1u);
+        // The simulation shows other things, and what was selected is still selected after it.
+        w->placeProcess(Process::Mill3D, 1, 41);
+        w->processPalette()->close();
+        v->choose({Target{uid, floor()}}, Choose::Replace);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        v->choose({Target{uid, floor()}}, Choose::Replace);
+        w->setPlayback(0);
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        w->simPalette()->close();
+        QCOMPARE(v->selection().shapes.size(), 1u);
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().mill.faces.size(), 1u);
+        doc.edit("again", [](State& s) { s.operations.clear(); s.processes.clear(); });
         const auto make = [&](Process p, int tool) {
             doc.edit("next", [](State& s) { s.processes.clear(); });
             w->placeProcess(p, 1, tool);
@@ -3523,6 +3681,15 @@ private slots:
         QVERIFY(!says());
         doc.edit("gone", [](State& s) { s.sketch.items.clear(); });
         QVERIFY(says());
+        // Opening it says so, and selects nothing that is not there.
+        w->openOperation(1);
+        QTRY_COMPARE(boxes.size(), 1);
+        QVERIFY2(boxes[0].startsWith("Geometrien"), qPrintable(boxes[0]));
+        boxes.clear();
+        QVERIFY(w->viewer()->selection().geometry.empty());
+        QTest::mouseClick(w->processPalette()->findChild<QPushButton*>("fromModel"), Qt::LeftButton);
+        QTest::qWait(50);
+        boxes.clear();
     }
     void holesWithTheMillingSpindle() {
         // A shaft with four holes in the front and three from the side.
@@ -4209,6 +4376,16 @@ private slots:
         w->postPalette()->open();
         auto* notes = w->postPalette()->findChild<ScrolledText*>("postNotes");
         QVERIFY(notes && notes->text().contains("inn i den ferdige delen") && !notes->text().contains("%1"));
+        { // and its numbers go to the place in the simulation
+            w->simPalette()->close();
+            w->simulateOnly(0);
+            const auto m = QRegularExpression("<a href='(2:[^']+)'").match(notes->text());
+            QVERIFY2(m.hasMatch(), qPrintable(notes->text()));
+            emit notes->findChild<QLabel*>()->linkActivated(m.captured(1));
+            QVERIFY(w->simPalette()->isVisible() && std::abs(w->played() - sliderAt(places[1])) < 1e-3);
+            QCOMPARE(w->operationList()->selection(), (std::set<int>{2}));
+            w->operationList()->select({});
+        }
         w->postPalette()->close();
         // It is meant.
         QVERIFY(menu("Operasjonsdata…", 1));
@@ -4660,6 +4837,141 @@ private slots:
             form->close();
             doc.edit("again", [&](State& s) { s.processes.clear(); s.tools[static_cast<std::size_t>(two - 1)] = tool(two, p == Process::MillThread ? MillForm::ThreadSingle : MillForm::End, two == 2 ? 8 : 10); });
         }
+    }
+    void theProcessFollowsTheToolList() {
+        const auto tool = [&](int tile, double d) { Tool t; t.number = t.tile = tile; t.kind = ToolKind::Mill; t.setMillForm(MillForm::End); t.diameter = d; t.name = "MILL"; t.fitMill(); t.fitHolder(); return t; };
+        doc.edit("tools", [&](State& s) { s.tools = {tool(1, 12), tool(2, 8), tool(3, 10), tool(4, 16)}; });
+        QWidget* form = w->processPalette();
+        const auto list = [&] { return form->findChild<QComboBox*>("tool"); };
+        const auto now = [&]() -> const ProcessTile& { return doc.state().processes[0]; };
+        const auto number = [&] { return doc.state().tools[static_cast<std::size_t>(now().op.toolId)].number; };
+        auto* trash = w->findChild<Trash*>();
+        w->placeProcess(Process::MillContour, 1, 1);
+        QCOMPARE(list()->count(), 4);
+        emit trash->dropped("tool", {2}); // the numbers of the others are one less in the list now
+        QTRY_COMPARE(list()->count(), 3);
+        list()->setCurrentIndex(2);
+        w->commitForms();
+        QCOMPARE(number(), 4);
+        QVERIFY(now().hasTool);
+        // Chosen just before the tools are changed: it is the tool that was seen that counts.
+        list()->setCurrentIndex(1);
+        emit trash->dropped("tool", {1});
+        QTRY_COMPARE(list()->count(), 2);
+        QCOMPARE(number(), 3);
+        // Without its tool it has none, and the form shows one that is there.
+        emit trash->dropped("tool", {3});
+        QTRY_COMPARE(list()->count(), 1);
+        QVERIFY(list()->currentText().startsWith("T4"));
+        w->commitForms();
+        QVERIFY(now().hasTool);
+        QCOMPARE(number(), 4);
+        // New numbers in the tool are in the form of the process too, and it does not write the old ones back.
+        w->openProcess(1);
+        w->openTool(4);
+        w->toolPalette()->findChild<QDoubleSpinBox*>("millSpeed")->setValue(50);
+        w->toolPalette()->close();
+        QTRY_VERIFY(std::abs(form->findChild<QDoubleSpinBox*>("millSpeed")->value() - 50) < 0.2);
+        const double rpm = now().op.rpm;
+        form->findChild<QDoubleSpinBox*>("clearance")->setValue(4.5);
+        w->commitForms();
+        QCOMPARE(now().op.clearance, 4.5);
+        QCOMPARE(now().op.rpm, rpm);
+        QVERIFY2(std::abs(rpm - std::round(50000 / (std::numbers::pi * 16))) <= 1, qPrintable(QString::number(rpm)));
+        // One undo brings back a tool that is deleted while its process is open, also when the form shows another one meanwhile.
+        doc.edit("another", [&](State& s) { s.tools.push_back(tool(5, 8)); });
+        QTRY_COMPARE(list()->count(), 2);
+        emit trash->dropped("tool", {4});
+        QTRY_COMPARE(list()->count(), 1);
+        QTest::qWait(50);
+        QVERIFY(!now().hasTool);
+        for (QAction* a : w->findChildren<QAction*>()) if (a->shortcut() == QKeySequence(QKeySequence::Undo)) a->trigger();
+        QCOMPARE(doc.state().tools.size(), 2u);
+        QVERIFY(now().hasTool);
+        QCOMPARE(number(), 4);
+        QCOMPARE(now().op.rpm, rpm);
+    }
+    void undoTakesWhatIsTyped() {
+        const auto action = [&](const QKeySequence& key) { for (QAction* a : w->findChildren<QAction*>()) if (a->shortcut() == key) return a; return static_cast<QAction*>(nullptr); };
+        w->placeProcess(Process::Rough, 1, 1);
+        const double was = doc.state().processes[0].op.depthOfCut;
+        doc.edit("other", [](State& s) { s.groupCategories = {"OP10"}; });
+        w->processPalette()->findChild<QDoubleSpinBox*>("depthOfCut")->setValue(was + 1);
+        action(QKeySequence::Undo)->trigger();
+        QCOMPARE(doc.state().groupCategories.size(), 1);
+        QCOMPARE(doc.state().processes[0].op.depthOfCut, was);
+        QVERIFY(doc.canRedo());
+        action(QKeySequence::Redo)->trigger();
+        QCOMPARE(doc.state().processes[0].op.depthOfCut, was + 1);
+        // A function that is dropped on the trash is in no list.
+        doc.undo();
+        emit w->findChild<Trash*>()->dropped("function", {0});
+        QVERIFY(doc.canRedo());
+        // Tiles from another program are about another part.
+        QMimeData tiles;
+        tiles.setData("application/x-nordcam-tiles", "operation:1");
+        for (QWidget* to : {static_cast<QWidget*>(w->operationList()->canvas()), static_cast<QWidget*>(w->findChild<Trash*>())}) {
+            QDragEnterEvent e(QPoint(5, 5), Qt::MoveAction, &tiles, Qt::LeftButton, Qt::NoModifier);
+            e.setAccepted(false);
+            QApplication::sendEvent(to, &e);
+            QVERIFY(!e.isAccepted());
+        }
+    }
+    // The selection is about the same things after they have moved, and several can be selected while a form is open.
+    void theSelectionGoesAlong() {
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 64; s.setup.partLength = 60;
+            s.part = {{{0, 0}, {0, 20}, {-60, 20}, {-60, 0}}};
+            Operation a; a.tile = 1; a.toolId = 1; a.limits.zEnd = -50;
+            Operation b = a; b.tile = 2;
+            Operation c = a; c.tile = 3; c.toolId = 0;
+            s.operations = {a, b, c};
+        });
+        const auto entry = [&](TileList* list, const QString& text, int tile) {
+            QTimer::singleShot(200, this, [&] { if (auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget())) { for (QAction* k : m->actions()) if (k->text() == text) { k->trigger(); break; } m->close(); } });
+            emit list->menuRequested(tile, w->mapToGlobal(QPoint(200, 200)));
+        };
+        w->operationList()->select({3});
+        entry(w->operationList(), "Sorter etter verktøynummer", 3);
+        QCOMPARE(w->operationList()->selection(), std::set<int>{1});
+        QCOMPARE(doc.state().operations[0].toolId, 0);
+        w->toolList()->select({66});
+        entry(w->toolList(), "Sorter etter type", 66);
+        QCOMPARE(w->toolList()->selection().size(), 1u);
+        const int drill = *w->toolList()->selection().begin();
+        QCOMPARE(std::ranges::find(doc.state().tools, drill, &Tool::tile)->kind, ToolKind::Drill);
+        w->openTool(1);
+        const auto pick = [&](TileList* list, int tile) { QTest::mouseClick(list->canvas(), Qt::LeftButton, Qt::ControlModifier, list->centre(tile)); };
+        pick(w->toolList(), 2);
+        pick(w->toolList(), 3);
+        QCOMPARE(w->toolList()->selection(), (std::set<int>{1, 2, 3}));
+        w->toolPalette()->close();
+        w->placeProcess(Process::Rough, 1, 1);
+        w->placeProcess(Process::Rough, 2, 1);
+        w->openProcess(1);
+        pick(w->processList(), 2);
+        QCOMPARE(w->processList()->selection(), (std::set<int>{1, 2}));
+        w->processPalette()->close();
+        // Delete after Select all is about the geometry, also when a list was used last.
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 60)});
+        const auto action = [&](const QKeySequence& key) { for (QAction* a : w->findChildren<QAction*>()) if (a->shortcut() == key) return a; return static_cast<QAction*>(nullptr); };
+        w->activateWindow();
+        w->operationList()->setFocus();
+        w->operationList()->select({1});
+        action(QKeySequence::SelectAll)->trigger();
+        action(QKeySequence::Delete)->trigger();
+        QCOMPARE(doc.state().operations.size(), 3u);
+        QVERIFY(doc.state().sketch.items.empty());
+        // In the list of workgroups it is about the workgroups, and not about what is selected in the workspace.
+        draw({line(0, 40, -30, 40)});
+        w->groups()->open();
+        w->viewer()->select({doc.state().sketch.items.front().id});
+        w->groups()->activateWindow();
+        w->groups()->findChild<QTreeWidget*>()->setFocus();
+        QTRY_VERIFY(w->groups()->isAncestorOf(QApplication::focusWidget()));
+        action(QKeySequence::Delete)->trigger();
+        QVERIFY(!doc.state().sketch.items.empty());
+        w->groups()->close();
     }
     // What takes time is seen in a small window, and the program is there to be used meanwhile.
     void progressWindow() {
@@ -5445,6 +5757,92 @@ private slots:
         shot("holder_fri");
     }
     // A machine is made from a template without changing the program, and the document follows it.
+    // The picture explains the measures, and the form tells what will go wrong on the machine.
+    void theToolFormTells() {
+        doc.edit("used", [](State& s) { Operation o; o.process = Process::Rough; for (const int i : {1, 2, 4}) { o.tile = i; s.operations.push_back(o); } });
+        w->openTool(1);
+        Palette* p = w->toolPalette();
+        const auto box = [&](const char* n) { return p->findChild<QDoubleSpinBox*>(n); };
+        const auto says = [&] { return p->findChild<QLabel*>("toolProblem")->text(); };
+        auto* picture = dynamic_cast<MeasurePicture*>(p->findChild<QWidget*>("toolPicture"));
+        QVERIFY(picture);
+        QTest::qWait(50);
+        // A measure lights up while its field is used, and a click on it goes to the field.
+        const auto measures = [&] { QStringList keys; for (const QString& k : picture->shown()) keys << k.section('=', 0, 0); return keys; };
+        for (const char* k : {"nose", "tip", "lead"}) QVERIFY2(measures().contains(k), qPrintable(picture->shown().join(' ')));
+        QTest::mouseClick(picture, Qt::LeftButton, {}, picture->placeOf("nose"));
+        QCOMPARE(picture->lit(), QString("nose"));
+        QCOMPARE(QApplication::focusWidget()->objectName(), QString("nose"));
+        QVERIFY(!measures().contains("holderWidth"));
+        p->findChild<QToolButton*>("wholeTool")->setChecked(true);
+        QTest::qWait(50);
+        for (const char* k : {"holderWidth", "holderLength"}) QVERIFY2(measures().contains(k), qPrintable(picture->shown().join(' ')));
+        shot("verktoy_hele");
+        p->findChild<QToolButton*>("wholeTool")->setChecked(false);
+        QVERIFY(p->findChild<QLabel*>("toolUsed")->text().contains("3") && p->findChild<QLabel*>("toolUsed")->text().contains("1, 2, 4"));
+        // The number is in the title while it is typed, and one that is taken is told.
+        QVERIFY(says().isEmpty());
+        auto* number = p->findChild<QSpinBox*>("toolNumber");
+        number->setValue(7);
+        QVERIFY2(says().contains("T7.01") && says().contains("CNMG 120404"), qPrintable(says()));
+        QVERIFY2(p->windowTitle().contains("T7.01"), qPrintable(p->windowTitle()));
+        p->findChild<QSpinBox*>("toolSuffix")->setValue(2);
+        QVERIFY(says().isEmpty());
+        number->setValue(1);
+        // The other outside tools both turn the same way here, except one; grooving tools have only one to compare with.
+        auto* turn = p->findChild<QComboBox*>("spindleTurn");
+        const int was = turn->currentIndex();
+        doc.edit("same way", [](State& s) { for (Tool& t : s.tools) if (t.kind == ToolKind::Outside) t.rotation = Rotation::Ccw; });
+        w->openTool(7);
+        w->openTool(1);
+        turn = p->findChild<QComboBox*>("spindleTurn");
+        QVERIFY(says().isEmpty());
+        turn->setCurrentIndex(1 - was);
+        QVERIFY(!says().isEmpty());
+        turn->setCurrentIndex(was);
+        QVERIFY(says().isEmpty());
+        // A bar for grooves inside a hole has only the room beside it.
+        doc.edit("bar", [](State& s) { Tool t; t.number = t.tile = 60; t.kind = ToolKind::GrooveInside; t.width = 3; t.noseRadius = 0.2; t.edgeLength = 4; t.holderWidth = 16; t.holderOffset = 13; t.holderLength = 60; t.mountDiameter = 40; t.name = "IG"; s.tools.push_back(t); });
+        w->openTool(60);
+        QVERIFY2(says().isEmpty(), qPrintable(says()));
+        box("reach")->setValue(6);
+        QVERIFY2(says().contains("5 mm"), qPrintable(says()));
+        box("reach")->setValue(4);
+        QVERIFY(says().isEmpty());
+        // A name that is typed comes back with the tool.
+        w->openTool(1);
+        auto* name = p->findChild<QLineEdit*>("toolName");
+        name->setFocus();
+        name->selectAll();
+        QTest::keyClicks(name, "MIN EGEN");
+        p->findChild<QToolButton*>("kind_2")->click();
+        p->findChild<QToolButton*>("kind_0")->click();
+        QCOMPARE(name->text(), QString("MIN EGEN"));
+        // In inches a radius has the number of the codes only when it is one of theirs.
+        auto* units = p->findChild<QComboBox*>("toolUnit");
+        units->setCurrentIndex(1);
+        emit units->activated(1);
+        QStringList radii;
+        for (auto* c = p->findChild<QComboBox*>("radius"); int i : std::views::iota(0, c->count())) radii << c->itemText(i);
+        QCOMPARE(QSet<QString>(radii.begin(), radii.end()).size(), radii.size());
+        QCOMPARE(radii.filter("R1/64").size(), 1);
+        // Buttons with usual lengths are millimetres also when the tool is in inches.
+        const int drill = doc.state().freeTile({});
+        w->openTool(drill);
+        p->findChild<QToolButton*>("kind_2")->click();
+        auto* unit = p->findChild<QComboBox*>("toolUnit");
+        unit->setCurrentIndex(1);
+        emit unit->activated(1);
+        for (QToolButton* b : p->findChildren<QToolButton*>("quickLength")) {
+            if (!b->isVisible()) continue;
+            b->click();
+            w->commitForms();
+            const Tool t = *std::ranges::find(doc.state().tools, drill, &Tool::tile);
+            const double v = b->property("mm").toDouble();
+            QVERIFY2(std::min({std::abs(t.width - v), std::abs(t.noseRadius - v), std::abs(t.edgeLength - v)}) < 0.01, qPrintable(QString("%1: %2 %3 %4").arg(v).arg(t.width).arg(t.noseRadius).arg(t.edgeLength)));
+        }
+        p->close();
+    }
     void millingTools() {
         const int tile = doc.state().freeTile({});
         w->openTool(tile);
@@ -5545,6 +5943,9 @@ private slots:
         QCOMPARE(doc.state().setup, before);
         w->viewer()->fitAll();
         shot("fres_vindu");
+        { QStringList sides = w->viewer()->cubeTexts(); sides.sort(); QCOMPARE(sides, (QStringList{"Bak", "Foran", "Høyre", "Over", "Under", "Venstre"})); }
+        w->saveCopy();
+        QCOMPARE(contentsOf(dir.filePath("mill kopi.ncam")), doc.contents()); // on a mill too, with the zero at the underside
 
         // Four holes, and the plate stays a plate in the simulation.
         const int drill = 25;
@@ -5729,6 +6130,323 @@ private slots:
         boxes.clear();
     }
 
+    // The stock in the Document window: measures in the picture, and what to cut off the bar.
+    void stockPictureAndBar() {
+        doc.edit("part", [](State& s) { s.setup.stockDiameter = 80; s.setup.stockBore = 20; s.setup.partLength = 100; s.setup.faceAllowance = 2; s.setup.backAllowance = 30; });
+        w->openSetup();
+        Palette* form = w->setupPalette();
+        auto* tabs = form->findChild<QTabWidget*>("setupTabs");
+        tabs->setCurrentIndex(0);
+        QTest::qWait(80);
+        MeasurePicture* picture = pictureIn(tabs);
+        QVERIFY(picture);
+        const QStringList all = picture->shown();
+        for (const char* m : {"stockDiameter=⌀80", "stockBore=⌀20", "stockFace=2", "stockBack=30", "partLength=100"}) QVERIFY2(all.contains(m), qPrintable(all.join(' ')));
+        auto* cut = form->findChild<QLabel*>("cutStock0");
+        QVERIFY(cut && cut->isVisible());
+        const double area = std::numbers::pi * (40 * 40 - 10 * 10);
+        QVERIFY2(cut->text().contains("132 mm") && cut->text().contains(num(area * 132 / 1e6 * 7.85, 2) + " kg"), qPrintable(cut->text())); // ordinary steel
+        shot("emne_maal");
+        // A click on a measure goes to its field, which lights it up.
+        form->activateWindow();
+        QTest::mouseClick(picture, Qt::LeftButton, {}, picture->placeOf("stockBack"));
+        auto* back = qobject_cast<QDoubleSpinBox*>(QApplication::focusWidget());
+        if (!back && QApplication::focusWidget()) back = qobject_cast<QDoubleSpinBox*>(QApplication::focusWidget()->parentWidget());
+        QVERIFY(back);
+        QCOMPARE(back->value(), 30.0);
+        QCOMPARE(picture->lit(), QString("stockBack"));
+        back->setValue(0); // nothing to show of what is 0
+        QTest::qWait(30);
+        QVERIFY(!picture->shown().join(' ').contains("stockBack") && cut->text().contains("102 mm"));
+        back->setValue(30);
+        // Another unit, and the whole form follows.
+        auto* unit = form->findChild<QComboBox*>("unit");
+        QVERIFY(unit);
+        unit->setCurrentIndex(1);
+        QTest::qWait(50);
+        QVERIFY2(picture->shown().contains("partLength=3.937") && cut->text().contains("5.1969 in"), qPrintable(picture->shown().join(' ') + cut->text()));
+        shot("emne_maal_tommer");
+        unit->setCurrentIndex(0);
+        // A block in the chuck has its sides instead.
+        auto* shape = form->findChild<QComboBox*>("stockShape0");
+        QVERIFY(shape);
+        shape->setCurrentIndex(1);
+        QTest::qWait(50);
+        QVERIFY2(picture->shown().join(' ').contains("blockX=") && picture->shown().join(' ').contains("blockY=") && !picture->shown().join(' ').contains("stockDiameter"), qPrintable(picture->shown().join(' ')));
+        shot("emne_maal_firkant");
+        shape->setCurrentIndex(0);
+        form->close();
+        QCOMPARE(doc.state().setup.backAllowance, 30.0);
+        QCOMPARE(doc.state().setup.stockDiameter, 80.0);
+    }
+    // How far the stock sticks out, the measures of the jaws, and no numbers that mean nothing.
+    void chuckPictureAndStickOut() {
+        doc.edit("part", [](State& s) { s.setup.stockDiameter = 120; s.setup.partLength = 100; s.setup.faceAllowance = 5; s.setup.backAllowance = 35; });
+        w->openSetup();
+        auto* tabs = w->setupPalette()->findChild<QTabWidget*>("setupTabs");
+        tabs->setCurrentIndex(1);
+        QTest::qWait(50);
+        auto* page = tabs->findChild<QWidget*>("chuckPage0");
+        auto *front = page->findChild<QDoubleSpinBox*>("front"), *diameter = page->findChild<QDoubleSpinBox*>("diameter");
+        auto* out = page->findChild<QLabel*>("stickOut");
+        QVERIFY(out && !page->findChild<QCheckBox*>("on")->isChecked());
+        QCOMPARE(front->text().trimmed(), QString());
+        QCOMPARE(diameter->text().trimmed(), QString());
+        QVERIFY(!out->isVisible());
+        QVERIFY(pictureIn(page) && pictureIn(page)->shown().isEmpty());
+        shot("chuck_av");
+        page->findChild<QCheckBox*>("on")->setChecked(true);
+        QTest::qWait(50);
+        QCOMPARE(front->value(), -115.0);
+        QVERIFY(front->text().startsWith("-115"));
+        // The stock goes to Z5, so it stands 120 out of the jaws.
+        QVERIFY(out->isVisible());
+        QVERIFY2(out->text().contains("120 mm") && out->text().contains("1 ×"), qPrintable(out->text()));
+        const QStringList all = pictureIn(page)->shown();
+        QVERIFY2(all.contains("front=120") && all.contains("diameter=⌀120") && all.contains("grip=" + len(page->findChild<QDoubleSpinBox*>("grip")->value(), false)), qPrintable(all.join(' ')));
+        QVERIFY(page->findChild<QPushButton*>("closer")->text().contains("1 mm") && page->findChild<QPushButton*>("further")->text().contains("1 mm"));
+        shot("chuck_maal");
+        // The jaws are farther in, and the number follows at once.
+        page->findChild<QCheckBox*>("frontOn")->setChecked(true);
+        front->setValue(-55);
+        QVERIFY2(out->text().contains("60 mm") && out->text().contains("0.5 ×"), qPrintable(out->text()));
+        page->findChild<QCheckBox*>("on")->setChecked(false);
+        QCOMPARE(diameter->text().trimmed(), QString());
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().setup.chucking[0].front.value_or(0), -55.0); // what was typed is kept while the chuck is off
+        QVERIFY(!doc.state().setup.chucking[0].diameter && !doc.state().setup.chucking[0].on);
+    }
+    // The home position as the post writes it, and a number that the machine cannot go to.
+    void homeLinesInTheDocument() {
+        w->openSetup();
+        auto* tabs = w->setupPalette()->findChild<QTabWidget*>("setupTabs");
+        tabs->setCurrentIndex(2);
+        auto *x = tabs->findChild<QDoubleSpinBox*>("homeX"), *z = tabs->findChild<QDoubleSpinBox*>("homeZ");
+        auto *code = tabs->findChild<QLabel*>("homeCode"), *warning = tabs->findChild<QLabel*>("homeTravel");
+        QVERIFY(x && z && code && warning);
+        QCOMPARE(code->text(), QString("G0G53X0.Y0.\nG53Z0."));
+        QVERIFY(!warning->isVisible());
+        tabs->findChild<QCheckBox*>("homeXOn")->setChecked(true);
+        x->setValue(-250);
+        tabs->findChild<QCheckBox*>("homeZOn")->setChecked(true);
+        z->setValue(-400);
+        QCOMPARE(code->text(), QString("G0G53X-250.Y0.\nG53Z-400."));
+        QVERIFY(!warning->isVisible());
+        // The travel in the machine definition: 695 in X and 1585 in Z. The sign is not judged.
+        z->setValue(2000);
+        QVERIFY(warning->isVisible());
+        QCOMPARE(warning->property("look").toString(), QString("warning"));
+        QVERIFY2(warning->text().contains("1585") && !warning->text().contains("695"), qPrintable(warning->text()));
+        x->setValue(-900);
+        QVERIFY(warning->text().contains("695"));
+        QTest::qWait(50);
+        shot("hjem_linjer");
+        x->setValue(-250);
+        z->setValue(-1585);
+        QVERIFY(!warning->isVisible());
+        QVERIFY(!helpFor(x, {}, true).isEmpty() && helpFor(x, {}, true).contains("fortegnet"));
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().setup.home.z, -1585.0);
+    }
+    // What is written wrong in the coolant table is said, and not left out without a word.
+    void coolantCodesAreChecked() {
+        w->openMachine();
+        Palette* mdd = w->machinePalette();
+        auto* table = mdd->findChild<QTableWidget*>("coolants");
+        auto* wrong = mdd->findChild<QLabel*>("coolantProblem");
+        QVERIFY(table && wrong && !wrong->isVisible());
+        const QString steps = table->item(0, 2)->text(), code = table->item(1, 1)->text(), start = table->item(0, 3)->text();
+        auto* tabs = mdd->findChild<QTabWidget*>("machineTabs");
+        for (int i = 0; i < tabs->count(); ++i) if (tabs->widget(i)->isAncestorOf(table)) tabs->setCurrentIndex(i);
+        table->item(0, 2)->setText("10 bar=M100 20 bar=M101"); // the ; is missing
+        QVERIFY(wrong->isVisible() && wrong->text().contains(table->item(0, 0)->text()) && wrong->text().contains(";"));
+        QVERIFY(table->item(0, 2)->foreground().color() == theme().error);
+        table->item(0, 2)->setText("10 bar; 20 bar=M101");
+        QVERIFY(wrong->text().contains("10 bar"));
+        table->item(1, 1)->setText("8");
+        QCOMPARE(wrong->text().count('\n'), 1);
+        QTest::qWait(50);
+        shot("mdd_kjolevann_feil");
+        table->item(0, 2)->setText("10 bar=M100; 20 bar = M101 M102");
+        table->item(1, 1)->setText(code);
+        table->item(0, 3)->setText("10 bar");
+        QVERIFY2(!wrong->isVisible(), qPrintable(wrong->text()));
+        table->item(0, 3)->setText("15 bar");
+        QVERIFY(wrong->isVisible() && wrong->text().contains("15 bar"));
+        // The last column offers what the row can have.
+        table->setCurrentCell(0, 3);
+        table->editItem(table->item(0, 3));
+        auto* choice = table->findChild<QComboBox*>();
+        QVERIFY(choice);
+        QCOMPARE(choice->count(), 4);
+        QCOMPARE(choice->itemText(2), QString("10 bar"));
+        choice->setCurrentIndex(3);
+        QTest::keyClick(choice->lineEdit(), Qt::Key_Return);
+        QTRY_COMPARE(table->item(0, 3)->text(), QString("20 bar"));
+        QVERIFY(!wrong->isVisible());
+        table->item(0, 3)->setText(start);
+        table->item(0, 2)->setText(steps);
+        // The units stand in the headings, and a tick can be seen.
+        auto* chucks = mdd->findChild<QTableWidget*>("chucks");
+        for (const int c : {1, 2, 3}) QVERIFY(chucks->horizontalHeaderItem(c)->text().endsWith("(mm)"));
+        QVERIFY(helpFor(chucks->horizontalHeader()->viewport(), QPoint(chucks->horizontalHeader()->sectionViewportPosition(2) + 5, 5), true).contains("spindelnesen"));
+        for (int i = 0; i < tabs->count(); ++i) if (tabs->widget(i)->isAncestorOf(chucks)) tabs->setCurrentIndex(i);
+        QTest::qWait(50);
+        shot("mdd_chucker_hake");
+        mdd->close();
+    }
+    // An operation on the second spindle says so on its tile and in the simulation, and its menu is in groups.
+    void secondSpindleIsNamed() {
+        doc.edit("ops", [](State& s) {
+            s.setup.stockDiameter = 64; s.setup.partLength = 60; s.setup.faceAllowance = 1;
+            s.part = {{{0, 0}, {0, 20}, {-30, 20}, {-30, 30}, {-60, 30}, {-60, 0}}};
+            s.tools[1].name = "CNMG <b>A&B</b>";
+            Operation a; a.tile = 1; a.limits.zEnd = -50;
+            Operation b = a; b.tile = 2; b.toolId = 1; b.side = Side::Sub; b.process = Process::Contour; b.limits.zEnd = -20; b.comment = "SISTE SIDE";
+            s.operations = {a, b};
+        });
+        w->waitForPaths();
+        auto* list = w->operationList();
+        QCOMPARE(list->tile(1)->mark, QString());
+        QCOMPARE(list->tile(2)->mark, QString("Motspindel"));
+        QVERIFY(!list->tile(2)->title.contains("· 2"));
+        QTest::qWait(50);
+        shot("motspindel_fliser");
+        list->setLarge(false);
+        QTest::qWait(50);
+        shot("motspindel_sma_fliser");
+        list->setLarge(true);
+        auto* text = w->simPalette()->findChild<QLabel*>("simText");
+        w->simPalette()->open();
+        w->setPlayback(2);
+        QVERIFY(!text->text().contains("motspindel"));
+        w->setPlayback(w->playbackLength() - 2);
+        QTRY_VERIFY(text->text().contains("motspindel"));
+        QVERIFY2(text->text().contains("&lt;b&gt;A&amp;B"), qPrintable(text->text())); // the name of the tool is text
+        QTest::qWait(50);
+        shot("motspindel_simulering");
+        w->simPalette()->close();
+        // The menu has the same lines in the same order as before, with lines between the groups.
+        QStringList lines;
+        QString gaps;
+        QTimer::singleShot(200, this, [&] {
+            auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!m) return;
+            for (const QAction* a : m->actions()) { lines << (a->isSeparator() ? QStringLiteral("-") : a->text().section('\t', 0, 0)); if (a->text() == "Fjern hullene") gaps = a->toolTip(); }
+            shot("operasjonsmeny");
+            if (!m->toolTipsVisible()) gaps.clear();
+            m->close();
+        });
+        QTest::mouseClick(list->canvas(), Qt::RightButton, {}, list->centre(2));
+        QVERIFY(gaps.contains("tomme plasser"));
+        const auto at = [&](const QString& t) { return lines.indexOf(t); };
+        const auto before = [&](const QString& t) { return at(t) > 0 ? lines[at(t) - 1] : QString("?"); };
+        QVERIFY2(at("Dupliser") > 0 && before("Dupliser") == "-" && before("Slett") == "-" && before("Verktøybane til geometri") == "-" && before("Deaktiver") == "-", qPrintable(lines.join(" | ")));
+        QVERIFY(at("Simuler bare denne operasjonen") < at("Verktøybane til geometri") && at("Verktøybane til geometri") < at("Dupliser") && at("Dupliser") < at("Slett"));
+        for (qsizetype i = 1; i < lines.size(); ++i) QVERIFY(lines[i] != "-" || lines[i - 1] != "-");
+        // How fast the rapid moves are is in the machine definition, not a number in the text.
+        QVERIFY(!helpFor(w->findChild<QLabel*>("totalTime"), {}, true).contains("20 m/min"));
+    }
+    // What the cube in the corner says: a lathe has a front, a back and X; on a milling machine Z is up.
+    void sidesOfTheCube() {
+        Viewer* v = w->viewer();
+        QStringList sides = v->cubeTexts();
+        sides.sort();
+        QCOMPARE(sides, (QStringList{"Bak\n(Z-)", "Front\n(Z+)", "X+", "X-", "Y+", "Y-"}));
+        doc.edit("part", [](State& s) { s.setup.stockDiameter = 60; s.setup.partLength = 90; s.part = cylinderStock(90, 50, 0, 0, 0); });
+        v->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
+        v->fitAll();
+        shot("kube_dreiing");
+        v->setView(gp_Dir(0, 0, 1), gp_Dir(1, 0, 0));
+        shot("kube_front");
+        v->setView(gp_Dir(-0.6, -1, -0.55), gp_Dir(1, 0, 0));
+        shot("kube_under");
+        v->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0));
+    }
+    // The origin of a coordinate system is typed as the part shows X. The plane itself has the radius.
+    void originAsADiameter() {
+        w->systems()->run("new");
+        QCOMPARE(doc.state().activePlane, kStandardPlanes);
+        const auto x = [&] { return doc.state().planes[static_cast<std::size_t>(kStandardPlanes)].origin.X(); };
+        doc.edit("origin", [](State& s) { s.planes[static_cast<std::size_t>(kStandardPlanes)].origin = gp_Pnt(-12.3456789, 3, -7); });
+        QString label;
+        const auto edit = [&](std::optional<double> typed, const char* picture = nullptr) { // what the field had, and then OK
+            double had = 0;
+            label.clear();
+            QTimer::singleShot(200, this, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                if (auto* b = d->findChild<QDoubleSpinBox*>("originX")) {
+                    had = b->value();
+                    if (auto* l = qobject_cast<QLabel*>(static_cast<QFormLayout*>(d->layout())->labelForField(b))) label = l->text();
+                    if (typed) b->setValue(*typed);
+                }
+                if (picture) shot(picture);
+                d->accept();
+            });
+            w->systems()->run("cs_edit");
+            return had;
+        };
+        QCOMPARE(edit({}, "nullpunkt_diameter"), -24.691);
+        QCOMPARE(label, QString("Nullpunkt X⌀"));
+        QVERIFY(std::abs(x() + 12.3456789) < 1e-12); // nothing was typed, so nothing was rounded
+        edit(50);
+        QCOMPARE(x(), 25.0);
+        edit(-30); // the other side of the centre line
+        QCOMPARE(x(), -15.0);
+        QCOMPARE(edit({}), -30.0);
+        QCOMPARE(doc.state().planes[static_cast<std::size_t>(kStandardPlanes)].origin.Y(), 3.0);
+        QCOMPARE(doc.state().planes[static_cast<std::size_t>(kStandardPlanes)].origin.Z(), -7.0);
+        doc.edit("radius", [](State& s) { s.setup.diameters = false; });
+        QCOMPARE(edit(20), -15.0);
+        QCOMPARE(label, QString("Nullpunkt X (radius)"));
+        QCOMPARE(x(), 20.0);
+        // The same on the second spindle, where Z goes the other way.
+        doc.edit("second", [](State& s) { s.setup.diameters = true; s.planes[static_cast<std::size_t>(kStandardPlanes)].second = true; });
+        QCOMPARE(edit(44), 40.0);
+        QCOMPARE(edit({}), 44.0);
+        // What the mouse points at below the centre line is a diameter too, with the side after it.
+        doc.edit("main", [](State& s) { s.activePlane = 0; });
+        const auto line = [&] { for (const QLabel* l : w->statusBar()->findChildren<QLabel*>()) if (l->text().startsWith("Z ")) return l->text(); return QString(); };
+        emit w->viewer()->cursorMoved({-12, -20});
+        QCOMPARE(line(), QString("Z -12.000   X ⌀40.000 (X-)"));
+        emit w->viewer()->cursorMoved({-12, 20});
+        QCOMPARE(line(), QString("Z -12.000   X ⌀40.000"));
+        emit w->viewer()->cursorMoved({-12, -0.0001});
+        QCOMPARE(line(), QString("Z -12.000   X ⌀0.000"));
+        doc.edit("radius", [](State& s) { s.setup.diameters = false; });
+        emit w->viewer()->cursorMoved({-12, -20});
+        QCOMPARE(line(), QString("Z -12.000   X R-20.000"));
+    }
+    // A palette that belongs below another one comes out from under it, until the user has put it somewhere.
+    void aPaletteBelowAnother() {
+        for (const char* name : {"OVER", "BELOW"}) QSettings().remove(QString("palettes/") + name);
+        Palette over("OVER", w.get()), below("BELOW", w.get());
+        for (Palette* p : {&over, &below}) { auto* l = new QLabel("…"); l->setFixedSize(220, 120); p->body()->addWidget(l); p->place({450, 196}); }
+        below.under(&over);
+        below.open(); // first, as from the menu
+        over.open();
+        QTRY_VERIFY(!over.geometry().intersects(below.geometry()));
+        QVERIFY(below.y() >= over.geometry().bottom() && below.x() == over.x());
+        for (auto* l : over.findChildren<QLabel*>()) if (l->text() == "…") l->setFixedSize(220, 260); // it gets higher
+        QTRY_VERIFY(over.height() > 260);
+        QTRY_VERIFY(!over.geometry().intersects(below.geometry()));
+        // The user drags it on to the other one. There it stays.
+        const auto send = [&](QEvent::Type type, QPoint at) { QMouseEvent e(type, QPointF(20, 10), QPointF(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, Qt::LeftButton, Qt::NoModifier); QApplication::sendEvent(&below, &e); };
+        const QPoint from = below.pos() + QPoint(20, 10), to = over.pos() + QPoint(60, 50);
+        send(QEvent::MouseButtonPress, from);
+        send(QEvent::MouseMove, to);
+        send(QEvent::MouseButtonRelease, to);
+        const QPoint put = below.pos();
+        QVERIFY(over.geometry().intersects(below.geometry()));
+        over.close();
+        over.open();
+        below.close();
+        below.open();
+        QTest::qWait(50);
+        QCOMPARE(below.pos(), put);
+        QSettings().remove("palettes/BELOW");
+    }
     void chucksHomeAndTransfer() {
         doc.edit("part", [](State& s) {
             s.setup.partLength = 100; s.setup.stockDiameter = 120; s.setup.faceAllowance = 0; s.setup.backAllowance = 35;
@@ -5754,6 +6472,16 @@ private slots:
         QVERIFY(page->findChild<QCheckBox*>("innerOn")->isChecked());
         QCOMPARE(page->findChild<QDoubleSpinBox*>("inner")->value(), 46.0);
         page->findChild<QCheckBox*>("innerOn")->setChecked(false);
+        // A jaw with a place of its own moves as far as the others, and the same way.
+        page->findChild<QCheckBox*>("each")->setChecked(true);
+        auto* places = page->findChild<QTableWidget*>("places");
+        places->item(0, 0)->setText("50");
+        page->findChild<QPushButton*>("closer")->click();
+        QCOMPARE(places->item(0, 0)->text(), QString("49"));
+        QCOMPARE(page->findChild<QDoubleSpinBox*>("inner")->value(), 44.0);
+        places->item(0, 0)->setText("");
+        page->findChild<QCheckBox*>("each")->setChecked(false);
+        page->findChild<QCheckBox*>("innerOn")->setChecked(false);
         tabs->findChild<QRadioButton*>("spindle1")->setChecked(true);
         auto* second = tabs->findChild<QWidget*>("chuckPage1");
         second->findChild<QCheckBox*>("on")->setChecked(true);
@@ -5775,6 +6503,21 @@ private slots:
         QCOMPARE(doc.state().setup.chucking[1].chuck, std::string("10"));
         QVERIFY(doc.state().setup.home.zOn && !doc.state().setup.home.xOn);
 
+        // The angles of the jaws are seen from their own spindle, so 90 degrees is down at the second one.
+        const auto chucks = doc.state().setup.chucking;
+        for (const std::size_t i : {std::size_t{0}, std::size_t{1}}) {
+            doc.edit("one jaw", [&](State& s) {
+                s.setup.chucking = chucks;
+                s.setup.chucking[1 - i].on = false;
+                Chucking& c = s.setup.chucking[i];
+                c.on = true; c.jaws = JawKind::Hard; c.fitJaws(200); c.count = 1; c.each = false; c.angle = 90;
+            });
+            w->waitForPaths();
+            double y = 0; // of the jaw; the bodies of both chucks are round
+            for (std::size_t k = 0; k < w->viewer()->chuckParts(); ++k) { const Bnd_Box b = w->viewer()->chuckBox(k); if (const double mid = (b.CornerMin().Y() + b.CornerMax().Y()) / 2; std::abs(mid) > std::abs(y)) y = mid; }
+            QVERIFY2(i ? y < -10 : y > 10, qPrintable(QString::number(y)));
+        }
+        doc.edit("jaws", [&](State& s) { s.setup.chucking = chucks; });
         // The chuck is in the simulation, and red where the tool goes into it.
         w->waitForPaths();
         QVERIFY2(w->results()[0].problems.empty(), w->results()[0].problems.empty() ? "" : w->results()[0].problems[0].c_str());
@@ -5990,27 +6733,46 @@ private slots:
             QVERIFY(yellow(2) > 5);
         }
         list->setLarge(true);
-        auto* said = w->postPalette()->findChild<ScrolledText*>("postNotes");
-        QVERIFY(said->text().contains("Operasjon 2") && !said->text().contains("Operasjon 1:"));
-        QVERIFY(said->text().contains("operasjon 3"));
+        auto* notes = w->postPalette()->findChild<ScrolledText*>("postNotes");
+        const auto said = [&] { QTextDocument d; d.setHtml(notes->text()); return d.toPlainText(); };
+        QVERIFY(said().contains("Operasjon 2:") && !said().contains("Operasjon 1:"));
+        QVERIFY(said().contains("operasjon 3"));
         w->postPalette()->open();
         QTest::qWait(100);
         shot("merknader_post");
         auto* which = [&] { for (auto* b : w->postPalette()->findChildren<QComboBox*>()) if (b->count() == 2 && b->itemText(1) == QApplication::translate("MainWindow", "Selected operations")) return b; return static_cast<QComboBox*>(nullptr); }();
         which->setCurrentIndex(1); // only what goes into the program
         list->select({1});
-        QVERIFY(!said->text().contains("Operasjon 2") && !said->text().contains("operasjon 3"));
+        QVERIFY(!said().contains("Operasjon 2") && !said().contains("operasjon 3"));
         list->select({2});
-        QVERIFY(said->text().contains("Operasjon 2"));
+        QVERIFY(said().contains("Operasjon 2"));
         which->setCurrentIndex(0);
         // Many of them can be scrolled, with what is wrong first.
         doc.edit("many", [](State& s) { const Operation b = s.operations[1]; for (int i = 4; i < 16; ++i) { s.operations.push_back(b); s.operations.back().tile = i; } s.operations.back().limits.zStart = -500; s.operations.back().toolId = 0; s.operations.back().process = Process::Thread; });
-        QVERIFY(said->text().startsWith(QApplication::translate("MainWindow", "Calculating"))); // nothing old is shown
+        QVERIFY(said().startsWith(QApplication::translate("MainWindow", "Calculating"))); // nothing old is shown
         w->waitForPaths();
-        QVERIFY(said->text().indexOf("Operasjon 15") < said->text().indexOf("Operasjon 2:"));
-        QVERIFY(said->text().contains("Operasjon 14") && said->height() <= 170);
+        // What is said of many operations comes once.
+        QVERIFY2(said().startsWith("▲ Operasjon 15:") && said().count("Operasjon 2, 4-14: ") == 1 && said().count("Operasjon") == 2, qPrintable(said()));
+        QVERIFY(said().indexOf("▲ Ikke kontrollert") > 0 && notes->text().count(theme().warn.name()) == 2); // that is not to be overlooked
+        QVERIFY(notes->height() <= 170);
         QTest::qWait(100);
         shot("merknader_mange");
+        // The numbers go to the operations. When only some are posted, the selection is which ones, and it stays.
+        const auto follow = [&](const QString& number) {
+            const auto m = QRegularExpression("<a href='([^']+)'[^>]*>" + number + "</a>").match(notes->text());
+            if (m.hasMatch()) emit notes->findChild<QLabel*>()->linkActivated(m.captured(1));
+            return m.hasMatch();
+        };
+        QVERIFY(follow("15"));
+        QCOMPARE(list->selection(), (std::set<int>{15}));
+        QVERIFY(follow("4-14"));
+        QCOMPARE(list->selection(), (std::set<int>{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}));
+        which->setCurrentIndex(1);
+        list->select({2, 15});
+        QVERIFY(follow("2"));
+        QCOMPARE(list->selection(), (std::set<int>{2, 15}));
+        which->setCurrentIndex(0);
+        QVERIFY(!w->simPalette()->isVisible()); // there is nothing to see there
         w->postPalette()->close();
         w->setPlayback(static_cast<int>(w->results()[0].path.moves.size()) + 2);
         QTest::qWait(100);
@@ -6036,6 +6798,76 @@ private slots:
         QVERIFY(text.indexOf("(FOER)") < text.indexOf("M6"));
         QVERIFY2(text.contains("(ETTER)\nM0\n"), qPrintable(text));
         QVERIFY(!text.contains("M131")); // no coolant was chosen
+        // The lines are kept with the part. Two kinds of milling have a number with nearly the same name.
+        doc.edit("mills", [](State& s) {
+            Operation o; o.process = Process::MillRough; o.textBefore = "M98 P100"; o.textAfter = "M99"; o.mill.before = 20; o.tile = 2;
+            s.operations.push_back(o);
+            o.process = Process::MillDynamic; o.tile = 3;
+            s.operations.push_back(o);
+        });
+        const QString part = dir.filePath("linjer.ncam");
+        QCOMPARE(doc.save(part), QString());
+        Document again;
+        QCOMPARE(again.load(part), QString());
+        for (std::size_t i : {1, 2}) { const Operation& o = again.state().operations[i]; QCOMPARE(o.textBefore, std::string("M98 P100")); QCOMPARE(o.textAfter, std::string("M99")); QCOMPARE(o.mill.before, 20.0); }
+        QFile old(part);
+        QVERIFY(old.open(QIODevice::ReadOnly));
+        const QByteArray older = old.readAll().replace("\"before\"", "\"gone\"").replace("\"toolBefore\"", "\"before\"");
+        QVERIFY(put(part, older));
+        QCOMPARE(again.load(part), QString());
+        QCOMPARE(again.state().operations[1].mill.before, 20.0);
+    }
+    // Something new does not get the number or the name of something that is gone: what still looks for that would take it.
+    void numbersAndNamesAreNotUsedAgain() {
+        doc.edit("circle", [](State& s) {
+            s.setup.partLength = 60; s.setup.stockDiameter = 80;
+            Tool t; t.kind = ToolKind::Mill; t.number = t.tile = 41; t.diameter = 6; t.setMillForm(MillForm::End); t.fitHolder();
+            s.tools.push_back(t);
+            s.activePlane = 1;
+            s.pen().shape(rectangleShape({0, 0}, 40, 40, 0));
+            Operation o; o.process = Process::MillContour; o.tile = 1; o.toolId = static_cast<int>(s.tools.size()) - 1; o.css = false;
+            for (const Element& e : s.sketch.items) if (e.feature()) o.features.push_back(e.id);
+            s.operations = {o};
+        });
+        const auto shape = doc.state().operations[0].line;
+        QVERIFY(!shape.empty());
+        const std::set<int> gone(doc.state().operations[0].features.begin(), doc.state().operations[0].features.end());
+        doc.edit("erase", [&](State& s) { s.sketch.erase({gone.begin(), gone.end()}); });
+        QVERIFY(doc.state().sketch.items.empty());
+        const QString part = dir.filePath("numre.ncam");
+        QCOMPARE(doc.save(part), QString());
+        for (const bool older : {false, true}) {
+            if (older) { QFile f(part); QVERIFY(f.open(QIODevice::ReadOnly)); const QByteArray b = f.readAll().replace("\"nextId\"", "\"unknown\""); f.close(); QVERIFY(put(part, b)); }
+            QCOMPARE(doc.load(part), QString());
+            doc.edit("other", [](State& s) { s.activePlane = 1; s.pen().shape(rectangleShape({0, 0}, 10, 10, 0)); });
+            for (const Element& e : doc.state().sketch.items) QVERIFY(!gone.contains(e.id));
+            QVERIFY(doc.state().operations[0].line == shape);
+        }
+        // And the names of the coordinate systems.
+        doc.reset();
+        const auto names = [&] { std::set<std::string> n; for (const Cs& p : doc.state().planes) n.insert(p.name); return n.size(); };
+        w->systems()->run("new");
+        w->systems()->run("new");
+        doc.edit("gone", [](State& s) { s.activePlane = 0; s.planes.erase(s.planes.begin() + 6); });
+        w->systems()->run("new");
+        QCOMPARE(names(), doc.state().planes.size());
+        doc.edit("locked", [](State& s) {
+            s.activePlane = 0;
+            s.planes.resize(6);
+            Operation o; o.process = Process::Holes; o.tile = 1; o.mill.typedPlaces = o.mill.ownAim = true; o.mill.plane = o.mill.aimPlane = MillPlane::Around; o.mill.aimName = "CS 7"; o.mill.aimAngle = 30; o.mill.holes = {{-10, 0, 30}};
+            s.operations = {o};
+        });
+        w->systems()->run("new");
+        QCOMPARE(doc.state().operations[0].mill.aimAngle, 30.0);
+        QCOMPARE(doc.state().operations[0].mill.holes[0].angle, 30.0);
+        doc.edit("turned", [](State& s) {
+            s.operations.clear();
+            s.activePlane = 6;
+            s.pen().shape({line(5, 5, 6, 6)});
+            for (const double by : {30., 60.}) { gp_Trsf turn; turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), radians(by)); s.transformGeometry({s.sketch.items.front().id}, turn, true); }
+        });
+        QVERIFY(doc.state().planes.size() > 8);
+        QCOMPARE(names(), doc.state().planes.size());
     }
 
     void expertDrawsAShape() {
@@ -6052,12 +6884,181 @@ private slots:
         e->setRow(2, fillet);
         e->setRow(3, back);
         shot("expert");
+        auto* table = static_cast<QWidget*>(e)->findChild<QTableWidget*>();
+        const auto heading = [&](int c) { return table->horizontalHeaderItem(c)->text(); };
+        QCOMPARE(table->item(0, 1)->text(), QString("Start"));
+        QCOMPARE(table->item(1, 1)->text(), QString("L2"));
+        QVERIFY(heading(3).endsWith("X⌀"));
+        // The fifth column is for the angle of a line and for the radius of what is round.
+        table->setCurrentCell(1, 2);
+        QCOMPARE(heading(4), QString("Vinkel"));
+        table->setCurrentCell(2, 4);
+        QCOMPARE(heading(4), QString("Radius"));
+        table->setCurrentCell(1, 2);
         QVERIFY(e->finish());
         e->close();
         const auto s = doc.state().sketch.shapes(1);
         QCOMPARE(s.size(), 1u);
         QCOMPARE(std::ranges::count_if(s[0], [](const Segment& g) { return g.center.has_value(); }), 1);
         QVERIFY(distance(s[0].back().b, {-40, 20}) < 1e-6 || distance(s[0].front().a, {-40, 20}) < 1e-6);
+    }
+
+    void expertKeepsWhatItIsGiven() {
+        ExpertPalette* e = w->geometry()->expert();
+        QWidget* form = e;
+        const auto reset = [&] { e->close(); doc.reset(); w->geometry()->press("expert"); };
+        // An answer to a question that is no longer asked does nothing.
+        reset();
+        ExpertRow start, line, arc;
+        start.epH = -20; start.epV = 0;
+        line.angle = 0;
+        arc.type = RowType::Ccw; arc.angle = 10; arc.lpH = 0; arc.lpV = 0; arc.epH = 0; arc.epV = 10;
+        e->setRow(0, start); e->setRow(1, line); e->setRow(2, arc);
+        QCOMPARE(w->geometry()->pending(), 2);
+        ExpertRow full; full.epH = 0; full.epV = 10;
+        e->setRow(1, full);
+        QCOMPARE(w->geometry()->pending(), 0);
+        const auto rows = e->rows().size();
+        e->pick(1, 1);
+        e->pick(7, 0);
+        QCOMPARE(e->rows().size(), rows);
+        QVERIFY(!e->rows()[1].pick);
+        // Rows that are not finished are not thrown away.
+        reset();
+        ExpertRow zero, up, round, next;
+        zero.epH = 0; zero.epV = 0;
+        up.epH = 0; up.epV = 20;
+        round.type = RowType::Ccw; round.angle = 5;
+        next.length = 12;
+        e->setRow(0, zero); e->setRow(1, up); e->setRow(2, round); e->setRow(3, next);
+        QVERIFY(!e->finish());
+        QCOMPARE(e->rows().size(), 4u);
+        QVERIFY(doc.state().sketch.items.empty());
+        round.epH = -5; round.epV = 25;
+        next.length.reset(); next.epH = -30; next.epV = 25;
+        e->setRow(2, round); e->setRow(3, next);
+        QVERIFY(e->finish());
+        QCOMPARE(doc.state().sketch.shapes(1).size(), 1u);
+        // A shape that is loaded keeps its place, and takes a new number.
+        reset();
+        doc.edit("front", [](State& s) {
+            s.activePlane = 1;
+            Sketch& pen = s.pen();
+            pen.depth = -5;
+            for (const int id : pen.shape(rectangleShape({0, 0}, 40, 20, 0))) pen.find(id)->rapid = true;
+            s.sketch.depth = 0;
+            s.activePlane = 0;
+        });
+        const auto feature = [&] { return std::ranges::find_if(doc.state().sketch.items, [](const Element& k) { return k.feature(); })->id; };
+        e->load(feature());
+        QCOMPARE(doc.state().activePlane, 1);
+        auto* table = form->findChild<QTableWidget*>();
+        QCOMPARE(table->horizontalHeaderItem(2)->text().section(' ', -1), QString("H"));
+        int row = 1; // the first line along H
+        while (std::abs(*e->rows()[static_cast<std::size_t>(row)].epV - *e->rows()[static_cast<std::size_t>(row) - 1].epV) > 1e-6) ++row;
+        const double end = *e->rows()[static_cast<std::size_t>(row)].epH;
+        table->item(row, 2)->setText(QString::number(end * 1.5));
+        const ExpertRow& changed = e->rows()[static_cast<std::size_t>(row)];
+        QVERIFY(std::abs(*changed.epH - end * 1.5) < 1e-9 && changed.epV && !changed.angle && !changed.length);
+        const ExpertRow& follows = e->rows()[static_cast<std::size_t>(row) + 1];
+        QVERIFY(follows.type == RowType::Close || (follows.epH && follows.length && *follows.length > 20.1)); // it leans now, and says so
+        QVERIFY(e->finish());
+        QCOMPARE(doc.state().sketch.shapes(1).size(), 1u);
+        for (const Element& k : doc.state().sketch.items) { QCOMPARE(k.plane, 1); QCOMPARE(k.depth, -5.0); if (k.feature()) QVERIFY(k.rapid); }
+        // The last row of an open shape is not thrown away when it no longer fits the one before.
+        reset();
+        doc.edit("open", [](State& s) { s.activePlane = 0; s.pen().shape({{{5, 15}, {0, 10}, Point{0, 15}, false}, {{0, 10}, {-20, 10}, {}, false}, {{-20, 10}, {-25, 15}, Point{-20, 15}, false}}); });
+        e->load(feature());
+        QCOMPARE(e->rows().size(), 4u);
+        QVERIFY(e->rows()[2].type == RowType::Line);
+        table->item(2, 3)->setText("24");
+        QVERIFY(!e->finish());
+        QCOMPARE(std::ranges::count_if(doc.state().sketch.items, [](const Element& k) { return k.feature(); }), 3);
+        // A shape stays in its own coordinate system, also when another one is chosen before it is finished.
+        reset();
+        doc.edit("front", [](State& s) { s.activePlane = 1; s.pen().shape(rectangleShape({0, 0}, 40, 20, 0)); s.activePlane = 0; });
+        e->load(feature());
+        doc.undo();
+        QCOMPARE(doc.state().activePlane, 0);
+        QVERIFY(e->finish());
+        for (const Element& k : doc.state().sketch.items) QCOMPARE(k.plane, 1);
+        // A curve is not a line, so it stays as it is.
+        reset();
+        doc.edit("curve", [](State& s) { s.pen().curve(ellipseShape({0, 0}, 20, 10)); });
+        e->load(feature());
+        e->finish();
+        QCOMPARE(doc.state().sketch.find(feature())->kind, Kind::Curve);
+        e->close();
+    }
+    void drawingFollowsItsForm() {
+        Viewer* v = w->viewer();
+        GeometryUi* g = w->geometry();
+        const auto click = [&](Point p, Qt::MouseButton b = Qt::LeftButton) { const QPoint at = v->onScreen(doc.state().plane().at(p)); QTest::mouseMove(v, at); QTest::mouseClick(v, b, {}, at); };
+        doc.edit("frame", [](State& n) { n.pen().circle({-30, 20}, 35); });
+        v->lookAt(doc.state().plane());
+        v->fitAll();
+        const auto shapes = [&] { return doc.state().sketch.shapes(1).size(); };
+        g->palette()->open();
+        g->press("line");
+        g->press("mouse_line");
+        g->form()->set("grid", 5);
+        g->form()->set("rapid", 1);
+        click({-41, 11});
+        click({-19, 11});
+        click({-19, 11}, Qt::RightButton);
+        QCOMPARE(shapes(), 2u);
+        const auto last = [&] { return *std::ranges::find_if(doc.state().sketch.items.rbegin(), doc.state().sketch.items.rend(), [](const Element& e) { return e.feature(); }); };
+        QVERIFY(last().rapid);
+        const Profile one = doc.state().sketch.segments(last().id);
+        QVERIFY(std::min(distance(one[0].a, {-40, 10}), distance(one[0].b, {-40, 10})) < 1e-6);
+        // After a right click the form goes on, and Enter on the last point ends the line.
+        for (const Point p : {Point{0, 10}, Point{0, 20}}) { g->form()->setPoint(0, p); QVERIFY(g->form()->apply(true)); }
+        g->form()->setPoint(0, {-20, 30});
+        QVERIFY(g->form()->apply(false));
+        QCOMPARE(shapes(), 3u);
+        QCOMPARE(doc.state().sketch.connected(last().id).features.size(), 2u);
+        doc.undo();
+        QCOMPARE(shapes(), 2u);
+        // After clicks in the workspace there is no point in the form to add.
+        g->press("line");
+        g->press("mouse_line");
+        for (const Point p : {Point{-40, 10}, Point{-20, 10}, Point{-20, 30}}) click(p);
+        QVERIFY(g->form()->apply(false));
+        QCOMPARE(shapes(), 3u);
+        QCOMPARE(doc.state().sketch.connected(last().id).features.size(), 2u);
+        doc.undo();
+        QCOMPARE(shapes(), 2u);
+        // Esc throws them away.
+        g->press("line");
+        g->press("mouse_line");
+        for (const Point p : {Point{0, 10}, Point{0, 20}}) { g->form()->setPoint(0, p); QVERIFY(g->form()->apply(true)); }
+        QTest::keyClick(g->form(), Qt::Key_Escape);
+        QCOMPARE(shapes(), 2u);
+        // A circle with no radius is no circle.
+        doc.reset();
+        int a = 0, b = 0;
+        doc.edit("cross", [&](State& s) { a = s.pen().line({0, 20}, 0); b = s.pen().line({-30, 0}, std::acos(0.0)); });
+        for (const double radius : {0.0, -10.0}) {
+            v->select({a, b});
+            g->press("circle");
+            g->press("c_touch");
+            g->form()->set("radius", radius);
+            QVERIFY(!g->form()->apply(true));
+            QCOMPARE(doc.state().sketch.items.size(), 2u);
+            g->back();
+        }
+        // The distance across is along the same scale as the place.
+        for (const bool diameters : {true, false}) {
+            doc.reset();
+            doc.edit("scale", [&](State& s) { s.setup.diameters = diameters; });
+            g->press("point");
+            g->press("p_matrix");
+            g->form()->set("nh", 1); g->form()->set("nv", 3); g->form()->set("dv", 10);
+            g->form()->setPoint(0, {0, 0});
+            QVERIFY(g->form()->apply(false));
+            QCOMPARE(doc.state().sketch.items.size(), 3u);
+            QCOMPARE(doc.state().sketch.items.back().p.x, diameters ? 10.0 : 20.0);
+        }
     }
 
     void coloursIconsAndPlaces() {
@@ -6340,7 +7341,23 @@ private slots:
         QCOMPARE(doc.state().setup.info.customer, QString("Ola & sønn"));
         QVERIFY(doc.state().setup.info.clamping.contains("Stop"));
         const QString html = r->html();
-        for (const char* what : {"BOLT &lt;M20&gt;", "Ola &amp; sønn", "A-123", "Stop at the back", "FIRST SIDE", "T1.01", "data:image/png", "⌀80 mm"}) QVERIFY2(html.contains(what), what);
+        for (const char* what : {"BOLT &lt;M20&gt;", "Ola &amp; sønn", "A-123", "Stop at the back", "FIRST SIDE", "T1.01", "data:image/png", "⌀80 mm", "G54, Z0 = ferdig front", "B45°, M204"}) QVERIFY2(html.contains(what), what);
+        const auto row = [](const QString& page, const QString& name) { return QRegularExpression("<td[^>]*>" + QRegularExpression::escape(name) + "</td><td[^>]*>(.*?)</td>").match(page).captured(1); };
+        QCOMPARE(row(html, "Dato"), QDate::currentDate().toString("dd.MM.yyyy")); // as the grey text in the field says
+        QCOMPARE(r->findChild<QLineEdit*>("date")->placeholderText(), row(html, "Dato"));
+        const double front = w->results()[0].held[0].front, ahead = doc.state().setup.faceAllowance;
+        QCOMPARE(row(html, "Emnet stikker ut av bakkene"), lenUnit(ahead - front));
+        // The time for all of them, when the quantity is a number.
+        QVERIFY(!html.contains("Tid for"));
+        type("quantity", "20");
+        const double minutes = [&] { double t = doc.state().machine->toolChange / 60; for (const OperationResult& k : w->results()) t += k.cuttingTime; return t; }();
+        QCOMPARE(row(r->html(), "Tid for 20 deler"), clockText(20 * minutes));
+        type("quantity", "20 + 2");
+        QVERIFY(!r->html().contains("Tid for"));
+        type("date", "2. mai");
+        QCOMPARE(row(r->html(), "Dato"), QString("2. mai"));
+        type("date", "");
+        type("quantity", "");
         QTest::qWait(100);
         shot("rapport");
         const QString pdf = dir.filePath("report.pdf"), page = dir.filePath("report.html");
@@ -6350,6 +7367,8 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly) && f.read(5) == "%PDF-" && f.size() > 5000);
         QFile::remove("/tmp/report.pdf"); QFile::copy(pdf, "/tmp/report.pdf"); QFile::remove("/tmp/report.html"); QFile::copy(page, "/tmp/report.html");
         QVERIFY(!saveReport(html, dir.filePath("nowhere/report.pdf")).isEmpty());
+        QVERIFY(QDir().mkpath(dir.filePath("opptatt.pdf/inni"))); // it is in the way and cannot be removed, as a file that is open on Windows
+        QVERIFY(!saveReport(html, dir.filePath("opptatt.pdf")).isEmpty());
         // It is saved with the part, and the document form does not take it away.
         w->openSetup();
         w->setupPalette()->findChild<QLineEdit*>()->setText("OTHER");
@@ -6363,8 +7382,90 @@ private slots:
         w->setupPalette()->close();
         r->close();
     }
+    // The whole part is in the picture however far in the user has zoomed, and the view is his again afterwards.
+    void pictureOfTheWholePart() {
+        draw({line(0, 40, -30, 40), line(-30, 40, -30, 70), line(-30, 70, -60, 70)});
+        w->waitForPaths();
+        auto* v = w->viewer();
+        const auto look = [&] { const QString f = dir.filePath("utsnitt.png"); return v->saveImage(f) ? QImage(f) : QImage(); };
+        v->setView(gp_Dir(0, -1, 0), gp_Dir(1, 0, 0));
+        const auto seen = [&] { const QString f = dir.filePath("papir.png"); return v->saveImage(f, true, true) ? QImage(f) : QImage(); };
+        const QImage before = seen();
+        if (before.isNull()) QSKIP("no image support in this Open CASCADE");
+        v->zoom(7);
+        const QImage close = look();
+        QVERIFY(close != before);
+        QCOMPARE(seen(), before); // the same as when everything was seen
+        QCOMPARE(look(), close);
+        w->report()->open();
+        QTRY_VERIFY(w->report()->html().contains("data:image/png"));
+        QCOMPARE(look(), close);
+        shot("rapport_bilde");
+        w->report()->close();
+        v->fitAll();
+    }
+    // What the one who sets up needs to know of each tool, also when it has a name of its own.
+    void toolsInTheReport() {
+        doc.edit("part", [](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 60;
+            s.tools = testTools();
+            for (Tool& t : s.tools) { if (t.number == 7) t.name = "SLETT"; if (t.number == 12) { t.kind = ToolKind::GrooveFace; t.faceMin = 60; t.faceMax = 95; t.otherCorner = true; } if (t.number == 21) { applyInsertCode(t, "16IR 1.5 ISO"); t.name = "FINGJENGE"; } }
+            const auto op = [&](int tile, Process p, int number) { Operation o; o.tile = tile; o.process = p; o.toolId = static_cast<int>(std::ranges::find(s.tools, number, &Tool::number) - s.tools.begin()); return o; };
+            s.operations = {op(1, Process::Contour, 7), op(2, Process::Groove, 12), op(3, Process::Thread, 20), op(4, Process::Thread, 21), op(5, Process::Drill, 66)};
+            s.operations[1].approach = Approach::Face; s.operations[3].approach = Approach::Inside;
+        });
+        w->waitForPaths();
+        w->report()->open();
+        QTRY_VERIFY(!w->report()->html().contains("…</td>"));
+        const QString html = w->report()->html();
+        for (const char* what : {"SLETT</b><br>Utvendig dreiing<br><span class=\"dim\">CNMG 120404", "B45°, M204", "B0°, M203", "første stikk ⌀60 til ⌀95 mm", "Målt hjørne: lengst fra senter", "60°, P 0.5–3 mm, R 0.08 mm", "fullprofil ISO P 1.5 mm", "16IR 1.5 ISO", "fra spissen til festet", "ut av festet"}) QVERIFY2(html.contains(what), what);
+        QVERIFY(!html.contains("dim\">16ER AG60")); // it is the name already
+        QVERIFY(html.count("data:image/png") >= 6); // each tool has its picture
+        auto* page = w->report()->findChild<QTextBrowser*>();
+        page->setFocus();
+        page->find("Verktøy");
+        page->verticalScrollBar()->setValue(page->verticalScrollBar()->maximum() / 2);
+        shot("rapport_verktoy");
+        w->report()->close();
+    }
     // The unit of the document is what is shown, typed and posted; the part keeps its size. Tools have their own.
     // Both chucks hold the part while it is parted off, and the piece is in the second spindle afterwards.
+    // The way back: the second spindle gives the part to the main one, which comes to meet it at the main spindle.
+    void cutOffFromTheSecondSpindle() {
+        doc.edit("part", [](State& s) {
+            s.setup.partLength = 60; s.setup.stockDiameter = 50; s.setup.faceAllowance = 0; s.setup.backAllowance = 80;
+            for (std::size_t i = 0; i < 2; ++i) { Chucking& c = s.setup.chucking[i]; const ChuckType* t = integrexMachine().standardChuck(static_cast<int>(i)); c.on = true; c.chuck = t->id; c.fitJaws(t->diameter); c.diameter = 50; c.grip = 20; }
+            Tool blade; blade.kind = ToolKind::Groove; blade.width = 3; blade.noseRadius = 0.2; blade.edgeLength = 35; blade.number = 40; blade.tile = 40; blade.name = "Blad";
+            s.tools.push_back(blade);
+        });
+        w->placeProcess(Process::Transfer, 1);
+        w->processPalette()->close();
+        doc.edit("from the second", [](State& s) { s.processes[0].op.side = Side::Sub; });
+        w->openProcess(1);
+        auto* form = w->processPalette();
+        form->findChild<QPushButton*>("suggest")->click();
+        form->findChild<QCheckBox*>("keepHold")->setChecked(true);
+        form->close();
+        QVERIFY(w->doIt());
+        w->clearProcesses();
+        w->placeProcess(Process::CutOff, 1, 40);
+        form->close();
+        doc.edit("limits", [](State& s) { Operation& o = s.processes[0].op; o.side = Side::Sub; o.limits.zEnd = -60; o.cutOffX = -0.3; });
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(w->results().size(), std::size_t(2));
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY(w->results()[1].together);
+        // Both hold the part at the main spindle, so that is where the view is during the cut.
+        w->simPalette()->open();
+        w->setPlayback(0);
+        QVERIFY(w->viewer()->atSecond());
+        w->setPlayback(w->playbackLength() - 3);
+        QVERIFY(!w->viewer()->atSecond());
+        w->viewer()->fitAll();
+        shot("avstikk_tilbake");
+        w->simPalette()->close();
+    }
     void cutOffWithBothChucks() {
         doc.edit("part", [](State& s) {
             s.setup.partLength = 60; s.setup.stockDiameter = 50; s.setup.faceAllowance = 0; s.setup.backAllowance = 80;
@@ -6665,6 +7766,13 @@ private slots:
         QCOMPARE(redo(s, {1, 2, 3}, {plain, thread}), std::vector<int>{3});
         QCOMPARE(tiles(s), QString("1 3- 4 "));
         QVERIFY(s.operations[0].part == 0 && s.operations[0].stop == 1 && s.operations[0].textBefore == "M8" && s.operations[0].textAfter == "M98P1");
+        // The numbers of one function mean nothing in another: no constant cutting speed in a drill.
+        Operation rough, drill;
+        rough.process = Process::Rough; rough.css = true; rough.maxRpm = 1200; rough.feed = 0.25; rough.lockData = true; rough.off = true;
+        drill.process = Process::Drill; drill.css = false; drill.rpm = 500; drill.feed = 0.1;
+        s = with({rough});
+        QVERIFY(redo(s, {1}, {drill}).empty());
+        QVERIFY(!s.operations[0].css && s.operations[0].rpm == 500 && s.operations[0].feed == 0.1 && !s.operations[0].lockData && s.operations[0].off);
         // One that is deactivated stays so in both halves.
         contour.off = true;
         s = with({contour});
@@ -6789,6 +7897,16 @@ private slots:
         QVERIFY(c.least > -0.05);
         w->viewer()->fitAll();
         shot("sammenligning");
+        QCOMPARE(text->text().section("<br>", 0, 0).count("mm"), 1); // the unit of the colours once, after the last number
+        // A click on the place shows it, with its number.
+        QVERIFY(text->text().contains("href='most'"));
+        emit text->linkActivated("most");
+        QTest::qWait(50);
+        shot("sammenligning_sted");
+        {
+            const QPoint there = w->viewer()->onScreen(gp_Pnt(c.mostAt.x, 0, c.mostAt.z));
+            QVERIFY(std::abs(there.x() - w->viewer()->width() / 2) < 4 && std::abs(there.y() - w->viewer()->height() * 0.4) < 4);
+        }
         const QPoint at = w->viewer()->onScreen(gp_Pnt(c.mostAt.x, 0, c.mostAt.z));
         QTest::mouseMove(w->viewer(), at);
         QTest::qWait(50);
@@ -6851,6 +7969,7 @@ private slots:
         w->openProcess(1);
         w->processPalette()->move(w->mapToGlobal(QPoint(700, 420)));
         auto* v = w->viewer();
+        v->setView(gp_Dir(0.45, 1, 0.55), gp_Dir(1, 0, 0)); // the test before can have turned it
         v->fitAll();
         const auto open = [&](const char* what) {
             QDoubleSpinBox* found = nullptr;
@@ -6902,6 +8021,14 @@ private slots:
         QCOMPARE(end->value(), -60.0);
         QTest::mouseClick(v, Qt::LeftButton, {}, v->onScreen(seen(-45, 35)));
         QCOMPARE(filled.size(), 4); // selects again
+        QVERIFY(!v->selection().empty());
+        v->clearSelection();
+        v->takeOnce(); // Esc is for this, and the form stays
+        end->setFocus();
+        QTest::keyClick(end, Qt::Key_Escape);
+        QVERIFY(w->processPalette()->isVisible());
+        QTest::mouseClick(v, Qt::LeftButton, {}, v->onScreen(seen(-45, 35)));
+        QCOMPARE(filled.size(), 4);
         QVERIFY(!v->selection().empty());
         w->processPalette()->close();
         QCOMPARE(doc.state().processes[0].op.limits.zEnd.value_or(0), -60.0);
@@ -7275,6 +8402,23 @@ private slots:
         const auto eyes = [&] { std::vector<bool> v; for (const Workgroup& g : doc.state().groups) v.push_back(g.visible); return v; };
         const auto before = eyes();
         QVERIFY(before[0]);
+        // The current workgroup is seen also with a closed eye, so its eye is open, and only weaker than the others.
+        {
+            const auto eye = [&](int row) { auto* t = w->groups()->findChild<QTreeWidget*>(); for (QTreeWidgetItemIterator i(t); *i; ++i) if ((*i)->data(0, Qt::UserRole).toInt() == row && !(*i)->icon(1).isNull()) return (*i)->icon(1).pixmap(32).toImage().convertToFormat(QImage::Format_ARGB32); return QImage(); };
+            w->selectGroup(1);
+            const QImage open = eye(1);
+            w->groups()->toggleEye(1);
+            QVERIFY(!doc.state().group(1)->visible && doc.state().shown(*doc.state().group(1)));
+            const QImage weak = eye(1);
+            QVERIFY(!open.isNull() && open.size() == weak.size());
+            int most = 0;
+            for (int y = 0; y < open.height(); ++y) for (int x = 0; x < open.width(); ++x) { most = std::max(most, qAlpha(weak.pixel(x, y))); QVERIFY(std::abs(0.55 * qAlpha(open.pixel(x, y)) - qAlpha(weak.pixel(x, y))) < 4); }
+            QVERIFY(most > 100 && most < 180);
+            w->groups()->open();
+            shot("oye_gjeldende");
+            w->groups()->close();
+            w->groups()->toggleEye(1);
+        }
         for (const int g : {2, 1, 3, 1, 2}) { w->selectGroup(g); QCOMPARE(eyes(), before); QVERIFY(doc.state().shown(*doc.state().group(g))); }
         QVERIFY(doc.state().shown(*doc.state().group(1)) && !doc.state().shown(*doc.state().group(3)));
         w->groups()->toggleEye(1);
@@ -7300,6 +8444,23 @@ private slots:
         w->systems()->run("new");
         QCOMPARE(doc.state().planes.back().category, QString("Sub"));
         QVERIFY(doc.state().planes.back().second);
+        // The right-click menu is about the row that was clicked.
+        w->systems()->run("new");
+        QCOMPARE(doc.state().activePlane, 7);
+        {
+            auto* tree = w->systems()->findChild<QTreeWidget*>();
+            QTreeWidgetItem* seven = nullptr;
+            for (QTreeWidgetItemIterator i(tree); *i; ++i) if ((*i)->text(1) == "CS 7") seven = *i;
+            QVERIFY(seven);
+            QTimer::singleShot(200, this, [&] { if (auto* k = qobject_cast<QMenu*>(QApplication::activePopupWidget())) { for (QAction* a : k->actions()) if (a->text() == "Gi nytt navn…") { a->trigger(); break; } k->close(); } });
+            emit tree->customContextMenuRequested(tree->visualItemRect(seven).center());
+            QCOMPARE(doc.state().activePlane, 6);
+            w->geometry()->form()->setText("name", "Skrå");
+            QVERIFY(w->geometry()->form()->apply(false));
+            QCOMPARE(doc.state().planes[6].name, std::string("Skrå"));
+            QCOMPARE(doc.state().planes[7].name, std::string("CS 8"));
+            doc.edit("one less", [](State& s) { s.activePlane = 6; s.planes.pop_back(); });
+        }
         QMenu m;
         CsPanel::quickMenu(doc, &m);
         QVERIFY(m.actions().size() >= 7);
@@ -7421,7 +8582,234 @@ private slots:
         QCOMPARE(doc.state().processes.size(), 1u);
         QVERIFY(doc.state().processes[0].op.features.empty());
         QCOMPARE(doc.state().processes[0].op.comment, op.comment);
+        // All of them, or none.
+        doc.edit("last", [](State& s) { s.processes[0].tile = 99; });
+        const QString step = doc.undoText();
+        QVERIFY(!lib->takeOperations("Hele", true).isEmpty());
+        QCOMPARE(doc.state().processes.size(), 1u);
+        QCOMPARE(doc.undoText(), step);
+        doc.edit("last", [](State& s) { s.processes[0].tile = 97; });
+        QCOMPARE(lib->takeOperations("Hele", true), QString());
+        QCOMPARE(doc.state().processes.size(), 3u);
+        // The name in other letters is the same file, also on Linux.
+        QVERIFY(!lib->saveOperations("aksel", {1}).isEmpty());
+        QCOMPARE(lib->saveOperations("aksel", {2}, true), QString());
+        QCOMPARE(Library::names(Library::Operations).filter("aksel", Qt::CaseInsensitive).size(), 1);
         lib->close();
+    }
+    // Two tools that are alike, such as one that is kept for finishing, stay two in a set.
+    void twinsInTheLibrary() {
+        QSettings().setValue("library", dir.filePath("bibliotek"));
+        QSettings().setValue("processGroups", dir.filePath("tvillinger"));
+        Library* lib = w->library();
+        doc.edit("twins", [](State& s) {
+            Tool twin = s.tools[0]; twin.number = twin.tile = 77;
+            s.tools = {s.tools[0], twin};
+            Operation a; a.tile = 1; a.process = Process::Rough; a.toolId = 0;
+            Operation b = a; b.tile = 2; b.toolId = 1;
+            s.operations = {a, b};
+            s.processes = {{1, true, true, a}, {2, true, true, b}};
+        });
+        QCOMPARE(lib->saveOperations("Tvillinger", {1, 2}), QString());
+        QCOMPARE(w->saveGroup("Tvillinger"), QString());
+        const auto apart = [&](const Operation& a, const Operation& b) { return doc.state().tools.size() == 2 && a.toolId != b.toolId; };
+        doc.reset();
+        for (int round = 0; round < 2; ++round) { // the second time they are there already
+            QCOMPARE(lib->takeOperations("Tvillinger", false), QString());
+            const auto& all = doc.state().operations;
+            QVERIFY(apart(all[all.size() - 2], all.back()));
+        }
+        doc.reset();
+        QCOMPARE(w->insertGroup("Tvillinger", 1), QString());
+        QCOMPARE(doc.state().processes.size(), 2u);
+        QVERIFY(apart(doc.state().processes[0].op, doc.state().processes[1].op));
+    }
+    // A T number that is taken is not changed in silence: the tool stands in the magazine with the one it had.
+    void newNumbersAreTold() {
+        QSettings().setValue("library", dir.filePath("bibliotek_numre"));
+        QSettings().setValue("processGroups", dir.filePath("grupper_numre"));
+        Library* lib = w->library();
+        doc.edit("part", [](State& s) {
+            Operation o; o.tile = 1; o.process = Process::Groove; o.toolId = static_cast<int>(std::ranges::find(s.tools, 12, &Tool::number) - s.tools.begin());
+            s.operations = {o};
+            s.processes = {{1, true, true, o}};
+        });
+        QCOMPARE(lib->saveTools("Svarfer", {1, 12}), QString());
+        QCOMPARE(lib->saveOperations("Spor", {1}), QString());
+        QCOMPARE(w->saveGroup("Spor"), QString());
+        const auto other = [&] { // another tool is T12 in this part
+            doc.reset();
+            doc.edit("tools", [](State& s) { s.tools = {testTools()[1]}; s.tools[0].number = s.tools[0].tile = 12; });
+            w->statusBar()->clearMessage();
+        };
+        const QString told = "T12 er alt brukt av CNMG 120404. GROOVE 3 MM R0.2 ble T13. Sjekk nummeret mot magasinet.";
+        const auto groove = [&] { return static_cast<std::size_t>(std::ranges::find(doc.state().tools, std::string("GROOVE 3 MM R0.2"), &Tool::name) - doc.state().tools.begin()); };
+        for (const int way : {0, 1, 2}) {
+            other();
+            if (way == 0) QCOMPARE(lib->takeTools("Svarfer", {}), QString());
+            if (way == 1) QCOMPARE(lib->takeOperations("Spor", false), QString());
+            if (way == 2) QCOMPARE(w->insertGroup("Spor", 1), QString());
+            QVERIFY(groove() < doc.state().tools.size() && doc.state().tools[groove()].number == 13);
+            QCOMPARE(w->statusBar()->currentMessage(), told);
+            // The balloon on its tile says it until the tool is opened.
+            const int at = doc.state().tools[groove()].tile;
+            QVERIFY(w->toolList()->tile(at)->tip.startsWith(told));
+            if (way == 0) shot("bibliotek_nytt_nummer");
+            w->openTool(at);
+            QVERIFY(!w->toolList()->tile(at)->tip.contains("magasinet"));
+            w->toolPalette()->close();
+        }
+        // Nothing is said when the numbers are free, or the tools are here already.
+        doc.reset();
+        w->statusBar()->clearMessage();
+        for (int i = 0; i < 2; ++i) QCOMPARE(lib->takeTools("Svarfer", {}), QString());
+        QCOMPARE(w->statusBar()->currentMessage(), QString());
+        QCOMPARE(numbersText({{12, 67, 1, "A", "B"}, {5, 68, 1, "C", "D"}}), QString("Andre verktøy har alt disse numrene, så verktøyene fikk nye: T12 → T67, T5 → T68. Sjekk dem mot magasinet."));
+        QSettings().remove("processGroups");
+    }
+    // The tools in the order of their numbers, with what they are under the name, and a mark on those that are in the part.
+    void whatIsInTheLibrary() {
+        QSettings().setValue("library", dir.filePath("bibliotek_liste"));
+        Library* lib = w->library();
+        doc.edit("two", [](State& s) {
+            for (Tool& t : s.tools) { if (t.number == 20) { t.number = 12; t.suffix = 2; } if (t.number == 7) { t.holder = "C6-DCLNL"; t.material = "GC4325"; } }
+            Operation a; a.tile = 1; a.process = Process::Groove; a.toolId = static_cast<int>(std::ranges::find(s.tools, 12, &Tool::tile) - s.tools.begin());
+            Operation b = a; b.tile = 2; b.process = Process::Thread; b.toolId = static_cast<int>(std::ranges::find(s.tools, 20, &Tool::tile) - s.tools.begin());
+            Operation c; c.tile = 3; c.toolId = static_cast<int>(std::ranges::find(s.tools, 7, &Tool::tile) - s.tools.begin());
+            Operation d = c; d.tile = 4; d.comment = "GROV";
+            s.operations = {a, b, c, d};
+        });
+        for (const int tile : {66, 20, 7, 12, 1}) QCOMPARE(lib->saveTools("Alle", {tile}), QString());
+        lib->show(Library::Tools);
+        auto* list = lib->findChild<QListWidget*>("toolsList");
+        const auto lines = [&] { QStringList t; for (int i = 0; i < list->count(); ++i) t << list->item(i)->text(); return t; };
+        QCOMPARE(lines(), (QStringList{"T1.01  CNMG 120412", "T7.01  CNMG 120404", "T12.01  GROOVE 3 MM R0.2", "T12.02  16ER AG60", "T66.01  D25 DRILL"}));
+        QCOMPARE(list->item(1)->data(kSecondLine).toString(), QString("Utvendig dreiing  ·  R 0.4 mm, κ 95°  ·  B45°  ·  M204  ·  C6-DCLNL  ·  kvalitet GC4325"));
+        QCOMPARE(list->item(2)->data(kSecondLine).toString(), QString("Utvendig spor / avstikk  ·  bredde 3 mm, R 0.2 mm, inntil 20 mm dypt  ·  B0°  ·  M204"));
+        QCOMPARE(list->item(3)->data(kSecondLine).toString(), QString("Utvendig gjenge  ·  60°, P 0.5–3 mm, R 0.08 mm  ·  B0°  ·  M203"));
+        // A double-click still takes the one that is seen there, whatever its place in the file.
+        doc.edit("fewer", [](State& s) { s.operations.clear(); std::erase_if(s.tools, [](const Tool& t) { return t.tile != 7; }); });
+        for (int i = 0; i < list->count(); ++i) QCOMPARE(list->item(i)->data(kDone).toBool(), i == 1);
+        shot("bibliotek_liste");
+        emit list->itemDoubleClicked(list->item(4));
+        QCOMPARE(doc.state().tools.size(), 2u);
+        QCOMPARE(doc.state().tools.back().name, std::string("D25 DRILL"));
+        QVERIFY(list->item(4)->data(kDone).toBool() && list->item(4)->toolTip().contains("Det ligger alt i verktøylisten"));
+        // The search finds what the second line says.
+        auto* search = [&] { for (auto* e : lib->findChildren<QLineEdit*>()) if (e->isVisible()) return e; return static_cast<QLineEdit*>(nullptr); }();
+        search->setText("dclnl");
+        QCOMPARE(lines(), QStringList{"T7.01  CNMG 120404"});
+        search->setText("gjenge");
+        QCOMPARE(lines(), QStringList{"T12.02  16ER AG60"});
+        search->clear();
+        lib->close();
+        // The suffix is on the tiles only where the number alone is not enough, and a tile without a comment tells the insert.
+        doc.undo(); doc.undo();
+        const auto detail = [&](int tile) { return w->operationList()->tile(tile)->detail; };
+        QCOMPARE(detail(1), QString("T12.01  GROOVE 3 MM R0.2"));
+        QCOMPARE(detail(2), QString("T12.02  16ER AG60"));
+        QCOMPARE(detail(3), QString("T7  CNMG 120404"));
+        QCOMPARE(detail(4), QString("T7  GROV"));
+    }
+    // The numbers in the lists and on the tiles are those that the process uses, with their units.
+    void listsTellWhatIsUsed() {
+        doc.edit("part", [](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            s.part = {{{0, 0}, {0, 40}, {-60, 40}, {-60, 0}}};
+            s.tools = testTools();
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+            const auto tool = [&](int number) { return static_cast<int>(std::ranges::find(s.tools, number, &Tool::number) - s.tools.begin()); };
+            Operation rough; rough.tile = 1; rough.toolId = tool(1); rough.limits.zEnd = -40; rough.cuttingSpeed = 200; rough.maxRpm = 2000; rough.feed = 0.3; rough.depthOfCut = 2.5; rough.finishStock = 0.5;
+            Operation mill; mill.tile = 2; mill.process = Process::MillRough; mill.toolId = tool(41); mill.depth = 6; mill.depthOfCut = 3; mill.rpm = 3000; mill.mill.feed = 600; mill.mill.sideStep = 5;
+            const std::array<Point, 5> c{{{-20, -15}, {20, -15}, {20, 15}, {-20, 15}, {-20, -15}}};
+            Profile box;
+            for (std::size_t i = 1; i < c.size(); ++i) box.push_back({c[i - 1], c[i], {}, false});
+            mill.mill.shapes = {box};
+            Operation drill; drill.tile = 3; drill.process = Process::Drill; drill.toolId = tool(66); drill.rpm = 700; drill.feed = 0.2; drill.depth = 30;
+            Operation thread; thread.tile = 4; thread.process = Process::Thread; thread.toolId = tool(20); thread.rpm = 400; thread.limits.zEnd = -20; thread.threadDiameter = 80;
+            s.operations = {rough, mill, drill, thread};
+            s.processes = {{1, true, true, mill}};
+        });
+        w->waitForPaths();
+        const auto manager = [&](const char* title) { for (auto* m : w->findChildren<Manager*>()) if (m->windowTitle() == title) return m; return static_cast<Manager*>(nullptr); };
+        auto* all = manager("Operasjonsliste");
+        QVERIFY(all);
+        all->open();
+        auto* table = all->findChild<QTableWidget*>();
+        const auto column = [](const QTableWidget* t, const char* name) { for (int c = 0; c < t->columnCount(); ++c) if (t->horizontalHeaderItem(c)->text() == name) return c; return -1; };
+        const auto cells = [&](const QTableWidget* t, const char* name) { QStringList out; const int c = column(t, name); for (int r = 0; c >= 0 && r < t->rowCount(); ++r) out << t->item(r, c)->text(); return out; };
+        table->sortItems(0);
+        QCOMPARE(cells(table, "Mating"), (QStringList{"0.3 mm/omdr", "600 mm/min", "0.2 mm/omdr", ""}));
+        QCOMPARE(cells(table, "Fart"), (QStringList{"200 m/min, maks 2000 o/min", "3000 o/min", "700 o/min", "400 o/min"}));
+        QCOMPARE(cells(table, "Skjæredybde"), (QStringList{"2.5 mm", "3 mm", "", ""}));
+        QCOMPARE(cells(table, "Tid").front(), clockText(w->results()[0].cuttingTime));
+        shot("operasjonsliste");
+        // They are sorted by the numbers, and not as texts.
+        table->sortItems(column(table, "Mating"));
+        const QStringList sorted = cells(table, "Mating");
+        QVERIFY2(sorted.indexOf("0.2 mm/omdr") < sorted.indexOf("0.3 mm/omdr") && sorted.indexOf("0.3 mm/omdr") < sorted.indexOf("600 mm/min"), qPrintable(sorted.join("; ")));
+        table->sortItems(column(table, "Tid"));
+        QStringList byTime;
+        for (const OperationResult& r : [&] { auto r = w->results(); std::ranges::sort(r, {}, &OperationResult::cuttingTime); return r; }()) byTime << clockText(r.cuttingTime);
+        QCOMPARE(cells(table, "Tid"), byTime);
+        table->sortItems(0);
+        all->close();
+        auto* waiting = manager("Prosessliste");
+        waiting->open();
+        QCOMPARE(cells(waiting->findChild<QTableWidget*>(), "Mating"), QStringList{"600 mm/min"});
+        waiting->close();
+        auto* tools = manager("Verktøyliste");
+        tools->open();
+        auto* list = tools->findChild<QTableWidget*>();
+        list->sortItems(0);
+        QCOMPARE(column(list, "Neseradius"), -1);
+        const int mill = static_cast<int>(cells(list, "Navn").indexOf("D10 END")), drill = static_cast<int>(cells(list, "Navn").indexOf("D25 DRILL"));
+        QVERIFY2(cells(list, "Mål")[mill].startsWith("⌀10") && cells(list, "Mål")[drill] == "⌀25 mm, 140°", qPrintable(cells(list, "Mål").join("; ")));
+        QCOMPARE(cells(list, "Type")[mill], QString("Endefres"));
+        shot("verktoyliste");
+        tools->close();
+        // The balloons on the tiles.
+        const QString turning = w->operationList()->tile(1)->tip, milling = w->operationList()->tile(2)->tip;
+        for (const char* what : {"Utvendig", "T1.01 CNMG 120412", "skjæredybde 2.5 mm", "200 m/min, maks 2000 o/min", "0.3 mm/omdr"}) QVERIFY2(turning.contains(what), qPrintable(turning));
+        QVERIFY2(turning.contains(clockText(w->results()[0].cuttingTime)) && milling.contains("600 mm/min") && milling.contains("T41.01 D10 END"), qPrintable(turning + "\n" + milling));
+        QCOMPARE(w->toolList()->tile(1)->tip, QString("Utvendig dreiing  ·  R 1.2 mm, κ 95°  ·  B45°  ·  M204"));
+        QVERIFY(w->toolList()->tile(41)->tip.startsWith("Endefres  ·  ⌀10"));
+        shot("fliser_uten_kommentar");
+    }
+    // A lock to a coordinate system that is another one in this part keeps its direction.
+    void locksFromTheLibrary() {
+        QSettings().setValue("library", dir.filePath("bibliotek"));
+        QSettings().setValue("processGroups", dir.filePath("laaste"));
+        Library* lib = w->library();
+        const auto own = [](State& s, double angle) {
+            Cs c = s.planes[2];
+            const gp_Ax1 axis(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1));
+            c.origin.Rotate(axis, radians(angle)); c.h.Rotate(axis, radians(angle)); c.v.Rotate(axis, radians(angle));
+            c.name = "CS 7";
+            s.planes.push_back(c);
+        };
+        doc.edit("lock", [&](State& s) {
+            own(s, 30);
+            const NamedAim a = millAims(s, Side::Main).back();
+            Operation o; o.process = Process::Holes; o.tile = 1; o.mill.typedPlaces = o.mill.ownAim = true; o.mill.plane = o.mill.aimPlane = a.plane; o.mill.aimName = a.name; o.mill.aimAngle = a.angle; o.mill.holes = {{-10, 0, a.angle}};
+            s.operations = {o};
+            s.processes = {{1, true, false, o}};
+        });
+        const Milling was = doc.state().operations[0].mill;
+        QCOMPARE(was.aimName, std::string("CS 7"));
+        QVERIFY(was.aimPlane == MillPlane::Around);
+        QCOMPARE(lib->saveOperations("Laast", {1}), QString());
+        QCOMPARE(w->saveGroup("Laast"), QString());
+        doc.reset();
+        doc.edit("another", [&](State& s) { own(s, 90); });
+        QCOMPARE(lib->takeOperations("Laast", false), QString());
+        QCOMPARE(lib->takeOperations("Laast", true), QString());
+        QCOMPARE(w->insertGroup("Laast", 5), QString());
+        QCOMPARE(doc.state().operations[0].mill.aimAngle, was.aimAngle);
+        QCOMPARE(doc.state().operations[0].mill.holes[0].angle, was.holes[0].angle);
+        QCOMPARE(doc.state().processes.size(), 2u);
+        for (const ProcessTile& p : doc.state().processes) QCOMPARE(p.op.mill.aimAngle, was.aimAngle);
     }
 
     // The palettes close after the main window. Drawing in a window that is not on the screen can hang for ever.
@@ -7457,6 +8845,36 @@ private slots:
         QTRY_VERIFY(w->viewer()->drawings() > before);
         w->resize(1440, 900);
         QTest::qWait(300);
+    }
+    // The window for cutting data says what the numbers come to on the machine.
+    void cuttingDataInTurns() {
+        Tool end; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.mill.teeth = 3;
+        end.data = {{0, -1, 157, 0.08, 5, 5, false, {}}};
+        QString trouble = "no window", most, turning;
+        const auto with = [&](const Tool& t, double limit, const auto& look) {
+            QTimer::singleShot(200, w.get(), [&] { auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget()); if (!d || d->objectName() != "cutData") { if (d) d->reject(); return; } look(d); d->reject(); });
+            (void)editData(w.get(), t, 0, limit);
+        };
+        QStringList labels;
+        QString cut;
+        with(end, 12000, [&](QDialog* d) {
+            trouble = d->findChild<QLabel*>("dataTurns")->text();
+            cut = d->findChild<QTableWidget*>("cutDataRows")->item(0, 4)->text();
+            for (auto* l : d->findChildren<QLabel*>()) labels << l->text();
+            d->findChild<QDoubleSpinBox*>("dataSpeed")->setValue(600);
+            most = d->findChild<QLabel*>("dataTurns")->text();
+            d->findChild<QDoubleSpinBox*>("dataSpeed")->setValue(157);
+            QTest::qWait(60);
+            if (const QString folder = qEnvironmentVariable("NORDCAM_SHOTS"); !folder.isEmpty()) d->grab().save(folder + "/skjaeredata_turtall.png");
+        });
+        QCOMPARE(trouble, QString("⌀10: 4997 o/min, 1199 mm/min"));
+        QCOMPARE(most, QString("⌀10: 12000 o/min, 2880 mm/min. Holdt på grensen til maskinen."));
+        QCOMPARE(cut, QString("5 mm dypt × 5 mm sideveis"));
+        QVERIFY(labels.contains("Skjæredybde (ap)") && labels.contains("Sideveis (ae)"));
+        Tool insert = testTools()[0];
+        insert.data = {{0, -1, 250, 0.3, 0, 0, false, {}}};
+        with(insert, 12000, [&](QDialog* d) { turning = d->findChild<QLabel*>("dataTurns")->text(); }); // the limit is for the milling spindle
+        QCOMPARE(turning, QString("For eksempel på ⌀50: 1592 o/min, 477 mm/min"));
     }
     // Everything the mouse can be over has a name, and the balloons have something to say about it.
     void everythingHasAName() {
@@ -7714,6 +9132,281 @@ private slots:
     }
 
     // The diameter of a thread is known when the shape is, and so are its speed and what is kept of it.
+    // The numbers in a form follow the tool, the shape and the unit, and keep what was typed.
+    void formsKeepTheirNumbers() {
+        const auto mill = [](int tile, MillForm form, double d, double ramp) { Tool t; t.number = t.tile = tile; t.kind = ToolKind::Mill; t.setMillForm(form); t.diameter = d; t.name = "MILL"; t.fitMill(); t.fitHolder(); if (ramp > 0) t.mill.ramp = ramp; return t; };
+        doc.edit("tools", [&](State& s) {
+            s.setup.material = 1;
+            Tool small; small.number = small.tile = 42; small.kind = ToolKind::Drill; small.diameter = 12; small.pointAngle = 140; small.edgeLength = 60; small.name = "D12"; small.fitHolder();
+            Tool large = small; large.number = large.tile = 43; large.diameter = 40; large.name = "D40"; large.fitHolder();
+            for (const Tool& t : {small, large, mill(51, MillForm::End, 10, 0), mill(52, MillForm::Shoulder, 25, 0.8), mill(53, MillForm::Chamfer, 3, 0), mill(54, MillForm::Slot, 30, 0)}) s.tools.push_back(t);
+        });
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto now = [&]() -> const Operation& { return doc.state().processes[0].op; };
+        const auto choose = [&](const char* name, const QString& starts) { auto* c = form->findChild<QComboBox*>(name); const int i = c->findText(starts, Qt::MatchStartsWith); if (i < 0) return false; c->setCurrentIndex(i); emit c->activated(i); return true; };
+        // Own depths are kept in millimetres while the unit is changed.
+        for (const Process kind : {Process::MillContour, Process::MillRough}) {
+            w->clearProcesses();
+            w->placeProcess(kind, 1, 51);
+            auto* depths = form->findChild<QLineEdit*>("depths");
+            depths->setText("5; 10; 15");
+            emit depths->editingFinished();
+            for (const bool inches : {true, false}) {
+                w->openSetup();
+                auto* unit = w->setupPalette()->findChild<QComboBox*>("unit");
+                unit->setCurrentIndex(inches);
+                emit unit->activated(inches);
+                w->commitForms();
+                w->setupPalette()->close();
+                QTest::qWait(50);
+                QCOMPARE(now().mill.depths.size(), 3u);
+                QVERIFY2(std::abs(now().mill.depths[2] - 15) < 0.01 && std::abs(now().depth - 15) < 0.01, qPrintable(QString("%1 %2").arg(now().mill.depths[2]).arg(now().depth)));
+            }
+        }
+        // Another drill gets another speed.
+        w->clearProcesses();
+        w->placeProcess(Process::Drill, 1, 42);
+        QVERIFY(choose("tool", "T43"));
+        w->commitForms();
+        QCOMPARE(now().rpm, static_cast<double>(clearRpm(materials()[1].drill, 40)));
+        // The cutting speed stands beside the speed of the spindle, and the two follow each other.
+        QVERIFY(std::abs(box("speedThere")->value() - now().rpm * std::numbers::pi * 40 / 1000) < 0.1);
+        box("speedThere")->setValue(50);
+        QCOMPARE(box("rpm")->value(), std::round(50000 / (std::numbers::pi * 40)));
+        box("rpm")->setValue(500);
+        QVERIFY(std::abs(box("speedThere")->value() - 62.8) < 0.05);
+        box("speedThere")->setFocus();
+        box("speedThere")->selectAll();
+        QTest::keyClicks(box("speedThere"), "120");
+        QCOMPARE(box("speedThere")->text().section(' ', 0, 0), QString("120")); // nothing is written back while it is typed
+        w->commitForms();
+        QCOMPARE(now().rpm, std::round(120000 / (std::numbers::pi * 40)));
+        // A milling tool sets the ramp and the tip under a chamfer.
+        w->clearProcesses();
+        w->placeProcess(Process::MillContour, 1, 51);
+        QVERIFY(choose("tool", "T52"));
+        QCOMPARE(box("rampAngle")->value(), 0.8);
+        QVERIFY(form->findChild<QCheckBox*>("ramp")->isChecked());
+        auto* warns = form->findChild<QLabel*>("millWarns");
+        QVERIFY(warns->isHidden());
+        box("rampAngle")->setValue(3); // steeper than the tool can take
+        QVERIFY(!warns->isHidden() && warns->text().contains("0.8"));
+        QVERIFY(choose("tool", "T53"));
+        QVERIFY(std::abs(box("chamferBelow")->value() - 0.3) < 1e-9);
+        QVERIFY(choose("tool", "T54"));
+        QVERIFY(!form->findChild<QCheckBox*>("ramp")->isChecked()); // it comes in from the side
+        // The speed of a thread follows the standard thread, until the speed is typed.
+        w->clearProcesses();
+        w->placeProcess(Process::Thread, 1, 20);
+        auto* standard = form->findChild<QComboBox*>("standard");
+        form->findChild<QCheckBox*>("threadFromShape")->setChecked(false);
+        const auto take = [&](const char* name) { const int i = standard->findText(name); if (i < 0) return false; standard->setCurrentIndex(i); emit standard->activated(i); w->commitForms(); return true; };
+        QVERIFY(take("M100x2") && now().threadDiameter == 100);
+        QCOMPARE(now().rpm, static_cast<double>(clearRpm(now().cuttingSpeed, 100)));
+        QVERIFY(take("M30x1.5"));
+        QCOMPARE(now().rpm, static_cast<double>(clearRpm(now().cuttingSpeed, 30)));
+        QVERIFY(form->findChild<QLabel*>("threadFound")->text().contains("27.886")); // the core
+        box("rpm")->setValue(300);
+        box("threadDiameter")->setValue(40);
+        w->commitForms();
+        QCOMPARE(now().rpm, 300.0);
+        w->clearProcesses();
+    }
+    // What is not typed stands greyed as the selected shape gives it, and is not written down.
+    void theFormShowsWhatTheShapeGives() {
+        draw({line(0, 20, -25, 20), line(-25, 20, -25, 32), line(-25, 32, -60, 32)});
+        const auto all = [&] { std::vector<int> ids; for (const Element& e : doc.state().sketch.items) if (e.feature()) ids.push_back(e.id); return ids; };
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto says = [&](const char* n) { return form->findChild<QLabel*>(n)->text(); };
+        const auto now = [&]() -> const Operation& { return doc.state().processes[0].op; };
+        w->viewer()->clearSelection();
+        w->placeProcess(Process::Rough, 1, 1);
+        QCOMPARE(box("zEnd")->value(), box("zEnd")->minimum()); // nothing is known yet
+        w->viewer()->select(all());
+        QCOMPARE(box("zEnd")->value(), -60.0);
+        QVERIFY(!box("zEnd")->isEnabled());
+        w->placeMarker(true, {-40, 32});
+        QCOMPARE(box("zEnd")->value(), -40.0);
+        w->commitForms();
+        QVERIFY(!now().limits.zEnd);
+        form->findChild<QCheckBox*>("zEndOn")->setChecked(true); // a tick starts from there
+        w->commitForms();
+        QCOMPARE(now().limits.zEnd.value_or(0), -40.0);
+        // A shape that is too small for the cutting speed.
+        box("maxRpm")->setValue(500);
+        const double least = std::round(box("speed")->value() * 10000 / (std::numbers::pi * 500)) / 10;
+        QVERIFY2(least > 64 && says("speedReached").contains(QString::number(least)), qPrintable(says("speedReached")));
+        QCOMPARE(form->findChild<QLabel*>("speedReached")->property("look").toString(), QString("warning"));
+        const QString whole = says("speedReached");
+        form->findChild<QCheckBox*>("xMaxOn")->setChecked(true); // less than all of the shape
+        box("xMax")->setValue(44);
+        QVERIFY2(says("speedReached").contains("⌀44"), qPrintable(says("speedReached")));
+        form->findChild<QCheckBox*>("xMaxOn")->setChecked(false);
+        QCOMPARE(says("speedReached"), whole);
+        // The thread on the thin end.
+        w->clearProcesses();
+        w->viewer()->select(all());
+        w->placeProcess(Process::Thread, 1, 20);
+        QVERIFY2(says("threadFound").contains("M20x1.5"), qPrintable(says("threadFound")));
+        QCOMPARE(box("zEnd")->value(), -25.0);
+        // The speed is the one on the shape, and Do It works the spindle speed out for that diameter.
+        const auto type = [&](const char* n, const QString& text) { auto* b = box(n); b->setFocus(); b->selectAll(); QTest::keyClicks(b, text); w->commitForms(); };
+        QCOMPARE(box("speedThere")->value(), now().cuttingSpeed);
+        type("speedThere", "123");
+        QCOMPARE(box("speedThere")->value(), 123.0);
+        QCOMPARE(now().cuttingSpeed, 123.0);
+        QCOMPARE(now().rpm, static_cast<double>(clearRpm(123, now().threadDiameter)));
+        QVERIFY(w->doIt());
+        QCOMPARE(doc.state().operations.back().threadDiameter, 40.0 / 2);
+        QCOMPARE(doc.state().operations.back().rpm, static_cast<double>(clearRpm(123, 20)));
+        box("rpm")->setValue(300); // typed, so it counts as it is
+        QVERIFY(std::abs(box("speedThere")->value() - 300 * std::numbers::pi * 20 / 1000) < 0.06);
+        box("pitch")->setValue(1.3);
+        QVERIFY(!says("threadFound").contains("M20"));
+        QCOMPARE(form->findChild<QLabel*>("threadFound")->property("look").toString(), QString("warning"));
+        // Several cuts in a contour.
+        w->clearProcesses();
+        w->placeProcess(Process::Contour, 1, 1);
+        QVERIFY(form->findChild<QLabel*>("cutsTake")->isHidden());
+        form->findChild<QSpinBox*>("cuts")->setValue(3);
+        box("cutStep")->setValue(0.25);
+        QVERIFY2(says("cutsTake").contains("0.5 mm") && !form->findChild<QLabel*>("cutsTake")->isHidden(), qPrintable(says("cutsTake")));
+        // A drill tells where its point ends.
+        w->clearProcesses();
+        w->placeProcess(Process::Drill, 1, 66);
+        box("holeDepth")->setValue(40);
+        QVERIFY2(says("tipDepth").contains("44.55"), qPrintable(says("tipDepth"))); // D25 with 140 degrees
+        w->clearProcesses();
+    }
+    // The depth of a pocket on a model is worked out from the stock, and the hole to go down in is taken from the model.
+    void theMillingFormShowsWhatIsCut() {
+        doc.edit("part", [](State& s) {
+            s.setup.stockDiameter = 80; s.setup.partLength = 40; s.setup.faceAllowance = 1;
+            const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -40}, gp_Dir(0, 0, 1)), 40, 40).Shape();
+            const TopoDS_Shape pocket = BRepAlgoAPI_Cut(bar, BRepPrimAPI_MakeBox(gp_Pnt(-15, -15, -5), 30, 30, 6).Shape()).Shape();
+            s.addBody("Part", BRepAlgoAPI_Cut(pocket, BRepPrimAPI_MakeCylinder(gp_Ax2({4, 3, 1}, gp_Dir(0, 0, -1)), 7, 25).Shape()).Shape());
+            s.partFrom = Source::Model; s.partId = s.bodies[0].uid; s.refreshPart();
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 8; end.name = "D8"; end.fitMill(); end.fitHolder();
+            Tool large = end; large.number = large.tile = 42; large.diameter = 16; large.name = "D16"; large.fitMill(); large.fitHolder();
+            s.tools.push_back(end); s.tools.push_back(large);
+        });
+        const Uid uid = doc.state().bodies[0].uid;
+        auto* v = w->viewer();
+        const auto face = [&](const auto& is) { std::vector<TopoDS_Shape> out; for (TopExp_Explorer e(doc.state().bodies[0].shape, TopAbs_FACE); e.More(); e.Next()) { GProp_GProps g; BRepGProp::SurfaceProperties(e.Current(), g); if (is(g)) out.push_back(e.Current()); } return out; };
+        const auto floor = face([](const GProp_GProps& g) { return std::abs(g.CentreOfMass().Z() + 5) < 1e-6; });
+        const auto bore = face([](const GProp_GProps& g) { return std::abs(g.Mass() - 2 * std::numbers::pi * 7 * 19) < 1e-3; });
+        QCOMPARE(floor.size(), 1u);
+        QCOMPARE(bore.size(), 1u);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { return form->findChild<QDoubleSpinBox*>(n); };
+        const auto says = [&](const char* n) { return form->findChild<QLabel*>(n)->text(); };
+        for (const Process kind : {Process::MillRough, Process::MillContour}) {
+            v->clearSelection();
+            w->placeProcess(kind, 1, 41);
+            box("depthOfCut")->setValue(2);
+            box("millDepth")->setValue(12);
+            QVERIFY(says("millSays").startsWith("6 "));
+            form->findChild<QComboBox*>("height")->setCurrentIndex(static_cast<int>(MillTop::Auto));
+            v->choose({Target{uid, floor}}, Choose::Replace);
+            QCOMPARE(box("millDepth")->value(), 6.0); // from the front of the stock, 1 mm in front of the part
+            QCOMPARE(box("top")->value(), 1.0);
+            QVERIFY(!box("millDepth")->isEnabled());
+            QVERIFY2(says("millSays").startsWith("3 "), qPrintable(says("millSays")));
+            w->commitForms();
+            QCOMPARE(doc.state().processes[0].op.depth, 12.0);
+            form->findChild<QComboBox*>("height")->setCurrentIndex(static_cast<int>(MillTop::Own)); // typed again
+            QCOMPARE(box("millDepth")->value(), 12.0);
+            QVERIFY(box("millDepth")->isEnabled() && box("top")->isEnabled());
+            form->findChild<QComboBox*>("height")->setCurrentIndex(static_cast<int>(MillTop::Auto));
+            QCOMPARE(box("millDepth")->value(), 6.0);
+            if (kind == Process::MillRough) {
+                shot("fresegrov_dybde");
+                // The hole that is there already.
+                auto* tabs = form->findChild<QTabWidget*>("millTabs");
+                tabs->setCurrentIndex(1);
+                form->findChild<QComboBox*>("entry")->setCurrentIndex(4);
+                v->choose({Target{uid, bore}}, Choose::Replace);
+                form->findChild<QPushButton*>("holeFromSelection")->click();
+                QCOMPARE(box("holeX")->value(), 4.0);
+                QCOMPARE(box("holeY")->value(), 3.0);
+                QVERIFY2(says("holeSays").contains("14") && says("holeSays").contains("8"), qPrintable(says("holeSays")));
+                shot("fresegrov_forhull");
+                auto* tool = form->findChild<QComboBox*>("tool");
+                tool->setCurrentIndex(tool->findText("T42", Qt::MatchStartsWith));
+                emit tool->activated(tool->currentIndex());
+                QCOMPARE(form->findChild<QLabel*>("holeSays")->property("look").toString(), QString("warning")); // 16 mm in a hole of 14
+                v->clearSelection();
+                form->findChild<QPushButton*>("holeFromSelection")->click();
+                QCOMPARE(box("holeX")->value(), 4.0);
+            }
+            w->clearProcesses();
+        }
+        // The angles of the rotation come on top of the angle of each hole.
+        v->clearSelection();
+        w->placeProcess(Process::Holes, 1, 66);
+        w->processPalette()->close();
+        doc.edit("places", [](State& s) { Milling& m = s.processes[0].op.mill; m.plane = MillPlane::Around; m.holes = {{-10, 0, 30}, {-20, 0, 50}}; m.count = 2; m.even = true; });
+        w->openProcess(1);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(1);
+        QVERIFY2(says("angles").contains("C30") && says("angles").contains("C230") && says("angles").contains("4"), qPrintable(says("angles")));
+        form->close();
+        doc.edit("second", [](State& s) { s.processes[0].op.side = Side::Sub; }); // the C axis there counts the other way
+        w->openProcess(1);
+        QVERIFY2(says("angles").contains("C330") && says("angles").contains("C310") && says("angles").contains("C130"), qPrintable(says("angles")));
+        // How deep the full diameter goes follows both ways of giving the depth.
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(0);
+        form->findChild<QComboBox*>("depthTo")->setCurrentIndex(1);
+        emit form->findChild<QComboBox*>("depthTo")->activated(1);
+        box("holeDepth")->setValue(40);
+        QVERIFY2(says("tipDepth").contains("35.45"), qPrintable(says("tipDepth"))); // D25 with 140 degrees
+        box("mouth")->setValue(8);
+        QVERIFY2(!says("tipDepth").contains("35.45"), qPrintable(says("tipDepth")));
+        // A thread that is milled has the angles of its holes too.
+        w->clearProcesses();
+        w->placeProcess(Process::MillThread, 1, 41);
+        form->close();
+        doc.edit("places", [](State& s) { Milling& m = s.processes[0].op.mill; m.plane = MillPlane::Around; m.holes = {{-10, 0, 90}}; });
+        w->openProcess(1);
+        QVERIFY2(says("angles").contains("C90"), qPrintable(says("angles")));
+        shot("hull_rotasjon_vinkler");
+        w->clearProcesses();
+    }
+    // The numbers of each turning process stand in a picture, and what is not ticked is shown as the shape gives it.
+    void thePictureOfAProcess() {
+        draw({line(0, 20, -25, 20), line(-25, 20, -25, 32), line(-25, 32, -60, 32)});
+        const auto shape = [&] { std::vector<int> ids; for (const Element& e : doc.state().sketch.items) if (e.feature()) ids.push_back(e.id); return ids; };
+        const auto toolOf = [&](const auto& is) { for (const Tool& t : doc.state().tools) if (is(t)) return t.tile; return 0; };
+        struct Case { Process process; const char* shot; int tile; };
+        for (const Case& c : {Case{Process::Rough, "bilde_grov", toolOf([](const Tool& t) { return t.kind == ToolKind::Outside; })},
+                              {Process::Contour, "bilde_kontur", toolOf([](const Tool& t) { return t.kind == ToolKind::Outside; })},
+                              {Process::Groove, "bilde_spor", toolOf([](const Tool& t) { return t.kind == ToolKind::Groove; })},
+                              {Process::Thread, "bilde_gjenge", toolOf([](const Tool& t) { return t.kind == ToolKind::Thread; })},
+                              {Process::Drill, "bilde_bor", toolOf([](const Tool& t) { return t.kind == ToolKind::Drill; })},
+                              {Process::CutOff, "bilde_avstikk", toolOf([](const Tool& t) { return t.kind == ToolKind::Groove; })}}) {
+            QVERIFY2(c.tile, c.shot);
+            w->viewer()->select(shape());
+            w->placeProcess(c.process, 1, c.tile);
+            QWidget* form = w->processPalette();
+            auto* picture = dynamic_cast<TurnPicture*>(form->findChild<QWidget*>("processPicture"));
+            QVERIFY2(picture && picture->isVisible(), c.shot);
+            QTest::qWait(50);
+            shot(c.shot);
+            QVERIFY2(form->height() < 840, qPrintable(QStringLiteral("%1 %2").arg(c.shot).arg(form->height())));
+            QVERIFY(!picture->shown().isEmpty());
+            for (const QString& key : picture->shown()) { // each measure belongs to a field that is there
+                const QString name = key.section('=', 0, 0);
+                if (name.isEmpty()) continue; // only told
+                const QPoint at = picture->placeOf(name);
+                QVERIFY2(picture->rect().contains(at), qPrintable(c.shot + (" " + name)));
+                QTest::mouseClick(picture, Qt::LeftButton, {}, at);
+                QVERIFY2(picture->lit() == name, qPrintable(QStringLiteral("%1 %2 %3").arg(c.shot, name, picture->lit())));
+                QVERIFY2(QApplication::focusWidget() && form->isAncestorOf(QApplication::focusWidget()), qPrintable(name));
+            }
+            w->clearProcesses();
+        }
+    }
     void theSpeedOfAThreadFollowsTheShape() {
         draw({line(0, 40, -30, 40)});
         const auto shape = [&] { std::vector<int> ids; for (const Element& e : doc.state().sketch.items) if (e.feature()) ids.push_back(e.id); return ids; };
@@ -7845,6 +9538,7 @@ private slots:
             QFile f(part); // as if it was saved on another day
             QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime(QDate(2026, 12, static_cast<int>(length)), QTime(14, 32, 5)), QFileDevice::FileModificationTime));
         }
+        QVERIFY(w->write(part)); // once more without a change: there is nothing new to keep
         const auto all = versionsOf(part);
         QCOMPARE(all.size(), 2u);
         QCOMPARE(all[0].saved, QDateTime(QDate(2026, 12, 20), QTime(14, 32, 5)));
@@ -8125,6 +9819,58 @@ private slots:
         QSettings().remove("sendFolder");
         w->postPalette()->close();
     }
+    // The text under the name is that of the file, and not what was made last.
+    void theTextIsThatOfTheFile() {
+        const QString place = dir.filePath("teksten"), nc = place + "/DEL.EIA", machine = place + "/maskin";
+        QVERIFY(QDir().mkpath(machine));
+        QSettings().remove("sendFolder");
+        codeOperations(3);
+        w->postPalette()->open();
+        auto* text = w->postPalette()->findChild<QPlainTextEdit*>();
+        auto* name = w->findChild<QLineEdit*>("postFile");
+        auto *print = w->findChild<QPushButton*>("postPrint"), *open = w->findChild<QPushButton*>("postOpen");
+        auto* which = w->findChild<QComboBox*>("postWhich");
+        const auto choose = [&](const QString& f) { name->setText(f); emit name->textEdited(f); };
+        choose(nc);
+        QVERIFY(text->toPlainText().isEmpty() && !print->isEnabled() && !open->isEnabled());
+        shot("post_uten_program");
+        QVERIFY(w->post(nc));
+        QVERIFY(text->toPlainText().contains("M51") && text->toPlainText().contains("M52") && print->isEnabled() && open->isEnabled());
+        // Another name, and back.
+        QVERIFY(put(place + "/ANNEN.EIA", "G0X\xD8"));
+        choose(place + "/ANNEN.EIA");
+        QCOMPARE(text->toPlainText(), QString("G0XØ")); // with a letter from Windows
+        choose(place + "/INGEN.EIA");
+        QVERIFY(text->toPlainText().isEmpty() && !print->isEnabled() && !open->isEnabled());
+        choose(nc);
+        QVERIFY(text->toPlainText().contains("M51"));
+        // Some of the operations have a file of their own, which is not there yet.
+        w->operationList()->select({1});
+        which->setCurrentIndex(1);
+        QVERIFY(text->toPlainText().isEmpty());
+        which->setCurrentIndex(0);
+        QVERIFY(text->toPlainText().contains("M51"));
+        // Changed outside, and seen when the window is used again.
+        QVERIFY(put(nc, "M30 ENDRET"));
+        emit qApp->focusWindowChanged(w->windowHandle());
+        QTRY_COMPARE(text->toPlainText(), QString("M30 ENDRET"));
+        // A program that is made but not written is not in the file.
+        QVERIFY(!w->post(nc));
+        boxes.clear();
+        QCOMPARE(text->toPlainText(), QString("M30 ENDRET"));
+        // And the copy for the machine says why it cannot be chosen, and where it goes.
+        auto* send = w->postPalette()->findChild<QCheckBox*>("postSend");
+        const auto told = [&] { QHelpEvent e(QEvent::ToolTip, QPoint(5, 5), send->mapToGlobal(QPoint(5, 5))); QToolTip::hideText(); QApplication::sendEvent(send, &e); return QToolTip::text(); };
+        QVERIFY2(!send->isEnabled() && told().contains("Innstillinger"), qPrintable(told()));
+        QVERIFY(helpFor(send, {}, true).contains("Innstillinger"));
+        QSettings().setValue("sendFolder", machine);
+        w->postPalette()->close();
+        w->postPalette()->open();
+        QVERIFY2(send->isEnabled() && told().contains(QDir::toNativeSeparators(machine)), qPrintable(told()));
+        QToolTip::hideText();
+        QSettings().remove("sendFolder");
+        w->postPalette()->close();
+    }
     // Where the program goes when nobody has chosen, and where a name that was typed belongs.
     void theNameOfTheProgram() {
         const QString place = dir.filePath("navn"), part = place + "/navn.ncam", machine = place + "/maskin";
@@ -8139,6 +9885,21 @@ private slots:
         QCOMPARE(name->text(), place + "/AKSEL.EIA");
         doc.edit("name", [](State& s) { s.setup.name = "BOLT 1:2"; });
         QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        // The post says what the files of its machine end with. One that came to the folder later, or that is not there, is shown too.
+        auto* choice = w->findChild<QComboBox*>("postChoice");
+        const QString mazak = doc.state().setup.post;
+        doc.edit("post", [](State& s) { s.setup.post = "fanuc-3-axis.lua"; });
+        QCOMPARE(name->text(), place + "/BOLT 1-2.nc");
+        doc.edit("post", [](State& s) { s.setup.post = "egen.lua"; });
+        QCOMPARE(choice->currentText(), QString("egen.lua"));
+        QCOMPARE(name->text(), place + "/BOLT 1-2.EIA");
+        for (auto* b : w->postPalette()->findChildren<QPushButton*>()) if (b->text().startsWith("Rediger")) b->click();
+        QCOMPARE(boxes.size(), 1);
+        boxes.clear();
+        QVERIFY(w->findChildren<Editor*>().isEmpty());
+        doc.edit("post", [&](State& s) { s.setup.post = mazak; });
+        QCOMPARE(choice->currentText(), mazak);
+        QCOMPARE(choice->findText("egen.lua"), -1);
         // It can be emptied to write another one. Left empty, it is the one that is suggested.
         name->setFocus();
         name->selectAll();
@@ -8410,6 +10171,15 @@ private slots:
         QVERIFY(contentsOf(nc).contains("M9"));
         QCOMPARE(boxes.size(), 4);
         boxes.clear();
+        // An older program has letters from Windows. They are still there after a change.
+        QVERIFY(put(nc, "(M\xC5L \xD8 50)\r\nG0\r\n"));
+        QCOMPARE(openInEditor(nc, w.get()), QString());
+        for (auto* old : w->findChildren<Editor*>()) if (old->isVisible()) e = old;
+        QVERIFY(e->text()->toPlainText().contains(QString::fromUtf8("M\u00c5L \u00d8 50")));
+        e->text()->insertPlainText("M8\n");
+        QVERIFY(e->save());
+        QCOMPARE(contentsOf(nc), QByteArray("M8\r\n(M\xC5L \xD8 50)\r\nG0\r\n"));
+        QVERIFY(closeEditors(w.get()));
         QSettings().remove("editor");
     }
     // A program that does not know what is in the file must not guess.
@@ -8447,8 +10217,28 @@ private slots:
         QVERIFY(bounds({toPolyline(doc.state().sketch.shapes(2)[0], 0.01)})->zMax > 29.9); // only the visible one was mirrored
         QVERIFY(bounds({toPolyline(doc.state().sketch.shapes(1)[0], 0.01)})->zMax < 1e-6);
         w->groups()->run("all");
+        // The finished part and the stock go along with their geometry, and two of them cannot become one.
+        doc.edit("both", [](State& s) { s.partFrom = s.stockFrom = Source::Workgroup; s.partId = 1; s.stockId = 2; });
+        w->groups()->run("merge");
+        QTRY_COMPARE(boxes.size(), 1);
+        boxes.clear();
+        QCOMPARE(doc.state().groups.size(), 2u);
+        doc.edit("part", [](State& s) { s.stockFrom = Source::Cylinder; });
         w->groups()->run("merge");
         QCOMPARE(doc.state().groups.size(), 1u);
+        QCOMPARE(doc.state().partFrom, Source::Workgroup);
+        QCOMPARE(doc.state().partId, doc.state().activeGroup);
+        QVERIFY(!doc.state().part.empty());
+        // A point that is only on curves goes together with them.
+        doc.edit("curves", [](State& s) {
+            s.sketch.items.clear();
+            s.partFrom = Source::None;
+            const int a = s.pen().curve({{0, 0}, {-5, 2}, {-10, 0}}), b = s.pen().curve({{-10, 0}, {-15, 2}, {-20, 0}}), p = s.pen().point({-10, 0});
+            s.sketch.find(p)->links = {a, b};
+        });
+        w->groups()->run("segment");
+        QVERIFY(w->geometry()->form()->apply(false));
+        QVERIFY(std::ranges::none_of(doc.state().sketch.items, [](const Element& e) { return e.kind == Kind::Curve; }));
         w->systems()->run("new");
         w->systems()->run("cs_xy");
         QVERIFY(!doc.state().lathe());

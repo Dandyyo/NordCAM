@@ -305,7 +305,7 @@ std::vector<int> State::transformGeometry(const std::vector<int>& selected, cons
         if (flat) { sketch.apply(moved, [&](Point p) { return from.local(to.at(p)); }); continue; }
         const auto known = std::ranges::find_if(planes, [&](const cad::Plane& p) { return samePlane(p, to); });
         const int plane = static_cast<int>(known - planes.begin());
-        if (known == planes.end()) { Cs c; static_cast<cad::Plane&>(c) = to; c.name = from.name + "'"; c.second = planes[static_cast<std::size_t>(index)].second; planes.push_back(c); }
+        if (known == planes.end()) { Cs c; static_cast<cad::Plane&>(c) = to; c.name = freePlaneName(from.name + "'"); c.second = planes[static_cast<std::size_t>(index)].second; planes.push_back(c); }
         sketch.detach(moved);
         for (const int id : moved) sketch.find(id)->plane = plane;
     }
@@ -590,6 +590,25 @@ std::size_t moveLock(Operation& op, const Milling& was) {
     m.plane = m.aimPlane;
     m.tilt = m.aimTilt;
     return gone;
+}
+void settleAim(const State& s, Operation& op) {
+    Milling& m = op.mill;
+    if (!mills(op.process) || !m.ownAim || m.aimName.empty()) return;
+    for (const NamedAim& a : millAims(s, op.side)) if (a.name == m.aimName && a.plane == m.aimPlane && (a.plane == MillPlane::Front || std::abs(std::remainder(a.angle - m.aimAngle, 360.0)) < 1e-6) && (a.plane != MillPlane::Tilted || std::abs(a.tilt - m.aimTilt) < 1e-6)) return;
+    m.aimName.clear();
+}
+std::string State::freePlaneName(const std::string& wanted) const {
+    const auto taken = [&](const std::string& n) {
+        const auto looksFor = [&](const Operation& o) { return o.mill.aimName == n; };
+        return std::ranges::any_of(planes, [&](const Cs& p) { return p.name == n; }) || std::ranges::any_of(operations, looksFor) || std::ranges::any_of(processes, [&](const ProcessTile& p) { return looksFor(p.op); });
+    };
+    if (!taken(wanted)) return wanted;
+    const std::size_t digits = wanted.find_last_not_of("0123456789") + 1;
+    const bool counts = digits < wanted.size() && wanted.size() - digits < 6;
+    const std::string stem = counts ? wanted.substr(0, digits) : wanted + " ";
+    int n = counts ? std::stoi(wanted.substr(digits)) : 1;
+    do ++n; while (taken(stem + std::to_string(n)));
+    return stem + std::to_string(n);
 }
 void renamePlane(State& s, int plane, const std::string& name) {
     Cs& p = s.planes[static_cast<std::size_t>(plane)];
@@ -1218,7 +1237,7 @@ template <class V> void fields(V&& f, Operation& o) {
         }
         if (clearsArea(o.process)) {
             f.range("area", m.area, 4); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("edgesOpen", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
-            f("holeX", m.holeX); f("holeY", m.holeY); f("before", m.before); f("beforeStock", m.beforeStock);
+            f("holeX", m.holeX); f("holeY", m.holeY); f("toolBefore", m.before); f("beforeStock", m.beforeStock);
             f("minRadius", m.minRadius); f("lift", m.lift); f("linkFeed", m.linkFeed);
             f("stepUp", m.stepUp); f("onlyLeft", m.onlyLeft); f("leftOver", m.leftOver); f.range("border", m.border, 3);
         }
@@ -1276,7 +1295,9 @@ QJsonObject json(Operation o) {
 Operation operation(const QJsonObject& o) {
     Operation p;
     fields(Reader{o}, p);
+    if (p.process == Process::Thread || p.process == Process::Drill || mills(p.process)) p.css = false; // these turn with one speed, whatever an older version has written
     if (Milling& m = p.mill; m.ownAim && !o.contains("aimPlane")) { m.aimPlane = m.plane; m.aimAngle = m.shapeAngle; m.aimTilt = m.tilt; } // from when only work on a model had it
+    if (!o.contains("toolBefore") && o["before"].isDouble()) p.mill.before = o["before"].toDouble(); // it had the same name as the lines before
     if (o.contains("coolants")) for (const auto c : o["coolants"].toArray()) p.coolants.push_back({c.toObject()["id"].toString().toStdString(), c.toObject()["level"].toString().toStdString()});
     else if (o["coolant"].toBool(true)) p.coolants = {{"high", "10 bar"}}; // what older files meant by "coolant"
     p.shape = region(o["shape"]);
@@ -1418,7 +1439,7 @@ std::expected<QString, QString> createMachine(const QString& name, Machine from)
 namespace {
 // The lowest version of the file that an older program can read right. Count it up when a field comes that changes the NC code:
 // a program that does not know the field would skip it in silence, and make another program for the machine.
-constexpr int kFileVersion = 7;
+constexpr int kFileVersion = 8;
 QByteArray sumOf(const QByteArray& b) { return QCryptographicHash::hash(b, QCryptographicHash::Sha1); }
 
 // A model as text. Writing a large one takes time, and models are seldom changed, so the last ones are remembered.
@@ -1492,7 +1513,7 @@ QByteArray Document::contents(const QJsonObject& more) const {
         dimensions.append(QJsonObject{{"id", d.id}, {"kind", static_cast<int>(d.kind)}, {"a", d.on[0]}, {"b", d.on[1]}, {"at", json(d.at)}, {"text", d.text}, {"group", d.group}, {"plane", d.plane}});
     root["bodies"] = bodies; root["geometry"] = geometry; root["planes"] = planes; root["activePlane"] = s.activePlane;
     root["part"] = json(s.part); root["arcs"] = arcs; root["tools"] = tools; root["operations"] = operations; root["processes"] = processes;
-    root["groups"] = groups; root["dimensions"] = dimensions; root["activeGroup"] = s.activeGroup; root["stock"] = json(s.stock); root["nextUid"] = s.nextUid;
+    root["groups"] = groups; root["dimensions"] = dimensions; root["activeGroup"] = s.activeGroup; root["stock"] = json(s.stock); root["nextUid"] = s.nextUid; root["nextId"] = s.sketch.nextId;
     root["partFrom"] = static_cast<int>(s.partFrom); root["partId"] = s.partId;
     root["stockFrom"] = static_cast<int>(s.stockFrom); root["stockId"] = s.stockId;
     root["groupCategories"] = QJsonArray::fromStringList(s.groupCategories); root["planeCategories"] = QJsonArray::fromStringList(s.planeCategories);
@@ -1679,6 +1700,7 @@ QString Document::open(const QString& file, const QString& part, bool saved) {
         Tool t;
         const QJsonObject o = v.toObject();
         fields(Reader{o}, t);
+        if (t.milling()) t.bAxis = 0; // the process decides it, and older versions could write the one of a turning tool
         if (!o.contains("insert")) { // an older file: find the standard insert behind the name
             Tool known = t;
             if (t.threading()) { if (std::abs(t.tipAngle - 60) < 1 && applyInsertCode(known, t.inside() ? "16IR AG60" : "16ER AG60")) { known.noseRadius = t.noseRadius; t = known; } }
@@ -1702,6 +1724,11 @@ QString Document::open(const QString& file, const QString& part, bool saved) {
         if (!there(p.op)) { p.op.toolId = 0; p.hasTool = false; }
         s->processes.push_back(std::move(p));
     }
+    // A number that an operation still knows is not given to new geometry, also when what had it is deleted.
+    s->sketch.nextId = std::max(s->sketch.nextId, root["nextId"].toInt(1));
+    const auto past = [&](const Operation& o) { for (const int id : o.features) s->sketch.nextId = std::max(s->sketch.nextId, id + 1); };
+    for (const Operation& o : s->operations) past(o);
+    for (const ProcessTile& p : s->processes) past(p.op);
     s->setup.ownLength = root["ownLength"].toBool();
     const QJsonObject two = root["second"].toObject();
     if (!two.isEmpty()) {
@@ -1722,9 +1749,9 @@ QString Document::open(const QString& file, const QString& part, bool saved) {
     s->secondZ = root["secondZ"].toDouble(s->secondZ);
     if (!root["standardPlanes"].toBool() || planes < kStandardPlanes) { // an older file has only the lathe plane, and then its own
         const auto to = [](int p) { return p == 0 ? 0 : p + kStandardPlanes - 1; };
-        std::vector<Cs> all = standardPlanes(s->secondZ);
-        all.insert(all.end(), s->planes.begin() + 1, s->planes.end());
-        s->planes = std::move(all);
+        std::vector<Cs> those = standardPlanes(s->secondZ);
+        those.insert(those.end(), s->planes.begin() + 1, s->planes.end());
+        s->planes = std::move(those);
         for (Element& e : s->sketch.items) e.plane = to(e.plane);
         for (Dimension& d : s->dimensions) d.plane = to(d.plane);
         s->activePlane = to(s->activePlane);

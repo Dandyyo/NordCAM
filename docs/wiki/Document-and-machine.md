@@ -19,6 +19,7 @@ The copies are in your user folder, in `recovery` and `versions`: `~/.local/shar
 Under **Workspace → Stock** the stock is **Round** or **Rectangular**.
 
 - Z0 is the finished front face. The field for stock in front of Z0 says how much is left to face off.
+- The picture shows the measures of the stock. A measure lights up while you are in its field, and a click on it goes to the field. Below the fields stands how long to cut the stock, and about what it weighs in the chosen material.
 - **Rectangular stock in turning** lies in the middle of the spindle. Turning starts outside the corners, so 80 × 60 mm counts as ⌀100.
 - **On a milling machine** you choose where X0, Y0 and Z0 are on the stock. **Around the finished part…** takes the measures from the model and adds what you want on each side.
 - The part and the stock can also be a model or a workgroup. Right-click the model, or set the type of the workgroup.
@@ -44,7 +45,7 @@ Under **Workspace → Stock** the stock is **Round** or **Rectangular**.
 
 ## Home position
 
-**Home position** turns on your own X and your own Z, each by itself. The numbers are machine coordinates and are written after G53. Off gives the normal home position of the machine. NordCAM does not check the moves to and from home for collisions, and tool changes happen there, so make sure there is room.
+**Home position** turns on your own X and your own Z, each by itself. The numbers are machine coordinates and are written after G53. Off gives the normal home position of the machine. Below the fields stand the lines as the post writes them. When the number is larger than the travel in the machine definition, a yellow text says so. NordCAM does not know which way the axes count, so check the sign on the machine. NordCAM does not check the moves to and from home for collisions, and tool changes happen there, so make sure there is room.
 
 ## Machine definition (MDD)
 
@@ -56,9 +57,9 @@ Under **Workspace → Stock** the stock is **Round** or **Rectangular**.
 | Flood, outside | M8 | |
 | Low pressure, through the tool | M51 | |
 
-M9 turns everything off. A process can use several at the same time.
+M9 turns everything off. A process can use several at the same time. When a code or a pressure step is written wrong in the table, its cell turns red, and the text below says what is wrong.
 
-The measures of the chucks are typical, so correct them to match your own. The time for a tool change (10 s) and the rapid speed are only used for the total time.
+The measures of the chucks are typical, so correct them to match your own. The height is from the spindle nose to the front of the chuck, without the jaws. The time for a tool change (10 s) and the rapid speed are only used for the total time.
 
 ### Add a machine
 

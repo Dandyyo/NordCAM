@@ -231,7 +231,6 @@ PartList::PartList(Document& doc, Viewer* viewer, QWidget* owner) : Palette(tr("
         choosing_ = false;
     });
     connect(viewer_, &Viewer::selectionChanged, this, [this] { if (choosing_ || tree_->selectedItems().isEmpty()) return; const QSignalBlocker quiet(tree_); tree_->clearSelection(); });
-    connect(&doc_, &Document::changed, this, [this] { if (isVisible()) refresh(); });
     connect(this, &Palette::visibilityChanged, this, [this](bool on) { if (on) refresh(); else viewer_->highlight({}); });
 }
 bool PartList::eventFilter(QObject* o, QEvent* e) {

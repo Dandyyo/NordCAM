@@ -109,8 +109,8 @@ void HoleRecipeUi::fetch() {
     if (!all) { emit problem(all.error()); return; }
     take(selected(), *all);
 }
-void HoleRecipeUi::take(Side side, const FoundHoles& now) {
-    side_->setCurrentIndex(side == Side::Sub ? 1 : 0);
+void HoleRecipeUi::take(Side to, const FoundHoles& now) {
+    side_->setCurrentIndex(to == Side::Sub ? 1 : 0);
     found_ = now;
     build();
 }

@@ -230,7 +230,7 @@ Profile withArcs(const Polyline& line, double tolerance) {
             if ((t > 0) != (d > 0)) return std::nullopt;
             turned += std::asin(std::clamp(std::abs(t) / (r * r), 0.0, 1.0));
         }
-        if (turned > radians(179)) return std::nullopt;
+        if (turned > radians(130)) return std::nullopt; // it is written with R, and near half a circle the rounding of R moves the centre
         return Segment{a, c, m, d > 0};
     };
     for (std::size_t i = 0; i + 1 < p.size();) {

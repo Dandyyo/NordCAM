@@ -198,6 +198,21 @@ TEST(Chuck, ToolInTheJawsIsReported) {
     j.chucking[0].chuck = "gone";
     EXPECT_TRUE(has(calculate(j)[0], "The chuck is not in the machine definition (MDD)."));
 }
+// The insert behind the tooth of a threading tool is wider than the tooth.
+TEST(Chuck, TheBodyOfAThreadingInsert) {
+    Tool t;
+    t.kind = ToolKind::Thread; t.pitchMin = t.pitchMax = 3; t.fullProfile = true; t.inscribed = 9.525; t.bAxis = 90;
+    fitThreadInsert(t);
+    t.fitHolder();
+    ASSERT_FALSE(t.body().empty());
+    Toolpath p;
+    p.moves = {{MoveKind::Rapid, {5, 13.16}, {}, false, 0}, {MoveKind::Feed, {-30, 13.16}, {}, false, 3}};
+    const auto jaws = [](double front) { return rectangle({-60, front, 20, 100}); };
+    const ChuckHit hit = chuckHit(t, p, jaws(-31));
+    EXPECT_TRUE(hit.insert);
+    EXPECT_FALSE(hit.holder);
+    EXPECT_FALSE(chuckHit(t, p, jaws(-31.7)).insert);
+}
 TEST(Chuck, TheLowestLargestSpeedCounts) {
     Job j = job();
     const auto by = [&] { return rpmLimit(j.machine, j.chucking, 0).by; };

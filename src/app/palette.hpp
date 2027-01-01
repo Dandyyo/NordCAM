@@ -28,6 +28,7 @@ public:
     [[nodiscard]] QVBoxLayout* body() const { return body_; }
     void addHeader(QWidget* w);                 // extra buttons in the title bar
     void place(QPoint offset);                  // where it opens, from the top left of the main window
+    void under(Palette* p);                     // stays below that one until the user has dragged it somewhere else
     void putBack();                             // to its first place and size
     void keep();                                // remembers the size that the user gave it
     void open();
@@ -56,12 +57,14 @@ private:
     [[nodiscard]] QRect room() const;           // the part of the screen it can use
     void fit();
     void stay();                                // inside the screen, as close as it can to where the user has it
+    bool clear();                               // from under the palette it belongs below; true when it got another place
     QWidget *header_, *content_, *owner_, *tall_{nullptr}; // `tall`: what scrolls it on a low screen
     QHBoxLayout* top_;
     QLabel* title_;
     QVBoxLayout* body_;
     QPoint grab_, offset_{40, 120}, first_{40, 120};
     QPoint wanted_;      // where the user has it; it stands higher while it would go below the screen
+    const Palette* above_{nullptr};
     QPoint put_;         // where it was moved to so that it stays inside the screen
     QSize unfolded_;
     bool moving_{false}, placed_{false}, rounded_{false}, sized_{false};
@@ -92,6 +95,7 @@ struct Tile {
     QString title, detail, tip;
     bool error{false}, locked{false}, markers{false}, extra{false}, off{false};
     bool note{false}; // something to look at, but not wrong
+    QString mark{};   // stands first in the line below the title, in the accent colour
 };
 
 // A column of numbered places; some may be empty.

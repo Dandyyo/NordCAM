@@ -2,6 +2,7 @@
 #include "dialogs.hpp"
 #include "editor.hpp"
 #include "icons.hpp"
+#include "report.hpp"
 #include "theme.hpp"
 #include <BRepBuilderAPI_Transform.hxx>
 #include <QComboBox>
@@ -13,12 +14,15 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <algorithm>
+#include <numeric>
 
 using namespace nc;
 
@@ -28,13 +32,58 @@ QString kindFolder(Library::Kind k) { return Library::folder() + (k == Library::
 QString filter(Library::Kind k) { return k == Library::Tools ? Library::tr("NordCAM tools (*.ncamtools)") : Library::tr("NordCAM operations (*.ncamops)"); }
 std::vector<int> toolTiles(const State& s) { std::vector<int> out; for (const Tool& t : s.tools) out.push_back(t.tile); return out; }
 Tool plain(Tool t) { t.tile = t.number = t.suffix = 0; t.comment.clear(); t.data.clear(); return t; }
-QString toolLine(const Tool& t) { return QStringLiteral("T%1  %2").arg(t.number).arg(QString::fromStdString(t.name)); }
+QString toolLine(const Tool& t) { return toolId(t) + "  " + QString::fromStdString(t.name); }
+
+class TwoLines : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override {
+        QStyleOptionViewItem v = o;
+        initStyleOption(&v, i);
+        const QWidget* w = v.widget;
+        const QStyle* style = w ? w->style() : QApplication::style();
+        const int from = style->subElementRect(QStyle::SE_ItemViewItemText, &v, w).left() + 3;
+        const QString first = std::exchange(v.text, QString()), second = i.data(kSecondLine).toString();
+        style->drawControl(QStyle::CE_ItemViewItem, &v, p, w); // the background and the picture
+        const bool done = i.data(kDone).toBool();
+        const int high = v.fontMetrics.height(), top = v.rect.top() + (v.rect.height() - (second.isEmpty() ? 1 : 2) * high) / 2, wide = v.rect.right() - from - (done ? 24 : 6);
+        p->save();
+        p->setFont(v.font);
+        p->setPen(theme().text);
+        p->drawText(QRect(from, top, wide, high), Qt::AlignLeft | Qt::AlignVCenter, v.fontMetrics.elidedText(first, Qt::ElideRight, wide));
+        p->setPen(theme().dim);
+        p->drawText(QRect(from, top + high, wide, high), Qt::AlignLeft | Qt::AlignVCenter, v.fontMetrics.elidedText(second, Qt::ElideRight, wide));
+        if (done) {
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(QPen(theme().dim, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const QPointF at(v.rect.right() - 13, v.rect.center().y());
+            p->drawPolyline(QPolygonF{at + QPointF(-5, 0), at + QPointF(-1.5, 3.5), at + QPointF(5, -4)});
+        }
+        p->restore();
+    }
+    [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override {
+        const QSize s = QStyledItemDelegate::sizeHint(o, i);
+        return {s.width(), std::max(s.height(), 2 * o.fontMetrics.height() + 6)};
+    }
+};
 } // namespace
 
-int adoptTool(State& s, const Tool& given, bool newest) {
+void twoLines(QListWidget* list) { list->setItemDelegate(new TwoLines(list)); }
+
+QString numbersText(const std::vector<NewNumber>& changed) {
+    if (changed.empty()) return {};
+    const auto t = [](int n) { return "T" + QString::number(n); };
+    if (const NewNumber& n = changed.front(); changed.size() == 1) return Library::tr("%1 is used by %2 already. %3 became %4. Check the number against the magazine.").arg(t(n.from), n.taken, n.name, t(n.to));
+    QStringList all;
+    for (const NewNumber& n : changed) all << t(n.from) + " → " + t(n.to);
+    if (all.size() > 8) all = all.first(8) << "…";
+    return Library::tr("Other tools have these numbers already, so the tools got new ones: %1. Check them against the magazine.").arg(all.join(", "));
+}
+int adoptTool(State& s, const Tool& given, bool newest, const std::set<int>& except, std::vector<NewNumber>* changed) {
     Tool t = given;
     auto same = std::ranges::find(s.tools, t);
-    if (same == s.tools.end()) same = std::ranges::find_if(s.tools, [&](const Tool& k) { return plain(k) == plain(t); });
+    for (const bool number : {true, false}) if (same == s.tools.end())
+        same = std::ranges::find_if(s.tools, [&](const Tool& k) { return !except.contains(static_cast<int>(&k - s.tools.data())) && (!number || (k.number == t.number && k.suffix == t.suffix)) && plain(k) == plain(t); });
     const int index = static_cast<int>(same - s.tools.begin());
     if (same != s.tools.end()) { // what it knows about other materials comes along; the numbers that are here stay
         for (const CutData& d : given.data) {
@@ -46,9 +95,22 @@ int adoptTool(State& s, const Tool& given, bool newest) {
     int highest = 0;
     for (const Tool& k : s.tools) highest = std::max(highest, k.number);
     if (const auto used = toolTiles(s); t.tile < 1 || std::ranges::find(used, t.tile) != used.end()) t.tile = s.freeTile(used);
-    if (std::ranges::any_of(s.tools, [&](const Tool& k) { return k.number == t.number && k.suffix == t.suffix; })) t.number = std::min(999, highest + 1);
+    if (const auto has = std::ranges::find_if(s.tools, [&](const Tool& k) { return k.number == t.number && k.suffix == t.suffix; }); has != s.tools.end()) {
+        t.number = std::min(999, highest + 1);
+        if (changed) changed->push_back({given.number, t.number, t.suffix, QString::fromStdString(t.name), QString::fromStdString(has->name)});
+    }
     s.tools.push_back(t);
     return index;
+}
+ToolsAlong::ToolsAlong(State& to, const std::vector<Tool>& from) : to_(to), from_(from) {
+    for (std::size_t i = 0; i < to.tools.size(); ++i) if (std::ranges::find(from, to.tools[i]) != from.end()) taken_.insert(static_cast<int>(i));
+}
+int ToolsAlong::operator()(int id) {
+    if (id < 0 || id >= static_cast<int>(from_.size())) return 0;
+    if (const auto i = known_.find(id); i != known_.end()) return i->second;
+    const int index = adoptTool(to_, from_[static_cast<std::size_t>(id)], false, taken_, &changed);
+    taken_.insert(index);
+    return known_[id] = index;
 }
 State operationsOnly(const State& s, const std::set<int>& tiles) {
     State n;
@@ -64,10 +126,11 @@ State operationsOnly(const State& s, const std::set<int>& tiles) {
     std::vector<int> features;
     std::set<int> groups;
     std::set<Uid> models;
+    ToolsAlong tool(n, s.tools);
     for (const Operation& o : s.operations) {
         if (!tiles.contains(o.tile)) continue;
         Operation p = o;
-        if (usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size())) p.toolId = adoptTool(n, s.tools[static_cast<std::size_t>(o.toolId)]);
+        if (usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size())) p.toolId = tool(o.toolId);
         features.insert(features.end(), o.features.begin(), o.features.end());
         if (o.model) models.insert(o.model);
         n.operations.push_back(std::move(p));
@@ -82,15 +145,16 @@ State operationsOnly(const State& s, const std::set<int>& tiles) {
     n.nextUid = s.nextUid;
     return n;
 }
-std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
+std::set<int> addOperations(State& s, const State& from, bool asProcesses, std::vector<NewNumber>* changed) {
     std::set<int> out;
     int link = 0, last = 0;
+    ToolsAlong tool(s, from.tools);
     if (asProcesses) {
         for (const ProcessTile& p : s.processes) last = std::max(last, p.tile);
         std::set<std::pair<int, int>> done; // a process that made several operations comes once
         for (const Operation& o : from.operations) {
             if (o.step > 0 && !atPlaces(o.process) && !done.insert({o.link, o.step}).second) continue;
-            if (last >= 99) break;
+            if (last >= 99) return {}; // there is no room for all of them
             ProcessTile p{++last, true, usesTool(o.process), o};
             p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear(); p.op.line.clear();
             p.op.mill.from.clear();
@@ -102,15 +166,18 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
             p.op.beyondA = p.op.beyondB = 0;
             p.op.off = p.op.mayCutPart = false;
             if (!o.features.empty() || o.model || !o.shape.empty()) p.op.limits = {}; // they came from the shape it was made on
-            p.op.toolId = p.hasTool && o.toolId >= 0 && o.toolId < static_cast<int>(from.tools.size()) ? adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]) : 0;
+            p.op.toolId = p.hasTool ? tool(o.toolId) : 0;
+            settleAim(s, p.op);
             out.insert(p.tile);
             s.processes.push_back(std::move(p));
         }
+        if (changed) *changed = tool.changed;
         return out;
     }
     for (const Operation& o : s.operations) { link = std::max(link, o.link); last = std::max(last, o.tile); }
     // Shapes and models come along, in workgroups of their own.
     std::map<int, int> group, plane, model;
+    std::map<std::string, std::string> names; // of coordinate systems that had to get another one
     const int ids = s.sketch.nextId;
     const int current = s.activeGroup;
     for (const Element& e : from.sketch.items) {
@@ -121,8 +188,13 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
                 Cs c = from.planes[static_cast<std::size_t>(e.plane)];
                 if (c.second) c.origin.Translate(gp_Vec(0, 0, s.secondZ - from.secondZ));
                 if (!s.planeCategories.contains(c.category)) c.category.clear();
-                plane[e.plane] = static_cast<int>(s.planes.size());
-                s.planes.push_back(c);
+                const auto here = std::ranges::find_if(s.planes, [&](const Cs& k) { return k.name == c.name && k.second == c.second && k.origin.Distance(c.origin) < 1e-7 && k.h.IsEqual(c.h, 1e-9) && k.v.IsEqual(c.v, 1e-9); });
+                plane[e.plane] = static_cast<int>(here - s.planes.begin());
+                if (here == s.planes.end()) {
+                    const std::string was = c.name;
+                    names[was] = c.name = s.freePlaneName(was);
+                    s.planes.push_back(c);
+                }
             }
         }
         Element n = e;
@@ -151,10 +223,13 @@ std::set<int> addOperations(State& s, const State& from, bool asProcesses) {
         if (atPlaces(n.process)) n.mill.from.clear();
         std::erase_if(n.mill.from, [&](const ModelPart& p) { return !model.contains(p.model); });
         for (ModelPart& p : n.mill.from) p.model = model[p.model];
-        if (usesTool(o.process)) n.toolId = o.toolId >= 0 && o.toolId < static_cast<int>(from.tools.size()) ? adoptTool(s, from.tools[static_cast<std::size_t>(o.toolId)]) : 0;
+        if (usesTool(o.process)) n.toolId = tool(o.toolId);
+        if (const auto i = names.find(n.mill.aimName); i != names.end()) n.mill.aimName = i->second;
+        settleAim(s, n);
         out.insert(n.tile);
         s.operations.push_back(std::move(n));
     }
+    if (changed) *changed = tool.changed;
     return out;
 }
 
@@ -195,9 +270,12 @@ QString Library::saveOperations(const QString& name, const std::set<int>& tiles,
     if (before) before();
     const State s = operationsOnly(doc_.state(), tiles);
     if (s.operations.empty()) return tr("Select the operations in the operation list first.");
-    if (!replace && names(Operations).contains(name, Qt::CaseInsensitive)) return tr("There is already a file with this name.");
-    if (const QString e = write(file(Operations, name), s); !e.isEmpty()) return e;
-    fill(Operations, name);
+    const QStringList all = names(Operations);
+    const auto old = std::ranges::find_if(all, [&](const QString& n) { return n.compare(name, Qt::CaseInsensitive) == 0; });
+    if (!replace && old != all.end()) return tr("There is already a file with this name.");
+    const QString to = old == all.end() || all.contains(name) ? name : *old; // on Linux two names can differ in this alone
+    if (const QString e = write(file(Operations, to), s); !e.isEmpty()) return e;
+    fill(Operations, to);
     return {};
 }
 QString Library::takeTools(const QString& name, const std::vector<int>& rows) {
@@ -205,20 +283,26 @@ QString Library::takeTools(const QString& name, const std::vector<int>& rows) {
     if (const QString e = d.load(file(Tools, name)); !e.isEmpty()) return e;
     if (before) before();
     std::set<int> tiles;
+    std::vector<NewNumber> changed;
     doc_.edit(tr("Tools from the library"), [&](State& s) {
         const auto& all = d.state().tools;
-        for (int i = 0; i < static_cast<int>(all.size()); ++i) if (rows.empty() || std::ranges::find(rows, i) != rows.end()) tiles.insert(s.tools[static_cast<std::size_t>(adoptTool(s, all[static_cast<std::size_t>(i)]))].tile);
+        for (int i = 0; i < static_cast<int>(all.size()); ++i) if (rows.empty() || std::ranges::find(rows, i) != rows.end()) tiles.insert(s.tools[static_cast<std::size_t>(adoptTool(s, all[static_cast<std::size_t>(i)], false, {}, &changed))].tile);
     });
     emit added(Tools, tiles);
+    if (!changed.empty()) emit numbered(changed);
     return {};
 }
 QString Library::takeOperations(const QString& name, bool asProcesses) {
     Document d;
     if (const QString e = d.load(file(Operations, name)); !e.isEmpty()) return e;
     if (before) before();
-    std::set<int> tiles;
-    doc_.edit(asProcesses ? tr("Processes from the library") : tr("Operations from the library"), [&](State& s) { tiles = addOperations(s, d.state(), asProcesses); });
+    State next = doc_.state();
+    std::vector<NewNumber> changed;
+    const std::set<int> tiles = addOperations(next, d.state(), asProcesses, &changed);
+    if (asProcesses && tiles.empty()) return tr("There is no room for the processes in the process list.");
+    doc_.edit(asProcesses ? tr("Processes from the library") : tr("Operations from the library"), [&](State& s) { s = std::move(next); });
     emit added(asProcesses ? 2 : Operations, tiles);
+    if (!changed.empty()) emit numbered(changed);
     return {};
 }
 
@@ -249,6 +333,7 @@ Library::Library(Document& doc, QWidget* owner) : Palette(tr("Library"), owner, 
     row->addStretch(1);
     body()->addLayout(row);
     connect(this, &Palette::visibilityChanged, this, [this](bool on) { if (on) { fill(Tools); fill(Operations); } });
+    connect(&doc_, &Document::changed, this, [this] { if (isVisible()) markHere(); });
 }
 void Library::build(Kind k) {
     Page& p = pages_[k];
@@ -261,12 +346,13 @@ void Library::build(Kind k) {
     p.files->setAccessibleName(tr("File"));
     p.search = new QLineEdit;
     p.search->setAccessibleName(tr("Search"));
-    p.search->setPlaceholderText(tr("Search by name, number or holder"));
+    p.search->setPlaceholderText(tr("Search by name, number, type or holder"));
     p.search->setClearButtonEnabled(true);
     p.search->setVisible(k == Tools);
     p.list = new QListWidget;
     p.list->setObjectName(id + "List");
     p.list->setIconSize({34, 34});
+    if (k == Tools) twoLines(p.list);
     p.list->setSelectionMode(k == Tools ? QAbstractItemView::ExtendedSelection : QAbstractItemView::NoSelection);
     p.list->setMinimumSize(390, 230);
     setBalloon(p.list, k == Tools ? tr("<b>Tools in the file</b><br>Double-click a tool to put it in the tool list of the part. Select several and press the button to take them all.")
@@ -323,14 +409,31 @@ void Library::showList(Kind k) {
     const State& s = d.state();
     const auto add = [&](const QIcon& icon, const QString& text, const QString& tip, int row) { auto* i = new QListWidgetItem(icon, text, p.list); i->setData(Qt::UserRole, row); i->setToolTip(tip); i->setSizeHint({0, 42}); };
     if (k == Tools) {
-        for (int i = 0; i < static_cast<int>(s.tools.size()); ++i) {
-            const Tool& t = s.tools[static_cast<std::size_t>(i)];
-            const QString about = QStringList{toolKindName(t.kind), QString::fromStdString(t.holder), QString::fromStdString(t.material), QString::fromStdString(t.comment)}.filter(QRegularExpression(".")).join("  ·  ");
-            if (const QString text = toolLine(t) + "  " + about; text.contains(p.search->text().trimmed(), Qt::CaseInsensitive)) add(toolIcon(t), toolLine(t), about, i);
+        shown_ = s.tools;
+        std::vector<int> rows(shown_.size()); // in the file they lie as they were saved
+        std::iota(rows.begin(), rows.end(), 0);
+        std::ranges::stable_sort(rows, {}, [this](int i) { const Tool& t = shown_[static_cast<std::size_t>(i)]; return std::pair(t.number, t.suffix); });
+        for (const int i : rows) {
+            const Tool& t = shown_[static_cast<std::size_t>(i)];
+            const QString about = toolAbout(t, !doc_.state().machine || doc_.state().machine->turns()) + (t.material.empty() ? QString() : "  ·  " + tr("grade %1").arg(QString::fromStdString(t.material)));
+            if (!(toolLine(t) + "  " + about).contains(p.search->text().trimmed(), Qt::CaseInsensitive)) continue;
+            add(toolIcon(t), toolLine(t), about, i);
+            p.list->item(p.list->count() - 1)->setData(kSecondLine, about);
         }
+        markHere();
     } else for (const Operation& o : s.operations) {
         const bool tool = usesTool(o.process) && o.toolId >= 0 && o.toolId < static_cast<int>(s.tools.size());
         add(processIcon(o.process), operationName(o) + (tool ? "   " + toolLine(s.tools[static_cast<std::size_t>(o.toolId)]) : QString()) + (o.comment.empty() ? QString() : "   " + QString::fromStdString(o.comment)), {}, o.tile);
+    }
+}
+void Library::markHere() {
+    const auto& here = doc_.state().tools;
+    for (int r = 0; r < pages_[Tools].list->count(); ++r) {
+        auto* i = pages_[Tools].list->item(r);
+        const bool there = std::ranges::contains(here, plain(shown_[static_cast<std::size_t>(i->data(Qt::UserRole).toInt())]), plain);
+        if (i->data(kDone).toBool() == there) continue;
+        i->setData(kDone, there);
+        i->setToolTip(i->data(kSecondLine).toString() + (there ? "\n" + tr("It is in the tool list of the part already.") : QString()));
     }
 }
 QString Library::askName(const QString& title, const QString& now) {

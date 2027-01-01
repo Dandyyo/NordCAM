@@ -330,7 +330,9 @@ TEST(MillDynamic, SlotsRestAndNarrowPlaces) {
     rest.toolId = 1;
     rest.mill.before = 16;
     rest.mill.sideStep = 0.6;
-    r = calculate(plate({mill(16), mill(6)}, {first, rest}));
+    Tool other = mill(6);
+    other.number = 9;
+    r = calculate(plate({mill(16), other}, {first, rest}));
     ASSERT_EQ(r[1].error, "");
     EXPECT_EQ(all(r[1].problems), "");
     EXPECT_NEAR(removed(r[1]), (corners(8, 4) - corners(3, 4)) * 6, corners(8, 4) * 6 * 0.08);
@@ -356,6 +358,64 @@ TEST(MillDynamic, StartsInAHole) {
     ASSERT_EQ(r[1].error, "");
     EXPECT_EQ(all(r[1].problems), "");
     EXPECT_NEAR(r[1].path.stations[0].moves[0].to.x, 5, 1e-9);
+}
+// The distance from the centre of the tool to the shapes, while it cuts.
+double clearOf(const OperationResult& r, const std::vector<Profile>& walls) {
+    double d = 1e9;
+    for (const auto& s : r.path.stations) { Point3 at = s.moves[0].to; for (const auto& m : s.moves) { if (m.kind != MoveKind::Rapid && m.to.z < 0) for (const Point3 p : millPoints(at, m)) for (const Profile& w : walls) d = std::min(d, distanceTo(w, {p.x, p.y})); at = m.to; } }
+    return d;
+}
+TEST(MillDynamic, GoesDownInARoomThatBends) {
+    // The middle of a ring is the island, and the middle of a curved slot is beside it.
+    const std::vector<Profile> around{ring(35), ring(13)};
+    auto r = calculate(plate({mill(10)}, {dynamic(around, 5)}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_GT(clearOf(r[0], around), 4.98);
+    EXPECT_TRUE(r[0].solidAfter->contains({0, 0, -1}));
+    const double want = kPi * (35 * 35 - 13 * 13) * 5;
+    EXPECT_NEAR(removed(r[0]), want, want * 0.02);
+    const std::vector<Profile> bow{{{{38, -30}, {-38, -30}, Point{0, -30}, true}, {{-38, -30}, {-14, -30}, {}, false}, {{-14, -30}, {14, -30}, Point{0, -30}, false}, {{14, -30}, {38, -30}, {}, false}}};
+    r = calculate(plate({mill(10)}, {dynamic(bow, 5)}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_GT(clearOf(r[0], bow), 4.98);
+    const double half = kPi / 2 * (38 * 38 - 14 * 14) * 5;
+    EXPECT_NEAR(removed(r[0]), half, half * 0.03);
+}
+TEST(MillDynamic, TheHoleIsOnlyForTheRoomItIsIn) {
+    Operation hole;
+    hole.process = Process::Holes;
+    hole.depth = 8;
+    hole.clearance = 3;
+    hole.rpm = 1000;
+    hole.mill.holes = {{-25, 0}};
+    Tool drill;
+    drill.kind = ToolKind::Drill;
+    drill.diameter = 12;
+    drill.fitHolder();
+    const std::vector<Profile> two{rectangleOf(-45, -15, -5, 15), rectangleOf(5, -15, 45, 15)};
+    Operation o = dynamic(two, 5);
+    o.toolId = 1;
+    o.mill.entry = RoughEntry::Hole;
+    o.mill.holeX = -25;
+    const auto r = calculate(plate({drill, mill(10)}, {hole, o}));
+    ASSERT_EQ(r[1].error, "");
+    EXPECT_GT(clearOf(r[1], two), 4.98);
+    const double want = 2 * (40 * 30 - corners(5, 4)) * 5 - kPi * 36 * 5;
+    EXPECT_NEAR(removed(r[1]), want, want * 0.02);
+    EXPECT_NE(all(r[1].path.notes).find("goes down in a spiral in the others"), std::string::npos);
+}
+TEST(MillDynamic, AWideSpiralLeavesNoCore) {
+    for (const Process p : {Process::MillDynamic, Process::MillRough}) {
+        Operation o = dynamic({rectangleOf(-30, -30, 30, 30)}, 5);
+        o.process = p;
+        if (p == Process::MillRough) o.mill.sideStep = 5;
+        o.mill.entry = RoughEntry::Spiral;
+        o.mill.spiralDiameter = 16;
+        const auto r = calculate(plate({mill(10)}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_FALSE(r[0].solidAfter->contains({0, 0, -2}));
+        EXPECT_NEAR(removed(r[0]), (3600 - corners(5, 4)) * 5, 180);
+    }
 }
 TEST(MillDynamic, IsWrittenForBothMachines) {
     Operation o = dynamic({rectangleOf(-15, -10, 15, 10)}, 5);

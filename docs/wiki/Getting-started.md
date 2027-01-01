@@ -41,7 +41,7 @@ A *process* is a type of machining with its tool and settings. An *operation* is
 1. **Document**: choose the machine, material, unit, stock and clearances. Save the part here too.
 2. **Geometry** or **Solids**: draw the shape, or import a model and align it with the spindle. The finished front face is **Z0**, and the part lies in negative Z.
 3. **Tools**: double-click an empty place in the tool list. Type an insert code such as `CNMG 120408`, or choose the insert shape and holder with the buttons. A new part has no tools.
-4. **Processes**: double-click an empty place in the process list. Choose the type of machining, then the tool.
+4. **Processes**: double-click an empty place in the process list. Choose the type of machining, then the tool. When no tool fits, the window says what the process needs. A tool from the library gets into the list at once while the window is open.
 
    ![Choosing the type of machining](images/new-process.png)
 5. **Select what to machine**: a shape, a model, or faces on it, as in [Select on a model](Geometry-and-models#select-on-a-model). The blue line is what will be cut. Drag the [markers](Turning#markers) to machine only a part of it.
@@ -49,6 +49,14 @@ A *process* is a type of machining with its tool and settings. An *operation* is
 7. **Simulation** plays the cut. Operations with a problem turn red.
 8. **Post** writes the NC program and shows it. **Open in editor** opens it in the editor chosen under **File → Preferences…**. See [The program file](Post-processors#the-program-file).
 9. **Report** makes a setup sheet for the one at the machine.
+
+### The pictures in the windows
+
+The tool window, the turning processes, the stock and the chuck have a picture with the measures on it. A measure lights up while you are in its field, and a click on the measure goes to the field.
+
+- **Grey numbers** are worked out for you, and are not typed. In the turning processes **Start Z**, **End Z** and the limits in X show what the markers give now. Tick the box, and the field starts with that number.
+- In **Contour (mill)** and **Rough (mill)** with **The shape lies: Automatic**, the depth and the surface stand as they become for what is selected. What you had typed comes back when you choose something else than automatic.
+- The lines below the fields have the numbers that follow from your choices: speed and feed in a minute, how many depths, where the point of the drill ends, and how high the ridges get in turning.
 
 ### Change an operation
 
@@ -61,6 +69,8 @@ Double-click the operation to get its processes back, change them, and press **R
 - When Do It makes exactly the same operations once more, the status bar says so. Ctrl+Z takes it back.
 
 New operations go last. Click the line between two operations to put new ones there instead, and click it again to turn that off. Only the toolpaths of the selected operations are shown.
+
+Without a comment, the tile of an operation has the name of its tool, and an operation at the second spindle has **Second spindle** in front of it. The balloon has the side, speed, feed, depth of cut and time.
 
 ### While it is calculated
 
@@ -95,6 +105,8 @@ Right-click an operation and choose **Deactivate** to leave it out for now, for 
 | Zoom | Wheel |
 | Open the menu, or end drawing | Right-click |
 | Take a number from the model | Alt + click, with the cursor in a number field |
+
+The cube in the corner says **Front (Z+)**, **Back (Z-)**, X+, X-, Y+ and Y- for turning, and Top, Bottom, Front, Back, Right and Left on a milling machine. The status bar shows the diameter without a sign. Below the centre line **(X-)** stands after the number.
 
 ## Keys
 

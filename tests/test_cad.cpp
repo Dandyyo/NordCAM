@@ -3,10 +3,12 @@
 #endif
 #include "cad/holes.hpp"
 #include "cad/shapes.hpp"
+#include "core/sketch.hpp"
 #include "core/turning.hpp"
 #include "core/simulate.hpp"
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -225,6 +227,36 @@ TEST(Extract, SingleEdgesFacesAndPoints) {
     EXPECT_EQ(r->points.size(), 4u);
     EXPECT_FALSE(cad::project({}, {}));
 }
+TEST(Extract, CirclesSeenFromTheSideAreLines) {
+    const auto bar = cad::rotate(*cad::cylinder(60, 40, -40), 'Z', 40); // the seam is not at the outermost place
+    ASSERT_TRUE(bar);
+    auto r = cad::project({*bar}, {});
+    ASSERT_TRUE(r) << r.error();
+    ASSERT_EQ(r->segments.size(), 3u); // both ends and the seam
+    int ends = 0;
+    for (const Segment& s : r->segments) if (std::abs(s.a.z - s.b.z) < 1e-6) { ++ends; EXPECT_NEAR(distance(s.a, s.b), 60, 1e-4); EXPECT_NEAR(std::min(s.a.x, s.b.x), -30, 1e-4); }
+    EXPECT_EQ(ends, 2);
+    // An arc that turns back on the way.
+    const auto at = [](double deg) { return gp_Pnt(30 * std::cos(radians(deg)), 30 * std::sin(radians(deg)), 0); };
+    r = cad::project({BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2({0, 0, 0}, {0, 0, 1}), 30), at(-20), at(100)).Edge()}, {});
+    ASSERT_TRUE(r) << r.error();
+    ASSERT_EQ(r->segments.size(), 1u);
+    EXPECT_NEAR(std::max(r->segments[0].a.x, r->segments[0].b.x), 30, 1e-4);
+    EXPECT_NEAR(std::min(r->segments[0].a.x, r->segments[0].b.x), 30 * std::cos(radians(100)), 1e-4);
+    EXPECT_EQ(cad::toShape({{5, 5}, {5, 5}, Point{5, 5}, true}, {}).ShapeType(), TopAbs_VERTEX); // a circle with no radius is a point
+}
+TEST(Extract, ShapesBesideAndInsideEachOther) {
+    const auto square = [](double side, Point c = {}) { return rectangleShape(c, side, side, 0); };
+    auto s = cad::extrude({rectangleShape({0, 0}, 40, 20, 0), rectangleShape({50, 0}, 20, 10, 0)}, 10);
+    ASSERT_TRUE(s) << s.error();
+    EXPECT_NEAR(cad::volume(*s), 10000, 1e-3);
+    s = cad::extrude({square(10), square(40), square(20)}, 10); // material, hole and material again
+    ASSERT_TRUE(s) << s.error();
+    EXPECT_NEAR(cad::volume(*s), (1600 - 400 + 100) * 10, 1e-3);
+    s = cad::extrude({square(20), square(20)}, 10); // drawn twice
+    ASSERT_TRUE(s) << s.error();
+    EXPECT_NEAR(cad::volume(*s), 4000, 1e-3);
+}
 TEST(Extract, BecomesASolidAgain) {
     const auto s = cad::revolve(outline());
     ASSERT_TRUE(s);
@@ -352,6 +384,15 @@ TEST(Cad, TurnLinesFollowTheModel) {
     EXPECT_TRUE(turnLines(back.part, back.arcs).inside.empty());
 }
 
+TEST(Cad, TheOutlineReachesARoundEdgeBesideTheAxis) {
+    // A round boss of 20 that goes 40 out. Its rim reaches farthest between the sections, and at another angle for each height.
+    const auto part = cad::combine(*cad::cylinder(60, 60, -60), BRepPrimAPI_MakeCylinder(gp_Ax2({0, 0, -30}, gp_Dir(1, 0, 0), gp_Dir(0, 0, 1)), 10, 40).Shape(), cad::Boolean::Add);
+    ASSERT_TRUE(part) << part.error();
+    const auto e = cad::turningEnvelope(*part, 24);
+    ASSERT_TRUE(e) << e.error();
+    EXPECT_NEAR(bounds(e->part)->xMax, std::hypot(40, 10), 0.01);
+    for (double z = -9; z <= 9; z += 1.5) EXPECT_TRUE(strictlyInside(e->part, {-30 + z, std::sqrt(1600 + 100 - z * z) - 0.1})) << z;
+}
 TEST(Cad, NumbersAreReadOffShapes) {
     // A bar of 40 mm and a cone.
     const TopoDS_Shape bar = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -50), gp_Dir(0, 0, 1)), 20, 50).Shape();

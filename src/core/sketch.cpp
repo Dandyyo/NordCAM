@@ -130,6 +130,7 @@ std::vector<int> Sketch::shape(const Profile& in, bool closed) {
     for (std::size_t i = 0; i + 1 < n; ++i) { const int c = point(p[i].b); find(c)->links = {ids[i], ids[i + 1]}; }
     const int t = point(p[n - 1].b);
     find(t)->links = closed ? std::array{ids[n - 1], ids[0]} : std::array{ids[n - 1], 0};
+    for (std::size_t i = 0; i < n; ++i) if (p[i].center) through(ids[i], at(p[i], 0.5));
     return ids;
 }
 
@@ -255,6 +256,8 @@ Connection Sketch::connect(const std::vector<int>& sel, const std::vector<Point>
         if (hits.empty()) return {Connection::Failed, {}, "The features do not meet."};
         if (chosen.empty() && hits.size() > 1) return {Connection::Choose, hits, {}};
         for (const Point h : hits) {
+            // Joined there already: a second connector would leave nothing of them.
+            if (std::ranges::any_of(items, [&](const Element& e) { return e.kind == Kind::Point && e.linkedTo(feats[0]) && e.linkedTo(feats[1]) && distance(e.p, h) < 1e-4; })) continue;
             if (!free(feats[0]) || !free(feats[1])) break;
             int id = 0;
             for (const Element& e : items) if (e.kind == Kind::Point && e.state() == PointState::Plain && e.group == find(feats[0])->group && distance(e.p, h) < 1e-4) id = e.id;
@@ -295,11 +298,18 @@ void Sketch::erase(const std::vector<int>& ids) {
         if (!e.links[0]) std::swap(e.links[0], e.links[1]);
     }
 }
+// An arc uses the side of its circle where this place is. For half a circle the order of its two points would decide.
+void Sketch::through(int arc, Point on) {
+    Element* e = find(arc);
+    if (!e || e->kind != Kind::Circle || pointsOn(arc).size() != 2) return;
+    if (std::ranges::none_of(segments(arc), [&](const Segment& s) { const double t = where(s, on); return t > -1e-6 && t < 1 + 1e-6; })) e->major = !e->major;
+}
 void Sketch::reverse(int id) {
     Element* e = find(id);
     if (!e || e->kind != Kind::Circle) return;
     e->ccw = !e->ccw;
-    if (pointsOn(id).size() == 2) e->major = !e->major;
+    const auto pts = pointsOn(id);
+    if (pts.size() == 2 && std::abs(std::abs(sweepOf({find(pts[0])->p, find(pts[1])->p, e->p, e->ccw})) - kPi) > 1e-9) e->major = !e->major; // for half a circle the direction alone gives the other half
 }
 
 void Sketch::apply(const std::vector<int>& ids, const std::function<Point(Point)>& map) {
@@ -328,6 +338,7 @@ void Sketch::detach(const std::vector<int>& ids) {
 std::vector<int> Sketch::withPoints(const std::vector<int>& ids) const {
     std::vector<int> out = ids;
     for (const int id : ids) for (const int p : pointsOn(id)) if (std::ranges::find(out, p) == out.end()) out.push_back(p);
+    std::ranges::sort(out); // as they were made: the order of its points decides which half of a circle is used
     return out;
 }
 std::vector<int> Sketch::copy(const std::vector<int>& ids) {
@@ -373,9 +384,18 @@ std::expected<std::vector<int>, std::string> Sketch::fillet(int connector, doubl
         if (const double d = distance(pa, c->p) + distance(pb, c->p); d < best) { best = d; answer = k; ta = pa; tb = pb; }
     }
     if (best > 1e299) return std::unexpected("The radius is too large for this corner.");
+    const Point corner = c->p;
     const int arc = circle(answer.centre, r);
     find(arc)->ccw = cross(ta - answer.centre, tb - answer.centre) > 0;
     replaceCorner(connector, a, b, ta, tb, arc);
+    // What is left of an arc stays on its own side of the circle, also when it is now less than half of it.
+    const auto middle = [&](const Profile& s, Point cut) {
+        Segment g{s.front().a, s.back().b, s.front().center, s.front().ccw};
+        (distance(g.a, corner) < distance(g.b, corner) ? g.a : g.b) = cut;
+        return at(g, 0.5);
+    };
+    if (sa.front().center) through(a, middle(sa, ta));
+    if (sb.front().center) through(b, middle(sb, tb));
     return std::vector{arc};
 }
 std::expected<std::vector<int>, std::string> Sketch::chamfer(int connector, double size, ChamferBy by) {
@@ -789,7 +809,7 @@ Profile roundedPolygon(const Polyline& c, double r) {
     std::vector<Segment> arcs(lines.size());
     for (std::size_t i = 0; i < lines.size(); ++i) if (!filletCorner(lines[i], lines[(i + 1) % lines.size()], r, arcs[i])) return {};
     Profile out;
-    for (std::size_t i = 0; i < lines.size(); ++i) { out.push_back(lines[i]); out.push_back(arcs[i]); }
+    for (std::size_t i = 0; i < lines.size(); ++i) { if (distance(lines[i].a, lines[i].b) > 1e-7) out.push_back(lines[i]); out.push_back(arcs[i]); }
     return out;
 }
 Profile rectangleShape(Point c, double h, double v, double r) {
@@ -847,6 +867,12 @@ std::expected<std::vector<Profile>, std::string> offsetShape(const Profile& p, d
         for (std::size_t i = 0; i < n && !lost; ++i) {
             // A line that turned round was shorter than the offset.
             if (!moved[i].center && dot(moved[i].b - moved[i].a, p[i].b - p[i].a) < -1e-9) lost = true;
+            // An arc whose ends have passed each other is gone in the same way.
+            if (moved[i].center) {
+                const Point c = *moved[i].center;
+                const auto along = [&](Point from, Point to) { return std::remainder(angleOf(to - c) - angleOf(from - c), 2 * kPi) * (p[i].ccw ? 1 : -1); };
+                if (std::abs(sweepOf(p[i])) - along(p[i].a, moved[i].a) + along(p[i].b, moved[i].b) < 1e-9) lost = true;
+            }
             done.push_back(moved[i]);
             if (arcs[i]) done.push_back(*arcs[i]);
         }

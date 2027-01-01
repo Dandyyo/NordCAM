@@ -162,12 +162,13 @@ struct Planner {
 
     [[nodiscard]] bool forward() const { return op.mill.climb == (tool.rotation == Rotation::Cw); } // with what is left on the right
 
-    void go(Polyline line, bool canTurn, Profile exact = {}) {
+    void go(Polyline line, bool canTurn, Profile exact = {}, bool ridge = false) { // `ridge`: what the corner radius left on the floor
         if (line.size() < 2 || lengthOf(line) < 0.02) return;
         const Region mine = strip({line}, r);
-        if (area(intersect(intersect(mine, solid), part)) < 0.02) return; // only air
+        const Region& stands = ridge ? dirty : solid;
+        if (area(intersect(intersect(ridge ? strip({line}, flat) : mine, stands), part)) < 0.02) return; // only air
         const bool closed = exact.empty() && closedLine(line);
-        const Region blocked = grown(solid, r + 0.1);
+        const Region blocked = grown(stands, r + 0.1);
         const auto open = [&](Point p) { return !strictlyInside(blocked, p); };
         const Milling& m = op.mill;
         Step s;
@@ -253,7 +254,7 @@ struct Planner {
         }
         if (m.entry == RoughEntry::Straight) return false;
         if (m.entry != RoughEntry::Ramp) {
-            const double d = 2 * r, normal = m.spiralDiameter > 0 ? m.spiralDiameter / 2 : tool.mill.centre ? 0.3 * d : 0.48 * d;
+            const double d = 2 * r, normal = m.spiralDiameter > 0 ? std::min(m.spiralDiameter / 2, 0.48 * d) : tool.mill.centre ? 0.3 * d : 0.48 * d; // a wider one leaves a core
             for (const double k : {1.0, 0.8, 0.6, 0.4}) {
                 if (k < 0.7 && !tool.mill.centre) break; // it would leave a core
                 const double ring = normal * k;
@@ -283,9 +284,11 @@ struct Planner {
         return out;
     }
     void tidy(const Region& piece) { // ridges and corners between rings that are far apart
-        const Region left = grown(grown(intersect(piece, rest ? intersect(dirty, *rest) : dirty), -0.02), 0.02);
+        const bool ridge = flat < r - 1e-6 && stepover <= 2 * flat + 1e-6; // with a wider stepover they stand everywhere, and that has been said
+        const double thin = ridge ? 0.05 : 0.02;
+        const Region left = grown(grown(intersect(piece, rest ? intersect(dirty, *rest) : dirty), -thin), thin);
         if (area(left) < 0.02) return;
-        for (const Region& k : components(left)) for (Polyline& p : loops({k[0]})) for (Polyline& q : clipped({p}, reachable)) go(std::move(q), true);
+        for (const Region& k : components(left)) for (Polyline& p : loops({k[0]})) for (Polyline& q : clipped({p}, reachable)) go(std::move(q), true, {}, ridge);
     }
     void rings(bool inwards) {
         struct Node { Region piece; std::vector<std::size_t> inner; };
@@ -316,6 +319,7 @@ struct Planner {
             tidy(n.piece);
         };
         if (!level.empty()) for (std::size_t i = 0; i < level[0].size(); ++i) run(0, i);
+        if (whole) tidy(part); // a place of its own that is too narrow for a ring
     }
     void rows(bool oneWay) {
         const double a = radians(op.mill.rowAngle);
@@ -357,6 +361,12 @@ struct Planner {
         if (!walls.empty()) for (Polyline& p : around(centres, !forward())) goWall(std::move(p), !forward());
         tidy(centres);
     }
+    // Without a wall the rings have nothing to follow, so they follow the edge of the area, as on a flat with all its sides open.
+    void alongTheEdge() {
+        if (whole || !walls.empty() || area(subtract(intersect(grown(part, flat), allowed), centres)) > 0.01) return;
+        whole = true;
+        part = intersect(part, stock);
+    }
     // On a model it is known where the centre can be, what stands there, and what of it that is to be cut.
     void prepare(Region everywhere, Region stands, Region todo) {
         margin = std::max(0.2, op.mill.overlap);
@@ -371,6 +381,7 @@ struct Planner {
         solid = dirty = std::move(stands);
         part = todo;
         rest = std::move(todo);
+        alongTheEdge();
         ready = true;
     }
     // Only what is left of the stock at this height, where it is thicker than this and the tool reaches it.
@@ -400,6 +411,7 @@ struct Planner {
         reachable = grown(centres, 0.01);
         solid = dirty = stock;
         if (rest) solid = dirty = unite(subtract(stock, part), unite(*rest, op.finishStock > 0 && !walls.empty() ? intersect(strip(walls, op.finishStock), part) : Region{}));
+        alongTheEdge();
         ready = true;
     }
     void plan() {
@@ -424,7 +436,7 @@ struct Layer {
     std::vector<std::pair<Profile, double>> cuts; // each with a part of the feed
 };
 // The largest angle in the cut, whether narrow places are left, and where the centre can be afterwards without cutting.
-struct Layers { std::vector<Layer> list; double most{0}, limit{0}; bool left{false}; Region reached{}; };
+struct Layers { std::vector<Layer> list; double most{0}, limit{0}; bool left{false}; Region reached{}; bool noHole{false}; };
 Layers dynamicLayers(Planner& p);
 
 } // namespace nc::clearing

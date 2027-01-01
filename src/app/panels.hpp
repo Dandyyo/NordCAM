@@ -115,7 +115,7 @@ class Manager : public Palette {
     Q_OBJECT
 public:
     Manager(const QString& title, const QStringList& columns, QWidget* owner);
-    std::function<std::vector<QStringList>()> rows;  // the first column is the tile or number
+    std::function<std::vector<QStringList>()> rows;  // the first column is the tile or number; "0.25 mm/rev\t0.25" is sorted by what comes after the tab
     std::function<QString()> summary;                // a line under the table
     void refresh();
 signals:
