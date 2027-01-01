@@ -251,6 +251,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         QMetaObject::invokeMethod(this, &MainWindow::updateMarkers, Qt::QueuedConnection);
         for (const double d : {m.beyondA, m.beyondB}) if (d > 0) statusBar()->showMessage(tr("The cut goes %1 past the shape.").arg(lenUnit(d)), 6000);
     });
+    connect(viewer_, &Viewer::wayMoved, this, &MainWindow::moveWay, Qt::QueuedConnection);
     connect(viewer_, &Viewer::directionClicked, this, &MainWindow::turnDirection, Qt::QueuedConnection);
     connect(viewer_, &Viewer::offsetClicked, this, &MainWindow::chooseOffset, Qt::QueuedConnection);
     connect(viewer_, &Viewer::dimensionMoved, this, [this](int id, Point at) { doc_.edit(tr("Move dimension"), [&](State& s) { for (Dimension& d : s.dimensions) if (d.id == id) d.at = at; }); });
@@ -317,6 +318,7 @@ MainWindow::MainWindow(Document& doc) : doc_(doc), viewer_(new Viewer) {
         else if (now && now->window() != this) field_ = nullptr;
     });
     viewer_->mayTake = [this] { return fieldToFill() != nullptr; };
+    viewer_->beforeWay = [this] { commitForms(); };
     viewer_->taking = [this](const cad::Reading& r, bool second) {
         const auto* b = fieldToFill();
         const auto v = b ? valueFor(b, r, second) : std::nullopt;
@@ -1445,6 +1447,7 @@ bool MainWindow::differs(bool locked) const {
         if ((a == nullptr) != (b == nullptr) || (a && !cutsAlike(*a, *b))) continue;
         Operation o = now->op;
         o.toolId = p.op.toolId;
+        o.step = p.op.step;
         o.mill.from = p.op.mill.from; o.mill.modelChanged = p.op.mill.modelChanged; o.mill.faces = p.op.mill.faces; o.mill.faceCount = p.op.mill.faceCount; // these follow the model
         if (locked) keepData(o, p.op);
         if (!(o == p.op)) return true;
@@ -1596,7 +1599,7 @@ void MainWindow::openProcess(int tile) {
                                    {[this](Side side) { const auto sel = viewer_->selection(); return holesFrom(doc_.state(), sel.geometry, sel.shapes, sel.bodies, side); },
                                     [this](Side side) { const auto b = bounds(doc_.state().stockSeen(side)); return b ? b->xMax : 0.0; },
                                     [this](Side side) { return millAims(doc_.state(), side); },
-                                    {[this](const Tool& t) { const int k = toolAt(t.tile); return k < 0 ? t.data : doc_.state().tools[static_cast<std::size_t>(k)].data; }, [this] { keepNumbers(); }}}, [this](Side side) { return limitOn(side); }), p.op, tile);
+                                    {[this](const Tool& t) { const int k = toolAt(t.tile); return k < 0 ? t.data : doc_.state().tools[static_cast<std::size_t>(k)].data; }, [this] { keepNumbers(); }}, [this] { return waysNow(); }}, [this](Side side) { return limitOn(side); }), p.op, tile);
     process_.palette->setTitle(tr("Process %1: %2").arg(tile).arg(processName(p.op.process)));
     processes_->select({tile});
     process_.palette->open();
@@ -1688,8 +1691,9 @@ void MainWindow::commitForms() {
         if (!(n == tool_.shown)) { toolChanged = true; tool_.shown = n; doc_.edit(tr("Tool"), [&](State& s) { const int i = toolAt(n.tile); const Tool before = std::exchange(s.tools[static_cast<std::size_t>(i)], n); followTool(s, i, before, machine_); }); }
     }
     if (process_.palette->isVisible() && processAt(process_.tile) >= 0) {
-        const Operation n = process_.sheet.read();
+        Operation n = process_.sheet.read();
         const State& s = doc_.state();
+        n.step = process_.shown.step = s.processes[static_cast<std::size_t>(processAt(process_.tile))].op.step; // Do It gives it that, and not the form
         // The tool that the form shows is the one it gets, also when it had none.
         const bool given = !s.processes[static_cast<std::size_t>(processAt(process_.tile))].hasTool && usesTool(n.process) && n.toolId < static_cast<int>(s.tools.size()) && toolFits(n.process, s.tools[static_cast<std::size_t>(n.toolId)]);
         if (given || !(n == process_.shown)) {
@@ -1734,7 +1738,7 @@ void MainWindow::refreshForms() {
         if (!(s.setup == setup_.shown)) { close(setup_.palette); openSetup(); }
     }
     if (tool_.palette->isVisible()) { const int i = toolAt(tool_.tile); if (i < 0 || !(s.tools[static_cast<std::size_t>(i)] == tool_.shown)) close(tool_.palette); }
-    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); else if (!otherMaterial()) process_.sheet.again(); }
+    if (process_.palette->isVisible()) { const int i = processAt(process_.tile); if (i >= 0) process_.shown.step = s.processes[static_cast<std::size_t>(i)].op.step; if (i < 0 || !(s.processes[static_cast<std::size_t>(i)].op == process_.shown)) close(process_.palette); else if (!otherMaterial()) process_.sheet.again(); }
     if (data_->isVisible()) close(data_);
 }
 void MainWindow::operationData(int tile) {
@@ -2492,6 +2496,45 @@ void MainWindow::askMarker(bool end) {
     geometry_->openForm({end ? tr("Move the end point to") : tr("Move the start point to"), {}, false, {{Field::Number, "past", tr("Past the end of the line"), markerNumber(now.line, now.at, there)}},
         [this, there](const Input& in) { return moveMarker(there, in["past"]); }, tr("A positive number continues the line or arc past its end. A negative number stops before the end. 0 is the end itself."), false});
 }
+void MainWindow::moveWay(bool out, int index, Point from, Point to) {
+    commitForms();
+    const ProcessTile* p = markerProcess();
+    // The form can have taken away a point before this one, and has fewer decimals.
+    const auto all = !p ? std::vector<Point>{} : out ? p->op.wayOut.points : p->op.wayIn.points;
+    const auto same = [&](Point q) { return distance(q, from) < 2e-3; };
+    if (index >= static_cast<int>(all.size()) || !same(all[static_cast<std::size_t>(index)])) index = static_cast<int>(std::ranges::find_if(all, same) - all.begin());
+    if (index == static_cast<int>(all.size())) { showWays(); return; }
+    const int open = process_.palette->isVisible() && process_.tile == p->tile ? p->tile : 0;
+    doc_.edit(out ? tr("Way out") : tr("Way in"), [&, tile = p->tile](State& n) {
+        for (ProcessTile& t : n.processes) if (auto& points = (out ? t.op.wayOut : t.op.wayIn).points; t.tile == tile && index < static_cast<int>(points.size())) points[static_cast<std::size_t>(index)] = to;
+    });
+    statusBar()->showMessage(tr("X %1, Z %2. Press Redo to use the point.").arg((doc_.state().setup.diameters ? "⌀" : "R") + len(to.x * (doc_.state().setup.diameters ? 2 : 1)), len(to.z)), 8000);
+    if (open) openProcess(open); // the form that was open shows the new place
+}
+void MainWindow::showWays() {
+    const State& s = doc_.state();
+    const ProcessTile* p = markerProcess();
+    std::array<std::vector<Point>, 2> ways;
+    if (p && choosesWay(p->op.process)) for (const bool out : {false, true}) if (const Way& w = out ? p->op.wayOut : p->op.wayIn; w.kind == WayKind::Points) ways[out] = w.points;
+    viewer_->setWays(ways, waySide_ == Side::Sub, s.secondZ);
+}
+// The way that the toolpath of the process in the form has now.
+std::array<std::vector<Point>, 2> MainWindow::waysNow() const {
+    const State& s = doc_.state();
+    const int i = processAt(process_.tile);
+    if (waiting_ || i < 0 || !madeFrom_) return {};
+    const Operation& o = s.processes[static_cast<std::size_t>(i)].op;
+    std::optional<std::size_t> from;
+    for (std::size_t k = 0; k < std::min(s.operations.size(), results_.size()); ++k) {
+        const Operation& made = s.operations[k];
+        if (made.step != o.step) continue; // another process can be of the same kind
+        if (madeThese(made) && made.process == o.process && made.approach == o.approach && (!from || made.tile == madeFrom_->tile)) from = k;
+    }
+    if (!from) return {};
+    auto ways = waysOf(results_[*from].path);
+    for (auto& w : ways) for (Point& p : w) p = {std::round(p.z * 1000) / 1000, std::round(p.x * 1000) / 1000};
+    return ways;
+}
 void MainWindow::turnDirection() {
     if (!shown_) return;
     commitForms();
@@ -2568,6 +2611,9 @@ void MainWindow::updateMarkers() {
         } else if (all[0].model) statusBar()->showMessage(coreText(m.error()), 8000);
     }
     showChanged();
+    // A shape that is drawn at the second spindle is cut there, whatever the process says.
+    waySide_ = !p ? Side::Main : shown_ ? marked_[shownSlot_]->side : std::ranges::any_of(all, [&](const Cut& c) { return s.shapeAtSecond(c.features, c.model); }) ? Side::Sub : p->op.side;
+    showWays();
     if (!shown_) { viewer_->setMarkers({}, {}, false, 0); return; }
     const Marked& m = *marked_[shownSlot_];
     OffsetChoice offset;
@@ -2919,6 +2965,7 @@ bool MainWindow::doIt(bool redo) {
     const auto plain = [](Operation o) { o.tile = o.id = o.link = o.step = 0; o.simulationStop = o.mayCutPart = false; return o; };
     const bool twice = !redo && std::ranges::all_of(made, [&](const Operation& o) { return std::ranges::any_of(n.operations, [&](const Operation& p) { return plain(p) == plain(o); }); });
     for (Operation& o : made) { tiles.insert(o.tile); o.id = o.tile; n.operations.push_back(o); }
+    for (int k = 0; ProcessTile& p : n.processes) p.op.step = p.hasProcess && (p.hasTool || !usesTool(p.op.process)) ? ++k : 0; // it knows its own operations, also when it is moved
     n.sortOperations();
     doc_.edit(redo ? tr("Redo") : tr("Do It"), [&](State& s) { s = std::move(n); });
     if (after) operations_->setInsertAt(after);
@@ -3004,7 +3051,7 @@ void MainWindow::openOperation(int tile) {
             if (!m || o.tile == tile) { m = Marked{cut, o.side, *line, at, s.shapeAtSecond(cut.features, cut.model)}; m->round = round; m->own = true; }
         }
         p.op.features.clear(); p.op.shape.clear(); p.op.shapeArcs.clear();
-        p.op.model = p.op.step = 0;
+        p.op.model = 0;
         asOneCut(p.op);
         p.op.line.clear();
         p.op.beyondA = p.op.beyondB = 0; // the markers have them

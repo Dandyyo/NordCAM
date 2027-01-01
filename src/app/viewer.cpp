@@ -463,6 +463,10 @@ void Viewer::setMarkers(const Profile& shape, const Markers& m, bool sub, double
     drawMarkers();
 }
 double Viewer::pixels(int n) const { return view_->Convert(n); }
+void Viewer::drawHandles() {
+    if (!ways_[0].empty() || !ways_[1].empty()) drawWays();
+    if (markerShape_.empty()) redraw(); else drawMarkers();
+}
 void Viewer::drawMarkers() {
     clear(markers_);
     circles_.clear();
@@ -587,6 +591,49 @@ void Viewer::drawMarkers() {
     }
     redraw();
 }
+void Viewer::setWays(const std::array<std::vector<Point>, 2>& ways, bool sub, double secondZ) {
+    // While a point is dragged only the picture has the new place. Other points than before put an end to that.
+    const bool held = drag_ == Drag::Way && heldWay_.second >= 0;
+    auto known = ways_;
+    if (held) known[heldWay_.first][static_cast<std::size_t>(heldWay_.second)] = heldFrom_;
+    if (ways == known && sub == waySub_ && secondZ == waySecond_) return;
+    heldWay_.second = -1;
+    ways_ = ways;
+    waySub_ = sub;
+    waySecond_ = secondZ;
+    drawWays();
+}
+void Viewer::drawWays() {
+    clear(wayMarks_);
+    for (const bool out : {false, true}) {
+        const auto& points = ways_[out];
+        if (points.empty()) continue;
+        const Quantity_Color colour = out ? rgb(255, 120, 90) : rgb(255, 205, 40), black = rgb(12, 14, 18);
+        Handle(Primitives) o = new Primitives;
+        Primitives::Lines line{{}, colour, Aspect_TOL_DASH, 2.0};
+        for (std::size_t i = 1; i < points.size(); ++i) { line.points.push_back(wayAt(points[i - 1])); line.points.push_back(wayAt(points[i])); }
+        for (const Point p : points) for (const auto& [r, c] : {std::pair{12, black}, {10, colour}}) {
+            const double d = pixels(r);
+            Primitives::Area a{{}, c};
+            for (const Point q : {Point{-d, -d}, Point{d, -d}, Point{d, d}, Point{-d, -d}, Point{d, d}, Point{-d, d}}) a.triangles.push_back(wayAt(p + q));
+            o->areas.push_back(std::move(a));
+        }
+        o->lines = {std::move(line)};
+        o->SetZLayer(flatLayer_);
+        context_->Display(o, 0, -1, false);
+        wayMarks_.push_back(o);
+        for (std::size_t i = 0; i < points.size(); ++i) wayMarks_.push_back(label((out ? tr("Out") : tr("In")) + " " + QString::number(i + 1), wayAt(points[i] + Point{pixels(out ? 16 : -16), pixels(16)}), colour, 14));
+    }
+    redraw();
+}
+std::optional<std::pair<bool, int>> Viewer::wayPointAt(QPoint p) const {
+    std::optional<std::pair<bool, int>> best;
+    int nearest = 17; // of two at one place the one on top
+    for (const bool out : {false, true}) for (std::size_t i = 0; i < ways_[out].size(); ++i)
+        if (const int d = (pixel(wayAt(ways_[out][i])) - p).manhattanLength(); d <= nearest) { nearest = d; best = {out, static_cast<int>(i)}; }
+    return best;
+}
+QPoint Viewer::wayHandle(bool out, int index) const { return onScreen(wayAt(ways_[out][static_cast<std::size_t>(index)])); }
 // The end of a cut that goes all the way round is where it starts. In one that is turned around, it is the first marker that moves.
 bool Viewer::endTurned() const { return drag_ == Drag::End && offset_.reverse && wholeWay(markerShape_, grabbed_); }
 const Viewer::Handle_* Viewer::handleAt(QPoint p) const {
@@ -606,6 +653,7 @@ std::optional<QPoint> Viewer::otherArrow() const {
 }
 QString Viewer::markerHint(QPoint q) const {
     const QPoint p = pixel(QPointF(q));
+    if (const auto way = wayPointAt(p)) return way->first ? tr("<b>Way out</b><br>Drag the point to where the tool should go. Then press Redo.") : tr("<b>Way in</b><br>Drag the point to where the tool should go. Then press Redo.");
     if (const Handle_* h = handleAt(p)) {
         if (h->drag == Drag::Turn) return tr("<b>The other way</b><br>Click to cut in this direction instead. The blue arrow shows the direction now.");
         const bool start = (h->drag == Drag::Start) != (offset_.reverse && !wholeWay(markerShape_, marker_));
@@ -1020,15 +1068,15 @@ void Viewer::fitAll() {
     if (simulating_) for (const Object& o : chucks_) add(o);
     if (all.IsVoid()) view_->FitAll(0.08, false); else { all.Enlarge(1.0); view_->FitAll(all, 0.08, false); }
     view_->ZFitAll();
-    if (markerShape_.empty()) redraw(); else drawMarkers();
+    drawHandles();
 }
 void Viewer::fitBoth() {
     if (one_ && !meeting_) { fitAll(); return; }
     view_->FitAll(0.08, false);
     view_->ZFitAll();
-    if (markerShape_.empty()) redraw(); else drawMarkers();
+    drawHandles();
 }
-void Viewer::zoom(double f) { view_->SetZoom(f); if (markerShape_.empty()) redraw(); else drawMarkers(); }
+void Viewer::zoom(double f) { view_->SetZoom(f); drawHandles(); }
 void Viewer::setDrawing(bool on) {
     drawing_ = on;
     if (!on) showCoordinates({});
@@ -1181,7 +1229,13 @@ void Viewer::mousePressEvent(QMouseEvent* e) {
         return;
     }
     const auto close = [this](const gp_Pnt& p, int reach) { return (pixel(p) - pressed_).manhattanLength() < reach; };
-    if (const Handle_* h = handleAt(pressed_)) {
+    if (beforeWay && wayPointAt(pressed_)) beforeWay();
+    if (const auto way = wayPointAt(pressed_)) {
+        drag_ = Drag::Way;
+        heldWay_ = *way;
+        heldFrom_ = ways_[way->first][static_cast<std::size_t>(way->second)];
+        wayDragged_ = false;
+    } else if (const Handle_* h = handleAt(pressed_)) {
         drag_ = h->drag;
         grip_ = h->grip;
         grabbed_ = marker_;
@@ -1223,6 +1277,23 @@ void Viewer::mouseMoveEvent(QMouseEvent* e) {
             marker_ = dragMarker(turned ? reversed(markerShape_) : markerShape_, grabbed_, drag_ == Drag::End, grip_ == MarkerGrip::Circle ? at + gripOffset_ : at, pixels(8), grip_);
             if (turned) marker_ = {marker_.b, marker_.a, marker_.beyondB, marker_.beyondA};
             drawMarkers();
+        }
+    } else if (drag_ == Drag::Way) {
+        // Straight above or beside the point next to it when it is close to that, because the axes then move one at a time.
+        wayDragged_ = wayDragged_ || (p - pressed_).manhattanLength() >= 6;
+        if (auto q = inPlane(p, false, cad::Plane{}); q && wayDragged_ && heldWay_.second >= 0) {
+            if (waySub_) q->z = waySecond_ - q->z;
+            auto& points = ways_[heldWay_.first];
+            const auto k = static_cast<std::size_t>(heldWay_.second);
+            const double reach = pixels(8);
+            const auto to = [](double v) { return std::round(v * 10) / 10; };
+            *q = {to(q->z), to(q->x)};
+            for (const std::size_t i : {k - 1, k + 1}) if (i < points.size()) {
+                if (std::abs(points[i].z - q->z) < reach) q->z = points[i].z;
+                if (std::abs(points[i].x - q->x) < reach) q->x = points[i].x;
+            }
+            points[k] = *q;
+            drawWays();
         }
     } else if (drag_ == Drag::Dimension) {
         const auto d = std::ranges::find(dims_, dragged_, [](const ShownDim& o) { return o.d.id; });
@@ -1314,6 +1385,11 @@ void Viewer::mouseReleaseEvent(QMouseEvent* e) {
     const Drag was = std::exchange(drag_, Drag::None);
     if (was == Drag::Start || was == Drag::End) { emit markersMoved(marker_); return; }
     if (was == Drag::Turn) { if (click) emit directionClicked(); return; }
+    if (was == Drag::Way) {
+        if (heldWay_.second < 0) return;
+        if (const Point to = ways_[heldWay_.first][static_cast<std::size_t>(heldWay_.second)]; wayDragged_ && to != heldFrom_) emit wayMoved(heldWay_.first, heldWay_.second, heldFrom_, to);
+        return;
+    }
     if (was == Drag::Circle) {
         for (const auto& [o, at] : circles_) if (click && (pixel(markerAt(at)) - p).manhattanLength() < 20) { emit offsetClicked(o); return; } // the signal draws them again
         return;
@@ -1358,7 +1434,7 @@ void Viewer::mouseDoubleClickEvent(QMouseEvent* e) {
     doubled_ = true;
     if (e->button() != Qt::LeftButton) return;
     if (drawing_) { emit drawingFinished(); return; }
-    if (taking_ || !answers_.empty() || handleAt(p)) return;
+    if (taking_ || !answers_.empty() || wayPointAt(p) || handleAt(p)) return;
     widen(p, multi_ || adding_ || (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)), false);
 }
 void Viewer::wheelEvent(QWheelEvent* e) {
@@ -1366,7 +1442,7 @@ void Viewer::wheelEvent(QWheelEvent* e) {
     const int d = e->angleDelta().y() / 8;
     view_->StartZoomAtPoint(p.x(), p.y());
     view_->ZoomAtPoint(0, 0, d * 2, 0);
-    if (!handles_.empty()) drawMarkers(); // they keep their size on the screen
+    drawHandles(); // they keep their size on the screen
 }
 void Viewer::keyPressEvent(QKeyEvent* e) {
     if (e->key() == Qt::Key_Escape && taking_) { once_ = false; setTaking(false); redraw(); }

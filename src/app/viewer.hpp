@@ -116,6 +116,7 @@ public:
     std::function<QString(nc::Point)> coordinates; // shown at the mouse while drawing and measuring
     std::function<const nc::Element*(int)> elementOf;
     std::function<bool(QPoint)> overTrash;         // global position
+    std::function<void()> beforeWay;               // before a point of a way is taken: what is typed in a form comes first
     // With Alt held down, or once after takeOnce(), a click reads something off a point, an edge or a face instead of selecting it.
     std::function<bool()> mayTake;                      // whether there is a field to fill in
     std::function<QString(const nc::cad::Reading&, bool second)> taking; // what the click would give, shown at the mouse
@@ -127,6 +128,9 @@ public:
     void setCandidates(const std::vector<nc::Element>& answers, const std::vector<bool>& chosen);
     // Machining markers on a shape, in the frame of the given spindle. An empty profile removes them.
     void setMarkers(const nc::Profile& shape, const nc::Markers& m, bool sub, double partLength, const OffsetChoice& offset = {}, const std::optional<nc::cad::Plane>& plane = {}); // in the lathe plane, or in the one a milling tool works in
+    // The points of a way in and a way out that were chosen, in the frame of the given spindle. Each of them can be dragged.
+    void setWays(const std::array<std::vector<nc::Point>, 2>& ways, bool sub, double secondZ);
+    [[nodiscard]] QPoint wayHandle(bool out, int index) const; // for tests
     // The place on the shape with the markers that was right-clicked, on geometry or on the surface of a model.
     [[nodiscard]] std::optional<nc::Point> markerPlace() const { return place_; }
 
@@ -164,6 +168,7 @@ signals:
     void menuRequested(QPoint global);
     void candidatePicked(int index);
     void markersMoved(nc::Markers m);
+    void wayMoved(bool out, int index, nc::Point from, nc::Point to);
     void directionClicked(); // the arrow of the other way
     void offsetClicked(Offset o);
     void dimensionMoved(int id, nc::Point at);
@@ -210,6 +215,16 @@ private:
     int flatLayer_{0}, pathLayer_{0}, lineLayer_{0}; // the handles, over the toolpaths, over the line between the markers
     Handle(AIS_InteractiveObject) cube_;    // the directions, in the corner
     void drawMarkers();
+    void drawWays();
+    void drawHandles(); // in the size they have on the screen
+    [[nodiscard]] gp_Pnt wayAt(nc::Point p) const { return {p.x, 0, waySub_ ? waySecond_ - p.z : p.z}; }
+    [[nodiscard]] std::optional<std::pair<bool, int>> wayPointAt(QPoint p) const;
+    std::array<std::vector<nc::Point>, 2> ways_;
+    std::pair<bool, int> heldWay_{};            // the one that is dragged; -1 when it went away meanwhile
+    nc::Point heldFrom_{};                      // and where it was
+    bool wayDragged_{false};                    // further than a click
+    bool waySub_{false};
+    double waySecond_{0};
     void drawDimensions(const State& s);
     void showDimension(const Dimension& d, const Measure& m, const nc::cad::Plane& plane, const Quantity_Color& c, std::vector<Object>& to);
     void colourDimensions();
@@ -227,7 +242,7 @@ private:
     struct Owners { TopTools_DataMapOfShapeInteger number; std::vector<Handle(SelectMgr_EntityOwner)> owner; };
     struct Shown { TopoDS_Shape shape; QString colour; Object object; mutable std::shared_ptr<const nc::cad::PartMap> map; std::map<int, Owners> owners; };
     std::map<Uid, Shown> bodies_;
-    std::vector<Object> geometry_, paths_, preview_, candidates_, markers_, dimensions_;
+    std::vector<Object> geometry_, paths_, preview_, candidates_, markers_, wayMarks_, dimensions_;
     std::map<int, TopoDS_Shape> geoShape_;
     std::map<const Standard_Transient*, int> bodyIndex_, geoIndex_;
     std::vector<int> picked_;           // geometry in click order
@@ -272,7 +287,7 @@ private:
     double markerLength_{0};
     std::optional<nc::cad::Plane> markerPlane_;
     [[nodiscard]] std::optional<nc::Point> onMarkers(QPoint px) const; // the place under the mouse, as the shape measures it
-    enum class Drag { None, Start, End, Dimension, Circle, Turn } drag_{Drag::None};
+    enum class Drag { None, Start, End, Dimension, Circle, Turn, Way } drag_{Drag::None};
     struct Handle_ { Drag drag; nc::MarkerGrip grip; nc::Point at; int reach; };
     std::vector<Handle_> handles_;              // the squares, circles and arrows, the ones on top first
     nc::MarkerGrip grip_{};

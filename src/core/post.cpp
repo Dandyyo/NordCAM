@@ -471,7 +471,7 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
         const Operation &a = job.operations[i - 1], &b = job.operations[i];
         const Tool *s = findTool(job, a), *t = findTool(job, b);
         if (!s || !t || !usesTool(a.process) || !usesTool(b.process) || mills(a.process) || mills(b.process) || a.side != b.side || s->number != t->number || s->suffix != t->suffix) continue;
-        input.home[i] = !sameToolGoesOn(*t, results[i - 1], results[i], b.side == Side::Sub ? 1 : 0);
+        input.home[i] = !sameToolGoesOn(*t, results[i - 1], results[i], b.side == Side::Sub ? 1 : 0, b.process == Process::Thread);
     }
     lua_pushcfunction(L, buildJob);
     lua_pushlightuserdata(L, &input);

@@ -118,7 +118,8 @@ struct ChuckHit { bool insert{false}, holder{false}; double insertAt{-1}, holder
 ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck);
 bool chuckHits(const Tool& tool, Point tip, const Region& chuck); // at one place
 // Whether a turning tool can go straight on from one operation to the next, first in Z and then in X, or has to go home in between.
-bool sameToolGoesOn(const Tool& tool, const OperationResult& before, const OperationResult& now, std::size_t side);
+// `thread`: the next one is a thread, and its cycle can start at the end of the path instead, where the last pass began.
+bool sameToolGoesOn(const Tool& tool, const OperationResult& before, const OperationResult& now, std::size_t side, bool thread);
 // A place for the second spindle to start pressing from, by the measures of the chucks. `stock` and `length` are of the part as the giver has it.
 std::expected<double, std::string> transferPosition(const Job& job, const Region& stock, Side giver, double length);
 Region seenFromOther(const Region& stock, double length);

@@ -27,7 +27,9 @@ On the face, the cut starts at the largest diameter. **Start at** turns the dire
 - **All in one cut**
 - **One corner first, then the rest**
 
-**Left for the finish pass** also applies when the finishing is a separate operation. Set it to 0 to leave nothing. **Contour** with a grooving tool finishes a groove with two walls in the same way, when entry and exit are off.
+**Left for the finish pass** also applies when the finishing is a separate operation. Set it to 0 to leave nothing. **Contour** with a grooving tool finishes a groove with two walls in the same way, when its own entry and exit are off.
+
+**Own entry** and **Own exit** make the finish cut start and end on an arc. See [Entry and exit](Turning#entry-and-exit), and [Way in and out](Turning#way-in-and-out) for how the tool gets to the groove.
 
 ## Dynamic grooving
 
