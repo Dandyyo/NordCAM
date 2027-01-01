@@ -63,7 +63,7 @@ Written in C++23 with Qt and Open CASCADE, for Linux and Windows. The interface 
 NordCAM starts in Norwegian. For English, choose **Fil → Innstillinger… → Språk → English**.
 
 > [!NOTE]
-> Release 0.2.0 ends at [revision 20](docs/revision-history.md#rev-20). Milling, drawn jaws, dynamic grooving, centre drills and simulating one operation are newer, and need a [build from source](#building) until the next release.
+> Release 0.3.0 has everything up to [revision 63](docs/revision-history.md#rev-63). Newer revisions need a [build from source](#building) until the next release.
 
 ## Documentation
 

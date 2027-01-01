@@ -12,7 +12,7 @@
 > [!NOTE]
 > The window has not been tried on an ordinary Windows computer yet.
 
-**Release 0.2.0 ends at revision 20.** Milling, drawn jaws, dynamic grooving, centre drills and simulating one operation came later. To use them before the next release, [build from source](Building-from-source).
+**Release 0.3.0 has everything up to revision 63.** To use newer revisions before the next release, [build from source](Building-from-source).
 
 ### Change the language
 
