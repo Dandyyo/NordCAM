@@ -57,6 +57,7 @@ private:
 // A button with a picture; the text becomes the tooltip and the balloon.
 QToolButton* iconButton(const QIcon& icon, const QString& name, const QString& balloon, int size = 28);
 void setBalloon(QWidget* w, const QString& text);
+void withKey(QWidget* w, const QString& key); // after the name in the balloon and the tooltip
 // The names under the pictures, in every palette at once. Off, they come when the mouse is there.
 [[nodiscard]] bool namesShown();
 void showNames(bool on);

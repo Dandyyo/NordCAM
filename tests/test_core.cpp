@@ -1198,7 +1198,7 @@ TEST(Approach, AStopSendsTheToolHome) {
 // ---- Holders ---------------------------------------------------------------------------
 namespace {
 const std::string kHolderHit = "The tool holder hits the workpiece.";
-bool holderReported(const std::vector<OperationResult>& r) { return std::ranges::any_of(r, [](const auto& o) { return std::ranges::find(o.problems, kHolderHit) != o.problems.end(); }); }
+bool holderReported(const std::vector<OperationResult>& r) { return std::ranges::any_of(r, [](const auto& o) { return std::ranges::any_of(o.problems, [](const std::string& p) { return p == kHolderHit || p == "The holder hits the workpiece. The tool has to reach at least %1 further out."; }); }); }
 Region holderAt(const Tool& t) { // relative to the tip
     Region r = t.holderShape();
     for (auto& p : r) for (Point& q : p) q = q - t.tipOffset();

@@ -2,6 +2,7 @@
 #include "core/finished.hpp"
 #include "core/milling.hpp"
 #include "core/progress.hpp"
+#include "core/stickout.hpp"
 #include "core/turning.hpp"
 #include <algorithm>
 #include <chrono>
@@ -167,6 +168,51 @@ Point positionAt(const Toolpath& path, double moves) {
     const Point at = n == 0 ? path.moves.front().to : path.moves[n - 1].to;
     if (n >= path.moves.size() || moves - whole < 1e-9) return at;
     return shortened(at, path.moves[n], moves - whole).to;
+}
+std::vector<double> moveTimes(const Operation& op, const Toolpath& path, double rapid) {
+    std::vector<double> out;
+    double sum = 0;
+    std::size_t n = 0;
+    for (const MillStation& s : path.stations) {
+        for (std::size_t i = 0; i < s.moves.size(); ++i) out.push_back(sum += millMinutes(path, n++, rapid));
+        if (!out.empty()) out.back() = sum += op.mill.dwell / 60 * static_cast<double>(s.holes.size());
+    }
+    if (path.stations.empty()) for (std::size_t i = 0; i < path.moves.size(); ++i) out.push_back(sum += moveMinutes(op, path.moves[i ? i - 1 : 0].to, path.moves[i], rapid));
+    return out;
+}
+Readout readout(const Operation& op, const Toolpath& path, double moves, bool turns, bool cutterCentre) {
+    Readout out;
+    const bool sub = op.side == Side::Sub;
+    auto n = static_cast<std::size_t>(std::max(0.0, std::ceil(moves - 1e-9) - 1)); // between two moves it is the one that is done
+    if (path.stations.empty()) {
+        if (path.moves.empty()) return out;
+        const Point p = positionAt(path, moves);
+        const Move& m = path.moves[std::min(n, path.moves.size() - 1)];
+        out.at = {2 * p.x, 0, sub ? -p.z : p.z};
+        out.kind = m.kind;
+        out.ccw = m.ccw != sub;
+        out.feed = m.kind == MoveKind::Rapid ? 0 : m.feed;
+        out.rpm = !op.css ? op.rpm : std::abs(p.x) < 1e-6 ? op.maxRpm : std::min(op.maxRpm, op.cuttingSpeed * 1000 / (2 * std::numbers::pi * std::abs(p.x)));
+        return out;
+    }
+    const MillPlaceNow now = millPosition(path, moves, !cutterCentre);
+    const double side = sub && op.mill.plane == MillPlane::Around ? -1 : 1; // the second spindle holds the part the other way round
+    out.milling = true;
+    out.at = {side * now.at.x, side * now.at.y, now.at.z};
+    if (turns) { const double c = sub ? -now.angle : now.angle; out.c = c - 360 * std::floor(c / 360 + 1e-9); }
+    out.rpm = op.rpm;
+    for (const MillStation& s : path.stations) {
+        if (n >= s.moves.size() && &s != &path.stations.back()) { n -= s.moves.size(); continue; }
+        if (s.moves.empty()) break;
+        const std::size_t k = std::min(n, s.moves.size() - 1);
+        const MillMove& m = s.moves[k];
+        const bool quick = m.kind == MoveKind::Rapid && path.turning() && k > 0; // the program has a fast feed there
+        out.kind = quick || m.kind == MoveKind::Arc ? (m.centre ? MoveKind::Arc : MoveKind::Feed) : m.kind;
+        out.ccw = m.ccw != (sub && path.polar);
+        out.feed = quick ? 1000 * kTurningRapid : m.kind == MoveKind::Rapid ? 0 : m.feed;
+        break;
+    }
+    return out;
 }
 
 namespace {
@@ -341,6 +387,11 @@ ChuckHit chuckHit(const Tool& tool, const Toolpath& path, const Region& chuck) {
     return out;
 }
 namespace {
+// The holder can hit, and then it helps to know how far out the tool has to be.
+void tellReach(std::vector<Problem>& all, const char* hits, double reach, double least) {
+    const auto said = std::ranges::find(all, std::string(hits));
+    if (const double more = std::ceil(least - reach - 1e-6); said != all.end() && more > 0) *said = Problem("The holder hits the workpiece. The tool has to reach at least %1 further out.", said->move, more);
+}
 bool wayHits(const Tool& tool, const Polyline& tips, const Region& stock) {
     const Point toCentre = tool.tipOffset() * -1.0;
     Polyline line;
@@ -631,6 +682,8 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
                 r.problems.insert(r.problems.end(), run.problems.begin(), run.problems.end());
                 r.cuttingTime = run.cuttingTime;
                 r.rapidTime = run.rapidTime;
+                r.stickOut = stickOut(op, *tool, r.path, *r.solidBefore);
+                if (r.stickOut > 0) tellReach(r.problems, "The tool holder hits the workpiece.", tool->edgeLength, r.stickOut);
                 // A thread is not in a model as it is cut, and then the hole or the boss has another diameter.
                 if (const auto& drawn = job.finished[side]; drawn && !op.mayCutPart && op.process != Process::MillThread && !(tool->milling() && tool->mill.form == MillForm::Tap)) if (const ModelMesh* mesh = drawn->mesh()) {
                     if (!finished[side] || !finished[side]->sameRays(*r.solidBefore)) finished[side] = r.solidBefore->through(*mesh);
@@ -680,6 +733,10 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
                 if (const auto hole = holeFor(*tool, r.path, w.stock); hole && *hole < needs - 0.01) r.problems.emplace_back("The hole is smaller than the smallest one this bar can work in.");
             r.cuttingTime = s.cuttingTime;
             r.rapidTime = s.rapidTime;
+            if (op.process == Process::Drill) {
+                r.stickOut = stickOut(*tool, r.path, w.stock);
+                if (r.stickOut > 0) tellReach(r.problems, "The tool holder hits the workpiece.", tool->edgeLength, r.stickOut);
+            }
             // A cut that goes past its shape may meet another part of the finished part. Only what lies at the extension counts:
             // the finished part can be older than the shape, and then differs from it at a corner somewhere else.
             if (const Region& whole = here.base.part; !on && (op.beyondA > 0 || op.beyondB > 0) && !whole.empty()) {

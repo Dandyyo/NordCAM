@@ -106,6 +106,8 @@ Right-click an operation and choose **Deactivate** to leave it out for now, for 
 | Ctrl+B | Balloons |
 | 1 to 9 | The buttons in the geometry palette |
 
+The simulation has [keys of its own](Simulation-and-checks#keys).
+
 ### Numbers from the model
 
 Stand in a number field, hold **Alt** and click a point, an edge or a face. A diameter field gets the diameter, a Z field gets Z as seen from the spindle of the operation, and so on. Some Linux desktops use Alt + click to move windows. In that case, right-click the field and choose **Take from the model…**.

@@ -82,7 +82,7 @@ MillPlaceNow millPlace(const Toolpath& path, double angle, Point3 p);
 // The moves at every place, made fit for the C axis when it turns in the cut.
 void finishMillPath(Toolpath& path, const Operation& op, std::vector<MillMove> moves, const Machine& machine);
 double millMoves(const Toolpath& path);
-MillPlaceNow millPosition(const Toolpath& path, double moves);
+MillPlaceNow millPosition(const Toolpath& path, double moves, bool onEdge = false); // `onEdge`: what the program has with G41 and G42
 double millMinutes(const Toolpath& path, std::size_t move, double rapid = 20); // for one move, rapid in m/min
 std::vector<Point3> millPoints(Point3 from, const MillMove& m, double tolerance = 0.005); // without `from`
 

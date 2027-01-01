@@ -54,6 +54,21 @@ Simulation simulate(const Operation& op, const Tool& tool, const Toolpath& path,
 bool holderHits(const Tool& tool, Point tip, const Region& stock);
 Point positionAt(const Toolpath& path, double moves);
 double moveMinutes(const Operation& op, Point from, const Move& m, double rapid = 20); // rapid in m/min
+// The time from the start of the operation to after each of its moves, in minutes.
+std::vector<double> moveTimes(const Operation& op, const Toolpath& path, double rapid = 20);
+
+// What the program says at one place in an operation: the programmed point, with the signs of the NC program. Where the C axis
+// turns in the cut, X is the distance from the centre line and C the real angle.
+struct Readout {
+    Point3 at;                    // X is a diameter when turning. Milling is in the plane of the operation
+    bool milling{false};
+    std::optional<double> c;      // degrees from 0 up to 360, when the C axis has a place
+    MoveKind kind{MoveKind::Rapid};
+    bool ccw{false};
+    double feed{0};               // in mm for each turn, or mm/min when milling; 0 for a quick move
+    double rpm{0};
+};
+Readout readout(const Operation& op, const Toolpath& path, double moves, bool turns, bool cutterCentre = false); // `turns`: the machine has a C axis; `cutterCentre` as in the job
 
 double revolvedVolume(const Region& r);
 
@@ -82,6 +97,7 @@ struct OperationResult {
     std::vector<Problem> problems;
     std::string error;
     double cuttingTime{0}, rapidTime{0};
+    double stickOut{0};           // the shortest that a milling tool or a drill can reach out of its holder here; 0 = not known
     bool together{false};         // both chucks hold the part during the operation, and the second spindle is where it took hold
     // Both chucks as they are during the operation, each seen from its own spindle. A chuck without a part is at its spindle nose.
     std::array<Held, 2> held;

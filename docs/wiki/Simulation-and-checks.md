@@ -3,11 +3,28 @@
 ![The simulation with its controls](images/simulation.png)
 
 - **Speed**: 1× is the time the machine uses.
+- **Where the tool is** stands under the slider, with the same signs and numbers as in the NC program: X (the diameter in turning), Y, Z and C, the feed, the speed and the code of the move. It is the programmed point, not the place where the edge touches the work. When milling it is in the plane of the operation. Some numbers are not as in the program:
+  - Cycles of the machine, for drilling, tapping and threading, are shown as the moves they make. The feed of a tap is in mm/min.
+  - When the C axis turns in the cut, X is the distance from the centre line and C is the angle from 0 to 360°. With G12.1 the program has X and C in millimetres, and with G7.1 C can go past 360°.
+  - The C axis of the second spindle is called C here, and U in the program for the Mazak.
+- **The time** to the right is how much of the program has passed, and how long all of it takes. When only one operation is simulated, it is the time of that one, without the tool change.
 - **Cut open** removes a quarter of the workpiece, and **See through** makes it transparent.
 - **Make model** turns the simulated stock into a model, for example as stock for the next setup.
 - **Total time** is shown below the operations. It uses 20 m/min for rapid moves and the tool change time from the machine definition, and both are estimates.
 
 The workpiece is worked out in the background, on several cores, and only where the tool has been since the last picture. When the computer cannot keep up, some pictures are left out and the speed stays the same.
+
+## Keys
+
+They work while the simulation is open, but not in a field, in a drop-down list, or in another palette that has fields. The lists at the sides scroll with Page Up and Page Down.
+
+| Key | What it does |
+|---|---|
+| Space | Play and stop |
+| → and ← | One move on, or back |
+| Page Down and Page Up | To the end of this operation, or back to its start and then to the one before |
+| Home and End | To the start, or the end |
+| + and − | Faster, or slower |
 
 ## One operation at a time
 
@@ -43,6 +60,17 @@ Hold the mouse over the operation to read it. When there is a toolpath, it is al
 ### Find the place
 
 A red message in the simulation has **Show**, which goes to the move where it happens. When there are several such places in the program, **Previous** and **Next** go from one to the other, and the red triangles on the slider are the places. A problem with the whole operation, such as a speed that is too high, has no place and no **Show**. **Post** has the list of everything. **Show the problem in the simulation** is also in the menu of the operation. Each kind of problem is shown where it happens the first time in the operation. Milling into the finished part is shown where it is deepest.
+
+### How far the tool has to reach out
+
+For milling tools and drills, NordCAM works out how far the tool has to reach out of the holder in each operation, from the stock as it is when the tool comes to it. The holder keeps 1 mm of air.
+
+- When the holder hits the workpiece, the message says how much further out the tool has to reach.
+- When a milling tool can be shorter, the simulation says how long is enough. A shorter tool is stiffer.
+- The [job report](Library-and-job-report) has both lengths, for all the operations the tool is used in.
+- When it is the shank that hits, a longer reach does not help. The tool needs longer edges or a neck, and the message says so.
+
+A milling tool is never said to be shorter than its cutting edges and its neck. How long the flutes of a drill are is not known, and the holder must not be on them, so look at that yourself. The milling head, the chuck and the jaws are not included, so look at them before you shorten a tool. The length is not worked out for a tool without holder measures, or when a shape is milled around the cylinder with the C axis turning.
 
 ### Milling and drilling against the model
 

@@ -12,6 +12,8 @@ void setInches(bool on);
 [[nodiscard]] QString speedText(double metres);  // per minute, with the unit
 [[nodiscard]] double typedLength(double shown);  // back to millimetres
 [[nodiscard]] QString lenUnit(double mm); // with the unit
+[[nodiscard]] double upwards(double mm, bool inch);  // to a whole millimetre, or a twentieth of an inch
+[[nodiscard]] QString upTo(double mm, bool inch);    // the same with the unit
 
 // A field for a length. value() is in millimetres whatever the field shows.
 class LengthBox : public QDoubleSpinBox {

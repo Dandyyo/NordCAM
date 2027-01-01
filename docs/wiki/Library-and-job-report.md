@@ -25,7 +25,7 @@ A process group is a list of processes with tools and settings. Fill the process
 **Report** makes a setup sheet for the one at the machine.
 
 - You fill in customer, order, drawing, revision, quantity, clamping and notes. They are saved in the part.
-- The rest comes from the part: stock and approximate weight, chuck and jaws for each spindle with the largest speed, the tools, the operations, the times, and the NC program that was made last from the part. It says when the part has been changed since. Deactivated operations are left out.
+- The rest comes from the part: stock and approximate weight, chuck and jaws for each spindle with the largest speed, the tools, the operations, the times, and the NC program that was made last from the part. It says when the part has been changed since. For milling tools and drills it says how far they reach out of the holder, and [the least they have to](Simulation-and-checks#how-far-the-tool-has-to-reach-out). Deactivated operations are left out.
 - **Picture of the workspace** is taken as it stands, so turn and zoom the view first.
 
 Print it, or save it as a PDF or web page.

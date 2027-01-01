@@ -1,6 +1,7 @@
 #include "units.hpp"
 #include "document.hpp"
 #include <QLocale>
+#include <cmath>
 
 namespace { bool inch = false; }
 bool inches() { return inch; }
@@ -29,6 +30,8 @@ QDoubleSpinBox* unitBox(const QString& unit, int decimals) {
     return b;
 }
 QString lenUnit(double mm) { return len(mm) + " " + lengthUnit(); }
+double upwards(double mm, bool in) { return in ? std::ceil(mm / 25.4 * 20 - 1e-6) / 20 * 25.4 : std::ceil(mm - 1e-6); }
+QString upTo(double mm, bool in) { return in ? num(upwards(mm, in) / 25.4, 2) + " in" : num(upwards(mm, in), 0) + " mm"; }
 
 LengthBox::LengthBox(What what, const QString& per, int decimals) : what_(what), per_(per), decimals_(decimals), inch_(inches()) { look(); }
 double LengthBox::scale() const { return !inch_ ? 1 : what_ == What::Speed ? 3.280839895 : 1 / 25.4; }

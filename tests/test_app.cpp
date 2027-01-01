@@ -211,9 +211,9 @@ private slots:
         QCOMPARE(bounds(doc.state().job().work.stock)->zMax, 3.0);
 
         doc.edit("ops", [](State& s) {
-            Operation face; face.approach = Approach::Face; face.finishStock = 0; face.limits.zEnd = 0; face.comment = "PLAN";
-            Operation od; od.finishStock = 0.2; od.limits.zEnd = -60; od.comment = "GROV";
-            Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -60; fin.comment = "SLETT";
+            Operation face; face.approach = Approach::Face; face.finishStock = 0; face.limits.zEnd = 0; face.comment = "FACE";
+            Operation od; od.finishStock = 0.2; od.limits.zEnd = -60; od.comment = "ROUGH";
+            Operation fin; fin.process = Process::Contour; fin.toolId = 1; fin.feed = 0.12; fin.limits.zEnd = -60; fin.comment = "FINISH";
             s.operations = {face, od, fin};
             int n = 0;
             for (Operation& o : s.operations) { o.tile = ++n; o.coolants = {{"high", "10 bar"}}; }
@@ -223,7 +223,8 @@ private slots:
         for (const auto& r : w->results()) { QVERIFY2(r.error.empty(), r.error.c_str()); QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str()); }
         shot("baner");
         w->setPlayback(w->playbackLength() / 2);
-        shot("simulering");
+        w->viewer()->clearSelection();
+        shot("simulering"); // in English it is the picture in the wiki
 
         // The simulated stock becomes a model, which can be stock for the next setup.
         w->setPlayback(w->playbackLength());
@@ -3480,6 +3481,116 @@ private slots:
         QVERIFY(doc.state().operations[0].mayCutPart && !doc.state().operations[1].mayCutPart);
         w->simPalette()->close();
         for (Palette* q : w->findChildren<Palette*>()) q->close();
+    }
+    void numbersAndKeysInTheSimulation() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.edgeLength = 50; end.holderWidth = 40; end.holderLength = 60;
+            s.tools = testTools();
+            s.tools.push_back(end);
+            s.part = {{{0, 0}, {0, 40}, {-30, 40}, {-30, 45}, {-60, 45}, {-60, 0}}};
+            Operation turn; turn.process = Process::Contour; turn.tile = 1; turn.limits.zEnd = -40; turn.cuttingSpeed = 200; turn.maxRpm = 2000; turn.feed = 0.25;
+            Operation pocket;
+            pocket.process = Process::MillRough; pocket.tile = 2; pocket.toolId = static_cast<int>(s.tools.size()) - 1; pocket.depth = 12; pocket.depthOfCut = 6; pocket.finishStock = 0; pocket.rpm = 3000;
+            pocket.mill.feed = 600; pocket.mill.sideStep = 5; pocket.mill.angle = 30;
+            const std::array<Point, 5> c{{{-20, -15}, {20, -15}, {20, 15}, {-20, 15}, {-20, -15}}};
+            Profile box;
+            for (std::size_t i = 1; i < c.size(); ++i) box.push_back({c[i - 1], c[i], {}, false});
+            pocket.mill.shapes = {box};
+            s.operations = {turn, pocket};
+        });
+        w->waitForPaths();
+        for (const OperationResult& r : w->results()) QVERIFY2(r.error.empty(), r.error.c_str());
+        auto* numbers = w->simPalette()->findChild<QLabel*>("simNumbers");
+        auto* time = w->simPalette()->findChild<QLabel*>("simTime");
+        auto* slider = w->simPalette()->findChild<QSlider*>("simWhere");
+        QVERIFY(numbers && time && slider);
+        // Turning: the diameter, the feed for each turn and the speed that follows the diameter, as in the program.
+        const Toolpath& path = w->results()[0].path;
+        const auto cut = static_cast<int>(std::ranges::find(path.moves, MoveKind::Feed, &Move::kind) - path.moves.begin());
+        w->setPlayback(cut + 1);
+        const Point at = path.moves[static_cast<std::size_t>(cut)].to;
+        const auto shown = [&](const QString& name) { return QRegularExpression(QRegularExpression::escape(name) + " *(-?[0-9.]+)").match(numbers->text()).captured(1).toDouble(); };
+        QVERIFY2(std::abs(shown("X⌀") - 2 * at.x) < 6e-4 && std::abs(shown("Z") - at.z) < 6e-4, qPrintable(numbers->text()));
+        QCOMPARE(shown("F"), 0.25);
+        QVERIFY(std::abs(shown("S") - std::min(2000.0, 200'000 / (2 * std::numbers::pi * at.x))) < 1);
+        QVERIFY(numbers->text().contains("G1") && !numbers->text().contains("C"));
+        // The time goes from nothing to what is under the list of operations.
+        w->setPlayback(0);
+        QVERIFY2(time->text().startsWith("0:10 / "), qPrintable(time->text())); // the first tool change
+        w->setPlayback(w->playbackLength());
+        QCOMPARE(time->text().section(" / ", 0, 0), time->text().section(" / ", 1));
+        const auto seconds = time->text().section(":", 0, 0).toInt() * 60 + time->text().section(" / ", 1).section(":", 1).toInt();
+        double all = 20; // two tool changes
+        for (const OperationResult& r : w->results()) all += 60 * r.cuttingTime;
+        QCOMPARE(seconds, static_cast<int>(std::lround(all))); // the same as Total time
+        // Milling: in the plane, with the C axis.
+        const auto start = static_cast<int>(path.moves.size());
+        w->setPlayback(w->playbackLength() - 2);
+        QVERIFY2(numbers->text().contains("Y") && numbers->text().contains("C30°") && numbers->text().contains("S3000"), qPrintable(numbers->text()));
+        auto* text = w->simPalette()->findChild<QLabel*>("simText");
+        QVERIFY2(text->text().contains("Verktøyet stikker 50 mm ut av holderen, og 22 mm er nok til å gå klar av emnet her."), qPrintable(text->text()));
+        w->viewer()->fitAll();
+        shot("simulering_tall");
+        w->report()->open();
+        QTRY_VERIFY2(w->report()->html().contains("50 mm ut av holderen, minst 22 mm"), qPrintable(w->report()->html().left(20000)));
+        shot("rapport_utstikk");
+        w->report()->close();
+        // The keys work from the picture and from the palette itself.
+        auto* v = w->viewer();
+        QTest::keyClick(v, Qt::Key_Home);
+        QCOMPARE(slider->value(), 0);
+        QTest::keyClick(v, Qt::Key_Right);
+        QCOMPARE(w->simPalette()->focusWidget(), static_cast<QWidget*>(slider));
+        QTest::keyClick(slider, Qt::Key_Right);
+        QCOMPARE(slider->value(), 2);
+        QTest::keyClick(v, Qt::Key_Left);
+        QCOMPARE(slider->value(), 1);
+        QTest::keyClick(v, Qt::Key_PageDown);
+        QCOMPARE(slider->value(), start);
+        QTest::keyClick(v, Qt::Key_End);
+        QCOMPARE(slider->value(), slider->maximum());
+        QTest::keyClick(v, Qt::Key_PageUp);
+        QCOMPARE(slider->value(), start);
+        auto* speed = w->simPalette()->findChild<QSlider*>("speed");
+        const int fast = speed->value();
+        QTest::keyClick(v, Qt::Key_Plus);
+        QVERIFY(speed->value() > fast);
+        QTest::keyClick(v, Qt::Key_Minus);
+        QCOMPARE(speed->value(), fast);
+        auto* play = w->simPalette()->findChild<QToolButton*>("play");
+        QTest::keyClick(v, Qt::Key_Space);
+        QVERIFY(play->isChecked());
+        QTest::keyClick(v, Qt::Key_Space);
+        QVERIFY(!play->isChecked());
+        // Backwards from inside a move it goes to where the move starts.
+        w->showProblem({1, 2.5});
+        QTest::keyClick(v, Qt::Key_Left);
+        QCOMPARE(w->played(), start + 2.0);
+        // A palette with only buttons gives the keys on, and the lists keep those they scroll with.
+        Palette* view = nullptr;
+        for (Palette* p : w->findChildren<Palette*>()) if (p->windowTitle() == nb.translate("MainWindow", "View")) view = p;
+        QVERIFY(view);
+        view->open();
+        QVERIFY(!view->focusWidget());
+        QTest::keyClick(view, Qt::Key_Home);
+        QCOMPARE(slider->value(), 0);
+        view->close();
+        auto* list = w->findChild<TileList*>();
+        QTest::keyClick(list, Qt::Key_PageDown);
+        QCOMPARE(slider->value(), 0);
+        QTest::keyClick(list, Qt::Key_Right);
+        QCOMPARE(slider->value(), 1);
+        // A field keeps its keys, and nothing happens when the simulation is closed.
+        QLineEdit typed(w.get());
+        typed.show();
+        QTest::keyClick(&typed, Qt::Key_Space);
+        QCOMPARE(typed.text(), QString(" "));
+        QVERIFY(!play->isChecked());
+        w->simPalette()->close();
+        const int before = slider->value();
+        QTest::keyClick(v, Qt::Key_Right);
+        QCOMPARE(slider->value(), before);
     }
     // The model stands at the main spindle, and the work goes on at the second one.
     void theFinishedPartAfterATransfer() {

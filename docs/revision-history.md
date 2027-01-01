@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [51](#rev-51) | 2027-01-01 | Position, feed, speed and time in the simulation, keys for it, and how far a tool has to reach out of the holder | No | PR 51 |
 | [50](#rev-50) | 2027-01-01 | Milling and drilling are checked against the finished part, and a problem leads to its place in the simulation | No | PR 50 |
 | [49](#rev-49) | 2027-01-01 | Programs changed by hand are not written over, and a program that is older than the part is marked | Yes | PR 49 |
 | [48](#rev-48) | 2027-01-01 | Unsaved work comes back after a crash, earlier versions and recent parts | No | PR 48 |
@@ -56,6 +57,15 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 51
+2027-01-01 · [PR 51](https://github.com/Dandyyo/NordCam/pull/51)
+
+- **Added:** The simulation shows where the tool is, with the signs of the NC program: X, Y, Z and C, the feed, the speed and G0, G1, G2 or G3. Beside it is the time that has passed, and the time of the whole program. Cycles of the machine are shown as the moves they make.
+- **Added:** Keys for the simulation: **Space** plays and stops, **←** and **→** go one move, **Page Up** and **Page Down** to where an operation starts and ends, **Home** and **End** to the start and the end, and **+** and **−** change the speed.
+- **Added:** How far milling tools and drills have to reach out of the holder. When the holder hits the workpiece, the message says how much further out the tool has to reach. When a milling tool can be shorter, the simulation says what is enough. The job report has both lengths in the tool table.
+- **Changed:** When the shank of a milling tool hits the workpiece, the message says that, and no longer "the shank or the holder".
+- **Note:** The length is for the holder against the workpiece, with 1 mm of air. The milling head, the chuck, the jaws and the flutes of a drill are not included in it. It is not worked out for shapes milled around the cylinder with the C axis turning.
 
 ## Rev. 50
 2027-01-01 · [PR 50](https://github.com/Dandyyo/NordCam/pull/50)

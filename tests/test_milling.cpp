@@ -300,7 +300,7 @@ TEST(Milling, WarnsAboutWhatGoesWrong) {
     j.operations[0].depth = j.tools[1].edgeLength + 3;
     r = calculate(j);
     ASSERT_FALSE(r[0].problems.empty());
-    EXPECT_EQ(r[0].problems[0], "The shank or the holder hits the workpiece.");
+    EXPECT_EQ(r[0].problems[0], "The holder hits the workpiece. The tool has to reach at least %1 further out.");
     // From the side, right beside the jaws.
     j.chucking[0].on = true;
     j.chucking[0].chuck = j.machine.standardChuck(0)->id;

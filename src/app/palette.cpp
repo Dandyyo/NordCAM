@@ -157,6 +157,11 @@ void Palette::showEvent(QShowEvent* e) { QWidget::showEvent(e); emit visibilityC
 void Palette::hideEvent(QHideEvent* e) { QWidget::hideEvent(e); emit visibilityChanged(false); }
 
 void setBalloon(QWidget* w, const QString& text) { w->setWhatsThis(text); }
+void withKey(QWidget* w, const QString& key) {
+    const auto with = [&](QString t) { return t.contains("</b>") ? t.replace(t.indexOf("</b>"), 4, " (" + key + ")</b>") : t; };
+    w->setToolTip(with(w->toolTip()));
+    w->setWhatsThis(with(w->whatsThis()));
+}
 QToolButton* iconButton(const QIcon& icon, const QString& name, const QString& balloon, int size) {
     auto* b = new QToolButton;
     b->setIcon(icon);

@@ -169,11 +169,18 @@ private:
     void readModels(const std::vector<Uid>& turning, const std::vector<std::pair<Uid, nc::Side>>& milling = {});
     void showResults();
     struct Times { double cutting{0}, rapid{0}, changing{0}; int changes{0}; [[nodiscard]] double all() const { return cutting + rapid + changing; } }; // minutes
-    [[nodiscard]] std::optional<Times> times() const; // nothing while the toolpaths are being calculated
+    // Nothing while the toolpaths are being calculated. With a number it is until that operation begins, with its tool change.
+    [[nodiscard]] std::optional<Times> times(std::optional<std::size_t> until = {}) const;
     void showPlayback();                 // the picture is there when it returns
     void playOn();                       // it comes when it is made, and the window goes on meanwhile
     void settlePlayback();               // waits for the picture that is on its way, and leaves it
     void showPicture(std::size_t i, double n, PlayPicture picture);
+    [[nodiscard]] static QString reachText(const nc::Tool& tool, double least); // empty when it cannot be much shorter
+    QHBoxLayout* numbersRow();
+    void showNumbers(std::size_t i, double n);
+    void step(int by);                    // one move, without waiting for the picture
+    void toOperation(bool next);
+    bool simKey(const QWidget* at, const QKeyEvent* k); // true when the simulation has used it
     void showRange();                     // the operations that can be chosen, and how far the slider goes
     void fillStops();
     [[nodiscard]] int startOf(std::size_t operation) const; // moves
@@ -293,12 +300,14 @@ private:
     std::vector<QAction*> levelTwo_;
     QAction *undo_, *redo_, *paths_;
     QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
-    QLabel *cursor_, *info_, *hint_, *simText_, *total_, *postOff_;
+    QLabel *cursor_, *info_, *hint_, *simText_, *simNumbers_, *simTime_, *total_, *postOff_;
     ScrolledText* postNotes_;
     QComboBox *postChoice_, *postWhich_;
     QSlider* speed_;
     QLabel* speedText_;
     double played_{0};                  // moves, with a part of the one that is running
+    std::vector<double> moveTimes_;     // of the operation that was shown last
+    int timesOf_{-1};
     QLineEdit* postFile_;
     std::optional<QString> postAll_, postSome_; // the program file that was chosen for all the operations, and for some of them
     QString partPath_;                   // where the part was the last time

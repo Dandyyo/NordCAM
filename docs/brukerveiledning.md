@@ -442,6 +442,37 @@ Hold musen over operasjonen for å lese teksten. Har den en verktøybane, står 
 
 Programmet merker også tall som ser ut som skrivefeil i dreiing og boring: mating over 0,8 ganger neseradien (aldri over 1,2 mm), over 10 % av diameteren til boret eller over 15 % av bredden på stikkskjæret, og skjæredybde over to tredeler av skjærlengden i Grov. Grensene er anslag.
 
+### Tall og taster i simuleringen
+
+Under glidebryteren står hvor verktøyet er, med samme fortegn og tall som i NC-programmet: X (diameteren i dreiing), Y, Z og C, matingen, turtallet og koden for bevegelsen. Det er det programmerte punktet, ikke stedet der skjæret berører emnet. Ved fresing er det i planet til operasjonen. Til høyre står hvor mye av tiden som har gått, og hvor lang tid hele programmet tar. Simuleres bare én operasjon, er det tiden for den, uten verktøybyttet. Tiden er et anslag.
+
+Noen tall er ikke som i programmet:
+
+- Syklusene i maskinen, for boring, gjengetapper og gjenging, vises som bevegelsene de gjør. Matingen til en gjengetapp står i mm/min.
+- Når C-aksen dreier i kuttet, er X avstanden fra senterlinjen og C vinkelen fra 0 til 360°. Med G12.1 har programmet X og C i millimeter, og med G7.1 kan C gå forbi 360°.
+- C-aksen på motspindelen heter C her og U i programmet til Mazak.
+
+| Tast | Hva den gjør |
+|---|---|
+| Mellomrom | Spill av og stopp |
+| → og ← | Én bevegelse fram eller tilbake |
+| Page Down og Page Up | Til slutten av denne operasjonen, eller tilbake til starten på den og så til den forrige |
+| Home og End | Til starten eller slutten |
+| + og − | Raskere eller saktere |
+
+Tastene virker når **Simulering** er åpen, men ikke i et felt, i en nedtrekksliste eller i en annen palett med felter. Listene på sidene ruller med Page Up og Page Down.
+
+### Hvor langt verktøyet må stikke ut
+
+For freser og bor regner programmet ut hvor langt verktøyet må stikke ut av holderen i hver operasjon, ut fra emnet slik det er når verktøyet kommer til det. Holderen får 1 mm luft.
+
+- Treffer holderen emnet, sier teksten hvor mye lenger ut verktøyet må stikke.
+- Kan en fres være kortere, sier **Simulering** hvor langt som er nok. Et kortere verktøy er stivere.
+- Jobbrapporten har begge lengdene, for alle operasjonene verktøyet brukes i.
+- Er det skaftet som treffer, hjelper det ikke å la verktøyet stikke lenger ut. Da trengs lengre skjær eller en hals, og det sier teksten.
+
+Lengden på en fres er aldri kortere enn skjærene og halsen. Hvor lange sporene på et bor er, vet ikke programmet, og holderen må ikke gripe på dem, så det må du se på selv. Fresehodet, chucken og bakkene er ikke med, så se på dem før du korter inn et verktøy. Lengden regnes ikke ut for verktøy uten holdermål, eller når en form freses rundt sylinderen mens C-aksen dreier.
+
 ### Fresing og boring mot den ferdige delen
 
 Er den ferdige delen en modell, blir en operasjon rød når fresen eller boret tar noe av den, og teksten sier hvor dypt.

@@ -517,28 +517,21 @@ void MainWindow::buildSim() {
     auto* row = new QHBoxLayout;
     row->setSpacing(1);
     const auto button = [&](const char* icon, const QString& name, const QString& balloon, auto f) { auto* b = iconButton(uiIcon(icon), name, balloon); connect(b, &QToolButton::clicked, this, f); row->addWidget(b); return b; };
-    button("rewind", tr("To the start"), tr("Shows the workpiece before the first operation that is simulated."), [this] { setPlayback(slider_->minimum()); });
-    button("prev_op", tr("Previous operation"), tr("Goes back to where this operation starts, and then to the one before."), [this] {
-        int n = 0;
-        for (std::size_t i = 0; i < results_.size(); ++i) if (steps(i) > 0 && startOf(i) < slider_->value()) n = startOf(i);
-        setPlayback(n);
-    });
+    withKey(button("rewind", tr("To the start"), tr("Shows the workpiece before the first operation that is simulated."), [this] { setPlayback(slider_->minimum()); }), "Home");
+    withKey(button("prev_op", tr("Previous operation"), tr("Goes back to where this operation starts, and then to the one before."), [this] { toOperation(false); }), "Page Up");
     playButton_ = button("play", tr("Play"), tr("Runs the operations. Press again to stop."), [] {});
     playButton_->setCheckable(true);
     playButton_->setObjectName("play");
+    withKey(playButton_, tr("Space"));
     connect(playButton_, &QToolButton::toggled, this, [this](bool on) {
         playButton_->setIcon(uiIcon(on ? "pause" : "play"));
         if (on && played_ >= slider_->maximum()) slider_->setValue(slider_->minimum());
         if (on && !results_.empty()) { const auto [i, n] = locate(played_ + 1e-9); passed_ = n <= 1e-6 ? static_cast<int>(i) : -1; } // it does not stop where it already stands
         if (on) { showPlayback(); clock_.start(); timer_.start(); } else timer_.stop();
     });
-    button("step", tr("One move"), tr("Runs one single move."), [this] { setPlayback(slider_->value() + 1); });
-    button("next_op", tr("Next operation"), tr("Runs to the end of this operation."), [this] {
-        int n = 0;
-        for (std::size_t i = 0; i < results_.size(); ++i) { n += static_cast<int>(steps(i)); if (n > slider_->value()) break; }
-        setPlayback(n);
-    });
-    button("to_end", tr("To the end"), tr("Shows the finished workpiece."), [this] { setPlayback(slider_->maximum()); });
+    withKey(button("step", tr("One move"), tr("Runs one single move. The arrow to the left goes one back."), [this] { setPlayback(slider_->value() + 1); }), "→");
+    withKey(button("next_op", tr("Next operation"), tr("Runs to the end of this operation."), [this] { toOperation(true); }), "Page Down");
+    withKey(button("to_end", tr("To the end"), tr("Shows the finished workpiece."), [this] { setPlayback(slider_->maximum()); }), "End");
     row->addSpacing(8);
     cut_ = button("cut_open", tr("Cut open"), tr("Shows the workpiece with a quarter removed."), [this] { showPlayback(); });
     cut_->setObjectName("cutOpen");
@@ -554,9 +547,10 @@ void MainWindow::buildSim() {
     row->addWidget(new QLabel(tr("Speed")));
     speed_ = new QSlider(Qt::Horizontal);
     speed_->setObjectName("speed");
+    speed_->setFocusPolicy(Qt::NoFocus); // it has keys of its own, and the arrows are for the slider
     speed_->setRange(0, 100);
     speed_->setFixedWidth(140);
-    setBalloon(speed_, tr("<b>Speed</b><br>1× is the time the machine takes. Drag to the right for faster."));
+    setBalloon(speed_, tr("<b>Speed</b><br>1× is the time the machine takes. Drag to the right for faster, or press + and −."));
     speedText_ = new QLabel;
     speedText_->setMinimumWidth(44);
     connect(speed_, &QSlider::valueChanged, this, [this](int v) {
@@ -575,6 +569,7 @@ void MainWindow::buildSim() {
     which->addWidget(new QLabel(tr("Simulate")));
     only_ = new QComboBox;
     only_->setObjectName("simOnly");
+    only_->setFocusPolicy(Qt::TabFocus); // after a choice the keys are for the simulation
     only_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     setBalloon(only_, tr("<b>Simulate</b><br>All the operations, or only one of them. The workpiece is then drawn as it is when that operation starts, and the slider and the buttons stay inside it."));
     connect(only_, &QComboBox::activated, this, [this] { simulateOnly(only_->currentData().toInt()); });
@@ -603,6 +598,8 @@ void MainWindow::buildSim() {
     setBalloon(slider_, tr("<b>Where the simulation is</b><br>Drag to go forwards or back in the program. The arrow keys go one move at a time. The lines are where the operations start, and the red ones are optional stops. A red triangle is where something is wrong."));
     connect(slider_, &QSlider::valueChanged, this, [this](int v) { played_ = v; playOn(); });
     sim_->body()->addWidget(slider_);
+    slider_->setFocus(); // for the keys, when the palette is clicked
+    sim_->body()->addLayout(numbersRow());
     simText_ = new QLabel;
     simText_->setObjectName("simText");
     simText_->setWordWrap(true);
@@ -952,6 +949,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
         m->popup(static_cast<QContextMenuEvent*>(e)->globalPos());
         return true;
     }
+    if (e->type() == QEvent::KeyPress && o->isWidgetType() && simKey(static_cast<QWidget*>(o), static_cast<QKeyEvent*>(e))) return true;
     // Tab goes on to what is behind the thing under the mouse, wherever the focus is; not while something is being typed.
     if (e->type() == QEvent::KeyPress && o->isWidgetType() && viewer_->manyUnder() && static_cast<QWidget*>(o)->window() == this) if (const auto* k = static_cast<QKeyEvent*>(e); (k->key() == Qt::Key_Tab || k->key() == Qt::Key_Backtab) && !(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) {
         const QWidget* f = QApplication::focusWidget();
@@ -1159,6 +1157,7 @@ void MainWindow::refresh() {
         results_.clear();
         took_.clear();
         playback_.forget();
+        timesOf_ = -1;
         calculated_ = false;
         showRange();
         for (auto& m : marked_) m.reset();
@@ -1266,7 +1265,12 @@ void MainWindow::refreshTiles() {
             if (!r.error.empty()) tips << coreText(r.error);
             for (const auto& p : r.problems) tips << coreText(p);
             for (const auto& w : r.path.notes) tips << coreText(w);
-            i.tip = tips.isEmpty() ? tr("%1 min").arg(r.cuttingTime, 0, 'f', 2) : tips.join("\n");
+            if (tips.isEmpty()) {
+                tips << tr("%1 min").arg(r.cuttingTime, 0, 'f', 2);
+                const Tool* tool = usesTool(o.process) ? findTool(job_, job_.operations[k]) : nullptr;
+                if (const QString reach = tool ? reachText(*tool, r.stickOut) : QString(); !reach.isEmpty()) tips << reach;
+            }
+            i.tip = tips.join("\n");
             i.error = !r.error.empty() || !r.problems.empty();
             i.note = !i.error && !r.path.notes.empty();
         }
@@ -1282,20 +1286,22 @@ void MainWindow::refreshTiles() {
     } else { total_->setText(tr("Total time") + (s.operations.empty() ? " –" : " …")); total_->setToolTip({}); }
     updateButtons();
 }
-std::optional<MainWindow::Times> MainWindow::times() const {
+std::optional<MainWindow::Times> MainWindow::times(std::optional<std::size_t> until) const {
     const State& s = doc_.state();
     if (s.operations.empty() || results_.size() != s.operations.size() || job_.operations.size() != results_.size() || waiting_) return {};
     Times t;
     const Tool* last = nullptr;
     for (std::size_t i = 0; i < results_.size(); ++i) {
         const Operation& o = job_.operations[i];
-        if (o.off) continue;
+        if (until && i > *until) break;
+        if (o.off || (!results_[i].error.empty() && results_[i].path.empty())) continue; // nothing is run there
+        if (const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr) {
+            if (!last || last->number != tool->number || last->suffix != tool->suffix) ++t.changes;
+            last = tool;
+        }
+        if (until && i == *until) break;
         t.cutting += results_[i].cuttingTime - results_[i].rapidTime;
         t.rapid += results_[i].rapidTime;
-        const Tool* tool = usesTool(o.process) ? findTool(job_, o) : nullptr;
-        if (!tool) continue;
-        if (!last || last->number != tool->number || last->suffix != tool->suffix) ++t.changes;
-        last = tool;
     }
     t.changing = t.changes * machine_.toolChange / 60;
     return t;
@@ -3028,6 +3034,7 @@ void MainWindow::showResults() {
     for (Manager* m : {operationManager_, toolManager_}) m->refresh();
     settlePlayback();
     playback_.forget();
+    timesOf_ = -1;
     showRange();
     std::set<int> chosen;
     for (const int t : operations_->selection()) if (const int i = operationAt(t); i >= 0) chosen.insert(i);
@@ -3203,6 +3210,7 @@ void MainWindow::playOn() {
     }));
 }
 void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
+    showNumbers(i, n);
     const State& s = doc_.state();
     const double home = s.turnLength(true); // where the second spindle is
     std::array<Region, 2> stocks{job_.work.stock, job_.second.stock};
@@ -3307,14 +3315,11 @@ void MainWindow::showPicture(std::size_t i, double n, PlayPicture picture) {
     } else viewer_->showTool(tool, positionAt(r.path, n), shownSub_, apart, picture.holderHit);
     viewer_->lookAtSpindle(shownSub_);
     QString t = QStringLiteral("%1. %2  T%3").arg(op.tile).arg(processName(op.process)).arg(tool->number);
-    if (mills(op.process)) {
-        const double c = millPosition(r.path, n).angle;
-        if (machine_.turns()) t += "   C" + num(c - 360 * std::floor(c / 360 + 1e-9), 3) + "°";
-        if (op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
-    }
+    if (mills(op.process) && op.mill.plane == MillPlane::Tilted) t += "   B" + num(side ? 180 - op.mill.tilt : op.mill.tilt, 3) + "°";
     t += wrong();
     for (const auto& p : r.path.notes) t += yellow(coreText(p));
     if (tool->holderShape().empty()) t += yellow(tr("The holder is not checked; its measures are missing in the tool."));
+    if (const QString reach = r.problems.empty() ? reachText(*tool, r.stickOut) : QString(); !reach.isEmpty()) t += "<br>" + reach;
     if (r.path.engagementLimit > 0) t += "<br>" + (r.path.engagement > 1.12 * r.path.engagementLimit ? tr("The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.").arg(num(r.path.engagementLimit, 0), num(r.path.engagement, 0)) : tr("The cut takes %1° of the tool.").arg(num(r.path.engagement, 0)));
     if (mills(op.process) && compare_->isChecked()) t += yellow(tr("The comparison is only for what is turned."));
     simText_->setText(t + others());
