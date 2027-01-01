@@ -328,6 +328,7 @@ QString saveReport(const QString& html, const QString& file) {
 }
 
 ReportPalette::ReportPalette(Document& doc, QWidget* owner) : Palette(tr("Job report"), owner, true), doc_(doc), page_(new QTextBrowser) {
+    place({40, 120});
     auto* form = new QFormLayout;
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     const auto line = [&](const QString& label, QString JobInfo::* field, const char* name, const QString& hint = {}) {

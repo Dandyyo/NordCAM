@@ -89,7 +89,7 @@ struct Setup {                  // the "document control" values
     friend bool operator==(const Setup&, const Setup&) = default;
 };
 // One tile in the process list: a process, a tool, or both.
-struct ProcessTile { int tile{1}; bool hasProcess{false}, hasTool{false}; nc::Operation op; };
+struct ProcessTile { int tile{1}; bool hasProcess{false}, hasTool{false}; nc::Operation op; friend bool operator==(const ProcessTile&, const ProcessTile&) = default; };
 enum class DimKind { Text, Aligned, Horizontal, Vertical, FromOriginH, FromOriginV, Point, Angle, Radius, Diameter, AngleToH, AngleToV };
 struct Dimension {
     int id{0};

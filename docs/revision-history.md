@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [52](#rev-52) | 2027-01-01 | Sums in number fields, and Do It and Redo that say what they do | No | PR 52 |
 | [51](#rev-51) | 2027-01-01 | Position, feed, speed and time in the simulation, keys for it, and how far a tool has to reach out of the holder | No | PR 51 |
 | [50](#rev-50) | 2027-01-01 | Milling and drilling are checked against the finished part, and a problem leads to its place in the simulation | No | PR 50 |
 | [49](#rev-49) | 2027-01-01 | Programs changed by hand are not written over, and a program that is older than the part is marked | Yes | PR 49 |
@@ -57,6 +58,17 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 52
+2027-01-01 · [PR 52](https://github.com/Dandyyo/NordCam/pull/52)
+
+- **Added:** Sums in all number fields and tables, such as `30-2.5`, `12/3` or `1 3/8`. What cannot be worked out, or is outside the limits, gives back the number that was there before.
+- **Added:** An explanation of every number field in the processes: what it measures, from where, and whether it is in radius or on the diameter.
+- **Changed:** The button at the top of the process dialog says what it does: a green **Do It** when it makes new operations, and an orange **Redo 3** when it replaces operation 3. What it does is the same as before.
+- **Added:** **Changed, press Redo** on an operation when the process it came from has been changed since. When **Do It** makes the same operations once more, the status bar says so.
+- **Added:** The window, the widths of the lists, and the sizes of the palettes are remembered. A palette stays on the screen it was on. **Window → Put the palettes back** gives everything its first place.
+- **Fixed:** Dialogs that are higher than the screen had fields that could not be reached. They get a scroll bar now, and stay inside the screen. The wheel of the mouse scrolls there, and does not change the numbers it passes.
+- **Fixed:** A number with a comma that was pasted in a field could become ten or a thousand times too large. 11.5 could not be typed as the threads per inch in the turning dialog.
 
 ## Rev. 51
 2027-01-01 · [PR 51](https://github.com/Dandyyo/NordCam/pull/51)

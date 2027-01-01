@@ -458,7 +458,7 @@ Sheet<Tool> toolEditor(const Tool& first, const ToolPlace& place) {
     right->addWidget(problem);
     auto* common = new QFormLayout;
     right->addLayout(common);
-    auto* no = new QSpinBox, *suffix = new QSpinBox;
+    auto* no = new WholeBox, *suffix = new WholeBox;
     no->setRange(1, 999);
     suffix->setRange(1, 99);
     no->setValue(first.number);

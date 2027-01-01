@@ -39,6 +39,9 @@ Alt i vinduet må si hva det er. Testen `everythingHasAName` feiler når en knap
 
 - `iconButton(ikon, navn, forklaring)` gir begge deler. Ellers brukes `setToolTip` til navnet og `setBalloon` til forklaringen.
 - `helpFor` i `palette.cpp` finner teksten som vises. Uten egen forklaring brukes navnet på raden og noe om hvordan feltet virker.
+- Hvert tallfelt i en prosess skal si hva det måler, hvorfra, og om det er i radius eller på diameteren: `tells()` i `dialogs.cpp`, og `explainNumbers()` i `mill_form.cpp` for fresing. En test sier fra når noen mangler.
+- Tallfelter lages med `unitBox()`, og hele tall med `WholeBox`, så de tar regnestykker. I tabeller leses tallet med `sumOf()`, og det gamle tallet blir stående når det ikke gir noe.
+- En palett som ikke kan endre størrelse, får rullefelt når den er høyere enn skjermen. Det gjør `Palette` selv. Gi hver palett en plass med `place()`, ellers blir ikke plassen husket.
 - Menyene har forklaringene i listen `about` i `MainWindow::buildMenus`.
 - `sections()` deler knappene i en palett i grupper med små overskrifter.
 

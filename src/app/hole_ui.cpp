@@ -257,9 +257,10 @@ PlacesPage placesPage(const Operation& op, const Machine& machine, const MillAt&
         k.plane = use.plane(); k.tilt = use.tilt(); k.holes = *holes; k.typedPlaces = typed;
     };
     QObject::connect(list, &QTableWidget::cellChanged, w, [=](int r, int c) {
-        const QString text = list->item(r, c)->text().trimmed().replace(',', '.');
-        bool ok = false;
-        const double v = text.toDouble(&ok);
+        const QString text = list->item(r, c)->text().trimmed();
+        const auto sum = sumOf(text);
+        const bool ok = sum.has_value();
+        const double v = sum.value_or(0);
         const auto k = static_cast<std::size_t>(r);
         const auto lock = use.lock();
         const bool typed = lock && (holes->empty() || kept->as.typedPlaces);
@@ -503,5 +504,6 @@ Sheet<Operation> millEditor(const Operation& op, const std::vector<Tool>& tools,
         o.toTip = !t.centre.empty() || (t.milling() && t.mill.form == MillForm::Chamfer) || to->currentIndex() == 1;
         return n;
     };
+    explainNumbers(w, op.process);
     return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
 }

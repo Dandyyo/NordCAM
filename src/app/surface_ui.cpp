@@ -241,5 +241,6 @@ Sheet<Operation> surfaceEditor(const Operation& op, const std::vector<Tool>& too
     tabs->addTab(second, Text::tr("Limits and entry"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
+    explainNumbers(w, op.process);
     return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
 }

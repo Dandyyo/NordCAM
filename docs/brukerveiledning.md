@@ -6,7 +6,7 @@ Slik brukes NordCAM. [README](../README.md) har oversikten og hvordan programmet
 
 ## Arbeidsflyt
 
-Vinduet er mørkt eller lyst; velg under **Vis → Farger**. Palettene husker hvor du flytter dem.
+Vinduet er mørkt eller lyst; velg under **Vis → Farger**. Vinduet, listene på sidene og palettene står der du hadde dem sist, med samme størrelse. **Vindu → Sett palettene tilbake** gir dem den første plassen igjen. Er en dialog høyere enn skjermen, får den et rullefelt. Musehjulet ruller den, og endrer bare tallet i feltet du holder på med.
 
 Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til venstre, operasjoner til høyre. **Ballonger** (Ctrl+B) forklarer det musen peker på: knapper, felter, menyer, kolonner og markører. Uten ballonger kommer navnet når musen hviler på noe. **Vis → Navn under ikonene** skriver navnet under hver knapp i palettene.
 
@@ -17,7 +17,7 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
    Du kan også åpne **Bearbeiding** og dra en funksjon (Grov, Kontur, Spor, Gjenge, Hull, Avstikk, Legg til G-kode, Utility) og et verktøy til samme plass. Slipp på streken mellom to fliser for å sette inn en ny.
 5. Velg det som skal dreies: en form, flere former, en hel modell eller flater på modellen. Se [Dreie direkte på en modell](#dreie-direkte-på-en-modell).
    Den blå linjen er det som kjøres. Dra markørene, eller høyreklikk der de skal stå, om bare en del av formen skal kjøres.
-6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den.
+6. **Do It** lager operasjonene. Dobbeltklikk på en operasjon for å få prosessene tilbake, og **Redo** for å erstatte den. Se [Do It og Redo](#do-it-og-redo).
    Nye operasjoner havner sist. Klikk på streken mellom to operasjoner for å legge dem der i stedet, og en gang til for å slå det av.
    Tar utregningen tid, viser et lite vindu hvor langt den er kommet, se [Mens operasjonene regnes](#mens-operasjonene-regnes).
    Bare banene til de valgte operasjonene vises. **Total tid** står nederst i listen, med kutting, ilgang og verktøyskift når musen hviler på den.
@@ -31,6 +31,20 @@ Knappene øverst åpner og lukker paletter. Verktøy og prosesser ligger til ven
 **Slutt Z** er der skjærspissen stopper. Uten egen grense stopper planing ved endeflaten foran; flytt sluttmarkøren eller skriv en Slutt Z for å gå dypere.
 
 Del og emne kan være en modell eller en arbeidsgruppe: høyreklikk på modellen, eller sett typen i arbeidsgruppen.
+
+### Do It og Redo
+
+- Den grønne **Do It** lager nye operasjoner. Den oransje **Redo** erstatter de operasjonene som er valgt til høyre.
+- Knappen øverst i prosessdialogen gjør det som står på den: **Do It** når ingen operasjon er valgt, og **Redo 3** når den erstatter operasjon 3. Fjern merkingen av operasjonene for å få Do It.
+- Står det **Endret, trykk Redo** på en operasjon, er prosessen eller markørene endret siden operasjonen ble laget. Operasjonen og NC-programmet har de gamle tallene til du trykker Redo. Det vises når alle operasjonene fra den samme Do It er valgt, og ikke når du har valgt en annen form eller et annet verktøy.
+- Har operasjonen låste data, beholder Redo turtallet, matingen, kjølevæsken og kommentaren. Da sier statuslinjen fra.
+- Lager Do It akkurat de samme operasjonene en gang til, sier statuslinjen fra. Ctrl+Z angrer.
+
+### Tallfelter
+
+- Skriv gjerne et regnestykke: `30-2,5`, `12/3`, `2*(4+1)` eller `1 3/8`. Det regnes ut når du trykker Enter eller går ut av feltet, i enheten feltet viser. Komma og punktum er det samme, også i et tall du limer inn. Det virker også i tabellene, og i felt for hele tall når svaret er et helt tall.
+- Et tegn til slutt blir tatt bort, så `40+` er 40. Er resten ikke ferdig, deler det på 0, eller er svaret utenfor det feltet tillater, kommer tallet som sto der før, tilbake.
+- Hvert tallfelt i prosessene forklarer hva det måler, og om det er i radius eller på diameteren. Hold musen over feltet.
 
 ### Filene til delen
 

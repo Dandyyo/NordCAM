@@ -94,7 +94,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     auto* tabs = named(new QTabWidget, "millTabs");
     outer->addWidget(tabs);
     const Milling& m = op.mill;
-    const auto count = [](int v, int lo, int hi, const char* name) { auto* b = named(new QSpinBox, name); b->setRange(lo, hi); b->setValue(v); return b; };
+    const auto count = [](int v, int lo, int hi, const char* name) { auto* b = named(new WholeBox, name); b->setRange(lo, hi); b->setValue(v); return b; };
     const auto tick = [](const QString& text, bool on, const char* name) { auto* b = named(new QCheckBox(text), name); b->setChecked(on); return b; };
     const auto choice = [](const QStringList& items, int now, const char* name) { auto* b = named(new QComboBox, name); b->addItems(items); b->setCurrentIndex(now); return b; };
 
@@ -211,6 +211,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         depth->setEnabled(!own);
         step->setEnabled(!own);
         last->setEnabled(!own && !n.mill.spiral);
+        floor->setEnabled(!own);
         depths->setEnabled(!n.mill.spiral);
         top->setEnabled(n.mill.height == MillTop::Own);
         apart->setEnabled(n.mill.sideCuts > 1 && !n.onLine);
@@ -249,5 +250,6 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     tabs->addTab(second, Text::tr("Wall and entry"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
+    explainNumbers(w, op.process);
     return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
 }

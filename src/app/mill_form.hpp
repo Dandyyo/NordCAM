@@ -61,5 +61,6 @@ std::array<LeadRow, 2> leadRows(QBoxLayout* to, const nc::Operation& op, const Q
 QComboBox* borderChoice(const nc::Milling& m);
 QCheckBox* leftChoice(const nc::Milling& m);
 QDoubleSpinBox* aboveRow(QFormLayout* f, const nc::Milling& m); // how far over the surface the first cut starts
+void explainNumbers(QWidget* form, nc::Process p);   // what each number measures, for those that do not say so themselves
 std::vector<double> typedDepths(const QString& text); // with a semicolon or a space between them
 void suggestMillOperation(nc::Operation& o, const nc::Tool& tool, const nc::Machine& machine, int material); // speed and feed

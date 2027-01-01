@@ -27,6 +27,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSlider;
+class QSplitter;
 class QToolBar;
 
 // A palette with a form that is saved by itself when it is left.
@@ -96,6 +97,8 @@ public:
     QString saveGroup(const QString& name, bool replace = false);
     QString insertGroup(const QString& name, int processTile);
     bool doIt(bool redo = false);
+    void keepLayout() const;             // where the window and the palettes are, for the next time
+    void palettesBack();                 // the palettes and the lists, to how they were at first
     void clearProcesses();
     void openOperation(int tile);         // the operation and its companions, back as processes
     void openTool(int tile);
@@ -193,6 +196,8 @@ private:
     void copyToOther(const std::vector<Uid>& bodies);
     void updateMarkers();
     void updateButtons();
+    void showChanged();                          // marks the operations that their processes have been changed after
+    [[nodiscard]] std::set<int> changedSince() const;
     void workspaceMenu(QPoint at);
     void toolMenu(int tile, QPoint at);
     void processMenu(int tile, QPoint at);
@@ -295,11 +300,12 @@ private:
     std::function<void()> saveData_;    // the operation data form
     QToolBar* bar_;
     PickBar* picks_;
+    QSplitter *columns_, *left_;
     PartList* partList_;
     void followProcess();               // a click on a model takes what the process that waits can use
     std::vector<QAction*> levelTwo_;
     QAction *undo_, *redo_, *paths_;
-    QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
+    QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_, *formDoIt_;
     QLabel *cursor_, *info_, *hint_, *simText_, *simNumbers_, *simTime_, *total_, *postOff_;
     ScrolledText* postNotes_;
     QComboBox *postChoice_, *postWhich_;
@@ -334,6 +340,15 @@ private:
 
     // The markers of each approach, in the frame of their spindle; facing has its own, so that turning does not move them.
     std::array<std::optional<Marked>, 5> marked_; // for each approach, then grooves in the front face, and milling
+    // The processes as they were when they made an operation, or came back from it. `before`: what was there until then.
+    struct MadeFrom { int link{0}, tile{0}; std::vector<ProcessTile> processes, before; std::vector<nc::Tool> tools; std::array<std::optional<Marked>, 5> marked; std::vector<int> geometry; std::vector<Uid> bodies; std::vector<TopoDS_Shape> faces; };
+    [[nodiscard]] bool madeThese(const nc::Operation& o) const { return madeFrom_ && (madeFrom_->link ? o.link == madeFrom_->link : o.tile == madeFrom_->tile); }
+    [[nodiscard]] bool differs(bool locked) const; // would Redo make something else than what is there?
+    bool markersMoved_{false}; // since then, by the user
+    QTimer layout_;            // until the places of the window and the palettes are written down
+    void remember(int link, int tile, std::vector<ProcessTile> before);
+    std::optional<MadeFrom> madeFrom_;
+    std::set<int> changed_; // the tiles that say so
     std::size_t shownSlot_{0};
     bool shownReverse_{false};
     std::optional<nc::Approach> shown_; // the markers in the workspace

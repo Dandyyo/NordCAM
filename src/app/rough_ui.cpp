@@ -324,6 +324,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         depth->setEnabled(!own);
         step->setEnabled(!own);
         last->setEnabled(!own);
+        floor->setEnabled(!own);
         top->setEnabled(n.mill.height == MillTop::Own);
         angle->setEnabled(inRows);
         climb->setEnabled(dynamic || n.mill.way != RoughWay::Rows);
@@ -384,5 +385,6 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     tabs->addTab(second, Text::tr("Cuts and entry"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
+    explainNumbers(w, op.process);
     return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
 }

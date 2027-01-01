@@ -1098,10 +1098,10 @@ void ExpertPalette::setType(int r, RowType t) {
 }
 void ExpertPalette::edited(int r, int c) {
     ExpertRow& e = rows_[static_cast<std::size_t>(r)];
-    const QString t = table_->item(r, c)->text().trimmed().replace(',', '.');
-    bool ok = false;
-    double v = t.toDouble(&ok);
-    ok = ok && std::isfinite(v);
+    const QString t = table_->item(r, c)->text().trimmed();
+    const auto typed = sumOf(t);
+    const bool ok = typed.has_value();
+    double v = typed.value_or(0);
     if (!t.isEmpty() && !ok) { fill(); prompt_->setText(tr("Type a number.")); return; }
     if (c != cAngle) v = typedLength(v);
     if (c == cEpV || c == cLpV) v /= doc_.state().vScale();

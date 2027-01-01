@@ -60,7 +60,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     const Milling& m = op.mill;
     const auto tick = [](const QString& text, bool on, const char* name) { auto* b = named(new QCheckBox(text), name); b->setChecked(on); return b; };
     const auto choice = [](const QStringList& items, int now, const char* name) { auto* b = named(new QComboBox, name); b->addItems(items); b->setCurrentIndex(now); return b; };
-    const auto whole = [](int v, int lo, int hi, const char* name) { auto* b = named(new QSpinBox, name); b->setRange(lo, hi); b->setValue(v); return b; };
+    const auto whole = [](int v, int lo, int hi, const char* name) { auto* b = named(new WholeBox, name); b->setRange(lo, hi); b->setValue(v); return b; };
 
     // The thread
     auto* first = new QWidget;
@@ -78,7 +78,7 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     form->setIconSize({44, 26});
     form->setCurrentIndex(static_cast<int>(op.threadForm));
     standard->setMaxVisibleItems(24);
-    auto *major = named(takes(number(op.threadDiameter, 0.1, 5000), Takes::Diameter), "threadDiameter"), *pitch = named(number(op.pitch, 0.05, 100, QStringLiteral(" mm"), 4), "pitch"), *tpi = number(25.4 / op.pitch, 0.25, 600, Text::tr(" per inch")), *deep = named(number(op.threadDepth, 0.001, 50), "threadDepth");
+    auto *major = named(takes(number(op.threadDiameter, 0.1, 5000), Takes::Diameter), "threadDiameter"), *pitch = named(number(op.pitch, 0.05, 100, QStringLiteral(" mm"), 4), "pitch"), *tpi = named(number(25.4 / op.pitch, 0.25, 600, Text::tr(" per inch")), "tpi"), *deep = named(number(op.threadDepth, 0.001, 50), "threadDepth");
     auto* starts = whole(op.threadStarts, 1, 12, "threadStarts");
     if (machine.turns()) { f->addRow(Text::tr("Works"), plane); f->addRow(Text::tr("Tilt from the front (B)"), tilt); } else for (QWidget* b : std::initializer_list<QWidget*>{plane, tilt}) { b->setParent(w); b->hide(); }
     f->addRow(Text::tr("The thread is"), kind);
@@ -260,5 +260,6 @@ Sheet<Operation> threadMillEditor(const Operation& op, const std::vector<Tool>& 
     tabs->addTab(places.widget, Text::tr("Places"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
+    explainNumbers(w, op.process);
     return {w, [read, op, untouched = read()] { const Operation n = read(); return n == untouched && n.toolId == op.toolId ? op : n; }};
 }
