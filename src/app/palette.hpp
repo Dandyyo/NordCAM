@@ -61,6 +61,7 @@ struct Tile {
     QIcon icon;
     QString title, detail, tip;
     bool error{false}, locked{false}, markers{false}, extra{false}, off{false};
+    bool note{false}; // something to look at, but not wrong
 };
 
 // A column of numbered places; some may be empty.
@@ -101,6 +102,21 @@ private:
     std::set<int> selected_;
     int anchor_{0};
     bool between_{false};
+};
+
+// Text that can be long: as high as it has to be, until it gets a bar to scroll with.
+class ScrolledText : public QScrollArea {
+    Q_OBJECT
+public:
+    explicit ScrolledText(int most, QWidget* parent = nullptr);
+    void setText(const QString& html);
+    [[nodiscard]] QString text() const { return label_->text(); }
+protected:
+    void resizeEvent(QResizeEvent*) override;
+private:
+    void fit();
+    QLabel* label_;
+    int most_;
 };
 
 class Trash : public QLabel {

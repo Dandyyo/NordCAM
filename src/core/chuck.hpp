@@ -3,6 +3,7 @@
 #pragma once
 #include "core/machine.hpp"
 #include "core/region.hpp"
+#include <algorithm>
 #include <optional>
 
 namespace nc {
@@ -48,6 +49,7 @@ struct Chucking {               // what is chosen for one spindle
     double segmentDiameter{304}, segmentGap{3};
     double endRadius{0};        // of the outer end of the jaws, farthest from the work; 0 = flat
     double grip{20};            // how far the work goes into the jaws
+    double maxRpm{0};           // for this work in these jaws; 0 = not known. It counts also when the chuck is not shown
     std::optional<double> front;    // Z of the front of the jaws
     std::optional<double> diameter; // where the jaws hold the work
     std::optional<double> inner;    // radius to the inner end of the jaws, behind the step
@@ -91,5 +93,13 @@ struct Held {                   // the chuck in its place
 };
 // Places the chuck on the work. Without a chuck type only the jaws are known.
 Held hold(const Chucking& c, const ChuckType* type, const Region& stock);
+// The fastest this spindle may turn: the lowest of what is known about it, its chuck and how the work is held.
+struct RpmLimit {
+    enum class By { Nothing, Spindle, Chuck, Clamping } by{By::Nothing};
+    double rpm{0};
+    [[nodiscard]] bool over(double wanted) const { return by != By::Nothing && wanted > rpm + 0.5; }
+    [[nodiscard]] double held(double wanted) const { return by == By::Nothing ? wanted : std::min(wanted, rpm); }
+};
+RpmLimit rpmLimit(const Machine& machine, const std::array<Chucking, 2>& chucking, int spindle);
 
 } // namespace nc

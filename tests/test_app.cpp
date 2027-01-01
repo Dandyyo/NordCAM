@@ -4761,6 +4761,165 @@ private slots:
         w->machinePalette()->close();
     }
 
+    // What is known about the speed of the spindle holds every new process, and turns the others red.
+    void largestSpindleSpeed() {
+        draw({line(0, 80, -60, 80)});
+        doc.edit("part", [](State& s) { s.setup.stockDiameter = 83; s.setup.partLength = 60; s.setup.faceAllowance = 1; s.setup.chucking[0].on = true; s.setup.chucking[0].chuck = "12"; });
+        w->openMachine();
+        Palette* mdd = w->machinePalette();
+        mdd->findChild<QDoubleSpinBox*>("mainRpm")->setValue(3300);
+        mdd->findChild<QTabWidget*>("machineTabs")->setCurrentIndex(0);
+        QTest::qWait(50);
+        shot("turtall_mdd");
+        auto* chucks = mdd->findChild<QTableWidget*>("chucks");
+        for (int r = 0; r < chucks->rowCount(); ++r) if (chucks->item(r, 0)->data(Qt::UserRole).toString() == "12") chucks->item(r, 6)->setText("1000");
+        mdd->findChild<QTabWidget*>("machineTabs")->setCurrentIndex(2);
+        QTest::qWait(50);
+        shot("turtall_chucker");
+        mdd->close();
+        QCOMPARE(w->machine().turnRpm[0], 3300.0);
+        QCOMPARE(w->machine().chuck("12")->maxRpm, 1000.0);
+        QCOMPARE(loadMachine(doc.state().setup.machine), std::optional(w->machine()));
+        // A new process gets no more than that, and says why.
+        w->placeTool(7, 1);
+        w->placeProcess(Process::Contour, 1);
+        auto* form = w->processPalette();
+        auto *most = form->findChild<QDoubleSpinBox*>("maxRpm");
+        auto* says = form->findChild<QLabel*>("rpmLimit");
+        QCOMPARE(most->value(), 1000.0);
+        QVERIFY(says->isVisible() && says->text().contains("1000"));
+        most->setValue(1500);
+        QCOMPARE(says->property("look").toString(), QString("problem"));
+        doc.edit("jaws", [](State& s) { s.setup.chucking[0].maxRpm = 700; }); // the form follows while it is open
+        QVERIFY(form->isVisible() && says->text().contains("700"));
+        doc.edit("jaws", [](State& s) { s.setup.chucking[0].maxRpm = 0; });
+        QVERIFY(says->text().contains("1000"));
+        QTest::qWait(50);
+        shot("turtall_prosess");
+        w->viewer()->select({1});
+        form->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QVERIFY(std::ranges::contains(w->results()[0].problems, "The spindle speed is higher than the chuck is made for (MDD)."));
+        // The limit for this clamping is in the document, and is saved with the part.
+        w->openSetup();
+        auto* page = w->setupPalette()->findChild<QWidget*>("chuckPage0");
+        page->findChild<QDoubleSpinBox*>("clampRpm")->setValue(800);
+        QVERIFY(page->findChild<QLabel*>("lowestRpm")->text().contains("800"));
+        for (auto* tabs : w->setupPalette()->findChildren<QTabWidget*>()) for (int i = 0; i < tabs->count(); ++i) if (tabs->widget(i)->isAncestorOf(page)) tabs->setCurrentIndex(i);
+        QTest::qWait(50);
+        shot("turtall_chuck_og_bakker");
+        w->setupPalette()->close();
+        QCOMPARE(doc.state().setup.chucking[0].maxRpm, 800.0);
+        w->waitForPaths();
+        QVERIFY(std::ranges::contains(w->results()[0].problems, "The spindle speed is higher than the largest one for this clamping."));
+        const QString file = dir.filePath("turtall.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().setup.chucking[0].maxRpm, 800.0);
+        const QString start = dir.filePath("standard.ncam"); // a new part has other jaws and other work
+        QCOMPARE(doc.saveDefault(start), QString());
+        { Document d; QCOMPARE(d.load(start), QString()); QCOMPARE(d.state().setup.chucking[0].maxRpm, 0.0); }
+        doc.edit("slower", [](State& s) { s.operations[0].maxRpm = 800; });
+        w->waitForPaths();
+        QVERIFY2(w->results()[0].problems.empty(), w->results()[0].problems.empty() ? "" : w->results()[0].problems[0].c_str());
+        // In the table a speed is a number or nothing, and a field is emptied to take the limit away.
+        w->openMachine();
+        chucks = mdd->findChild<QTableWidget*>("chucks");
+        mdd->findChild<QTabWidget*>("machineTabs")->setCurrentIndex(2);
+        for (const auto& [typed, rpm] : {std::pair{"2 x", 1000.0}, {"", 0.0}, {"2500", 2500.0}}) {
+            int row = 0;
+            for (int r = 0; r < chucks->rowCount(); ++r) if (chucks->item(r, 0)->data(Qt::UserRole).toString() == "12") row = r;
+            chucks->setCurrentCell(row, 6);
+            chucks->editItem(chucks->item(row, 6));
+            auto* cell = chucks->findChild<QDoubleSpinBox*>();
+            QVERIFY(cell);
+            cell->findChild<QLineEdit*>()->setText(typed);
+            if (rpm == 0) { QTest::qWait(50); shot("turtall_celle"); }
+            QTest::keyClick(cell, Qt::Key_Return);
+            QTest::qWait(20);
+            QCOMPARE(chucks->item(row, 6)->text(), rpm > 0 ? QString::number(rpm) : QString());
+        }
+        auto* most0 = mdd->findChild<QDoubleSpinBox*>("mainRpm");
+        mdd->findChild<QTabWidget*>("machineTabs")->setCurrentIndex(0);
+        most0->setFocus();
+        most0->findChild<QLineEdit*>()->clear();
+        QTest::keyClick(most0, Qt::Key_Return);
+        QCOMPARE(most0->value(), 0.0);
+        mdd->close();
+        // Back for the other tests.
+        w->openMachine();
+        mdd->findChild<QDoubleSpinBox*>("mainRpm")->setValue(0);
+        for (int r = 0; r < mdd->findChild<QTableWidget*>("chucks")->rowCount(); ++r) mdd->findChild<QTableWidget*>("chucks")->item(r, 6)->setText("");
+        mdd->close();
+        QCOMPARE(w->machine().chuck("12")->maxRpm, 0.0);
+    }
+    // Yellow is for what should be looked at: on the tile, in the simulation and before the program is made.
+    void notesAreSeen() {
+        draw({line(0, 80, -60, 80)});
+        doc.edit("part", [](State& s) {
+            s.setup.stockDiameter = 83; s.setup.partLength = 60; s.setup.faceAllowance = 1;
+            s.part = {{{0, 0}, {0, 40}, {-60, 40}, {-60, 0}}};
+            Operation a; a.process = Process::Contour; a.tile = 1; a.toolId = 1;
+            Operation b = a; b.tile = 2; b.feed = 2.5;
+            Operation c; c.process = Process::Code; c.tile = 3; c.code = "M0";
+            s.operations = {a, b, c};
+        });
+        w->waitForPaths();
+        for (const auto& r : w->results()) QVERIFY2(r.error.empty() && r.problems.empty(), (r.error + (r.problems.empty() ? "" : r.problems[0])).c_str());
+        QVERIFY(w->results()[0].path.notes.empty() && w->results()[1].path.notes.size() == 1);
+        // The sign is at the bottom left of the tile, in the colour for warnings.
+        auto* list = w->operationList();
+        const auto signs = [&](int tile) {
+            const QImage all = list->canvas()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            const double k = all.devicePixelRatio();
+            const QPoint mid = list->centre(tile);
+            int n = 0;
+            for (int y = 0; y < 30; ++y) for (int x = 0; x < 24; ++x) { const QColor c(all.pixel(static_cast<int>(x * k), static_cast<int>((mid.y() + y) * k))); if (c.red() - c.blue() > 60) ++n; } // yellow, also where the line is thin
+            return n;
+        };
+        QTest::qWait(50);
+        shot("merknader_fliser");
+        QCOMPARE(signs(1), 0);
+        QVERIFY(signs(2) > 5);
+        list->setLarge(false); // also where there is room for one line only
+        QTest::qWait(50);
+        shot("merknader_sma_fliser");
+        {
+            const QImage all = list->canvas()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            const auto yellow = [&](int tile) { int n = 0; const double k = all.devicePixelRatio(); const QPoint mid = list->centre(tile); for (int y = -12; y < 12; ++y) for (int x = all.width() / 2; x < all.width() - 40 * k; ++x) { const QColor c(all.pixel(x, static_cast<int>((mid.y() + y) * k))); if (c.red() - c.blue() > 60) ++n; } return n; };
+            QCOMPARE(yellow(1), 0);
+            QVERIFY(yellow(2) > 5);
+        }
+        list->setLarge(true);
+        auto* said = w->postPalette()->findChild<ScrolledText*>("postNotes");
+        QVERIFY(said->text().contains("Operasjon 2") && !said->text().contains("Operasjon 1:"));
+        QVERIFY(said->text().contains("operasjon 3"));
+        w->postPalette()->open();
+        QTest::qWait(100);
+        shot("merknader_post");
+        auto* which = [&] { for (auto* b : w->postPalette()->findChildren<QComboBox*>()) if (b->count() == 2 && b->itemText(1) == QApplication::translate("MainWindow", "Selected operations")) return b; return static_cast<QComboBox*>(nullptr); }();
+        which->setCurrentIndex(1); // only what goes into the program
+        list->select({1});
+        QVERIFY(!said->text().contains("Operasjon 2") && !said->text().contains("operasjon 3"));
+        list->select({2});
+        QVERIFY(said->text().contains("Operasjon 2"));
+        which->setCurrentIndex(0);
+        // Many of them can be scrolled, with what is wrong first.
+        doc.edit("many", [](State& s) { const Operation b = s.operations[1]; for (int i = 4; i < 16; ++i) { s.operations.push_back(b); s.operations.back().tile = i; } s.operations.back().limits.zStart = -500; s.operations.back().toolId = 0; s.operations.back().process = Process::Thread; });
+        QVERIFY(said->text().startsWith(QApplication::translate("MainWindow", "Calculating"))); // nothing old is shown
+        w->waitForPaths();
+        QVERIFY(said->text().indexOf("Operasjon 15") < said->text().indexOf("Operasjon 2:"));
+        QVERIFY(said->text().contains("Operasjon 14") && said->height() <= 170);
+        QTest::qWait(100);
+        shot("merknader_mange");
+        w->postPalette()->close();
+        w->setPlayback(static_cast<int>(w->results()[0].path.moves.size()) + 2);
+        QTest::qWait(100);
+        QVERIFY(w->simPalette()->findChild<QLabel*>("simText")->text().contains("neseradien"));
+        shot("merknader_simulering");
+        w->simPalette()->close();
+    }
     void linesAndStopsAroundAnOperation() {
         doc.edit("part", [](State& s) {
             s.pen().shape({line(0, 40, -60, 40)});

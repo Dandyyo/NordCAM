@@ -146,6 +146,7 @@ private:
     void buildPost();
     void refresh();
     void refreshTiles();
+    void showPostNotes();
     void lookFromCorner();
     void refreshForms();
     void recalculate(bool force = false);
@@ -199,6 +200,7 @@ private:
     [[nodiscard]] double playSpeed() const;
     [[nodiscard]] int toolAt(int tile) const;       // index in the document, or -1
     [[nodiscard]] int processAt(int tile) const;
+    [[nodiscard]] nc::RpmLimit limitOn(nc::Side side) const; // the fastest that spindle may turn
     [[nodiscard]] int operationAt(int tile) const;
     [[nodiscard]] int suitableTool(nc::Process p) const;
     // What a process is applied to: a connected shape, or a model with the faces that were picked on it.
@@ -262,6 +264,7 @@ private:
     QAction *undo_, *redo_, *paths_;
     QPushButton *doIt_, *redoIt_, *clear_, *boxDoIt_, *boxRedo_;
     QLabel *cursor_, *info_, *hint_, *simText_, *total_, *postOff_;
+    ScrolledText* postNotes_;
     QComboBox *postChoice_, *postWhich_;
     QSlider* speed_;
     QLabel* speedText_;

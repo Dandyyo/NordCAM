@@ -218,6 +218,13 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
         };
         auto* grip = box("grip", 0.5, 500);
         plain(one, Text::tr("The work goes into the jaws"), grip, &Chucking::grip);
+        auto* fastest = unitBox(Text::tr(" rpm"), 0);
+        fastest->setObjectName("clampRpm");
+        fastest->setRange(0, 20000);
+        fastest->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        fastest->setKeyboardTracking(false);
+        fastest->setSpecialValueText(Text::tr("Not known"));
+        fastest->setToolTip(Text::tr("The fastest this work may turn in these jaws. It is yours to decide: NordCAM does not work out how hard the jaws hold. Operations that go faster turn red. It counts also when the chuck is not shown. The limits of the chuck and the spindle are in the machine definition (MDD)."));
         const auto front = automatic(Text::tr("Z of the front of the jaws"), "front", -5000, 5000, &Chucking::front, [](const Held& h) { return h.front; });
         const auto diameter = automatic(Text::tr("Clamping diameter"), "diameter", 0, 2000, &Chucking::diameter, [](const Held& h) { return h.jaws.empty() ? 0 : 2 * h.jaws.front().grip; });
         const auto inner = automatic(Text::tr("From the centre to the jaws"), "inner", 0, 1000, &Chucking::inner, [](const Held& h) { return h.jaws.empty() ? 0 : h.jaws.front().inner; });
@@ -229,6 +236,12 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             QObject::connect(b, &QPushButton::clicked, page, [=] { const Held h = held().held; if (!h.on || h.jaws.empty()) return; change([&](Chucking& c) { c.inner = std::max(0.0, c.inner.value_or(h.jaws.front().inner) + by); }); });
         }
         one->addRow(rowWidget({closer, further}));
+        plain(one, Text::tr("Largest spindle speed"), fastest, &Chucking::maxRpm);
+        auto* lowest = new QLabel;
+        lowest->setObjectName("lowestRpm");
+        lowest->setWordWrap(true);
+        setLook(lowest, "dim");
+        one->addRow(lowest);
 
         auto* count = new QSpinBox;
         count->setObjectName("count");
@@ -292,6 +305,8 @@ Sheet<std::array<Chucking, 2>> chuckEditor(const std::array<Chucking, 2>& start,
             step->setCurrentIndex(std::min(c.holdStep, step->count() - 1));
             one->setRowVisible(step, step->count() > 0);
             grip->setValue(c.grip);
+            fastest->setValue(c.maxRpm);
+            lowest->setText(limitText(rpmLimit(machine, *state, side)) + (c.on ? QString() : " " + Text::tr("The limit of the chuck counts only when the chuck is shown and checked.")));
             front(c, h); diameter(c, h); inner(c, h);
             count->setValue(c.count); angle->setValue(c.angle); length->setValue(c.jawLength); width->setValue(c.jawWidth); height->setValue(c.jawHeight);
             outside->setValue(c.segmentDiameter); gap->setValue(c.segmentGap); top->setValue(c.endRadius); each->setChecked(c.each);

@@ -30,10 +30,14 @@ The **M1** button turns on the stops. The list beside it chooses the operations 
 | The way to the next operation with the same turning tool | When something is in the way, the tool goes home in between. |
 | Boring bar in a hole that is too small | From **Smallest hole** on the tool |
 | Milling tool, shank and holder | Against the stock and the chuck |
+| Spindle speed | Against the largest speed of the spindle, the chuck (when it is turned on in the document) and the clamping, when you have [typed them in](Two-spindles-and-chucks#largest-spindle-speed) |
+| Numbers that look mistyped | In turning and drilling: feed over 0.8 times the nose radius (never over 1.2 mm), over 10 % of the diameter of a drill or over 15 % of the width of a grooving insert, and a depth of cut over two thirds of the edge in roughing. The limits are estimates. |
 
-The post asks before it writes a program that has red operations.
+An operation with a **red** sign has something wrong. After a collision or a speed that is too high, the post asks before it writes the program. When the toolpath cannot be made, there is no program until the operation is corrected or deactivated. A **yellow** sign is something to look at.
 
-**Not checked:** the milling head, the rest of the way to and from tool changes, and tools without holder measures.
+Hold the mouse over the operation to read it. When there is a toolpath, it is also written below the slider in the simulation. **Post** lists all of them before you make the program, with the red ones first.
+
+**Not checked:** the milling head, the rest of the way to and from tool changes, and tools without holder measures. **Post** lists the holders, the chucks that are turned off and your own G-code.
 
 ## Compare with the finished part
 

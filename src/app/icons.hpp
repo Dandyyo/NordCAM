@@ -8,3 +8,4 @@ QIcon threadIcon(nc::ThreadForm f);
 QIcon processIcon(nc::Process p);
 // Pictures for palettes and the command bar, by name.
 QIcon uiIcon(const QString& name);
+QIcon uiIcon(const QString& name, const QColor& colour); // one of the files in resources/icons, always in this colour

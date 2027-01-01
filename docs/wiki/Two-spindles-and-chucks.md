@@ -33,6 +33,22 @@ Tick **Keep both chucks closed for a cut-off** in Utility, and make a cut-off th
 
 With **Show and check the chuck** on, an operation turns red when the insert or the holder hits the chuck or the jaws. The check treats the jaws as turning. The measures of chucks and jaws are typical, and the segment jaws are estimated, so check them against your own.
 
+### Largest spindle speed
+
+NordCAM knows three limits, and the lowest of them counts:
+
+| Limit | Where |
+|---|---|
+| The spindle | **Edit MDD… → Axes and spindle** |
+| The chuck | **Edit MDD… → Chucks**, the number on the chuck. It counts only when **Show and check the chuck** is on. |
+| This clamping | **Document → Chuck and jaws → Largest spindle speed** |
+
+An operation that goes faster turns red. With constant surface speed, the **Largest spindle speed** of the process (G92) is what is compared, also when the cut never gets that fast. Milling is compared with the largest speed of the milling spindle.
+
+A new process does not start above the limit of the spindle it is placed on, and the dialog shows which limit it is. Processes from groups and the library keep their speed, and turn red when it is too high.
+
+**Not known** means that the speed is not checked. Empty the field to take a limit away. NordCAM does not work out how hard the jaws hold, so the limit for the clamping is yours to decide.
+
 ## Draw your own jaws
 
 ![Drawing a jaw](images/draw-jaws.png)

@@ -1148,7 +1148,7 @@ template <class V> void fields(V&& f, Home& h) { f("xOn", h.xOn); f("x", h.x); f
 template <class V> void fields(V&& f, Chucking& c) {
     f("on", c.on); f("chuck", c.chuck); f.range("jaws", c.jaws, kJawKinds); f("jawLength", c.jawLength); f("jawWidth", c.jawWidth); f("jawHeight", c.jawHeight);
     f("count", c.count); f("angle", c.angle); f("segmentDiameter", c.segmentDiameter); f("segmentGap", c.segmentGap); f("endRadius", c.endRadius);
-    f("grip", c.grip); f("front", c.front); f("diameter", c.diameter); f("inner", c.inner); f("each", c.each); f("holdStep", c.holdStep);
+    f("grip", c.grip); f("front", c.front); f("diameter", c.diameter); f("inner", c.inner); f("each", c.each); f("holdStep", c.holdStep); f("maxRpm", c.maxRpm);
 }
 template <class V> void fields(V&& f, JawStep& s) { f("depth", s.depth); f("diameter", s.diameter); f("angle", s.angle); f("radius", s.radius); }
 template <class V> void fields(V&& f, JawShape& j) {
@@ -1164,10 +1164,10 @@ template <class V> void fields(V&& f, JobInfo& i) {
 }
 template <class V> void fields(V&& f, JawPlace& p) { f("radius", p.radius); f("angle", p.angle); }
 template <class V> void fields(V&& f, Machine& m) { // what came with milling; the rest is read and written by hand
-    f.range("kind", m.kind, 3); f("travelX", m.travel[0]); f("travelY", m.travel[1]); f("travelZ", m.travel[2]); f("rapid", m.rapid); f("millRpm", m.millRpm);
+    f.range("kind", m.kind, 3); f("travelX", m.travel[0]); f("travelY", m.travel[1]); f("travelZ", m.travel[2]); f("rapid", m.rapid); f("millRpm", m.millRpm); f("mainRpm", m.turnRpm[0]); f("secondRpm", m.turnRpm[1]);
     f("taper", m.taper); f("toolPlaces", m.toolPlaces); f("tableX", m.tableX); f("tableY", m.tableY); f("post", m.post);
 }
-template <class V> void fields(V&& f, ChuckType& c) { f("id", c.id); f("name", c.name); f("diameter", c.diameter); f("height", c.height); f("bore", c.bore); f("main", c.main); f("second", c.second); }
+template <class V> void fields(V&& f, ChuckType& c) { f("id", c.id); f("name", c.name); f("diameter", c.diameter); f("height", c.height); f("bore", c.bore); f("main", c.main); f("second", c.second); f("maxRpm", c.maxRpm); }
 template <class V> void fields(V&& f, Element& e) {
     f("id", e.id); f.range("kind", e.kind, 4); f("group", e.group); f("plane", e.plane); f("depth", e.depth); f("h", e.p.z); f("v", e.p.x);
     f("angle", e.angle); f("r", e.radius); f("ccw", e.ccw); f("major", e.major); f("air", e.air); f("rapid", e.rapid); f("l0", e.links[0]); f("l1", e.links[1]);
@@ -1401,6 +1401,7 @@ QString Document::saveDefault(const QString& file) {
     s.setup.name = "PART";
     s.setup.comment.clear();
     s.setup.info = {{}, {}, {}, {}, {}, s.setup.info.programmer, {}, {}, {}}; // the rest belongs to this part
+    for (Chucking& c : s.setup.chucking) c.maxRpm = 0; // it is for this part in these jaws
     s.tools = state().tools;
     d.edit({}, [&](State& n) { n = s; });
     return d.save(file);

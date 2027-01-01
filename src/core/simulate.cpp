@@ -594,7 +594,9 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             if (model != job.models.end()) reach.model = model->mesh.get();
             if (auto path = makeMillPath(op, *tool, reach, job.machine)) {
                 r.path = std::move(*path);
+                std::ranges::copy(doubts(op, *tool), std::back_inserter(r.path.notes));
                 r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
+                if (job.machine.millRpm > 0 && op.rpm > job.machine.millRpm + 0.5) r.problems.emplace_back("The spindle speed is higher than the milling spindle can turn (MDD).");
                 course.tries();
                 MillRun run = mill(op, *tool, r.path, r.solidBefore, 0, 1e12, job.machine.rapid);
                 r.solidAfter = solid[side] = run.stock;
@@ -607,6 +609,7 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             } else r.error = path.error();
         } else if (auto path = makeToolpath(op, *tool, w)) {
             r.path = std::move(*path);
+            std::ranges::copy(doubts(op, *tool), std::back_inserter(r.path.notes));
             r.problems.insert(r.problems.end(), r.path.warnings.begin(), r.path.warnings.end());
             course.tries();
             // Without an offset the nose is meant to cut into the shape.
@@ -631,6 +634,10 @@ std::vector<OperationResult> calculate(const Job& job, Progress* progress) {
             }
             if (hit.insert) r.problems.emplace_back("The tool hits the chuck or the jaws.");
             if (hit.holder) r.problems.emplace_back("The tool holder hits the chuck or the jaws.");
+            // With both chucks closed the spindles turn together, so the lowest of them counts.
+            RpmLimit limit = rpmLimit(job.machine, job.chucking, static_cast<int>(side));
+            if (r.together) if (const RpmLimit there = rpmLimit(job.machine, job.chucking, static_cast<int>(other)); there.by != RpmLimit::By::Nothing && (limit.by == RpmLimit::By::Nothing || there.rpm < limit.rpm)) limit = there;
+            if (limit.over(op.css ? op.maxRpm : op.rpm)) r.problems.emplace_back(limit.by == RpmLimit::By::Spindle ? "The spindle speed is higher than the spindle can turn (MDD)." : limit.by == RpmLimit::By::Chuck ? "The spindle speed is higher than the chuck is made for (MDD)." : "The spindle speed is higher than the largest one for this clamping.");
             if (const double needs = tool->smallestHole(); needs > 0)
                 if (const auto hole = holeFor(*tool, r.path, w.stock); hole && *hole < needs - 0.01) r.problems.emplace_back("The hole is smaller than the smallest one this bar can work in.");
             r.cuttingTime = s.cuttingTime;

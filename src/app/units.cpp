@@ -14,7 +14,15 @@ QDoubleSpinBox* unitBox(const QString& unit, int decimals) {
     if (unit == " mm") return takes(new LengthBox(LengthBox::What::Length, {}, decimals), Takes::Length);
     if (unit.startsWith(" mm/")) return new LengthBox(LengthBox::What::Feed, unit.mid(3), decimals);
     if (unit.startsWith(" m/")) return new LengthBox(LengthBox::What::Speed, unit.mid(2), decimals);
-    auto* b = new QDoubleSpinBox;
+    // A box that has a word for zero gets zero when it is emptied, not the number that was there.
+    class Plain : public QDoubleSpinBox {
+        void fixup(QString& s) const override {
+            QString t = s;
+            if (t.endsWith(suffix())) t.chop(suffix().size());
+            if (!specialValueText().isEmpty() && t.trimmed().isEmpty()) s = textFromValue(minimum()) + suffix(); else QDoubleSpinBox::fixup(s);
+        }
+    };
+    auto* b = new Plain;
     b->setDecimals(decimals);
     b->setSuffix(unit);
     if (unit == QStringLiteral("°")) takes(b, Takes::Angle);
