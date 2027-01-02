@@ -236,13 +236,10 @@ local function milling(op, before)
     c = not m.turning and s.c or nil
     state.last = {}
     emit(i == 1 and name or "mill_position", op)
-    if i == 1 and m.smooth then
-      if post.smooth_on == nil or post.smooth_off == nil then error("the post processor has no smooth_on and smooth_off blocks, which G61.1 needs", 0) end
-      emit("smooth_on", op)
-    end
+    if i == 1 and m.smooth_on then state.out[#state.out + 1] = m.smooth_on end -- as the machine definition has it
     if call then emit("sub_call", op) else state.out[#state.out + 1] = bodies[i] end
   end
-  if m.smooth then emit("smooth_off", op) end
+  if m.smooth_off then state.out[#state.out + 1] = m.smooth_off end
   state.c, state.last = c, {}
   if op.last_of_tool then emit(op.check and "mill_check" or "mill_end", op) end
 end

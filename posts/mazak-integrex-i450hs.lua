@@ -226,11 +226,6 @@ G12.1
   points_on = "G93",
   points_off = "G94",
 
-  -- How the control rounds corners and keeps the feed while it mills. P is the number of a strategy that is set up in the control.
-  -- It is turned on after the approach of each operation that has it, and off again after the last cut.
-  smooth_on = "G61.1P{mill.smooth_level}",
-  smooth_off = "G64",
-
   hole_cycle = [[
 {cycle.back}{cycle.code}{X}{Y}Z{cycle.bottom}R{cycle.retract}{cycle.q}{cycle.p}F{cycle.f}
 ]],

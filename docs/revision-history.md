@@ -79,7 +79,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 Everything here is off from the start, so operations from before give the same program.
 
-- **Added:** **Smooth the path, G61.1** in every milling process, with the number behind P. The Mazak post has two new blocks for it, `smooth_on` and `smooth_off`, and ends with G64. It is never written in turning.
+- **Added:** **Smooth the path** in every milling process, with G61.1 and the number behind P on the Integrex. It ends with G64, and is never written in turning. The codes and the numbers are in the machine definition, on a tab **Smoothing**, so a machine with another control gets its own. Posts need nothing for it. A definition of the Integrex from before gets the codes by itself.
 - **Added:** **Contour (mill)** has a tab **Order and finishing**: a finishing cut with its own stock and feed, once at the full depth or at every depth, all the depths before the next cut sideways, cuts both ways along an open shape, and a longer start and end.
 - **Added:** Only the corners and narrow places that a larger tool left.
 - **Added:** Thin walls, cut alternately from each side, and walls that lean, without a model.

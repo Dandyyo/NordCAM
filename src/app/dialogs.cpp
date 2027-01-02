@@ -951,7 +951,7 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         QObject::connect(slow, &QDoubleSpinBox::valueChanged, w, some);
         some();
     }
-    if (op.process == Process::Rough) { g1->addRow(finish); g1->addRow(under); }
+    if (op.process == Process::Rough) { auto* both = new QHBoxLayout; both->addWidget(finish); both->addWidget(under); both->addStretch(1); g1->addRow(both); }
     // A contour in several cuts, and a stop where the part can be measured while there still is something left.
     auto *cuts = integer(op.cuts, 1, 50), *springCuts = integer(op.springCuts, 0, 20);
     auto* apart = number(op.cutStep, 0.01, 20);
@@ -1803,11 +1803,53 @@ Sheet<Machine> machineEditor(const Machine& m) {
     for (QLineEdit* b : {before, code, after}) QObject::connect(b, &QLineEdit::textChanged, checkTab, checkCodes);
     checkCodes();
     tabs->addTab(checkTab, Text::tr("Tool check"));
+    auto* smoothTab = new QWidget;
+    auto* mf = new QFormLayout(smoothTab);
+    auto* smooths = new QCheckBox(Text::tr("The control can smooth the path in milling"));
+    smooths->setObjectName("smoothing");
+    smooths->setChecked(m.smoothing.on);
+    auto *smoothOn = codeBox("smoothingCode", m.smoothing.code), *smoothOff = codeBox("smoothingOff", m.smoothing.off);
+    smoothOn->setToolTip(Text::tr("Put # where the number of the strategy is to be. Without # there is no number to choose in the operations."));
+    smoothOff->setToolTip(Text::tr("Written after the last cut of the operation. Empty when the control does not need one."));
+    const auto whole = [](const char* id, int now) { auto* b = new WholeBox; b->setObjectName(id); b->setRange(0, 9999); b->setValue(now); return b; };
+    auto *least = whole("smoothingFirst", m.smoothing.first), *most = whole("smoothingLast", m.smoothing.last), *usual = whole("smoothingUsual", m.smoothing.usual);
+    auto* smoothWrong = new QLabel;
+    smoothWrong->setObjectName("smoothingProblem");
+    smoothWrong->setWordWrap(true);
+    setLook(smoothWrong, "problem");
+    auto* smoothNote = new QLabel(Text::tr("Gives every milling operation a tick for it. The code comes after the approach, and the other one after the last cut. Turning does not get it.\n\nSuch codes are G61.1P# and G64 on Mazak, G5.1Q1R# and G5.1Q0 on Fanuc, and G187P# and G187 on Haas. Some of them are options, so look in the manual of the control."));
+    smoothNote->setWordWrap(true);
+    mf->addRow(smooths);
+    mf->addRow(Text::tr("Code to turn it on"), smoothOn);
+    mf->addRow(Text::tr("Code to turn it off"), smoothOff);
+    mf->addRow(Text::tr("Smallest number"), least);
+    mf->addRow(Text::tr("Largest number"), most);
+    mf->addRow(Text::tr("New processes start with"), usual);
+    mf->addRow(smoothWrong);
+    mf->addRow(smoothNote);
+    const auto smoothCodes = [=] {
+        static const QRegularExpression line(QStringLiteral("^([A-Z]-?(\\d+\\.?\\d*|\\.\\d+|#))+$"));
+        const QString on = plainCode(smoothOn), off_ = plainCode(smoothOff);
+        for (QWidget* b : std::initializer_list<QWidget*>{smoothOn, smoothOff}) b->setEnabled(smooths->isChecked());
+        for (QWidget* b : std::initializer_list<QWidget*>{least, most, usual}) b->setEnabled(smooths->isChecked() && on.contains('#'));
+        QStringList troubles;
+        if (!line.match(on).hasMatch() || on.count('#') > 1) troubles << Text::tr("The code must be letters with numbers, such as G61.1P#, with # once at most.");
+        if (!off_.isEmpty() && (!line.match(off_).hasMatch() || off_.contains('#'))) troubles << Text::tr("The code that turns it off must be letters with numbers, such as G64.");
+        if (on.contains('#') && (most->value() < least->value() || usual->value() < least->value() || usual->value() > most->value())) troubles << Text::tr("The number that new processes start with must be between the smallest and the largest.");
+        smoothWrong->setText(troubles.join('\n'));
+        smoothWrong->setVisible(smooths->isChecked() && !troubles.isEmpty());
+    };
+    QObject::connect(smooths, &QCheckBox::toggled, smoothTab, smoothCodes);
+    for (QLineEdit* b : {smoothOn, smoothOff}) QObject::connect(b, &QLineEdit::textChanged, smoothTab, smoothCodes);
+    for (QSpinBox* b : std::initializer_list<QSpinBox*>{least, most, usual}) QObject::connect(b, &QSpinBox::valueChanged, smoothTab, smoothCodes);
+    smoothCodes();
+    tabs->addTab(smoothTab, Text::tr("Smoothing"));
     const auto suit = [=] {
         const int k = kind->currentIndex();
         const bool mill = k == static_cast<int>(MachineKind::Mill), lathe = k == static_cast<int>(MachineKind::Lathe);
         tabs->setTabVisible(tabs->indexOf(chuckTab), !mill);
         tabs->setTabVisible(tabs->indexOf(checkTab), !lathe);
+        tabs->setTabVisible(tabs->indexOf(smoothTab), !lathe);
         form->setRowVisible(spindles, !mill);
         form->setRowVisible(between, !mill);
         for (QWidget* b : {static_cast<QWidget*>(rpm), static_cast<QWidget*>(taper)}) af->setRowVisible(b, !lathe);
@@ -1925,6 +1967,7 @@ Sheet<Machine> machineEditor(const Machine& m) {
         n.spindles = spindles->currentIndex() + 1;
         n.spindleDistance = between->value();
         n.toolChange = change->value();
+        n.smoothing = {smooths->isChecked(), plainCode(smoothOn).toStdString(), plainCode(smoothOff).toStdString(), least->value(), most->value(), usual->value()};
         n.toolCheck = {checks->isChecked(), plainCode(before).toStdString(), plainCode(code).toStdString(), plainCode(after).toStdString(), differ->value()};
         for (int r = 0; r < chucks->rowCount(); ++r) {
             const auto value = [&](int c) { return chucks->item(r, c)->data(Qt::UserRole).toDouble(); };

@@ -40,7 +40,7 @@ On a lathe, the tool comes from the front, from the side, or tilted. NordCAM fin
 | **Suggest for …**, **Keep…** | See [Cutting data](Cutting-data) |
 | **Coolant** | One or more |
 | **Tool check** | Measures the tool afterwards, to see if it broke. See [Tool check](Tool-check). |
-| **Smooth the path, G61.1**, **Strategy (P)** | The control keeps the feed better through corners and many short lines. P is the number of a strategy that is set up in the control. G61.1 comes after the approach, and G64 after the last cut. It can be used in every milling process, and is never written in turning. |
+| **Smooth the path, G61.1**, **Strategy (P)** | The control keeps the feed better through corners and many short lines. The number is a strategy that is set up in the control. The code comes after the approach, and G64 after the last cut. It is never written in turning. The name and the numbers follow the [machine definition](Machine-definition#smoothing), so another control shows its own code. |
 
 ### The same work at several places
 

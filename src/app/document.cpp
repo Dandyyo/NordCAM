@@ -1316,6 +1316,7 @@ template <class V> void fields(V&& f, Machine& m) { // what came with milling; t
     f.range("kind", m.kind, 3); f("travelX", m.travel[0]); f("travelY", m.travel[1]); f("travelZ", m.travel[2]); f("rapid", m.rapid); f("millRpm", m.millRpm); f("mainRpm", m.turnRpm[0]); f("secondRpm", m.turnRpm[1]);
     f("taper", m.taper); f("toolPlaces", m.toolPlaces); f("tableX", m.tableX); f("tableY", m.tableY); f("post", m.post);
     f("toolCheck", m.toolCheck.on); f("checkBefore", m.toolCheck.before); f("checkCode", m.toolCheck.code); f("checkAfter", m.toolCheck.after); f("checkTolerance", m.toolCheck.tolerance);
+    f("smoothing", m.smoothing.on); f("smoothingCode", m.smoothing.code); f("smoothingOff", m.smoothing.off); f("smoothingFirst", m.smoothing.first); f("smoothingLast", m.smoothing.last); f("smoothingUsual", m.smoothing.usual);
 }
 template <class V> void fields(V&& f, ChuckType& c) { f("id", c.id); f("name", c.name); f("diameter", c.diameter); f("height", c.height); f("bore", c.bore); f("main", c.main); f("second", c.second); f("maxRpm", c.maxRpm); }
 template <class V> void fields(V&& f, Element& e) {
@@ -1437,6 +1438,7 @@ std::optional<Machine> readMachine(const QString& file) {
     }
     fields(Reader{o}, m);
     if (!o.contains("toolCheck") && (m.kind != MachineKind::MillTurn || m.post != integrexMachine().post)) m.toolCheck = {}; // only known for this one
+    if (!o.contains("smoothing") && (m.kind != MachineKind::MillTurn || m.post != integrexMachine().post)) m.smoothing = {};
     for (const auto v : o["coolants"].toArray()) {
         const QJsonObject c = v.toObject();
         CoolantType t{text(c["id"]), text(c["name"]), text(c["code"]), {}, c["standard"].toBool(), text(c["standardLevel"])};

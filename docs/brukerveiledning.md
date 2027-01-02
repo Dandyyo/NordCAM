@@ -436,7 +436,7 @@ NC-koden er den samme som når prosessene lages hver for seg, men se over dybden
 
 På **Vegg og inngang** kan utvendige hjørner også kjøres **forbi og rundt i luften**, så de blir skarpe. Inngangen og utgangen kan ha egen mating. **Igjen på veggen** kan være under 0, for eksempel -0,02, når korreksjonen skal ligge i operasjonen.
 
-**Jevn ut banen, G61.1** står på **Fart og kjøling** i alle freseprosessene. Tallet i **Strategi (P)** velger en av strategiene som er satt opp i styringen, for eksempel `G61.1P5`. Den slås på etter innkjøringen og av med G64 etter siste kutt. Den skrives ikke i dreiing. Ikke prøvd på maskinen.
+**Jevn ut banen, G61.1** står på **Fart og kjøling** i alle freseprosessene. Tallet i **Strategi (P)** velger en av strategiene som er satt opp i styringen, for eksempel `G61.1P5`. Den slås på etter innkjøringen og av med G64 etter siste kutt. Den skrives ikke i dreiing. Kodene står i [MDD](#maskindefinisjon-mdd), så en annen maskin viser sin egen kode. Ikke prøvd på maskinen.
 
 **Rotasjon** gjentar konturen på flere vinkler av C-aksen, som for hull. Programmet varsler når verktøyet er for stort for en innvendig radius, når inngangen eller utgangen går inn i formen, og når skaft eller holder treffer emnet.
 
@@ -857,6 +857,8 @@ Med konstant skjærehastighet er det **Største turtall** i prosessen (G92) som 
 | Lavtrykk, innvendig spyling | M51 | |
 
 M9 slår av alt. Navn, koder, trykktrinn og hva nye prosesser starter med, kan endres i tabellen. Endringene gjelder alle deler som bruker samme MDD. Er en kode eller et trykktrinn skrevet feil, blir ruten rød, og under tabellen står hva som er galt.
+
+**Glatting** har kodene som får styringen til å jevne ut banen i fresing. Hver styring har sine egne, så de står her og ikke i posten. `#` er tallet som velges i operasjonen: `G61.1P#` og `G64` på Integrex. Andre eksempler er `G5.1Q1R#` og `G5.1Q0` på Fanuc, og `G187P#` og `G187` på Haas. Du skriver også det minste og største tallet, og hva nye prosesser starter med. Uten haken er ikke valget med i freseprosessene.
 
 **Verktøysjekk** slår på [sjekken](#verktøysjekk) i freseprosessene, og har kodene for den: `M283` før, `G136B1J9M1Q52` for selve sjekken og `M284` etter. E skal ikke stå i koden, for den kommer fra operasjonen. **Største avvik (E)** er det nye prosesser starter med. En MDD for Integrex i-450H S fra en eldre versjon får dette av seg selv.
 

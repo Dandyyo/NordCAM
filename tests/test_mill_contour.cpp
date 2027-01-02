@@ -565,4 +565,14 @@ TEST(MillContour, SmoothingInTheProgram) {
     ASSERT_NE(off, std::string::npos) << t;
     EXPECT_TRUE(start < on && on < off && off < second);
     EXPECT_EQ(t.find("G61.1", on + 3), std::string::npos);
+    // Every control has its own codes, from the machine definition.
+    Job f = plate({endMill(10)}, {j.operations[0]});
+    EXPECT_NE(post(f, "fanuc-3-axis.lua").find("no smoothing"), std::string::npos);
+    f.machine.smoothing = {true, "G5.1Q1R#", "G5.1Q0", 1, 10, 5};
+    const std::string u = post(f, "fanuc-3-axis.lua");
+    EXPECT_LT(u.find("\nG5.1Q1R3\n"), u.find("\nG5.1Q0\n")) << u;
+    f.machine.smoothing = {true, "G8P1", "", 1, 10, 5};
+    EXPECT_NE(post(f, "fanuc-3-axis.lua").find("\nG8P1\n"), std::string::npos);
+    EXPECT_EQ(Smoothing({true, "G8P1", ""}).name(), "G8P1");
+    EXPECT_EQ(j.machine.smoothing.name() + " " + j.machine.smoothing.word(), "G61.1 P");
 }

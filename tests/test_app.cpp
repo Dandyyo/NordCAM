@@ -6622,6 +6622,22 @@ private slots:
         code->setText("G136 B1 I-9. J-9. M1 R.2 Q52 S1");
         QVERIFY(!wrong->isVisible());
         code->setText("G136B1J9M1Q52");
+        // The codes that smooth the path are there too.
+        auto *smoothOn = mdd->findChild<QLineEdit*>("smoothingCode"), *smoothOff = mdd->findChild<QLineEdit*>("smoothingOff");
+        auto *smoothWrong = mdd->findChild<QLabel*>("smoothingProblem");
+        QVERIFY(smoothOn && smoothOff && mdd->findChild<QCheckBox*>("smoothing")->isChecked());
+        QCOMPARE(smoothOn->text() + " " + smoothOff->text(), QString("G61.1P# G64"));
+        for (int i = 0; i < tabs->count(); ++i) if (tabs->widget(i)->isAncestorOf(smoothOn)) tabs->setCurrentIndex(i);
+        QTest::qWait(50);
+        shot("mdd_glatting");
+        QVERIFY(!smoothWrong->isVisible());
+        smoothOn->setText("G5.1 Q1 R#");
+        QVERIFY(!smoothWrong->isVisible() && mdd->findChild<QSpinBox*>("smoothingLast")->isEnabled());
+        smoothOn->setText("G8P1");
+        QVERIFY(!smoothWrong->isVisible() && !mdd->findChild<QSpinBox*>("smoothingLast")->isEnabled());
+        smoothOn->setText("G61.1P##");
+        QVERIFY(smoothWrong->isVisible());
+        smoothOn->setText("G61.1P#");
         mdd->close();
         // An older file for this machine has the check too, and one for another machine has not.
         for (const bool mill : {false, true}) {
@@ -6632,7 +6648,7 @@ private slots:
             QVERIFY(f.open(QIODevice::ReadOnly));
             QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
             f.close();
-            for (const char* k : {"toolCheck", "checkBefore", "checkCode", "checkAfter", "checkTolerance"}) o.remove(QLatin1String(k));
+            for (const char* k : {"toolCheck", "checkBefore", "checkCode", "checkAfter", "checkTolerance", "smoothing", "smoothingCode", "smoothingOff", "smoothingFirst", "smoothingLast", "smoothingUsual"}) o.remove(QLatin1String(k));
             QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0);
             f.close();
             QCOMPARE(loadMachine("old.mdd"), std::optional(m));

@@ -35,6 +35,18 @@ struct ToolCheck {
     double tolerance{0.5};      // what a new process starts with, mm
     friend bool operator==(const ToolCheck&, const ToolCheck&) = default;
 };
+// What makes the control round corners and keep the feed in milling, such as G61.1, G5.1 or G187. Every control has its own, so the
+// codes are here. A # in `code` is the number that is chosen in the operation.
+struct Smoothing {
+    bool on{false};             // the machine has it
+    std::string code, off;
+    int first{1}, last{10}, usual{1}; // the numbers there are, and what a new process starts with
+    [[nodiscard]] bool numbered() const { return code.find('#') != std::string::npos; }
+    [[nodiscard]] std::string word() const; // the letter before the number
+    [[nodiscard]] std::string name() const; // without the number: "G61.1"
+    [[nodiscard]] std::string with(int number) const;
+    friend bool operator==(const Smoothing&, const Smoothing&) = default;
+};
 enum class MachineKind { MillTurn, Lathe, Mill };
 struct Machine {
     std::string name;
@@ -54,6 +66,7 @@ struct Machine {
     double tableX{0}, tableY{0};       // of a milling machine
     std::string post{};                 // chosen together with this machine; a file in the folder posts
     ToolCheck toolCheck{};
+    Smoothing smoothing{};
     [[nodiscard]] bool turns() const { return kind != MachineKind::Mill; }
     [[nodiscard]] bool mills() const { return kind != MachineKind::Lathe; }
     [[nodiscard]] const ChuckType* chuck(const std::string& id) const;
