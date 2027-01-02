@@ -147,6 +147,8 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     set(L, "comp_edge", path.tableRadius > 0 && !centre);
     set(L, "comp_radius", path.tableRadius * u);
     set(L, "dwell", m.dwell);
+    set(L, "smooth", m.smooth);
+    set(L, "smooth_level", m.smoothLevel);
     set(L, "check", m.toolCheck);
     set(L, "check_tolerance", m.checkTolerance * u);
     set(L, "pitch", (op.process == Process::MillThread ? op.pitch : tool ? tool->pitchMax : 0) * u);
@@ -378,6 +380,7 @@ int buildJob(lua_State* L) {
             set(L, "z", m.to.z * zs * u);
             if (m.feed > 0) set(L, "f", m.feed * u);
             if (m.rpm > 0) set(L, "rpm", static_cast<int>(std::lround(m.rpm)));
+            if (m.newInsert) set(L, "new_insert", true);
             if (m.center) {
                 set(L, "r", distance(m.to, *m.center) * u);
                 set(L, "ccw", m.ccw != sub);

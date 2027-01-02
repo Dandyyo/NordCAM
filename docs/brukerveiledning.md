@@ -203,6 +203,32 @@ En kontur stopper ved sluttmarkøren. Står den i hjørnet ved en skulder, kjør
 
 **Grov** går rett inn forfra. Er **Grovdrei underskjæringer** av, blir materiale bak en ansats stående, og operasjonen får gult merke. Da tar **Kontur** alt sammen i ett kutt. Den får gult merke når det er mye mer enn et finkutt (2,5 mm, som er anslått), og rødt når kuttet er dypere enn to tredeler av skjæreggen. Kryss av for underskjæringer, eller grovdrei det med et annet verktøy først.
 
+### Måter å grovdreie på
+
+Under **Strategi** i prosessen **Grov** velger du **Måte å kutte på**:
+
+- **Rette lag** går rett langs emnet, det ene under det andre.
+- **Dynamisk, for runde skjær** tar tynne lag som ruller inn i emnet og ut av det på buer. Skjæret møter aldri en skulder med hele eggen. Hjørnene tas til slutt. Bruk lag på 5 til 15 % av skjærdiameteren. Velger du måten med for dype lag, settes dybden til 10 %.
+- **Følger formen** er for støpte og smidde emner. Hvert lag ligger litt lenger ute enn det neste.
+
+Disse valgene er av fra starten:
+
+- **Kjør begge veier** kutter også på vei tilbake. Det krever et rundt eller nøytralt skjær. Operasjonen får gult merke når skjæret nesten ikke har klaring den veien.
+- **Skrå annethvert lag** flytter stedet på eggen der overflaten treffer, så skjæret ikke får et hakk der. Det ene laget går fra halv til hel dybde, og det neste er rett. Det blir omtrent en tredel flere kutt.
+- **Raskere mating for tynne spon** vises for runde skjær. Matingen blir da tykkelsen på sponen. Ved 10 % av skjærdiameteren går det 1,65 ganger så raskt, og ved 25 % 1,15 ganger. Det blir aldri mer enn tre ganger. Det siste stykket før en skulder går med vanlig mating.
+
+Et rundt skjær får gult merke når skjæredybden er over en fjerdedel av diameteren.
+
+### Stopp for nytt skjær
+
+**Stopp for nytt skjær** i **Grov** skifter egg før den er utslitt. Velg **Etter en lengde i inngrep** eller **Etter en tid i inngrep**, og skriv hvor lenge én egg varer. Lengden måles rundt emnet, slik den står i tabeller for levetid.
+
+- Verktøyet kjører fri og hjem, spindel og kjøling stopper, og programmet stopper med M0. Så fortsetter kuttet fra samme sted.
+- Skiftet kommer mellom to kutt når det neste ville blitt for langt. Et kutt som er lengre enn én egg varer, deles. Kuttene i **Dynamisk** deles aldri, og operasjonen sier fra når et av dem er for langt.
+- Mål den nye eggen eller kontroller offsetet før du kjører videre.
+
+Dette er ikke prøvd på maskinen, så tørrkjør den første gangen.
+
 ### Kontur i flere kutt og stopp for å måle
 
 Under **Antall kutt** i prosessen **Kontur** kan formen tas i flere kutt:
@@ -398,6 +424,19 @@ NC-koden er den samme som når prosessene lages hver for seg, men se over dybden
 - Skal fresen ned på samme sted flere ganger, går den i ilgang til 0,5 mm over der den har vært før, og mater videre derfra.
 - **Ned langs formen** ramper ned i stedet for å gå rett ned. Er rampen brattere enn det verktøyet tåler, får du en gul tekst. Med flere dybder fortsetter rampen der forrige dybde sluttet. Med **Radiuskorreksjon** må inngangen kjøres på hver dybde. Da freser verktøyet seg bort til neste inngang før det går dypere, og er det ikke plass til det, får operasjonen en merknad. Verktøy som ikke skjærer over senter, må ha ramp, spiral eller en plass å gå ned, og programmet varsler ellers.
 - **Radiuskorreksjon** skriver G41 eller G42. Se [Senter eller kant av fresen](#senter-eller-kant-av-fresen).
+
+**Rekkefølge og finkutt** (alt er av i en ny prosess)
+- **Eget finkutt:** de andre kuttene lar litt stå igjen på veggen, og finkuttet tar det med sin egen mating. Det tas én gang i full dybde, eller på hver dybde. Med full dybde må skjæret nå helt ned. Programmet sier fra når verktøyet tar mot veggen over mer enn tre ganger diameteren.
+- **Først:** alle sidekuttene på hver dybde, eller alle dybdene for hvert sidekutt.
+- **Kjør begge veier langs en åpen form** kutter også på vei tilbake. Halvparten av kuttene er da motfres. Virker ikke med G41 og G42.
+- **Lengre i starten** og **Lengre i slutten** forlenger en åpen form rett fram.
+- **Bare det et større verktøy lot stå igjen** freser bare hjørnene og de smale stedene der det større verktøyet ikke kom til.
+- **Tykkelse på veggen** er for tynne vegger. Linjen du velger er den ene siden, og den andre ligger så langt unna. Begge sidene tas på hver dybde før den neste, så veggen støttes lengst mulig.
+- **Veggen heller** gir en skrå vegg uten 3D-modell. Hver dybde blir et trinn, og vinduet viser hvor brede trinnene blir.
+
+På **Vegg og inngang** kan utvendige hjørner også kjøres **forbi og rundt i luften**, så de blir skarpe. Inngangen og utgangen kan ha egen mating. **Igjen på veggen** kan være under 0, for eksempel -0,02, når korreksjonen skal ligge i operasjonen.
+
+**Jevn ut banen, G61.1** står på **Fart og kjøling** i alle freseprosessene. Tallet i **Strategi (P)** velger en av strategiene som er satt opp i styringen, for eksempel `G61.1P5`. Den slås på etter innkjøringen og av med G64 etter siste kutt. Den skrives ikke i dreiing. Ikke prøvd på maskinen.
 
 **Rotasjon** gjentar konturen på flere vinkler av C-aksen, som for hull. Programmet varsler når verktøyet er for stort for en innvendig radius, når inngangen eller utgangen går inn i formen, og når skaft eller holder treffer emnet.
 

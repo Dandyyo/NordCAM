@@ -384,3 +384,185 @@ TEST(MillContour, SaysWhatIsWrong) {
     o.within = true;
     EXPECT_NE(all(calculate(plate({endMill(10)}, {o}))[0].problems).find("hollow radius"), std::string::npos);
 }
+
+// ---- The finishing cut, the order, both ways, longer, corners, thin walls and walls that lean
+namespace {
+struct Cut { double z, feed, x, y; bool lead; };
+std::vector<std::vector<MillMove>> passesOf(const Toolpath& p) { // the moves between two quick ones
+    std::vector<std::vector<MillMove>> out(1);
+    for (const MillMove& m : p.stations[0].moves) { if (m.kind == MoveKind::Rapid) { if (!out.back().empty()) out.emplace_back(); } else out.back().push_back(m); }
+    if (out.back().empty()) out.pop_back();
+    return out;
+}
+std::string good(const OperationResult& r) { std::string t = r.error; for (const auto& p : r.problems) t += "\n" + p; for (const auto& p : r.path.warnings) t += "\n" + p; return t; }
+}
+TEST(MillContour, FinishingCutOfItsOwn) {
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 12);
+    o.mill.finishCut = true; o.mill.finishStep = 0.3; o.mill.finishFeed = 400;
+    for (const bool whole : {true, false}) {
+        o.mill.finishWhole = whole;
+        const auto r = calculate(plate({endMill(10)}, {o}))[0];
+        EXPECT_EQ(good(r), "");
+        const auto p = passesOf(r.path);
+        ASSERT_EQ(p.size(), whole ? 4u : 6u);
+        int fine = 0;
+        for (const auto& q : p) {
+            double y = 0;
+            for (const auto& m : q) y = std::max(y, m.to.y);
+            const bool last = q[q.size() / 2].feed == 400;
+            fine += last;
+            EXPECT_NEAR(y, last ? 25 : 25.3, 1e-6);
+            if (whole && last) { EXPECT_NEAR(q.back().to.z, -12, 1e-9); EXPECT_EQ(&q, &p.back()); }
+        }
+        EXPECT_EQ(fine, whole ? 1 : 3);
+    }
+    o.mill.finishStep = 0;
+    EXPECT_NE(calculate(plate({endMill(10)}, {o}))[0].error, "");
+}
+TEST(MillContour, AWallStockBelowZeroCutsDeeper) { // the correction is set in the operation
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 4);
+    o.finishStock = -0.02;
+    const auto r = calculate(plate({endMill(10)}, {o}))[0];
+    EXPECT_EQ(good(r), "");
+    double y = 0;
+    for (const auto& m : r.path.stations[0].moves) if (m.kind != MoveKind::Rapid && std::abs(std::abs(m.to.x) - 30) < 0.1) y = std::max(y, m.to.y);
+    EXPECT_NEAR(y, 24.98, 1e-6);
+}
+TEST(MillContour, DepthsFirst) {
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 12);
+    o.mill.sideCuts = 2; o.mill.sideStep = 2;
+    const auto order = [&] { std::vector<double> z; for (const auto& q : passesOf(calculate(plate({endMill(10)}, {o}))[0].path)) z.push_back(std::round(q.back().to.z)); return z; };
+    EXPECT_EQ(order(), (std::vector<double>{-4, -4, -8, -8, -12, -12}));
+    o.mill.depthFirst = true;
+    EXPECT_EQ(order(), (std::vector<double>{-4, -8, -12, -4, -8, -12}));
+}
+TEST(MillContour, BothWaysOnAnOpenShape) {
+    Operation o = contour({line(-30, 0, 30, 0)}, 12);
+    const auto ends = [&](const OperationResult& r) { // which way each of the long cuts goes
+        std::vector<bool> right;
+        const auto& v = r.path.stations[0].moves;
+        for (std::size_t i = 1; i < v.size(); ++i) if (v[i].kind == MoveKind::Feed && std::abs(v[i].to.x - v[i - 1].to.x) > 50) right.push_back(v[i].to.x > v[i - 1].to.x);
+        return right;
+    };
+    const auto one = calculate(plate({endMill(10)}, {o}))[0];
+    o.mill.bothWays = true;
+    const auto r = calculate(plate({endMill(10)}, {o}))[0];
+    EXPECT_EQ(good(r), "");
+    const auto a = ends(one), b = ends(r);
+    ASSERT_EQ(b.size(), 3u);
+    EXPECT_TRUE(a[0] == a[1] && a[1] == a[2]);
+    EXPECT_TRUE(b[0] == a[0] && b[1] != b[0] && b[2] == b[0]);
+    EXPECT_LT(r.rapidTime, one.rapidTime);
+    EXPECT_NEAR(removed(r), removed(one), 30); // on the same side of the line
+}
+TEST(MillContour, LongerAtTheEndsAndOwnFeedInAndOut) {
+    Operation o = contour({line(-30, 0, 30, 0)}, 4);
+    o.mill.startMore = 3; o.mill.endMore = 5; o.mill.entryFeed = 250; o.mill.exitFeed = 900;
+    const auto r = calculate(plate({endMill(10)}, {o}))[0];
+    EXPECT_EQ(good(r), "");
+    std::set<double> feeds;
+    double low = 0, high = 0;
+    for (const auto& m : passesOf(r.path)[0]) { feeds.insert(m.feed); if (m.feed == 600) { low = std::min(low, m.to.x); high = std::max(high, m.to.x); } }
+    EXPECT_EQ(feeds, (std::set<double>{200, 250, 600, 900}));
+    EXPECT_TRUE(std::abs(high - 35) < 1e-6 || std::abs(low + 33) < 1e-6);
+}
+// The tool never rolls around the corner, so that stays sharp.
+TEST(MillContour, LoopsAroundSharpCorners) {
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 4);
+    const auto round = calculate(plate({endMill(10)}, {o}))[0];
+    o.mill.loopCorners = true;
+    const auto r = calculate(plate({endMill(10)}, {o}))[0];
+    EXPECT_EQ(good(r), "");
+    int loops = 0, rolls = 0;
+    double far = 0;
+    for (const auto& m : r.path.stations[0].moves) {
+        if (m.kind == MoveKind::Arc && std::abs(std::hypot(m.to.x - m.centre->x, m.to.y - m.centre->y) - 2.5) < 1e-6) ++loops;
+        if (m.kind == MoveKind::Arc && std::abs(std::hypot(m.to.x - m.centre->x, m.to.y - m.centre->y) - 5) < 1e-6) ++rolls;
+        far = std::max(far, std::max(std::abs(m.to.x) - 35, std::abs(m.to.y) - 25));
+    }
+    EXPECT_GE(loops, 6);
+    EXPECT_EQ(rolls, 0);
+    EXPECT_GT(far, 2.4);
+    EXPECT_LT(far, 6.1);
+    // The part is not touched, and as much is left.
+    Region part{{{-30, -20}, {30, -20}, {30, 20}, {-30, 20}}};
+    for (const auto& m : r.path.stations[0].moves) if (m.to.z < -0.1) EXPECT_FALSE(strictlyInside(grown(part, 4.99), {m.to.x, m.to.y})) << m.to.x << " " << m.to.y;
+    EXPECT_GT(removed(r), removed(round));
+}
+TEST(MillContour, OnlyTheCornersThatALargerToolLeft) {
+    Operation o = contour(rounded(30, 20, 4), 4);
+    o.within = true;
+    o.mill.before = 20;
+    const auto r = calculate(plate({endMill(6)}, {o}))[0];
+    EXPECT_EQ(good(r), "");
+    const auto p = passesOf(r.path);
+    EXPECT_EQ(p.size(), 4u);
+    for (const auto& q : p) for (const auto& m : q) EXPECT_TRUE(std::abs(m.to.x) > 12 && std::abs(m.to.y) > 4) << m.to.x << " " << m.to.y;
+    o.mill.before = 7;
+    EXPECT_NE(calculate(plate({endMill(6)}, {o}))[0].error, "");
+}
+TEST(MillContour, AThinWallFromBothSides) {
+    Operation o = contour({line(-30, 1, 30, 1)}, 12);
+    o.mill.thickness = 2;
+    const auto r = calculate(plate({endMill(10)}, {o}))[0];
+    EXPECT_EQ(good(r), "");
+    const auto p = passesOf(r.path);
+    ASSERT_EQ(p.size(), 6u);
+    std::vector<double> y;
+    for (const auto& q : p) { double most = 0; for (const auto& m : q) if (std::abs(m.to.x) < 29.9 || m.kind == MoveKind::Feed) most = m.to.y; y.push_back(most); }
+    for (std::size_t i = 0; i < 6; ++i) EXPECT_NEAR(p[i].back().to.z, -4.0 * static_cast<double>(i / 2 + 1), 1e-9);
+    // The wall between them is 2 mm.
+    double above = 1e9, below = -1e9;
+    for (const auto& q : p) for (const auto& m : q) if (m.to.z < -1) (m.to.y > 0 ? above = std::min(above, m.to.y) : below = std::max(below, m.to.y));
+    EXPECT_NEAR(above - below, 12, 1e-6);
+}
+// The wall leans 20 degrees: at every depth the corner of the tool is on it.
+TEST(MillContour, AWallThatLeans) {
+    for (const auto& [form, corner] : {std::pair{MillForm::End, 0.0}, {MillForm::Bull, 2.0}, {MillForm::Ball, 5.0}}) for (const bool within : {false, true}) {
+        Tool t = endMill(10, form);
+        t.mill.corner = form == MillForm::Bull ? corner : t.mill.corner;
+        Operation o = contour(rectangleOf(-30, -20, 30, 20), 10);
+        o.within = within; o.depthOfCut = 2; o.mill.wallAngle = 20;
+        const auto r = calculate(plate({t}, {o}))[0];
+        EXPECT_EQ(good(r), "");
+        const double slope = std::tan(radians(20));
+        int seen = 0;
+        for (const auto& q : passesOf(r.path)) {
+            double y = 0;
+            for (std::size_t i = 1; i < q.size(); ++i) if (std::abs(q[i].to.y - q[i - 1].to.y) < 1e-6 && std::abs(q[i].to.x - q[i - 1].to.x) > 30) y = std::abs(q[i].to.y);
+            const double deep = -q.back().to.z;
+            // The corner touches the line from (20, 0) that leans out, or in when it is a pocket.
+            const double edge = (within ? 20 - y : y - 20) - (5 - corner), gap = (edge - (deep - corner) * slope) * std::cos(radians(20));
+            EXPECT_NEAR(gap, corner, 1e-3) << "depth " << deep;
+            ++seen;
+        }
+        EXPECT_EQ(seen, 5);
+    }
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 10);
+    o.mill.wallAngle = 20; o.mill.spiral = true;
+    EXPECT_NE(calculate(plate({endMill(10)}, {o}))[0].error, "");
+}
+TEST(MillContour, TellsWhenTheToolTouchesTheWallTooHigh) {
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 20);
+    o.depthOfCut = 20;
+    EXPECT_TRUE(doubts(o, endMill(8)).empty());
+    EXPECT_EQ(doubts(o, endMill(6)).size(), 1u);
+    o.depthOfCut = 5;
+    EXPECT_TRUE(doubts(o, endMill(6)).empty());
+    o.mill.finishCut = true;
+    EXPECT_EQ(doubts(o, endMill(6)).size(), 1u);
+}
+// G61.1 with the number of the strategy: after the approach, and off before the tool goes home.
+TEST(MillContour, SmoothingInTheProgram) {
+    Operation o = contour(rectangleOf(-30, -20, 30, 20), 4);
+    Job j = plate({endMill(10)}, {o, o});
+    j.machine = integrexMachine();
+    EXPECT_EQ(post(j, "mazak-integrex-i450hs.lua").find("G61.1"), std::string::npos);
+    j.operations[0].mill.smooth = true; j.operations[0].mill.smoothLevel = 3;
+    const std::string t = post(j, "mazak-integrex-i450hs.lua");
+    const auto on = t.find("\nG61.1P3\n"), off = t.find("\nG64\n"), start = t.find("M6"), second = t.find("( OPERATION 2");
+    ASSERT_NE(on, std::string::npos) << t;
+    ASSERT_NE(off, std::string::npos) << t;
+    EXPECT_TRUE(start < on && on < off && off < second);
+    EXPECT_EQ(t.find("G61.1", on + 3), std::string::npos);
+}

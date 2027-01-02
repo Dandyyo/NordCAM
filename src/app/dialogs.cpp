@@ -1087,6 +1087,68 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         rows();
     }
 
+    // How roughing takes the stock away, and when it stops for a new insert.
+    auto *style = new QComboBox, *newInsert = new QComboBox;
+    auto *bothWays = check(Text::tr("Cut both ways"), op.bothWays), *slopes = check(Text::tr("Slope every other layer"), op.rampLayers), *roundFeed = check(Text::tr("Faster feed for thin chips"), op.roundFeed);
+    auto *insertLength = number(op.insertLength, 1, 100000, " m", 0), *insertTime = number(op.insertTime, 0.1, 1000, " min", 1);
+    if (op.process == Process::Rough) {
+        style->setObjectName("roughStyle"); newInsert->setObjectName("insertChange"); bothWays->setObjectName("bothWays"); slopes->setObjectName("rampLayers"); roundFeed->setObjectName("roundFeed");
+        insertLength->setObjectName("insertLength"); insertTime->setObjectName("insertTime"); roll->setObjectName("rollRadius"); thin->setObjectName("thinChips"); firstFeed->setObjectName("firstFeed");
+        style->addItems({Text::tr("Level layers"), Text::tr("Dynamic, for round inserts"), Text::tr("Follows the shape")});
+        style->setCurrentIndex(static_cast<int>(op.roughStyle));
+        style->setToolTip(Text::tr("Level layers go straight along the work. Dynamic takes thin layers that roll in and out of the work on arcs, so that a round insert never meets a shoulder with all of its edge. Follows the shape is for castings and forgings that have the shape already: every layer lies a little further out than the one after it."));
+        newInsert->addItems({Text::tr("No stop"), Text::tr("After a length of cut"), Text::tr("After a time in the cut")});
+        newInsert->setCurrentIndex(static_cast<int>(op.insertChange));
+        newInsert->setToolTip(Text::tr("The tool goes free and home, the program stops with M0, and the cut goes on from the same place. A level layer that is too long is divided there."));
+        bothWays->setToolTip(Text::tr("Every other cut goes back towards the start, so there are fewer moves in the air. The insert must be able to cut both ways, as a round or a neutral one."));
+        slopes->setToolTip(Text::tr("Every other layer goes from half the depth to all of it, and the next one is level. The place on the edge where the surface of the work meets it then moves all the time, and the insert does not get a notch there. It gives more cuts."));
+        roundFeed->setToolTip(Text::tr("A round insert makes a thinner chip in a shallow cut. The feed is then the thickness of the chip, and the tool is fed up to three times faster. The last bit before a shoulder goes with the ordinary feed."));
+        roll->setSpecialValueText(Text::tr("From the insert"));
+        roll->setToolTip(Text::tr("The layers roll into the work and out of it on an arc with this radius. From the insert: 1.25 times its diameter. It is made smaller where there is little room."));
+        thin->setToolTip(Text::tr("The feed is then the thickness of the chip. A round edge makes a thinner chip in a thin cut, so the tool is fed faster, up to three times. It follows how much of the edge cuts, also on the arcs and in the corners."));
+        tells(firstFeed, Text::tr("The feed on the arcs into the cut, as a part of the feed under Speed and feed."));
+        tells(insertLength, Text::tr("How many metres of work one edge cuts before it is changed, measured around the work."));
+        tells(insertTime, Text::tr("How many minutes one edge is in the cut before it is changed."));
+        auto* fast = new QLabel;
+        fast->setObjectName("roundFeedText"); fast->setWordWrap(true);
+        setLook(fast, "dim");
+        auto* box = new QGroupBox(Text::tr("Strategy"));
+        auto* f = new QFormLayout(box);
+        left->addWidget(box);
+        f->addRow(Text::tr("Way of cutting"), style);
+        f->addRow(Text::tr("Radius into and out of the cut"), roll);
+        f->addRow(Text::tr("Feed on the arc into the cut"), firstFeed);
+        f->addRow(thin);
+        auto* ways = new QHBoxLayout;
+        ways->addWidget(bothWays); ways->addWidget(slopes); ways->addStretch(1);
+        f->addRow(ways);
+        f->addRow(roundFeed);
+        f->addRow(fast);
+        f->addRow(Text::tr("Stop for a new insert"), newInsert);
+        f->addRow(Text::tr("Length for each edge"), insertLength);
+        f->addRow(Text::tr("Time for each edge"), insertTime);
+        const auto rows = [=] {
+            const Tool t = toolNow();
+            const auto s = static_cast<RoughStyle>(style->currentIndex());
+            const bool rolls = s == RoughStyle::Dynamic, ball = t.insert == "R" && !rolls;
+            box->setVisible(!t.groove());
+            for (QWidget* x : std::initializer_list<QWidget*>{roll, firstFeed, thin}) f->setRowVisible(x, rolls);
+            slopes->setVisible(s == RoughStyle::Layers);
+            f->setRowVisible(roundFeed, ball);
+            f->setRowVisible(fast, ball && s == RoughStyle::Layers);
+            const double x = std::clamp(depth->value() / std::max(t.noseRadius, 0.01), 0.01, 1.0);
+            fast->setText(Text::tr("The chip is %1 % of the feed at the full depth of cut, which is %2 % of the insert diameter.").arg(100 * std::sqrt(2 * x - x * x), 0, 'f', 0).arg(50 * depth->value() / std::max(t.noseRadius, 0.01), 0, 'f', 0));
+            f->setRowVisible(insertLength, newInsert->currentIndex() == 1);
+            f->setRowVisible(insertTime, newInsert->currentIndex() == 2);
+        };
+        for (QComboBox* b : {style, newInsert, tool}) QObject::connect(b, &QComboBox::currentIndexChanged, w, rows);
+        QObject::connect(depth, &QDoubleSpinBox::valueChanged, w, rows);
+        QObject::connect(style, &QComboBox::activated, w, [=](int i) { // the layers have to be thin
+            if (const Tool t = toolNow(); i == static_cast<int>(RoughStyle::Dynamic) && depth->value() > 0.3 * t.noseRadius + 1e-9) depth->setValue(std::max(0.1, std::round(2 * t.noseRadius) / 10));
+        });
+        rows();
+    }
+
     auto* major = takes(number(op.threadDiameter, 0.1), Takes::Diameter), *pitch = number(op.pitch, 0.05, 100, " mm", 4), *tdepth = number(op.threadDepth, 0.01, 50), *first = number(op.firstCut, 0.01, 20), *allow = number(op.threadAllowance, 0, 5);
     auto* spring = integer(op.springPasses, 1, 20);
     auto* cycle = check(Text::tr("Use the thread cycle of the machine"), op.threadCycle);
@@ -1480,6 +1542,11 @@ Sheet<Operation> operationEditor(const Operation& op, const std::vector<Tool>& t
         }
         n.finishPass = op.process == Process::Groove ? grooveFinish->currentIndex() < 3 : finish->isChecked(); n.undercuts = under->isChecked(); n.css = css->isChecked(); n.cuttingSpeed = speedNow();
         n.rpm = rpm->value(); n.maxRpm = maxRpm->value(); n.feed = feed->value();
+        if (op.process == Process::Rough) {
+            n.roughStyle = static_cast<RoughStyle>(style->currentIndex()); n.bothWays = bothWays->isChecked(); n.rampLayers = slopes->isChecked(); n.roundFeed = roundFeed->isChecked();
+            n.insertChange = static_cast<InsertChange>(newInsert->currentIndex()); n.insertLength = insertLength->value(); n.insertTime = insertTime->value();
+            n.rollRadius = roll->value(); n.thinChips = thin->isChecked(); n.firstFeed = firstFeed->value();
+        }
         if (op.process == Process::Contour) { n.cuts = cuts->value(); n.cutStep = apart->value(); n.springCuts = springCuts->value(); n.measure = measure->isChecked(); }
         if (canBreak) { n.corners = static_cast<Corners>(corners->currentIndex()); n.cornerSize = cornerSize->value(); }
         if (canBreak) { n.chipBreak = chips->isChecked(); n.chipLength = chipLength->value(); n.chipRetract = chipBack->value(); }

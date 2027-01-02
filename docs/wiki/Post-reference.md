@@ -91,6 +91,8 @@ Each spindle in `spindles` has:
 | `same_tool` | When the operation goes on with the same tool right after the one before, and the way there is free |
 | `move` | For each move. Without this block, NordCAM writes G0, G1, G2, G3 and G32 itself. Must be a function, see below. |
 | `spindle_speed` | Inside a cut-off, where the speed goes down before the part comes loose. `rpm` is the new speed, and it holds until the next `same_tool` or `tool_end`. |
+| `insert_change` | In the middle of a roughing operation, where the program stops for a new insert. The tool stands free when the block comes. It has to go home, stop, start the spindle and the coolant again, and go back to `X` and `Z`, which is where the tool was. Z comes before X. |
+| `smooth_on` `smooth_off` | When **Smooth the path, G61.1** is on in a milling operation. The first comes after the approach, the second after the last move, before `tool_end` or the next operation. |
 | `thread_cycle` | Once for each start when the thread cycle is chosen. Without the block, the thread is written with G32. |
 | `tool_end` | After the last operation with the tool |
 | `transfer` | For a transfer between the spindles (Utility) |
@@ -296,6 +298,7 @@ Only there when the operation is a milling operation. X, Y and Z are in the plan
 | `mill.comp_radius` | The radius the tool table must have when the program has the edge of the cutter |
 | `mill.dwell` | Seconds at the bottom |
 | `mill.check` `mill.check_tolerance` | The tick for the tool check in this operation, and the difference typed there. Use `check` to know if the check is to be written. |
+| `mill.smooth` `mill.smooth_level` | The tick for G61.1 in this operation, and the number behind P |
 | `mill.pitch` | The pitch of the tap, or of the thread that is milled |
 | `mill.stations` | The angles, for functions. Each has `c`, `holes` with `x` and `y`, and `moves`. |
 | `cycle` | The values below, in `hole_cycle` and `hole_next` |
@@ -595,6 +598,8 @@ With **Radius compensation** in Contour (mill), G41 or G42 is turned on in the s
 | G41, G42 | Cutter compensation to the left and the right of the direction, in milling. The radius comes from the tool table. |
 | G53 | Machine coordinates, only for the line it stands on |
 | G54, G55 | Zero point for the main and the second spindle |
+| G61.1 | The control smooths the path in milling. P chooses one of the strategies that are set up in the control. |
+| G64 | Ordinary cutting again, after G61.1 |
 | G68 | Turns the coordinates so that the plane is square to the tool |
 | G73, G81, G82, G83, G85 | [Drilling cycles](#drilling-cycles) |
 | G84.2, G84.3 | Synchronous tapping, right and left |
@@ -662,6 +667,8 @@ The post is for an ordinary milling machine with three axes. It writes holes, co
 | Message | What to do |
 |---|---|
 | `unknown name {…}` | A template uses a name that does not exist. Compare it with the tables above. |
+| `the post processor has no insert_change block …` | The post is older than the stop for a new insert. Copy the block `insert_change` from the Mazak post, or set **Stop for a new insert** to **No stop**. |
+| `the post processor has no smooth_on and smooth_off blocks …` | The post is older than the choice of G61.1. Copy `smooth_on` and `smooth_off` from the Mazak post, or remove the tick **Smooth the path, G61.1**. |
 | `the post processor has no spindle_speed block …` | The post is older than the choice of speed at the end of a cut-off. Copy the block `spindle_speed` from the Mazak post, or set **Largest spindle speed there** to **No change**. |
 | `the post processor has no transfer block` | The post is older than Utility. Copy the block `transfer`, and `open` and `close` for the spindles, from the Mazak post. |
 | `the codes that open and close the chuck are missing for …` | Fill in `open` and `close` for the spindle in `spindles` |

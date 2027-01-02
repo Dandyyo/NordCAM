@@ -27,6 +27,13 @@ enum class Side { Main, Sub };
 // then cuts the walls and the corners downwards, one at a time.
 enum class GrooveRough { Side, Centre, Alternate, Layers, Turn, None, Dynamic };
 inline constexpr int kGrooveRoughs = 7;
+// How turning takes the stock away: straight layers, thin layers that roll in and out of the work on arcs (for round inserts), or
+// layers that follow the shape, for a casting or a forging that has the shape already.
+enum class RoughStyle { Layers, Dynamic, Follow };
+inline constexpr int kRoughStyles = 3;
+// When the insert is changed in the middle of a roughing operation: never, after so many metres of cut, or after so many minutes.
+enum class InsertChange { Never, Length, Time };
+inline constexpr int kInsertChanges = 3;
 // From both walls to the middle, all in one cut, or the far corner first and then the rest.
 enum class GrooveFinish { BothWalls, OneCut, CornerFirst };
 
@@ -171,6 +178,21 @@ struct Milling {
     // The tool is measured before the next one comes, to see if it is broken. Operations after each other with one tool share the check.
     bool toolCheck{false};
     double checkTolerance{0.5}; // how much it may differ, mm
+    // How the control rounds corners and keeps the feed: G61.1 with the number of a strategy that is set up there.
+    bool smooth{false};
+    int smoothLevel{5};
+    // Along a shape: the finished measure as a cut of its own, for the tool that is fed down the whole wall at once or at each depth.
+    bool finishCut{false};
+    double finishStep{0.2};     // what the cuts before it leave for it
+    double finishFeed{0};       // mm/min; 0 = as the others
+    bool finishWhole{true};     // once at the full depth, otherwise at every depth
+    bool depthFirst{false};     // all the depths of one cut sideways before the next one
+    bool bothWays{false};       // an open shape: every other cut goes back, so half of them climb
+    double entryFeed{0}, exitFeed{0}; // mm/min on the way in and out; 0 = as in the cut
+    double startMore{0}, endMore{0};  // an open shape is that much longer, straight on
+    bool loopCorners{false};    // outside corners: on past them, and round in the air to the next side
+    double thickness{0};        // a thin wall: an open shape is one side of it, and the other side is this far away; 0 = not one
+    double wallAngle{0};        // the wall leans this many degrees from the tool, out at the bottom
     [[nodiscard]] double stepAngle() const { return even ? 360.0 / std::max(1, count) : step; }
     friend bool operator==(const Milling&, const Milling&) = default;
 };
@@ -195,6 +217,13 @@ struct Operation {
     double pullOff{0.5};
     bool finishPass{true};
     bool undercuts{false};
+    RoughStyle roughStyle{RoughStyle::Layers};
+    bool bothWays{false};       // roughing: every other cut goes back towards the start
+    bool rampLayers{false};     // every other layer slopes, so that the edge does not wear in one place
+    bool roundFeed{false};      // a round insert makes a thin chip when the cut is shallow, and is fed faster
+    InsertChange insertChange{InsertChange::Never};
+    double insertLength{500};   // metres along the work
+    double insertTime{10};      // minutes in the cut
     bool chipBreak{false};      // rough and contour: the insert lets go of the work so often that no chip gets longer than ..
     double chipLength{5.0};     // .. this, in metres
     double chipRetract{0.5};
@@ -302,6 +331,7 @@ struct Move {
     bool ccw{};
     double feed{};
     double rpm{};               // the spindle turns with this speed from here on; 0 = as the operation says
+    bool newInsert{false};      // the program stops after this move, for a new insert
 };
 struct MillMove {               // in the plane of the operation
     MoveKind kind{MoveKind::Rapid};

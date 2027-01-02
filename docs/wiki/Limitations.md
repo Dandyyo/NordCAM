@@ -12,7 +12,10 @@
 - **Cutter compensation** (G41 and G42), and that the tool table has what the comment in the program says.
 - **The part transfer**, and the cut-off with the part in both chucks. Compare the M codes with the list of your machine.
 - **Grooving**, and the measured corner of the grooving tool.
-- **Cut-off** with a lower speed or a chamfer at the end, **several cuts** with a stop to measure, **broken corners**, and **broken chips**.
+- **Cut-off** with a lower speed or a chamfer at the end, **several cuts** with a stop to measure, **broken corners**, **broken chips**, and the **stop for a new insert**.
+- **Rough** with dynamic layers, layers along the shape, sloping layers, or cuts both ways.
+- **G61.1** in milling. Look at the corners with the strategy you choose, and that G64 comes before the next tool.
+- **Contour (mill)** with loops around the corners, a thin wall, a leaning wall, or cuts both ways.
 - **Drills that start down in a hole.**
 - **Programs in inches**, tools measured to where the lines cross, and reversed cuts.
 

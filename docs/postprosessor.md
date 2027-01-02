@@ -98,6 +98,8 @@ Hver spindel i `spindles` har:
 | `same_tool` | Når operasjonen fortsetter med samme verktøy rett etter den forrige, og veien dit er fri |
 | `move` | For hver bevegelse. Uten denne blokken skriver NordCAM G0, G1, G2, G3 og G32 selv. Må være en funksjon, se under. |
 | `spindle_speed` | Inne i et avstikk, der turtallet går ned før delen løsner. `rpm` er det nye turtallet, og det gjelder til neste `same_tool` eller `tool_end`. |
+| `insert_change` | Midt i en grovdreiing, der programmet stopper for nytt skjær. Verktøyet står fritt når blokken kommer. Den må kjøre hjem, stoppe, starte spindel og kjøling igjen, og gå tilbake til `X` og `Z`, som er der verktøyet sto. Z kommer før X. |
+| `smooth_on` `smooth_off` | Når **Jevn ut banen, G61.1** er på i en freseoperasjon. Den første kommer etter innkjøringen, den andre etter siste bevegelse, før `tool_end` eller neste operasjon. |
 | `thread_cycle` | Én gang for hver inngang når gjengesyklusen er valgt. Uten blokken skrives gjengen med G32. |
 | `tool_end` | Etter siste operasjon med verktøyet |
 | `transfer` | For en overføring mellom spindlene (Utility) |
@@ -303,6 +305,7 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `mill.comp_radius` | Radien som skal stå i verktøytabellen når programmet har kanten av fresen |
 | `mill.dwell` | Sekunder i bunnen |
 | `mill.check` `mill.check_tolerance` | Haken for verktøysjekk i denne operasjonen, og avviket som er skrevet der. Bruk `check` for å vite om sjekken skal skrives. |
+| `mill.smooth` `mill.smooth_level` | Haken for G61.1 i denne operasjonen, og tallet bak P |
 | `mill.pitch` | Stigningen til gjengetappen eller til gjengen som freses |
 | `mill.stations` | Vinklene, for funksjoner. Hver har `c`, `holes` med `x` og `y`, og `moves`. |
 | `cycle` | Verdiene under, i `hole_cycle` og `hole_next` |
@@ -595,6 +598,8 @@ Med **Radiuskorreksjon** i Kontur (fres) slås G41 eller G42 på i den rette lin
 | G43 | Lengdekorreksjon på, før verktøysjekken |
 | G53 | Maskinkoordinater, gjelder bare linjen den står på |
 | G54, G55 | Nullpunkt for hoved- og andre spindel |
+| G61.1 | Styringen jevner ut banen i fresing. P velger en av strategiene som er satt opp i styringen. |
+| G64 | Vanlig kjøring igjen, etter G61.1 |
 | G92 | Turtallsgrense |
 | G17 | XY-planet, for fresing |
 | G41, G42 | Radiuskorreksjon til venstre og høyre for retningen, i fresing. Radien hentes fra verktøytabellen. |
@@ -663,6 +668,8 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konture
 | Melding | Hva du gjør |
 |---|---|
 | `unknown name {…}` | En mal bruker et navn som ikke finnes. Sammenlign med tabellene over. |
+| `the post processor has no insert_change block …` | Posten er eldre enn stoppet for nytt skjær. Kopier blokken `insert_change` fra Mazak-posten, eller sett **Stopp for nytt skjær** til **Ingen stopp**. |
+| `the post processor has no smooth_on and smooth_off blocks …` | Posten er eldre enn valget av G61.1. Kopier `smooth_on` og `smooth_off` fra Mazak-posten, eller ta bort haken **Jevn ut banen, G61.1**. |
 | `the post processor has no spindle_speed block …` | Posten er eldre enn valget av turtall i slutten av et avstikk. Kopier blokken `spindle_speed` fra Mazak-posten, eller sett **Største turtall der** til **Ingen endring**. |
 | `the post processor has no transfer block` | Posten er eldre enn Utility. Kopier blokken `transfer`, og `open` og `close` for spindlene, fra Mazak-posten. |
 | `the codes that open and close the chuck are missing for …` | Fyll inn `open` og `close` for spindelen i `spindles` |

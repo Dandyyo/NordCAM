@@ -236,8 +236,13 @@ local function milling(op, before)
     c = not m.turning and s.c or nil
     state.last = {}
     emit(i == 1 and name or "mill_position", op)
+    if i == 1 and m.smooth then
+      if post.smooth_on == nil or post.smooth_off == nil then error("the post processor has no smooth_on and smooth_off blocks, which G61.1 needs", 0) end
+      emit("smooth_on", op)
+    end
     if call then emit("sub_call", op) else state.out[#state.out + 1] = bodies[i] end
   end
+  if m.smooth then emit("smooth_off", op) end
   state.c, state.last = c, {}
   if op.last_of_tool then emit(op.check and "mill_check" or "mill_end", op) end
 end
@@ -386,6 +391,12 @@ return function(post, job)
           end
           local text = (post.move or default_move)(m, M)
           if text and text ~= "" then state.out[#state.out + 1] = text end
+          if m.new_insert then -- a stop for a new insert, and then back to where the tool is now
+            if post.insert_change == nil then error("the post processor has no insert_change block, which a stop for a new insert needs", 0) end
+            state.last = {}
+            op.x, op.z = m.x, m.z
+            emit("insert_change", op)
+          end
         end
         op.rpm = speed
       end
