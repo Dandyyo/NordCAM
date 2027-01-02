@@ -112,6 +112,7 @@ Hver spindel i `spindles` har:
 | `hole_next` | Hvert hull etter det |
 | `hole_end` | Når hullene ved en vinkel er ferdige |
 | `mill_move` | For hver fresebevegelse. Uten blokken skriver NordCAM G0, G1, G2 og G3 selv. Må være en funksjon. |
+| `mill_speed` | Når turtallet skal være et annet i spiralen ned, og når det vanlige kommer tilbake. Får `rpm`, `turn` og `dwell_ms`. |
 | `mill_end` | Etter siste freseoperasjon med verktøyet |
 | `mill_check` | I stedet for `mill_end` når verktøyet skal sjekkes, se [Verktøysjekk](#verktøysjekk) |
 | `sub_call` | Kaller et underprogram. Uten blokken skrives linjene ved hver vinkel. |
@@ -303,6 +304,7 @@ Finnes bare når operasjonen er en freseoperasjon. X, Y og Z er i planet til ope
 | `mill.comp_centre` | Operasjonen bruker G41 eller G42, og programmet har banen til senteret |
 | `mill.comp_radius` | Radien som skal stå i verktøytabellen når programmet har kanten av fresen |
 | `mill.dwell` | Sekunder i bunnen |
+| `dwell_ms` | I `mill_speed`: hvor lenge verktøyet venter etter at turtallet er skrevet, i millisekunder (`G4P1500` er 1,5 s). Mangler når det ikke skal vente. |
 | `mill.check` `mill.check_tolerance` | Haken for verktøysjekk i denne operasjonen, og avviket som er skrevet der. Bruk `check` for å vite om sjekken skal skrives. |
 | `mill.smooth_on` `mill.smooth_off` | Kodene som jevner ut banen, ferdig med tallet, når haken er på i operasjonen. De kommer fra MDD. NordCAM skriver dem selv på egne linjer: den første etter innkjøringen, den andre etter siste bevegelse. Posten trenger ingenting for dem. |
 | `mill.pitch` | Stigningen til gjengetappen eller til gjengen som freses |
@@ -681,6 +683,7 @@ Posten er for en vanlig fres med tre akser. Foreløpig skriver den hull, konture
 | `G41 and G42 in the front need polar interpolation when the C axis turns` | Slå av radiuskorreksjonen, eller sett `polar = true` når maskinen har G12.1 |
 | `the post processor has no blocks for milling` | Posten er laget for bare dreiing. Kopier `milling`, `cycles`, `mill_…`, `hole_…`, `sub_…` og `subprogram`, og de nye kodene i `spindles`, fra Mazak-posten. |
 | `the post processor has no cycle for …` | Legg koden inn i `cycles` |
+| `the post processor has no mill_speed block …` | Posten er eldre enn valget **Turtall i spiralen**. Kopier blokken `mill_speed` fra posten som følger med, eller sett turtallet til **ingen endring**. |
 | `the post processor has no mill_check block …` | Posten er eldre enn verktøysjekken, eller laget for en annen maskin. Kopier blokken `mill_check` fra Mazak-posten og rett den etter maskinen, eller ta bort haken i operasjonene. |
 | Maskinen har ingen verktøysjekk (MDD) | Ta bort haken i operasjonene, eller slå på **Verktøysjekk** i MDD |
 | Koden for verktøysjekken mangler (MDD) | Skriv koden under **Verktøysjekk** i MDD |

@@ -16,6 +16,8 @@
 - **Rough** with dynamic layers, layers along the shape, sloping layers, or cuts both ways.
 - **G61.1** in milling. Look at the corners with the strategy you choose, and that G64 comes before the next tool.
 - **Contour (mill)** with loops around the corners, a thin wall, a leaning wall, or cuts both ways.
+- **Rough (mill)** with lower feed in corners, rounded corners, one spiral, rows that roll in, or straight down side by side.
+- **Dynamic (mill)** with circles in slots, cuts both ways, or another speed in the spiral down. Look at the speed and the wait in the program.
 - **Drills that start down in a hole.**
 - **Programs in inches**, tools measured to where the lines cross, and reversed cuts.
 

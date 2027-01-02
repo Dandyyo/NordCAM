@@ -437,3 +437,92 @@ TEST(MillDynamic, SaysWhatIsMissing) {
     o.mill.linkFeed = 0;
     EXPECT_NE(error(), "");
 }
+
+namespace {
+OperationResult cutOf(const Operation& o, double d = 10) { return calculate(plate({mill(d)}, {o}))[0]; }
+} // namespace
+// A slot of 14 mm with a tool of 10: round and round along the middle, quickly where nothing is cut.
+TEST(MillDynamic, CirclesInANarrowSlot) {
+    Operation o = dynamic({rectangleOf(-30, -7, 30, 7)}, 8);
+    const auto before = cutOf(o);
+    o.mill.circles = true;
+    const auto r = cutOf(o);
+    ASSERT_EQ(r.error, "");
+    EXPECT_EQ(all(r.problems), "");
+    const double want = (60 * 14 - 4 * (1 - kPi / 4) * 25) * 8;
+    EXPECT_NEAR(removed(r), want, 0.01 * want);
+    EXPECT_LT(r.path.engagement, before.path.engagement + 1); // in the corners
+    int quick = 0;
+    for (const auto& m : r.path.stations[0].moves) quick += m.kind != MoveKind::Rapid && m.feed > 4000;
+    EXPECT_GT(quick, 30);
+    EXPECT_NE(before.path.stations[0].moves.size(), r.path.stations[0].moves.size());
+    // A wide pocket is as before.
+    Operation p = dynamic({rectangleOf(-30, -20, 30, 20)}, 8);
+    const auto wide = cutOf(p);
+    p.mill.circles = true;
+    EXPECT_EQ(cutOf(p).path.stations[0].moves.size(), wide.path.stations[0].moves.size());
+}
+TEST(MillDynamic, CirclesInASlotThatIsOpen) {
+    Operation o = dynamic({rectangleOf(-60, -7, 20, 7)}, 8);
+    o.mill.openEdges = true;
+    o.mill.circles = true;
+    const auto r = cutOf(o);
+    ASSERT_EQ(r.error, "");
+    EXPECT_EQ(all(r.problems), "");
+    const double want = (70 * 14 - 2 * (1 - kPi / 4) * 25) * 8;
+    EXPECT_NEAR(removed(r), want, 0.01 * want);
+}
+TEST(MillDynamic, BothWaysFromAnOpenSide) {
+    Operation o = dynamic({rectangleOf(-60, -50, 0, 50)}, 8);
+    o.mill.openEdges = true;
+    const auto one = cutOf(o);
+    o.mill.bothWays = true;
+    EXPECT_LT(cutOf(o).cuttingTime, 0.9 * one.cuttingTime); // half of the ways back are gone
+    o.mill.backFeed = 400;
+    const auto r = cutOf(o);
+    ASSERT_EQ(r.error, "");
+    EXPECT_EQ(all(r.problems), "");
+    EXPECT_NEAR(removed(r), removed(one), 30);
+    double back = 0, there = 0;
+    Point3 at{};
+    for (const auto& m : r.path.stations[0].moves) { if (m.feed == 400) back += distance(at, m.to); else if (m.feed > 600 && m.feed < 2000) there += distance(at, m.to); at = m.to; }
+    EXPECT_GT(back, 0.6 * there);
+}
+TEST(MillDynamic, FeedInSmallSteps) {
+    Operation o = dynamic({rectangleOf(-30, -20, 30, 20)}, 8);
+    o.mill.evenFeed = true;
+    const auto r = cutOf(o);
+    ASSERT_EQ(r.error, "");
+    EXPECT_EQ(all(r.problems), "");
+    std::set<double> feeds;
+    for (const auto& m : r.path.stations[0].moves) if (m.kind != MoveKind::Rapid) feeds.insert(m.feed);
+    EXPECT_GT(feeds.size(), 6u);
+}
+// A slower spindle in the spiral down, and a wait for it after. And the first cut starts to feed higher up.
+TEST(MillDynamic, SpeedAndHeightOfTheWayDown) {
+    Operation o = dynamic({rectangleOf(-30, -20, 30, 20)}, 8);
+    o.mill.entryRpm = 2000;
+    o.mill.entryDwell = 1.5;
+    o.mill.firstMore = 3;
+    const Job j = plate({mill(10)}, {o});
+    const std::string t = post(j, "fanuc-3-axis.lua");
+    const auto slow = t.find("\nS2000M3\r\n"), wait = t.find("\nS3000M3\r\nG4P1500\r\n");
+    ASSERT_NE(slow, std::string::npos) << t.substr(150, 900);
+    EXPECT_LT(slow, wait);
+    double high = -1e9;
+    for (const auto& m : cutOf(o).path.stations[0].moves) if (m.kind == MoveKind::Arc) { high = m.to.z; break; }
+    o.mill.firstMore = 0;
+    for (const auto& m : cutOf(o).path.stations[0].moves) if (m.kind == MoveKind::Arc) { EXPECT_GT(high, m.to.z + 1); break; }
+}
+TEST(MillDynamic, LongWaysBackGoOverTheWork) {
+    Operation o = dynamic({rectangleOf(-60, -50, 0, 50)}, 8);
+    o.mill.openEdges = true;
+    const auto low = cutOf(o);
+    o.mill.stayDown = 20;
+    const auto r = cutOf(o);
+    ASSERT_EQ(r.error, "");
+    EXPECT_EQ(all(r.problems), "");
+    EXPECT_NEAR(removed(r), removed(low), 30);
+    const auto rapids = [](const OperationResult& k) { int n = 0; for (const auto& m : k.path.stations[0].moves) n += m.kind == MoveKind::Rapid; return n; };
+    EXPECT_GT(rapids(r), rapids(low) + 20);
+}

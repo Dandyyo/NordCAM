@@ -1776,601 +1776,641 @@
     </message>
     <message>
         <location filename="../src/app/core_texts.cpp" line="298"/>
+        <source>Plunging needs a shape. On a model, choose another way of the tool.</source>
+        <translation>Stikkfresing trenger en form. Velg en annen bevegelse når du freser på en modell.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="299"/>
+        <source>A part of the feed must be at least 5 %.</source>
+        <translation>En andel av matingen må være minst 5 %.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="300"/>
+        <source>The radius of the corners and the lowest step cannot be negative.</source>
+        <translation>Radien i hjørnene og det laveste trinnet kan ikke være negative.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="301"/>
+        <source>The feeds, the speed, the wait and the distances cannot be negative.</source>
+        <translation>Matingene, turtallet, ventetiden og avstandene kan ikke være negative.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="302"/>
+        <source>The holder hits the work everywhere at this depth. The tool has to reach further out.</source>
+        <translation>Holderen treffer emnet overalt på denne dybden. Verktøyet må stikke lenger ut.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="303"/>
+        <source>The tool stays away from the walls where the holder would hit them, so something is left there.</source>
+        <translation>Verktøyet holder seg unna veggene der holderen ville truffet dem, så det står noe igjen der.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="304"/>
+        <source>The area does not go in one spiral, because of an island, an open side or a narrow place. It is cut in rings there.</source>
+        <translation>Området kan ikke tas i én spiral på grunn av en øy, en åpen side eller et smalt sted. Det kjøres i ringer der.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="305"/>
+        <source>The tool does not cut over its centre, so it needs a hole or an open side to start from.</source>
+        <translation>Verktøyet skjærer ikke over senter, så det trenger et hull eller en åpen side å starte fra.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/core_texts.cpp" line="306"/>
         <source>The finishing cut needs something to take.</source>
         <translation>Finkuttet må ha noe å ta.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="299"/>
+        <location filename="../src/app/core_texts.cpp" line="307"/>
         <source>The lengths cannot be negative.</source>
         <translation>Lengdene kan ikke være negative.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="300"/>
+        <location filename="../src/app/core_texts.cpp" line="308"/>
         <source>The angle of the wall must be between 0 and 75 degrees.</source>
         <translation>Vinkelen på veggen må være mellom 0 og 75 grader.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="301"/>
+        <location filename="../src/app/core_texts.cpp" line="309"/>
         <source>A spiral cannot follow a wall that leans. Use depths instead.</source>
         <translation>En spiral kan ikke følge en skrå vegg. Bruk dybder i stedet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="302"/>
+        <location filename="../src/app/core_texts.cpp" line="310"/>
         <source>The wall leans out at the bottom, so it needs an end mill, a bull nose or a ball.</source>
         <translation>Veggen heller ut i bunnen, så den trenger en pinnefres, en fres med hjørneradius eller en kulefres.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="303"/>
+        <location filename="../src/app/core_texts.cpp" line="311"/>
         <source>With G41 or G42 every cut goes the same way.</source>
         <translation>Med G41 eller G42 går alle kuttene samme vei.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="304"/>
+        <location filename="../src/app/core_texts.cpp" line="312"/>
         <source>The tool touches the wall over more than three times its diameter, so it bends easily. About half the feed is usual there, and a thin cut.</source>
         <translation>Verktøyet tar mot veggen over mer enn tre ganger diameteren, så det bøyer seg lett. Omtrent halv mating er vanlig der, og et tynt kutt.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="305"/>
+        <location filename="../src/app/core_texts.cpp" line="313"/>
         <source>The depth of cut is more than two thirds of the cutting edge. Check that it is typed right.</source>
         <translation>Skjæredybden er mer enn to tredeler av skjærlengden. Se etter at den er skrevet riktig.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="306"/>
+        <location filename="../src/app/core_texts.cpp" line="314"/>
         <source>There is material left behind a shoulder, where the cuts do not reach straight in from the front. Tick Rough undercuts, or rough it with another tool before the finishing cut.</source>
         <translation>Det står igjen materiale bak en ansats, der kuttene ikke kommer rett inn forfra. Kryss av for Grovdrei underskjæringer, eller grovdrei det med et annet verktøy før finkuttet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="307"/>
+        <location filename="../src/app/core_texts.cpp" line="315"/>
         <source>The cut is deeper than two thirds of the cutting edge in some places. Rough it first.</source>
         <translation>Kuttet er dypere enn to tredjedeler av skjæreggen noen steder. Grovdrei først.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="308"/>
+        <location filename="../src/app/core_texts.cpp" line="316"/>
         <source>Much more than a finishing cut comes off in one cut in some places, as where roughing did not reach behind a shoulder. Rough it first, or lower the feed.</source>
         <translation>Noen steder tas det mye mer enn et finkutt i ett kutt, for eksempel der grovdreiingen ikke kom til bak en ansats. Grovdrei det først, eller senk matingen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="309"/>
+        <location filename="../src/app/core_texts.cpp" line="317"/>
         <source>The drill must start over the bottom of the hole.</source>
         <translation>Boret må starte over bunnen av hullet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="310"/>
+        <location filename="../src/app/core_texts.cpp" line="318"/>
         <source>There is no hole to start in here, so the drill starts at the surface.</source>
         <translation>Det er ikke noe hull å starte i her, så boret starter ved overflaten.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="311"/>
+        <location filename="../src/app/core_texts.cpp" line="319"/>
         <source>The drill is so thin on this large workpiece that the simulation cannot see if the hole is there. Check the start depth yourself.</source>
         <translation>Boret er så tynt på dette store emnet at simuleringen ikke ser om hullet er der. Kontroller startdybden selv.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="312"/>
+        <location filename="../src/app/core_texts.cpp" line="320"/>
         <source>The drill is so thin on this large workpiece that the simulation cannot see where the hole ends, so it starts at the surface. Type the start depth instead.</source>
         <translation>Boret er så tynt på dette store emnet at simuleringen ikke ser hvor hullet slutter, så det starter ved overflaten. Skriv startdybden i stedet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="313"/>
+        <location filename="../src/app/core_texts.cpp" line="321"/>
         <source>The drill does not wait at the bottom when it starts down in a hole and goes all the way out.</source>
         <translation>Boret venter ikke i bunnen når det starter nede i et hull og går helt ut.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="314"/>
+        <location filename="../src/app/core_texts.cpp" line="322"/>
         <source>The hole must be larger than the tool for a spiral.</source>
         <translation>Hullet må være større enn verktøyet for å freses i spiral.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="315"/>
+        <location filename="../src/app/core_texts.cpp" line="323"/>
         <source>The tool does not cut over its centre, and leaves a core in the middle of the hole. Use a larger tool or a drilled hole.</source>
         <translation>Verktøyet skjærer ikke over senter og lar det stå igjen en kjerne midt i hullet. Bruk et større verktøy eller et forboret hull.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="316"/>
+        <location filename="../src/app/core_texts.cpp" line="324"/>
         <source>The tool does not cut over its centre, and cannot go straight down into solid material.</source>
         <translation>Verktøyet skjærer ikke over senter og kan ikke gå rett ned i fullt materiale.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="317"/>
+        <location filename="../src/app/core_texts.cpp" line="325"/>
         <source>A hole lies beside the workpiece.</source>
         <translation>Et hull ligger utenfor emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="318"/>
+        <location filename="../src/app/core_texts.cpp" line="326"/>
         <source>Y is outside the travel of the machine.</source>
         <translation>Y er utenfor vandringen til maskinen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="319"/>
+        <location filename="../src/app/core_texts.cpp" line="327"/>
         <source>The shank of the tool hits the workpiece. The edges or the neck are too short for this depth.</source>
         <translation>Skaftet på verktøyet treffer emnet. Skjærene eller halsen er for korte for denne dybden.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="320"/>
+        <location filename="../src/app/core_texts.cpp" line="328"/>
         <source>The holder hits the workpiece. The tool has to reach at least %1 further out.</source>
         <translation>Holderen treffer emnet. Verktøyet må stikke minst %1 lenger ut.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="321"/>
+        <location filename="../src/app/core_texts.cpp" line="329"/>
         <source>The tool does not touch the workpiece.</source>
         <translation>Verktøyet er ikke borti emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="322"/>
+        <location filename="../src/app/core_texts.cpp" line="330"/>
         <source>This machine cannot mill.</source>
         <translation>Denne maskinen kan ikke frese.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="323"/>
+        <location filename="../src/app/core_texts.cpp" line="331"/>
         <source>Choose a milling tool that cuts with its side.</source>
         <translation>Velg et freseverktøy som skjærer med siden.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="324"/>
+        <location filename="../src/app/core_texts.cpp" line="332"/>
         <source>The stock stands higher than the surface here, so the work starts up at the stock.</source>
         <translation>Emnet står høyere enn overflaten her, så arbeidet starter oppe ved emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="325"/>
+        <location filename="../src/app/core_texts.cpp" line="333"/>
         <source>The stock stands higher than the surface here, and the thread is not cut in what stands over it.</source>
         <translation>Emnet står høyere enn overflaten her, og gjengen freses ikke i det som står over den.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="326"/>
+        <location filename="../src/app/core_texts.cpp" line="334"/>
         <source>Rapid move through the stock. The hole for the thread is missing, or it is too small or too short.</source>
         <translation>Ilgang gjennom emnet. Hullet for gjengen mangler, eller det er for lite eller for kort.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="327"/>
+        <location filename="../src/app/core_texts.cpp" line="335"/>
         <source>The hole for the thread is missing, too narrow or not deep enough for the tap.</source>
         <translation>Hullet til gjengen mangler, er for trangt eller er ikke dypt nok for gjengetappen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="328"/>
+        <location filename="../src/app/core_texts.cpp" line="336"/>
         <source>The model was changed or removed after the holes were selected. Open the operation, select the holes, press From the selection, and then Redo.</source>
         <translation>Modellen er endret eller fjernet etter at hullene ble valgt. Åpne operasjonen, marker hullene, trykk Fra det markerte, og så Redo.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="329"/>
+        <location filename="../src/app/core_texts.cpp" line="337"/>
         <source>There is nothing left to mill here. An earlier operation has taken the material, or the tool goes beside or over the workpiece.</source>
         <translation>Det er ikke noe igjen å frese her. En tidligere operasjon har tatt materialet, eller fresen går ved siden av eller over emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="330"/>
+        <location filename="../src/app/core_texts.cpp" line="338"/>
         <source>The start above the surface cannot be negative.</source>
         <translation>Starthøyden over overflaten kan ikke være negativ.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="331"/>
+        <location filename="../src/app/core_texts.cpp" line="339"/>
         <source>There is no room for the whole entry or exit along a part of the wall, so it is smaller or left out there.</source>
         <translation>Det er ikke plass til hele inngangen eller utgangen langs en del av veggen, så den er mindre eller utelatt der.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="332"/>
+        <location filename="../src/app/core_texts.cpp" line="340"/>
         <source>The depths must be positive, and each one deeper than the one before.</source>
         <translation>Dybdene må være positive, og hver må være dypere enn den forrige.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="333"/>
+        <location filename="../src/app/core_texts.cpp" line="341"/>
         <source>The cuts sideways need a distance.</source>
         <translation>Kuttene sidelengs trenger en avstand.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="334"/>
+        <location filename="../src/app/core_texts.cpp" line="342"/>
         <source>The overlap and the number of null cuts cannot be negative.</source>
         <translation>Overlappen og antall nullkutt kan ikke være negative.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="335"/>
+        <location filename="../src/app/core_texts.cpp" line="343"/>
         <source>A spiral needs a closed shape.</source>
         <translation>En spiral trenger en lukket form.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="336"/>
+        <location filename="../src/app/core_texts.cpp" line="344"/>
         <source>The ramp angle must be between 0 and 45 degrees.</source>
         <translation>Rampevinkelen må være mellom 0 og 45 grader.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="337"/>
+        <location filename="../src/app/core_texts.cpp" line="345"/>
         <source>G41 and G42 cannot be used while the tool ramps back and forth on an open shape.</source>
         <translation>G41 og G42 kan ikke brukes når verktøyet ramper fram og tilbake på en åpen form.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="338"/>
+        <location filename="../src/app/core_texts.cpp" line="346"/>
         <source>The chamfer is wider than the cutting edge.</source>
         <translation>Fasen er bredere enn skjæret.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="339"/>
+        <location filename="../src/app/core_texts.cpp" line="347"/>
         <source>The tool is too large for a hollow radius in the shape, and leaves material there.</source>
         <translation>Verktøyet er for stort for en innvendig radius i formen, og lar det stå igjen materiale der.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="340"/>
+        <location filename="../src/app/core_texts.cpp" line="348"/>
         <source>There is no room for the tool along this shape.</source>
         <translation>Det er ikke plass til verktøyet langs denne formen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="341"/>
+        <location filename="../src/app/core_texts.cpp" line="349"/>
         <source>The tool does not get all the way along the shape, so it is cut in parts.</source>
         <translation>Verktøyet kommer ikke til langs hele formen, så den freses i deler.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="342"/>
+        <location filename="../src/app/core_texts.cpp" line="350"/>
         <source>With G41 or G42 the tool goes straight down beside the shape at each depth after the first, because there is no room for another way.</source>
         <translation>Med G41 eller G42 går verktøyet rett ned ved siden av formen på hver dybde etter den første, for det er ikke plass til en annen vei.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="343"/>
+        <location filename="../src/app/core_texts.cpp" line="351"/>
         <source>G41 and G42 need a straight line in the entry and in the exit, and there is no room for one here.</source>
         <translation>G41 og G42 trenger en rett linje i inngangen og i utgangen, og det er ikke plass til den her.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="344"/>
+        <location filename="../src/app/core_texts.cpp" line="352"/>
         <source>The entry or the exit goes into the shape.</source>
         <translation>Inngangen eller utgangen går inn i formen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="349"/>
+        <location filename="../src/app/core_texts.cpp" line="357"/>
         <source>The face looks away from the front, so the tool cannot reach it from this spindle.</source>
         <translation>Flaten vender bort fra fronten, så verktøyet når den ikke fra denne spindelen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="350"/>
+        <location filename="../src/app/core_texts.cpp" line="358"/>
         <source>Select connected geometry, or flat faces and edges on a model.</source>
         <translation>Marker sammenkoblet geometri, eller flate flater og kanter på en modell.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="351"/>
+        <location filename="../src/app/core_texts.cpp" line="359"/>
         <source>The machining markers leave nothing of the shape.</source>
         <translation>Markørene lar ingenting være igjen av formen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="352"/>
+        <location filename="../src/app/core_texts.cpp" line="360"/>
         <source>The edges do not lie in one plane.</source>
         <translation>Kantene ligger ikke i samme plan.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="353"/>
+        <location filename="../src/app/core_texts.cpp" line="361"/>
         <source>Choose a milling tool that cuts with its side and its end.</source>
         <translation>Velg en fres som skjærer med både siden og enden.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="354"/>
+        <location filename="../src/app/core_texts.cpp" line="362"/>
         <source>The stock that is left cannot be negative.</source>
         <translation>Det som skal stå igjen, kan ikke være negativt.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="355"/>
+        <location filename="../src/app/core_texts.cpp" line="363"/>
         <source>The stepover must be positive, and not wider than the tool.</source>
         <translation>Sideforflytningen må være større enn 0, og ikke bredere enn fresen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="356"/>
+        <location filename="../src/app/core_texts.cpp" line="364"/>
         <source>The tool before this one must be larger.</source>
         <translation>Det forrige verktøyet må være større.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="357"/>
+        <location filename="../src/app/core_texts.cpp" line="365"/>
         <source>This machine cannot tilt the tool.</source>
         <translation>Denne maskinen kan ikke vippe verktøyet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="358"/>
+        <location filename="../src/app/core_texts.cpp" line="366"/>
         <source>The tilt of the tool must be between 0 and 90 degrees.</source>
         <translation>Vippingen av verktøyet må være mellom 0 og 90 grader.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="359"/>
+        <location filename="../src/app/core_texts.cpp" line="367"/>
         <source>A dynamic cut cannot be wider than half the tool.</source>
         <translation>Et dynamisk kutt kan ikke være bredere enn halve verktøyet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="360"/>
+        <location filename="../src/app/core_texts.cpp" line="368"/>
         <source>The smallest radius and the lift cannot be negative, and the feed on the way back must be positive.</source>
         <translation>Minste radius og løft kan ikke være negative, og matingen på vei tilbake må være over null.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="361"/>
+        <location filename="../src/app/core_texts.cpp" line="369"/>
         <source>The cuts are deeper than the cutting edges of the tool are long.</source>
         <translation>Kuttene er dypere enn skjærene på fresen er lange.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="362"/>
+        <location filename="../src/app/core_texts.cpp" line="370"/>
         <source>The depth of cut is limited to the length of the cutting edges.</source>
         <translation>Skjæredybden er begrenset til lengden på skjærene.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="363"/>
+        <location filename="../src/app/core_texts.cpp" line="371"/>
         <source>The face looks away from the plane that the operation is locked to.</source>
         <translation>Flaten vender bort fra planet som operasjonen er låst til.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="364"/>
+        <location filename="../src/app/core_texts.cpp" line="372"/>
         <source>The faces cannot be milled from the plane that the operation is locked to.</source>
         <translation>Flatene kan ikke freses fra planet som operasjonen er låst til.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="365"/>
+        <location filename="../src/app/core_texts.cpp" line="373"/>
         <source>The shape has to be closed to clear an area.</source>
         <translation>Formen må være lukket for å frese ut et område.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="366"/>
+        <location filename="../src/app/core_texts.cpp" line="374"/>
         <source>The shape lies in another plane than the one the operation is locked to.</source>
         <translation>Formen ligger i et annet plan enn det operasjonen er låst til.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="367"/>
+        <location filename="../src/app/core_texts.cpp" line="375"/>
         <source>Some of the places lie in another plane than the one the operation is locked to.</source>
         <translation>Noen av stedene ligger i et annet plan enn det operasjonen er låst til.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="368"/>
+        <location filename="../src/app/core_texts.cpp" line="376"/>
         <source>Select the shape or the face to clear down to. Only the front can be faced with nothing selected.</source>
         <translation>Marker formen eller flaten det skal freses ned til. Bare fronten kan planes uten at noe er markert.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="369"/>
+        <location filename="../src/app/core_texts.cpp" line="377"/>
         <source>The stepover is wider than the flat bottom of the tool, and leaves ridges.</source>
         <translation>Sideforflytningen er bredere enn den flate bunnen på fresen, og det blir stående rygger.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="370"/>
+        <location filename="../src/app/core_texts.cpp" line="378"/>
         <source>The tool before this one left nothing that this one can reach.</source>
         <translation>Det forrige verktøyet lot ikke noe stå igjen som dette når.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="371"/>
+        <location filename="../src/app/core_texts.cpp" line="379"/>
         <source>There is nothing left here that the tool can reach. A few tenths of a millimetre on a wall are too little to be seen.</source>
         <translation>Det står ikke igjen noe her som fresen når. Noen få tideler på en vegg er for lite til å bli sett.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="372"/>
+        <location filename="../src/app/core_texts.cpp" line="380"/>
         <source>There is no stock here.</source>
         <translation>Det er ikke noe emne her.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="373"/>
+        <location filename="../src/app/core_texts.cpp" line="381"/>
         <source>The C axis has to be locked to mill directly on a model.</source>
         <translation>C-aksen må være låst for å frese direkte på en modell.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="374"/>
+        <location filename="../src/app/core_texts.cpp" line="382"/>
         <source>The C axis has to be locked to mill only what is left.</source>
         <translation>C-aksen må være låst for å frese bare det som står igjen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="375"/>
+        <location filename="../src/app/core_texts.cpp" line="383"/>
         <source>The height of the steps and the stock that counts as left cannot be negative.</source>
         <translation>Høyden på trinnene og det som regnes som gjenstående emne, kan ikke være negativt.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="376"/>
+        <location filename="../src/app/core_texts.cpp" line="384"/>
         <source>There is no room for the tool in this area.</source>
         <translation>Det er ikke plass til verktøyet i dette området.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="377"/>
+        <location filename="../src/app/core_texts.cpp" line="385"/>
         <source>The tool is too large for a part of the area. A smaller one can take the rest.</source>
         <translation>Verktøyet er for stort for en del av området. Et mindre kan ta resten.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="378"/>
+        <location filename="../src/app/core_texts.cpp" line="386"/>
         <source>The shapes have to lie in the same plane.</source>
         <translation>Formene må ligge i samme plan.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="379"/>
+        <location filename="../src/app/core_texts.cpp" line="387"/>
         <source>Select closed shapes: connected geometry, or faces and edges on a model.</source>
         <translation>Merk lukkede former: sammenkoblet geometri, eller flater og kanter på en modell.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="380"/>
+        <location filename="../src/app/core_texts.cpp" line="388"/>
         <source>Choose a thread mill.</source>
         <translation>Velg en gjengefres.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="381"/>
+        <location filename="../src/app/core_texts.cpp" line="389"/>
         <source>Choose where the threads are.</source>
         <translation>Velg hvor gjengene er.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="382"/>
+        <location filename="../src/app/core_texts.cpp" line="390"/>
         <source>The diameter, the pitch and the depth of the thread must be positive.</source>
         <translation>Diameteren, stigningen og gjengedybden må være større enn 0.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="383"/>
+        <location filename="../src/app/core_texts.cpp" line="391"/>
         <source>The number of cuts is not valid.</source>
         <translation>Antall kutt er ikke gyldig.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="384"/>
+        <location filename="../src/app/core_texts.cpp" line="392"/>
         <source>The pitch of the thread mill is not the pitch of the thread.</source>
         <translation>Gjengefresen har en annen stigning enn gjengen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="385"/>
+        <location filename="../src/app/core_texts.cpp" line="393"/>
         <source>The pitch is outside what the thread mill is made for.</source>
         <translation>Stigningen er utenfor det gjengefresen er laget for.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="386"/>
+        <location filename="../src/app/core_texts.cpp" line="394"/>
         <source>The thread mill is made for another thread form.</source>
         <translation>Gjengefresen er laget for en annen gjengeform.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="387"/>
+        <location filename="../src/app/core_texts.cpp" line="395"/>
         <source>The teeth are lower than the thread is deep.</source>
         <translation>Tennene er lavere enn gjengen er dyp.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="388"/>
+        <location filename="../src/app/core_texts.cpp" line="396"/>
         <source>A tapered thread needs a thread mill with the same taper, or one with a single tooth.</source>
         <translation>En konisk gjenge trenger en gjengefres med samme konisitet, eller en med én tann.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="389"/>
+        <location filename="../src/app/core_texts.cpp" line="397"/>
         <source>The thread mill does not fit in the hole.</source>
         <translation>Gjengefresen får ikke plass i hullet.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="390"/>
+        <location filename="../src/app/core_texts.cpp" line="398"/>
         <source>The cutter is large for this thread, and makes the groove wider than its own tooth. Use a smaller one, or check the thread with a gauge.</source>
         <translation>Fresen er stor for denne gjengen, og lager sporet bredere enn sin egen tann. Bruk en mindre, eller kontroller gjengen med tolk.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="398"/>
+        <location filename="../src/app/core_texts.cpp" line="406"/>
         <source>Choose a ball nose, or another milling tool that cuts with its end.</source>
         <translation>Velg en kulefres, eller en annen fres som skjærer med enden.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="399"/>
+        <location filename="../src/app/core_texts.cpp" line="407"/>
         <source>Select a model, or the faces on it that are to be milled.</source>
         <translation>Velg en modell, eller de flatene på den som skal freses.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="400"/>
+        <location filename="../src/app/core_texts.cpp" line="408"/>
         <source>This was made on faces that are no longer selected. Select the faces, or the whole model.</source>
         <translation>Dette ble laget på flater som ikke er valgt lenger. Velg flatene, eller hele modellen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="401"/>
+        <location filename="../src/app/core_texts.cpp" line="409"/>
         <source>The model of this operation is gone. Select another one and press Redo.</source>
         <translation>Modellen til denne operasjonen finnes ikke lenger. Velg en annen og trykk Redo.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="402"/>
+        <location filename="../src/app/core_texts.cpp" line="410"/>
         <source>The model has changed since the faces were selected. Select them again and press Redo.</source>
         <translation>Modellen er endret siden flatene ble valgt. Velg dem på nytt og trykk Redo.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="403"/>
+        <location filename="../src/app/core_texts.cpp" line="411"/>
         <source>The height between the levels must be positive.</source>
         <translation>Høyden mellom nivåene må være større enn 0.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="404"/>
+        <location filename="../src/app/core_texts.cpp" line="412"/>
         <source>The slopes must be between 0 and 90 degrees, and the first one less than the last.</source>
         <translation>Hellingene må være mellom 0 og 90 grader, og den første mindre enn den siste.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="405"/>
+        <location filename="../src/app/core_texts.cpp" line="413"/>
         <source>What counts as steep must be between 0 and 90 degrees.</source>
         <translation>Det som regnes som bratt, må være mellom 0 og 90 grader.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="406"/>
+        <location filename="../src/app/core_texts.cpp" line="414"/>
         <source>The overlap cannot be negative.</source>
         <translation>Overlappen kan ikke være negativ.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="407"/>
+        <location filename="../src/app/core_texts.cpp" line="415"/>
         <source>The stock that counts as left must be at least 0.01 mm.</source>
         <translation>Det som regnes som gjenstående emne, må være minst 0,01 mm.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="408"/>
+        <location filename="../src/app/core_texts.cpp" line="416"/>
         <source>The shape around the work has to be closed.</source>
         <translation>Formen rundt arbeidet må være lukket.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="409"/>
+        <location filename="../src/app/core_texts.cpp" line="417"/>
         <source>There is no room for the tool inside the shape.</source>
         <translation>Det er ikke plass til fresen inne i formen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="410"/>
+        <location filename="../src/app/core_texts.cpp" line="418"/>
         <source>There is no stock left on these surfaces that this tool can reach.</source>
         <translation>Det står ikke igjen noe på disse flatene som denne fresen kommer til.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="411"/>
+        <location filename="../src/app/core_texts.cpp" line="419"/>
         <source>The tool cannot reach any of these surfaces. Check the faces, the slopes, the heights and the shape around them.</source>
         <translation>Fresen kommer ikke til noen av disse flatene. Se på flatene, hellingene, høydene og formen rundt dem.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="412"/>
+        <location filename="../src/app/core_texts.cpp" line="420"/>
         <source>A tool with a sharp corner leaves steps where the surface leans. A ball nose or a corner radius makes it smoother.</source>
         <translation>En fres med skarpt hjørne lager trinn der flaten heller. En kulefres eller en hjørneradius gir en jevnere flate.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="413"/>
+        <location filename="../src/app/core_texts.cpp" line="421"/>
         <source>The stock stands more than half the radius of the tool over the surface in some places. Rough it first.</source>
         <translation>Emnet står mer enn halve radien til fresen over flaten noen steder. Grovfres det først.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="414"/>
+        <location filename="../src/app/core_texts.cpp" line="422"/>
         <source>The model is not the same at all the places, and the tool cuts into it at some of them.</source>
         <translation>Modellen er ikke lik på alle stedene, og fresen skjærer inn i den på noen av dem.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="415"/>
+        <location filename="../src/app/core_texts.cpp" line="423"/>
         <source>The model is empty.</source>
         <translation>Modellen er tom.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="416"/>
+        <location filename="../src/app/core_texts.cpp" line="424"/>
         <source>The model has no surface.</source>
         <translation>Modellen har ingen overflate.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="417"/>
+        <location filename="../src/app/core_texts.cpp" line="425"/>
         <source>The surface of the model could not be made into triangles.</source>
         <translation>Overflaten på modellen kunne ikke gjøres om til trekanter.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="418"/>
+        <location filename="../src/app/core_texts.cpp" line="426"/>
         <source>Select either geometry or edges as the border around the work, not both.</source>
         <translation>Velg enten geometri eller kanter som ramme rundt arbeidet, ikke begge deler.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="419"/>
+        <location filename="../src/app/core_texts.cpp" line="427"/>
         <source>The model could not be made into triangles.</source>
         <translation>Modellen kunne ikke gjøres om til trekanter.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="420"/>
+        <location filename="../src/app/core_texts.cpp" line="428"/>
         <source>The shape around the work has to be flat.</source>
         <translation>Formen rundt arbeidet må ligge i ett plan.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="421"/>
+        <location filename="../src/app/core_texts.cpp" line="429"/>
         <source>Select a face or edges on a cylinder around the spindle.</source>
         <translation>Velg en flate eller kanter på en sylinder rundt spindelen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="422"/>
+        <location filename="../src/app/core_texts.cpp" line="430"/>
         <source>The hole is more than twice as wide as the tool, so a core is left in the middle. Use a larger tool, or Rough (mill).</source>
         <translation>Hullet er mer enn dobbelt så vidt som verktøyet, så det står igjen en kjerne i midten. Bruk et større verktøy, eller Grov (fres).</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="423"/>
+        <location filename="../src/app/core_texts.cpp" line="431"/>
         <source>The hole to go down in is not in every part of the area, so the tool goes down in a spiral in the others.</source>
         <translation>Hullet å gå ned i finnes ikke i alle delene av området, så verktøyet går ned i en spiral i de andre.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="424"/>
+        <location filename="../src/app/core_texts.cpp" line="432"/>
         <source>The start or the end is not on this circle.</source>
         <translation>Starten eller slutten ligger ikke på denne sirkelen.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="345"/>
+        <location filename="../src/app/core_texts.cpp" line="353"/>
         <source>The way in that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way.</source>
         <translation>Veien inn som er valgt, går gjennom arbeidsstykket eller chucken. Velg Automatisk, eller en annen vei.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="346"/>
+        <location filename="../src/app/core_texts.cpp" line="354"/>
         <source>The way out that is chosen goes through the workpiece or the chuck. Choose Automatic, or another way.</source>
         <translation>Veien ut som er valgt, går gjennom arbeidsstykket eller chucken. Velg Automatisk, eller en annen vei.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="347"/>
+        <location filename="../src/app/core_texts.cpp" line="355"/>
         <source>The way in has no points. Add them, or choose another way.</source>
         <translation>Veien inn har ingen punkter. Legg dem til, eller velg en annen vei.</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="348"/>
+        <location filename="../src/app/core_texts.cpp" line="356"/>
         <source>The way out has no points. Add them, or choose another way.</source>
         <translation>Veien ut har ingen punkter. Legg dem til, eller velg en annen vei.</translation>
     </message>
@@ -3075,6 +3115,7 @@
     </message>
     <message>
         <location filename="../src/app/mill_ui.cpp" line="45"/>
+        <location filename="../src/app/rough_ui.cpp" line="355"/>
         <source>High feed</source>
         <translation>Høymating</translation>
     </message>
@@ -3346,7 +3387,7 @@
     <message>
         <location filename="../src/app/contour_ui.cpp" line="108"/>
         <location filename="../src/app/hole_ui.cpp" line="483"/>
-        <location filename="../src/app/rough_ui.cpp" line="227"/>
+        <location filename="../src/app/rough_ui.cpp" line="228"/>
         <location filename="../src/app/surface_ui.cpp" line="109"/>
         <source>Climb milling</source>
         <translation>Medfresing</translation>
@@ -3354,7 +3395,7 @@
     <message>
         <location filename="../src/app/contour_ui.cpp" line="108"/>
         <location filename="../src/app/hole_ui.cpp" line="483"/>
-        <location filename="../src/app/rough_ui.cpp" line="227"/>
+        <location filename="../src/app/rough_ui.cpp" line="228"/>
         <location filename="../src/app/surface_ui.cpp" line="109"/>
         <source>Conventional milling</source>
         <translation>Motfresing</translation>
@@ -3425,7 +3466,7 @@
     </message>
     <message>
         <location filename="../src/app/hole_ui.cpp" line="304"/>
-        <location filename="../src/app/rough_ui.cpp" line="267"/>
+        <location filename="../src/app/rough_ui.cpp" line="268"/>
         <source>From the selection</source>
         <translation>Fra det markerte</translation>
     </message>
@@ -3440,42 +3481,42 @@
         <translation>Punkter og sirkler i geometrien, eller hull, kanter og punkter på en modell. Er hele modellen markert, finnes alle hullene i den.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="330"/>
+        <location filename="../src/app/mill_form.cpp" line="340"/>
         <source>Evenly over a full turn</source>
         <translation>Jevnt fordelt på en hel omdreining</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="339"/>
+        <location filename="../src/app/mill_form.cpp" line="349"/>
         <source>First place</source>
         <translation>Første plass</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="340"/>
+        <location filename="../src/app/mill_form.cpp" line="350"/>
         <source>Number of places in all</source>
         <translation>Antall plasser i alt</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="342"/>
+        <location filename="../src/app/mill_form.cpp" line="352"/>
         <source>Degrees between them</source>
         <translation>Grader mellom dem</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="343"/>
+        <location filename="../src/app/mill_form.cpp" line="353"/>
         <source>Turned around X</source>
         <translation>Dreies rundt X</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="344"/>
+        <location filename="../src/app/mill_form.cpp" line="354"/>
         <source>Turned around Y</source>
         <translation>Dreies rundt Y</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="355"/>
+        <location filename="../src/app/mill_form.cpp" line="365"/>
         <source>Everything in this operation is done at every place, with the C axis locked. The angles are seen from the front, against the clock. Check the direction on the machine the first time.</source>
         <translation>Alt i denne operasjonen gjøres på hver plass, med C-aksen låst. Vinklene er sett forfra, mot klokken. Kontroller retningen på maskinen den første gangen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="353"/>
+        <location filename="../src/app/mill_form.cpp" line="363"/>
         <source>The machine has no C axis, so the places are written as turned coordinates.</source>
         <translation>Maskinen har ingen C-akse, så plassene skrives som dreide koordinater.</translation>
     </message>
@@ -3690,52 +3731,102 @@
         <translation>Hvor mange grader veggen heller fra verktøyet, ut i bunnen. Formen gjelder i høyden der den er tegnet. Hver dybde blir et trinn, så bruk små dybder.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="373"/>
+        <location filename="../src/app/mill_form.cpp" line="298"/>
+        <source>Where the whole width of the tool is in the cut, as in the first cut down in the middle. 100 is the whole feed.</source>
+        <translation>Der hele bredden av verktøyet er i inngrep, som i det første kuttet i midten. 100 er full mating.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="299"/>
+        <source>Where a corner puts more of the tool in the cut than a straight line does. 100 is the whole feed.</source>
+        <translation>Der et hjørne gir mer inngrep enn en rett linje. 100 er full mating.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="300"/>
+        <source>Corners between straight lines in the rings, and the turns from one row to the next, get this radius. The cut along the wall keeps its corners. 0 leaves them sharp.</source>
+        <translation>Hjørnene i ringene og svingene fra én rad til den neste får denne radien. Kuttet langs veggen beholder hjørnene. 0 lar dem være skarpe.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="301"/>
+        <source>The feed on the steps on the way up, where the cut is thin. More than 100 is faster.</source>
+        <translation>Matingen på trinnene på vei opp, der kuttet er tynt. Over 100 er raskere.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="302"/>
+        <source>Steps lower than this on the way up are not cut, and are left for the next tool. 0 takes all of them.</source>
+        <translation>Trinn som er lavere enn dette på vei opp, kuttes ikke, og står igjen til neste verktøy. 0 tar alle.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="303"/>
+        <source>The feed in the cuts that go the other way, which are the ones that mill conventionally. 0 is the same as in the others.</source>
+        <translation>Matingen i kuttene som går den andre veien, altså de med motfres. 0 er den samme som i de andre.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="304"/>
+        <source>The speed of the spindle in the spiral down. It gets its own speed back at the bottom. 0 is no change.</source>
+        <translation>Turtallet i spiralen ned. Spindelen får det vanlige turtallet igjen i bunnen. 0 er ingen endring.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="305"/>
+        <source>How long the tool waits at the bottom for the spindle to reach its speed.</source>
+        <translation>Hvor lenge verktøyet venter i bunnen til spindelen har nådd turtallet.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="306"/>
+        <source>The first cut starts to feed this much higher up. Use it where the stock is uneven.</source>
+        <translation>Det første kuttet begynner å mate så mye høyere oppe. Bruk det når emnet er ujevnt.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="307"/>
+        <source>When the way back to the next cut is longer than this, the tool goes up and over the work instead. 0 always stays down.</source>
+        <translation>Når veien tilbake til neste kutt er lengre enn dette, går verktøyet opp og over emnet i stedet. 0 holder det alltid nede.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mill_form.cpp" line="383"/>
         <source>%1 holes at %2 places make %3.</source>
         <translation>%1 hull på %2 plasser blir %3.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="417"/>
+        <location filename="../src/app/mill_form.cpp" line="427"/>
         <source>Check for a broken tool afterwards</source>
         <translation>Sjekk om verktøyet er brukket etterpå</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="419"/>
+        <location filename="../src/app/mill_form.cpp" line="429"/>
         <source>The tool is measured at home, with the spindle and the coolant off and B at 0. When several operations in a row use the same tool, it is checked once, after the last of them.</source>
         <translation>Verktøyet måles hjemme, med spindelen og kjølingen av og B på 0. Bruker flere operasjoner etter hverandre samme verktøy, sjekkes det én gang, etter den siste av dem.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="421"/>
+        <location filename="../src/app/mill_form.cpp" line="431"/>
         <source>How much the tool may differ before the machine stops with an alarm. It is E in the program. Operations in a row with the same tool share the smallest one.</source>
         <translation>Hvor mye verktøyet kan avvike før maskinen stopper med alarm. Det er E i programmet. Operasjoner etter hverandre med samme verktøy deler det minste.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="429"/>
+        <location filename="../src/app/mill_form.cpp" line="439"/>
         <source>The control</source>
         <translation>Styringen</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="431"/>
+        <location filename="../src/app/mill_form.cpp" line="441"/>
         <source>Smooth the path</source>
         <translation>Jevn ut banen</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="431"/>
+        <location filename="../src/app/mill_form.cpp" line="441"/>
         <source>Smooth the path, %1</source>
         <translation>Jevn ut banen, %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="433"/>
+        <location filename="../src/app/mill_form.cpp" line="443"/>
         <source>The control keeps the feed better through corners and many short lines, and decides how much it rounds them. It is turned on after the approach, and off again after the last cut. The codes are in the machine definition (MDD).</source>
         <translation>Styringen holder matingen bedre gjennom hjørner og mange korte linjer, og bestemmer hvor mye den runder dem av. Den slås på etter innkjøringen, og av igjen etter siste kutt. Kodene står i maskindefinisjonen (MDD).</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="437"/>
+        <location filename="../src/app/mill_form.cpp" line="447"/>
         <source>It chooses one of the strategies that are set up in the control. The numbers there are, are in the machine definition (MDD).</source>
         <translation>Velger en av strategiene som er satt opp i styringen. Hvilke tall som finnes, står i maskindefinisjonen (MDD).</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="441"/>
+        <location filename="../src/app/mill_form.cpp" line="451"/>
         <source>Strategy (%1)</source>
         <translation>Strategi (%1)</translation>
     </message>
@@ -3756,7 +3847,7 @@
         <translation type="vanished">Strategi (P)</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="468"/>
+        <location filename="../src/app/mill_form.cpp" line="478"/>
         <source>The speed in the tool is for all materials. It is more than twice the estimate for %1, which is %2.</source>
         <translation>Hastigheten i verktøyet gjelder alle materialer. Den er mer enn dobbelt så høy som anslaget for %1, som er %2.</translation>
     </message>
@@ -3852,52 +3943,52 @@
         <translation>Det som det verktøyet lot stå igjen på veggene. Det tas nå.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="298"/>
+        <location filename="../src/app/mill_form.cpp" line="308"/>
         <source>Places where less than this stands over the finished surface are not milled.</source>
         <translation>Steder der det står mindre enn dette over den ferdige flaten, blir ikke frest.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="299"/>
+        <location filename="../src/app/mill_form.cpp" line="309"/>
         <source>Only surfaces that lean at least this much are milled. 0 is level, and 90 is a wall.</source>
         <translation>Bare flater som heller minst så mye, blir frest. 0 er vannrett, og 90 er en vegg.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="300"/>
+        <location filename="../src/app/mill_form.cpp" line="310"/>
         <source>Only surfaces that lean at most this much are milled. 0 is level, and 90 is a wall.</source>
         <translation>Bare flater som heller høyst så mye, blir frest. 0 er vannrett, og 90 er en vegg.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="301"/>
+        <location filename="../src/app/mill_form.cpp" line="311"/>
         <source>The major diameter of an outside thread, or the hole before an inside thread is cut.</source>
         <translation>Ytterdiameteren på en utvendig gjenge, eller hullet før en innvendig gjenge kuttes.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="302"/>
+        <location filename="../src/app/mill_form.cpp" line="312"/>
         <source>From one thread to the next. With several starts, the tool goes the pitch times the number of starts in each round.</source>
         <translation>Fra en gjenge til den neste. Med flere innganger går verktøyet stigningen ganger antall innganger for hver runde.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="305"/>
+        <location filename="../src/app/mill_form.cpp" line="315"/>
         <source>From the crest to the bottom of the thread, in radius. Calculate finds it from the pitch and the tool.</source>
         <translation>Fra toppen til bunnen av gjengen, i radius. Beregn finner den ut fra stigningen og verktøyet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="323"/>
+        <location filename="../src/app/mill_form.cpp" line="333"/>
         <source>Locked during the cut</source>
         <translation>Låst under kuttet</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="323"/>
+        <location filename="../src/app/mill_form.cpp" line="333"/>
         <source>Turns during the cut</source>
         <translation>Dreier under kuttet</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="337"/>
+        <location filename="../src/app/mill_form.cpp" line="347"/>
         <source>C axis</source>
         <translation>C-akse</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="354"/>
+        <location filename="../src/app/mill_form.cpp" line="364"/>
         <source>X and C move together, and Y stays on the centre line. In the front (G12.1) it reaches further than Y can go. From the side (G7.1) the shape is drawn flat and rolled around the part, so 10 mm across it is 10 mm around the surface. The walls point at the centre line there, and only a tool as wide as a groove gives it straight walls. Dry-run it the first time, and check which way C turns.</source>
         <translation>X og C går sammen, og Y står i senterlinjen. I fronten (G12.1) rekker det lenger enn Y kan gå. Fra siden (G7.1) tegnes formen flatt og rulles rundt delen, så 10 mm på tvers blir 10 mm rundt overflaten. Der peker veggene mot senter, og bare en fres som er like bred som et spor, gir det rette vegger. Tørrkjør første gang, og se hvilken vei C dreier.</translation>
     </message>
@@ -3908,8 +3999,8 @@
     </message>
     <message>
         <location filename="../src/app/cut_data_ui.cpp" line="31"/>
-        <location filename="../src/app/mill_form.cpp" line="398"/>
-        <location filename="../src/app/mill_form.cpp" line="454"/>
+        <location filename="../src/app/mill_form.cpp" line="408"/>
+        <location filename="../src/app/mill_form.cpp" line="464"/>
         <source> mm/tooth</source>
         <translation> mm/tann</translation>
     </message>
@@ -4023,8 +4114,8 @@
     </message>
     <message>
         <location filename="../src/app/cut_data_ui.cpp" line="165"/>
-        <location filename="../src/app/mill_form.cpp" line="402"/>
-        <location filename="../src/app/mill_form.cpp" line="453"/>
+        <location filename="../src/app/mill_form.cpp" line="412"/>
+        <location filename="../src/app/mill_form.cpp" line="463"/>
         <source>Feed for each tooth</source>
         <translation>Mating per tann</translation>
     </message>
@@ -4064,18 +4155,18 @@
         <translation>alle prosesser</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="404"/>
+        <location filename="../src/app/mill_form.cpp" line="414"/>
         <source>Feed straight down</source>
         <translation>Mating rett ned</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="411"/>
+        <location filename="../src/app/mill_form.cpp" line="421"/>
         <source>The milling spindle turns %1 rpm at most (MDD).</source>
         <translation>Fresespindelen går høyst %1 o/min (MDD).</translation>
     </message>
     <message>
         <location filename="../src/app/cut_data_ui.cpp" line="165"/>
-        <location filename="../src/app/mill_form.cpp" line="453"/>
+        <location filename="../src/app/mill_form.cpp" line="463"/>
         <source>Feed for each turn</source>
         <translation>Mating per omdreining</translation>
     </message>
@@ -4139,7 +4230,7 @@
     <message>
         <location filename="../src/app/contour_ui.cpp" line="334"/>
         <location filename="../src/app/hole_ui.cpp" line="639"/>
-        <location filename="../src/app/rough_ui.cpp" line="434"/>
+        <location filename="../src/app/rough_ui.cpp" line="536"/>
         <location filename="../src/app/surface_ui.cpp" line="247"/>
         <location filename="../src/app/thread_ui.cpp" line="268"/>
         <source>Rotation</source>
@@ -4148,7 +4239,7 @@
     <message>
         <location filename="../src/app/contour_ui.cpp" line="335"/>
         <location filename="../src/app/hole_ui.cpp" line="640"/>
-        <location filename="../src/app/rough_ui.cpp" line="435"/>
+        <location filename="../src/app/rough_ui.cpp" line="537"/>
         <location filename="../src/app/surface_ui.cpp" line="248"/>
         <location filename="../src/app/thread_ui.cpp" line="269"/>
         <source>Speed and coolant</source>
@@ -4727,9 +4818,10 @@
         <location filename="../src/app/contour_ui.cpp" line="181"/>
         <location filename="../src/app/contour_ui.cpp" line="197"/>
         <location filename="../src/app/dialogs.cpp" line="732"/>
-        <location filename="../src/app/mill_form.cpp" line="398"/>
-        <location filename="../src/app/mill_form.cpp" line="398"/>
-        <location filename="../src/app/rough_ui.cpp" line="238"/>
+        <location filename="../src/app/mill_form.cpp" line="408"/>
+        <location filename="../src/app/mill_form.cpp" line="408"/>
+        <location filename="../src/app/rough_ui.cpp" line="239"/>
+        <location filename="../src/app/rough_ui.cpp" line="308"/>
         <location filename="../src/app/surface_ui.cpp" line="166"/>
         <source> mm/min</source>
         <translation> mm/min</translation>
@@ -4888,7 +4980,7 @@
         <location filename="../src/app/contour_ui.cpp" line="180"/>
         <location filename="../src/app/dialogs.cpp" line="932"/>
         <location filename="../src/app/hole_ui.cpp" line="508"/>
-        <location filename="../src/app/rough_ui.cpp" line="274"/>
+        <location filename="../src/app/rough_ui.cpp" line="275"/>
         <location filename="../src/app/surface_ui.cpp" line="168"/>
         <location filename="../src/app/thread_ui.cpp" line="124"/>
         <location filename="../src/app/tool_ui.cpp" line="539"/>
@@ -5478,13 +5570,13 @@
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="1183"/>
-        <location filename="../src/app/mill_form.cpp" line="303"/>
+        <location filename="../src/app/mill_form.cpp" line="313"/>
         <source>The pitch in another way: how many threads there are in one inch. The two follow each other.</source>
         <translation>Stigningen på en annen måte: hvor mange gjenger det er på en tomme. De to følger hverandre.</translation>
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="1184"/>
-        <location filename="../src/app/mill_form.cpp" line="304"/>
+        <location filename="../src/app/mill_form.cpp" line="314"/>
         <source>How many threads run beside each other. 1 is an ordinary thread.</source>
         <translation>Hvor mange gjenger som går ved siden av hverandre. 1 er en vanlig gjenge.</translation>
     </message>
@@ -5646,7 +5738,7 @@
         <location filename="../src/app/contour_ui.cpp" line="109"/>
         <location filename="../src/app/dialogs.cpp" line="1209"/>
         <location filename="../src/app/rough_ui.cpp" line="181"/>
-        <location filename="../src/app/rough_ui.cpp" line="255"/>
+        <location filename="../src/app/rough_ui.cpp" line="256"/>
         <source>Automatic</source>
         <translation>Automatisk</translation>
     </message>
@@ -5693,7 +5785,7 @@
     <message>
         <location filename="../src/app/contour_ui.cpp" line="121"/>
         <location filename="../src/app/hole_ui.cpp" line="505"/>
-        <location filename="../src/app/rough_ui.cpp" line="233"/>
+        <location filename="../src/app/rough_ui.cpp" line="234"/>
         <location filename="../src/app/surface_ui.cpp" line="118"/>
         <source>Milling direction</source>
         <translation>Freseretning</translation>
@@ -5862,6 +5954,7 @@
     </message>
     <message>
         <location filename="../src/app/contour_ui.cpp" line="198"/>
+        <location filename="../src/app/rough_ui.cpp" line="322"/>
         <source>as the others</source>
         <translation>som de andre</translation>
     </message>
@@ -5957,7 +6050,7 @@
     </message>
     <message numerus="yes">
         <location filename="../src/app/contour_ui.cpp" line="298"/>
-        <location filename="../src/app/rough_ui.cpp" line="364"/>
+        <location filename="../src/app/rough_ui.cpp" line="456"/>
         <source>%n depths, %1 for the first one.</source>
         <translation>
             <numerusform>%n dybde på %1.</numerusform>
@@ -5966,13 +6059,13 @@
     </message>
     <message>
         <location filename="../src/app/contour_ui.cpp" line="299"/>
-        <location filename="../src/app/rough_ui.cpp" line="366"/>
+        <location filename="../src/app/rough_ui.cpp" line="458"/>
         <source>%1 rpm, %2 mm/min.</source>
         <translation>%1 o/min, %2 mm/min.</translation>
     </message>
     <message>
         <location filename="../src/app/contour_ui.cpp" line="303"/>
-        <location filename="../src/app/rough_ui.cpp" line="376"/>
+        <location filename="../src/app/rough_ui.cpp" line="468"/>
         <source>The depth is from the surface of the stock to the selected place.</source>
         <translation>Dybden er fra overflaten av emnet og ned til det som er valgt.</translation>
     </message>
@@ -6016,7 +6109,7 @@
     </message>
     <message>
         <location filename="../src/app/contour_ui.cpp" line="179"/>
-        <location filename="../src/app/rough_ui.cpp" line="264"/>
+        <location filename="../src/app/rough_ui.cpp" line="265"/>
         <source>Ramp angle</source>
         <translation>Rampevinkel</translation>
     </message>
@@ -6114,15 +6207,16 @@
         <location filename="../src/app/dialogs.cpp" line="1747"/>
         <location filename="../src/app/dialogs.cpp" line="1748"/>
         <location filename="../src/app/dialogs.cpp" line="1748"/>
-        <location filename="../src/app/mill_form.cpp" line="398"/>
+        <location filename="../src/app/mill_form.cpp" line="408"/>
         <location filename="../src/app/mill_ui.cpp" line="298"/>
+        <location filename="../src/app/rough_ui.cpp" line="311"/>
         <source> rpm</source>
         <translation> o/min</translation>
     </message>
     <message>
         <location filename="../src/app/cut_data_ui.cpp" line="31"/>
         <location filename="../src/app/dialogs.cpp" line="1369"/>
-        <location filename="../src/app/mill_form.cpp" line="454"/>
+        <location filename="../src/app/mill_form.cpp" line="464"/>
         <source> mm/rev</source>
         <translation> mm/omdr</translation>
     </message>
@@ -6130,7 +6224,7 @@
         <location filename="../src/app/dialogs.cpp" line="1486"/>
         <location filename="../src/app/dialogs.cpp" line="1738"/>
         <location filename="../src/app/dialogs.cpp" line="1872"/>
-        <location filename="../src/app/mill_form.cpp" line="412"/>
+        <location filename="../src/app/mill_form.cpp" line="422"/>
         <source>Coolant</source>
         <translation>Kjølevæske</translation>
     </message>
@@ -6139,7 +6233,7 @@
         <location filename="../src/app/cut_data_ui.cpp" line="164"/>
         <location filename="../src/app/dialogs.cpp" line="1376"/>
         <location filename="../src/app/dialogs.cpp" line="1382"/>
-        <location filename="../src/app/mill_form.cpp" line="400"/>
+        <location filename="../src/app/mill_form.cpp" line="410"/>
         <location filename="../src/app/mill_ui.cpp" line="249"/>
         <source>Cutting speed</source>
         <translation>Skjærehastighet</translation>
@@ -6323,7 +6417,7 @@
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="1383"/>
-        <location filename="../src/app/mill_form.cpp" line="401"/>
+        <location filename="../src/app/mill_form.cpp" line="411"/>
         <source>Spindle speed</source>
         <translation>Turtall</translation>
     </message>
@@ -6331,7 +6425,7 @@
         <location filename="../src/app/contour_ui.cpp" line="201"/>
         <location filename="../src/app/cut_data_ui.cpp" line="126"/>
         <location filename="../src/app/dialogs.cpp" line="1451"/>
-        <location filename="../src/app/mill_form.cpp" line="403"/>
+        <location filename="../src/app/mill_form.cpp" line="413"/>
         <source>Feed</source>
         <translation>Mating</translation>
     </message>
@@ -6512,7 +6606,7 @@
     <message>
         <location filename="../src/app/dialogs.cpp" line="1024"/>
         <location filename="../src/app/dialogs.cpp" line="1092"/>
-        <location filename="../src/app/rough_ui.cpp" line="239"/>
+        <location filename="../src/app/rough_ui.cpp" line="240"/>
         <source>Faster feed for thin chips</source>
         <translation>Raskere mating for tynne spon</translation>
     </message>
@@ -6984,19 +7078,19 @@
         <translation>Kjerne ⌀%1.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="308"/>
+        <location filename="../src/app/mill_form.cpp" line="318"/>
         <location filename="../src/app/way_ui.cpp" line="129"/>
         <source>The radius of the arc between the line and the shape. 0 gives only the line.</source>
         <translation>Radien på buen mellom linjen og formen. Med 0 blir det bare linjen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="309"/>
+        <location filename="../src/app/mill_form.cpp" line="319"/>
         <location filename="../src/app/way_ui.cpp" line="130"/>
         <source>How far the arc turns away from the shape. With 90° the line stands straight out from it.</source>
         <translation>Hvor langt buen dreier bort fra formen. Med 90° står linjen rett ut fra den.</translation>
     </message>
     <message>
-        <location filename="../src/app/mill_form.cpp" line="310"/>
+        <location filename="../src/app/mill_form.cpp" line="320"/>
         <location filename="../src/app/way_ui.cpp" line="131"/>
         <source>The length of the straight line at the other end of the arc.</source>
         <translation>Lengden på den rette linjen i den andre enden av buen.</translation>
@@ -7278,7 +7372,7 @@
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="1789"/>
-        <location filename="../src/app/mill_form.cpp" line="425"/>
+        <location filename="../src/app/mill_form.cpp" line="435"/>
         <source>Largest difference (E)</source>
         <translation>Største avvik (E)</translation>
     </message>
@@ -7294,7 +7388,7 @@
     </message>
     <message>
         <location filename="../src/app/dialogs.cpp" line="1805"/>
-        <location filename="../src/app/mill_form.cpp" line="415"/>
+        <location filename="../src/app/mill_form.cpp" line="425"/>
         <source>Tool check</source>
         <translation>Verktøysjekk</translation>
     </message>
@@ -7644,101 +7738,117 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Rader, én vei</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="229"/>
+        <location filename="../src/app/rough_ui.cpp" line="226"/>
+        <source>Rings in one spiral</source>
+        <translation>Ringer i én spiral</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="226"/>
+        <source>Straight down, side by side</source>
+        <translation>Rett ned, side om side</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="227"/>
+        <source>One spiral goes from ring to ring without a step between them, where nothing stands in the middle. Straight down takes the area as holes beside each other, for deep places and long tools: the force goes along the tool. The edges have to cut at the bottom.</source>
+        <translation>Én spiral går fra ring til ring uten trinn mellom dem, der ingenting står i midten. Rett ned er stikkfresing: området tas som hull ved siden av hverandre. Det passer for dype steder og lange verktøy, for kraften går langs verktøyet. Skjærene må kutte i bunnen.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="230"/>
         <source>How far the edge of the tool goes past an open side. The tool goes down there when it can.</source>
         <translation>Hvor langt kanten av fresen går forbi en åpen side. Fresen går ned der når den kan.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="230"/>
+        <location filename="../src/app/rough_ui.cpp" line="231"/>
         <source>Sides at the edge of the stock are open</source>
         <translation>Sider ved kanten av emnet er åpne</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="232"/>
+        <location filename="../src/app/rough_ui.cpp" line="233"/>
+        <location filename="../src/app/rough_ui.cpp" line="334"/>
         <location filename="../src/app/thread_ui.cpp" line="116"/>
         <source>Way of the tool</source>
         <translation>Bane</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="234"/>
+        <location filename="../src/app/rough_ui.cpp" line="235"/>
         <location filename="../src/app/surface_ui.cpp" line="119"/>
         <source>Stepover</source>
         <translation>Sideforflytning</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="235"/>
+        <location filename="../src/app/rough_ui.cpp" line="236"/>
         <location filename="../src/app/surface_ui.cpp" line="117"/>
         <source>Angle of the rows</source>
         <translation>Vinkel på radene</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="236"/>
+        <location filename="../src/app/rough_ui.cpp" line="237"/>
         <source>Past the open sides</source>
         <translation>Forbi åpne sider</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="241"/>
+        <location filename="../src/app/rough_ui.cpp" line="242"/>
         <source>The way of the tool is never sharper than this before the corners are taken. A larger radius is gentler, and gives more moves.</source>
         <translation>Banen svinger aldri krappere enn dette før hjørnene tas. En større radius er snillere mot verktøyet og gir flere bevegelser.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="242"/>
+        <location filename="../src/app/rough_ui.cpp" line="243"/>
         <source>How far the tool goes up from the bottom on its way back to the next cut.</source>
         <translation>Hvor mye verktøyet løftes fra bunnen på vei tilbake til neste kutt.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="243"/>
+        <location filename="../src/app/rough_ui.cpp" line="244"/>
         <source>The feed in the operation is for a cut of half the tool. A thinner cut gives thinner chips, and the feed is raised until they are as thick as they should be.</source>
         <translation>Matingen i operasjonen gjelder et kutt på halve verktøyet. Et tynnere kutt gir tynnere spon, og matingen økes til sponen er så tykk som den skal være.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="244"/>
+        <location filename="../src/app/rough_ui.cpp" line="245"/>
         <source>Smallest radius</source>
         <translation>Minste radius</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="245"/>
+        <location filename="../src/app/rough_ui.cpp" line="246"/>
         <source>Lift on the way back</source>
         <translation>Løft på vei tilbake</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="246"/>
+        <location filename="../src/app/rough_ui.cpp" line="247"/>
         <source>Feed on the way back</source>
         <translation>Mating på vei tilbake</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="252"/>
+        <location filename="../src/app/rough_ui.cpp" line="253"/>
         <source>Down into the material</source>
         <translation>Ned i materialet</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="255"/>
+        <location filename="../src/app/rough_ui.cpp" line="256"/>
         <source>Spiral</source>
         <translation>Spiral</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="255"/>
+        <location filename="../src/app/rough_ui.cpp" line="256"/>
         <source>Ramp along the cut</source>
         <translation>Rampe langs kuttet</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="255"/>
+        <location filename="../src/app/rough_ui.cpp" line="256"/>
         <source>Straight down</source>
         <translation>Rett ned</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="255"/>
+        <location filename="../src/app/rough_ui.cpp" line="256"/>
         <source>In a hole that is there</source>
         <translation>I et hull som er der</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="258"/>
+        <location filename="../src/app/rough_ui.cpp" line="259"/>
         <source>Automatic starts from an open side when there is one, then in a spiral where there is room, and else with a ramp.</source>
         <translation>Automatisk starter fra en åpen side når det finnes en, ellers i spiral der det er plass, og ellers med rampe.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="240"/>
-        <location filename="../src/app/rough_ui.cpp" line="260"/>
+        <location filename="../src/app/rough_ui.cpp" line="241"/>
+        <location filename="../src/app/rough_ui.cpp" line="261"/>
         <source>from the tool</source>
         <translation>fra verktøyet</translation>
     </message>
@@ -7768,164 +7878,335 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Trinn der flatene heller</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="231"/>
+        <location filename="../src/app/rough_ui.cpp" line="232"/>
         <source>Without this a drawn shape is as it is drawn: sides marked as Air are open, and the tool stays inside the others. On a model the sides where nothing stands beside are open.</source>
         <translation>Uten dette er en tegnet form slik den er tegnet: sider merket som Luft er åpne, og fresen holder seg innenfor de andre. På en modell er sidene åpne der ingenting står ved siden av.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="258"/>
+        <location filename="../src/app/rough_ui.cpp" line="259"/>
         <source>Automatic starts from an open side when there is one, and else in a spiral.</source>
         <translation>Automatisk starter fra en åpen side når det finnes en, og ellers i en spiral.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="262"/>
+        <location filename="../src/app/rough_ui.cpp" line="263"/>
         <source>Way down</source>
         <translation>Vei ned</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="263"/>
+        <location filename="../src/app/rough_ui.cpp" line="264"/>
         <source>Spiral diameter</source>
         <translation>Spiraldiameter</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="265"/>
+        <location filename="../src/app/rough_ui.cpp" line="266"/>
         <source>Hole at X</source>
         <translation>Hull i X</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="266"/>
+        <location filename="../src/app/rough_ui.cpp" line="267"/>
         <source>Hole at Y</source>
         <translation>Hull i Y</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="268"/>
+        <location filename="../src/app/rough_ui.cpp" line="269"/>
         <source>Select the hole in the workspace: its edge or its wall on a model, a circle or a point.</source>
         <translation>Velg hullet i arbeidsområdet: kanten eller veggen på en modell, en sirkel eller et punkt.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="275"/>
+        <location filename="../src/app/rough_ui.cpp" line="276"/>
         <source>Entry and exit along the wall</source>
         <translation>Inngang og utgang langs veggen</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="277"/>
+        <location filename="../src/app/rough_ui.cpp" line="278"/>
         <location filename="../src/app/surface_ui.cpp" line="159"/>
         <source>Entry</source>
         <translation>Inngang</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="277"/>
+        <location filename="../src/app/rough_ui.cpp" line="278"/>
         <location filename="../src/app/surface_ui.cpp" line="159"/>
         <source>Exit</source>
         <translation>Utgang</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="278"/>
+        <location filename="../src/app/rough_ui.cpp" line="279"/>
         <source>The last cut along the wall starts and ends on an arc that touches it, and the line continues the arc. Use it when this operation finishes the wall. Radius and line are for the centre of the tool, and they are made smaller where there is no room.</source>
         <translation>Det siste kuttet langs veggen starter og slutter på en bue som tangerer veggen, og linjen fortsetter buen. Bruk det når operasjonen også finfreser veggen. Radius og linje gjelder senteret på fresen, og de blir mindre der det ikke er plass.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="283"/>
+        <location filename="../src/app/rough_ui.cpp" line="284"/>
         <source>Rest milling</source>
         <translation>Restfresing</translation>
     </message>
     <message>
         <location filename="../src/app/contour_ui.cpp" line="216"/>
-        <location filename="../src/app/rough_ui.cpp" line="287"/>
+        <location filename="../src/app/rough_ui.cpp" line="288"/>
         <source>Only what a larger tool left</source>
         <translation>Bare det et større verktøy lot stå</translation>
     </message>
     <message>
         <location filename="../src/app/contour_ui.cpp" line="222"/>
-        <location filename="../src/app/rough_ui.cpp" line="290"/>
+        <location filename="../src/app/rough_ui.cpp" line="291"/>
         <source>Diameter of that tool</source>
         <translation>Diameter på det verktøyet</translation>
     </message>
     <message>
         <location filename="../src/app/contour_ui.cpp" line="223"/>
-        <location filename="../src/app/rough_ui.cpp" line="291"/>
+        <location filename="../src/app/rough_ui.cpp" line="292"/>
         <source>It left on the wall</source>
         <translation>Det lot stå på veggen</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="294"/>
+        <location filename="../src/app/rough_ui.cpp" line="295"/>
         <source>Places where less than this stands are not milled. On walls the simulation cannot see less than about 0.3 mm on a small workpiece, and over 1 mm on a very large one, so thinner than that is left there.</source>
         <translation>Steder der mindre enn dette står igjen, freses ikke. På vegger ser ikke simuleringen mindre enn omtrent 0,3 mm på et lite emne, og over 1 mm på et veldig stort, så det som er tynnere, blir stående der.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="295"/>
+        <location filename="../src/app/rough_ui.cpp" line="296"/>
         <source>On a model only what still stands of the stock is cut, so this operation can come after a larger tool as it is.</source>
         <translation>På en modell blir bare det som fortsatt står igjen av emnet, frest. Operasjonen kan derfor komme rett etter en større fres.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="365"/>
+        <location filename="../src/app/rough_ui.cpp" line="312"/>
+        <source>Roll into the rows from outside</source>
+        <translation>Rull inn i radene utenfra</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="313"/>
+        <source>Rows that start outside the work come in on an arc, so that the chip is thin when an edge leaves the work. It is gentler for inserts. Only where nothing stands around the area.</source>
+        <translation>Rader som starter utenfor emnet, kommer inn på en bue, så sponen er tynn når et skjær går ut av emnet. Det er snillere mot vendeskjær. Bare der ingenting står rundt området.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="314"/>
+        <source>Feed follows the chip in small steps</source>
+        <translation>Matingen følger sponen i små trinn</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="315"/>
+        <source>Without this the feed is lowered in three steps where more of the tool cuts. Small steps are closer to the right feed, and give a longer program.</source>
+        <translation>Uten dette settes matingen ned i tre trinn der inngrepet øker. Små trinn er nærmere riktig mating, og gir et lengre program.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="316"/>
+        <source>Cut both ways from an open side</source>
+        <translation>Kutt begge veier fra en åpen side</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="317"/>
+        <source>Every other layer from an open side is cut on the way back, so about half of the moves in the air are gone. Those cuts are conventional milling.</source>
+        <translation>Annethvert lag fra en åpen side kuttes på vei tilbake, så omtrent halvparten av kjøringen i luften blir borte. Disse kuttene er motfres.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="318"/>
+        <source>Circles in narrow slots</source>
+        <translation>Sirkler i smale slisser</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="319"/>
+        <source>A slot less than twice as wide as the tool is opened in circles that move along its middle. Where nothing is cut, the tool goes as quickly as on the way back.</source>
+        <translation>En sliss som er mindre enn dobbelt så bred som verktøyet, åpnes i sirkler som flytter seg langs midten. Der ingenting kuttes, går verktøyet like raskt som på vei tilbake.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="320"/>
+        <source>Keep the holder clear of the work</source>
+        <translation>Hold holderen klar av emnet</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="321"/>
+        <source>Where the holder would hit what stands beside, the tool stays that much away from the walls. What is left there has to be taken with a longer tool.</source>
+        <translation>Der holderen ville truffet det som står ved siden av, holder verktøyet seg så mye unna veggene. Det som står igjen, må tas med et lengre verktøy.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="323"/>
+        <source>sharp</source>
+        <translation>skarpe</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="324"/>
+        <source>always down</source>
+        <translation>alltid nede</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="325"/>
+        <source>no change</source>
+        <translation>ingen endring</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="326"/>
+        <source>Feed where the cut is different</source>
+        <translation>Mating der kuttet er annerledes</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="327"/>
+        <source>In a full cut</source>
+        <translation>I fullt kutt</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="328"/>
+        <source>In corners</source>
+        <translation>I hjørner</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="331"/>
+        <source>Feed in those cuts</source>
+        <translation>Mating i de kuttene</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="332"/>
+        <source>On the steps up</source>
+        <translation>På trinnene opp</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="333"/>
+        <source>Lowest step</source>
+        <translation>Laveste trinn</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="335"/>
+        <source>Radius in the corners</source>
+        <translation>Radius i hjørnene</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="338"/>
+        <source>Longest way back down in the cut</source>
+        <translation>Lengste vei tilbake nede</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="340"/>
+        <source>The way down</source>
+        <translation>Veien ned</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="341"/>
+        <source>Higher start for the first cut</source>
+        <translation>Høyere start på første kutt</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="342"/>
+        <source>Speed in the spiral</source>
+        <translation>Turtall i spiralen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="343"/>
+        <source>Wait after it</source>
+        <translation>Vent etterpå</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="349"/>
+        <source>In the cut</source>
+        <translation>I kuttet</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="359"/>
+        <source>Use this depth and feed</source>
+        <translation>Bruk denne dybden og matingen</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="363"/>
+        <source>Dynamic is for solid end mills with long edges: as deep as the edges reach, and 5 to 15 % of the diameter to the side. The heat goes out with the chip, and the whole edge wears. For shallow places, face mills and high feed cutters, Rough is better.</source>
+        <translation>Dynamisk er for hele pinnefreser med lange skjær: så dypt som skjærene rekker, og 5 til 15 % av diameteren sidelengs. Varmen går ut med sponen, og hele skjæret slites. For grunne steder, planfreser og høymatingsfreser passer Grov bedre.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="364"/>
+        <source>Rough is for wide cuts that are not deep: face mills, shoulder mills and high feed cutters, with 50 to 75 % of the diameter to the side. When an end mill can cut deeper than its own diameter, Dynamic usually takes more and is gentler to the tool.</source>
+        <translation>Grov er for brede kutt som ikke er dype: planfreser, hjørnefreser og høymatingsfreser, med 50 til 75 % av diameteren sidelengs. Kan en pinnefres kutte dypere enn sin egen diameter, tar Dynamisk som regel mer og er snillere mot verktøyet.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="438"/>
+        <source>Angle of the tool in the cut: %1°
+Thickest chip: %2 mm
+Removed: %3 cm³ in a minute
+Power: about %4 kW</source>
+        <translation>Inngrepsvinkel: %1°
+Tykkeste spon: %2 mm
+Avvirkning: %3 cm³ i minuttet
+Effekt: omtrent %4 kW</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="439"/>
+        <source>For %1, along a straight line with a sharp tool. The power is an estimate, and the spindle needs some more.</source>
+        <translation>For %1, langs en rett linje med et skarpt verktøy. Effekten er anslått, og spindelen trenger litt mer.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="443"/>
+        <source>The edges lean %1° from level, so the chip is only %2 % of the feed for each tooth. Cut no deeper than %3, and %4 mm for each tooth gives a chip as thick as %5 mm does on a square edge. The force goes up along the tool, which is good for a long one.</source>
+        <translation>Skjærene heller %1° fra vannrett, så sponen er bare %2 % av matingen per tann. Kutt ikke dypere enn %3. %4 mm per tann gir en like tykk spon som %5 mm gjør på et rett skjær. Kraften går opp langs verktøyet, og det er bra for et langt verktøy.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="457"/>
         <source>The heights come from the stock and the model.</source>
         <translation>Høydene kommer fra emnet og modellen.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="367"/>
+        <location filename="../src/app/rough_ui.cpp" line="459"/>
         <source>Without steps, what leans is left as it stands between the cuts.</source>
         <translation>Uten trinn blir det som heller, stående slik det er mellom kuttene.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="368"/>
+        <location filename="../src/app/rough_ui.cpp" line="460"/>
         <source>The stepover is %1 % of the tool.</source>
         <translation>Sideforflytningen er %1 % av fresen.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="369"/>
+        <location filename="../src/app/rough_ui.cpp" line="461"/>
         <source>The cut takes %1° of the tool along a straight wall.</source>
         <translation>Kuttet tar %1° av verktøyet langs en rett vegg.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="370"/>
+        <location filename="../src/app/rough_ui.cpp" line="462"/>
         <source>The feed is raised to %1 mm/min for the thin chips.</source>
         <translation>Matingen økes til %1 mm/min for den tynne sponen.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="376"/>
+        <location filename="../src/app/rough_ui.cpp" line="468"/>
         <source>For a face on a model and for the whole stock, the depth is worked out from the stock.</source>
         <translation>For en flate på en modell og for hele emnet regnes dybden ut fra emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="379"/>
+        <location filename="../src/app/rough_ui.cpp" line="471"/>
         <source>Select closed shapes or faces, or nothing to take the whole stock.</source>
         <translation>Merk lukkede former eller flater, eller ingenting for å ta hele emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="379"/>
+        <location filename="../src/app/rough_ui.cpp" line="471"/>
         <source>Select closed shapes: connected geometry, or faces and edges on a model. Sides marked as Air are open. A shape inside another is an island.</source>
         <translation>Velg lukkede former: sammenhengende geometri, eller flater og kanter på en modell. Sider merket som Luft er åpne. En form inne i en annen er en øy.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="392"/>
+        <location filename="../src/app/rough_ui.cpp" line="484"/>
         <source>The hole is ⌀%1 and the tool is ⌀%2, so it does not go down in it.</source>
         <translation>Hullet er ⌀%1 og verktøyet er ⌀%2, så det går ikke ned i det.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="392"/>
+        <location filename="../src/app/rough_ui.cpp" line="484"/>
         <source>The hole is ⌀%1, and the tool is ⌀%2.</source>
         <translation>Hullet er ⌀%1, og verktøyet er ⌀%2.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="397"/>
+        <location filename="../src/app/rough_ui.cpp" line="489"/>
         <source>Select one hole.</source>
         <translation>Velg ett hull.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="399"/>
+        <location filename="../src/app/rough_ui.cpp" line="491"/>
         <source>Only a hole in the front can be fetched. Type the place of this one.</source>
         <translation>Bare hull i fronten kan hentes. Skriv inn hvor dette er.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="432"/>
+        <location filename="../src/app/rough_ui.cpp" line="533"/>
         <source>Area and depth</source>
         <translation>Område og dybde</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="433"/>
+        <location filename="../src/app/rough_ui.cpp" line="534"/>
         <source>Cuts and entry</source>
         <translation>Kutt og inngang</translation>
+    </message>
+    <message>
+        <location filename="../src/app/rough_ui.cpp" line="535"/>
+        <source>Corners and feed</source>
+        <translation>Hjørner og mating</translation>
     </message>
     <message>
         <location filename="../src/app/thread_ui.cpp" line="30"/>
@@ -8209,12 +8490,12 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Fresen holder seg</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="261"/>
+        <location filename="../src/app/rough_ui.cpp" line="262"/>
         <source>The diameter that the centre of the tool follows. It is never more than 0.96 of the tool, so that no core is left.</source>
         <translation>Diameteren som midten av verktøyet følger. Den er aldri mer enn 0,96 av verktøyet, så det ikke står igjen en kjerne.</translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="299"/>
+        <location filename="../src/app/rough_ui.cpp" line="300"/>
         <location filename="../src/app/surface_ui.cpp" line="155"/>
         <source>More than</source>
         <translation>Mer enn</translation>
@@ -8256,7 +8537,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Et skarpt hjørne lager trinn der flaten heller. En kulefres eller en hjørneradius gir en jevnere flate.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/rough_ui.cpp" line="377"/>
+        <location filename="../src/app/rough_ui.cpp" line="469"/>
         <location filename="../src/app/surface_ui.cpp" line="218"/>
         <source>It was made on %n faces.</source>
         <translation>
@@ -8265,7 +8546,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         </translation>
     </message>
     <message>
-        <location filename="../src/app/rough_ui.cpp" line="379"/>
+        <location filename="../src/app/rough_ui.cpp" line="471"/>
         <location filename="../src/app/surface_ui.cpp" line="219"/>
         <source>Select a model, or only the faces on it that are to be milled. The tool stays clear of the rest of the model too. Closed geometry or edges on the model make a border around the work.</source>
         <translation>Velg en modell, eller bare de flatene på den som skal freses. Fresen går klar av resten av modellen også. Lukket geometri eller kanter på modellen blir en ramme rundt arbeidet.</translation>
@@ -8414,43 +8695,43 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
 <context>
     <name>Document</name>
     <message>
-        <location filename="../src/app/document.cpp" line="1487"/>
+        <location filename="../src/app/document.cpp" line="1489"/>
         <source>Give the machine a name.</source>
         <translation>Gi maskinen et navn.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="1489"/>
+        <location filename="../src/app/document.cpp" line="1491"/>
         <source>There is already a machine with this name.</source>
         <translation>Det finnes allerede en maskin med dette navnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="1680"/>
+        <location filename="../src/app/document.cpp" line="1682"/>
         <source>This is not a NordCAM file.</source>
         <translation>Dette er ikke en NordCAM-fil.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="1683"/>
+        <location filename="../src/app/document.cpp" line="1685"/>
         <source>The file was made with a newer version of NordCAM.</source>
         <translation>Filen er laget med en nyere versjon av NordCAM.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="1683"/>
-        <location filename="../src/app/document.cpp" line="1687"/>
+        <location filename="../src/app/document.cpp" line="1685"/>
+        <location filename="../src/app/document.cpp" line="1689"/>
         <source>Update NordCAM on this computer to open it.</source>
         <translation>Oppdater NordCAM på denne PC-en for å åpne den.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="1687"/>
+        <location filename="../src/app/document.cpp" line="1689"/>
         <source>The file has a kind of operation that this version of NordCAM does not know.</source>
         <translation>Filen har en type operasjon som denne versjonen av NordCAM ikke kjenner.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="1723"/>
+        <location filename="../src/app/document.cpp" line="1725"/>
         <source>The file has an invalid coordinate system.</source>
         <translation>Filen har et ugyldig koordinatsystem.</translation>
     </message>
     <message>
-        <location filename="../src/app/document.cpp" line="1791"/>
+        <location filename="../src/app/document.cpp" line="1793"/>
         <source>The file is damaged: operation %1 uses a tool that is not in it.</source>
         <translation>Filen er skadet: operasjon %1 bruker et verktøy som ikke er i den.</translation>
     </message>
@@ -11481,8 +11762,8 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="265"/>
-        <location filename="../src/app/mainwindow.cpp" line="3432"/>
-        <location filename="../src/app/mainwindow.cpp" line="3432"/>
+        <location filename="../src/app/mainwindow.cpp" line="3465"/>
+        <location filename="../src/app/mainwindow.cpp" line="3465"/>
         <source>Put in the bag</source>
         <translation>Legg i body bag</translation>
     </message>
@@ -11521,8 +11802,8 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="949"/>
         <location filename="../src/app/mainwindow.cpp" line="988"/>
         <location filename="../src/app/mainwindow.cpp" line="1493"/>
-        <location filename="../src/app/mainwindow.cpp" line="3255"/>
-        <location filename="../src/app/mainwindow.cpp" line="3402"/>
+        <location filename="../src/app/mainwindow.cpp" line="3256"/>
+        <location filename="../src/app/mainwindow.cpp" line="3435"/>
         <source>Do It</source>
         <translation>Do It</translation>
     </message>
@@ -11704,7 +11985,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Bla gjennom…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3785"/>
+        <location filename="../src/app/mainwindow.cpp" line="3818"/>
         <location filename="../src/app/post_ui.cpp" line="72"/>
         <source>All operations</source>
         <translation>Alle operasjoner</translation>
@@ -11809,7 +12090,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="741"/>
         <location filename="../src/app/mainwindow.cpp" line="901"/>
         <location filename="../src/app/mainwindow.cpp" line="978"/>
-        <location filename="../src/app/mainwindow.cpp" line="3437"/>
+        <location filename="../src/app/mainwindow.cpp" line="3470"/>
         <source>Straight at the coordinate system</source>
         <translation>Rett på koordinatsystemet</translation>
     </message>
@@ -11957,7 +12238,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="783"/>
         <location filename="../src/app/mainwindow.cpp" line="1974"/>
         <location filename="../src/app/mainwindow.cpp" line="2071"/>
-        <location filename="../src/app/mainwindow.cpp" line="2125"/>
+        <location filename="../src/app/mainwindow.cpp" line="2126"/>
         <source>Place</source>
         <translation>Plass</translation>
     </message>
@@ -12009,9 +12290,9 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="783"/>
-        <location filename="../src/app/mainwindow.cpp" line="3422"/>
-        <location filename="../src/app/mainwindow.cpp" line="3422"/>
-        <location filename="../src/app/mainwindow.cpp" line="3460"/>
+        <location filename="../src/app/mainwindow.cpp" line="3455"/>
+        <location filename="../src/app/mainwindow.cpp" line="3455"/>
+        <location filename="../src/app/mainwindow.cpp" line="3493"/>
         <source>Feed</source>
         <translation>Mating</translation>
     </message>
@@ -12036,7 +12317,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="462"/>
         <location filename="../src/app/mainwindow.cpp" line="787"/>
         <location filename="../src/app/mainwindow.cpp" line="992"/>
-        <location filename="../src/app/mainwindow.cpp" line="2161"/>
+        <location filename="../src/app/mainwindow.cpp" line="2162"/>
         <source>Operation manager</source>
         <translation>Operasjonsliste</translation>
     </message>
@@ -12170,13 +12451,13 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     <message>
         <location filename="../src/app/mainwindow.cpp" line="858"/>
         <location filename="../src/app/mainwindow.cpp" line="972"/>
-        <location filename="../src/app/mainwindow.cpp" line="3433"/>
+        <location filename="../src/app/mainwindow.cpp" line="3466"/>
         <source>Export model…</source>
         <translation>Eksporter modell…</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="858"/>
-        <location filename="../src/app/mainwindow.cpp" line="3433"/>
+        <location filename="../src/app/mainwindow.cpp" line="3466"/>
         <source>Export model</source>
         <translation>Eksporter modell</translation>
     </message>
@@ -12239,24 +12520,24 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>arbeidsgruppe %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2283"/>
+        <location filename="../src/app/mainwindow.cpp" line="2284"/>
         <source>What should T%1 do?</source>
         <translation>Hva skal T%1 gjøre?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2283"/>
+        <location filename="../src/app/mainwindow.cpp" line="2284"/>
         <source>1. Choose the type of machining</source>
         <translation>1. Velg type bearbeiding</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2270"/>
-        <location filename="../src/app/mainwindow.cpp" line="2359"/>
+        <location filename="../src/app/mainwindow.cpp" line="2271"/>
+        <location filename="../src/app/mainwindow.cpp" line="2360"/>
         <source>New process %1</source>
         <translation>Ny prosess %1</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="174"/>
-        <location filename="../src/app/mainwindow.cpp" line="2305"/>
+        <location filename="../src/app/mainwindow.cpp" line="2306"/>
         <source>Hole recipe</source>
         <translation>Hulloppskrift</translation>
     </message>
@@ -12287,7 +12568,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="284"/>
-        <location filename="../src/app/mainwindow.cpp" line="3676"/>
+        <location filename="../src/app/mainwindow.cpp" line="3709"/>
         <location filename="../src/app/post_ui.cpp" line="149"/>
         <source>Calculating</source>
         <translation>Regner ut</translation>
@@ -12390,7 +12671,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="661"/>
-        <location filename="../src/app/mainwindow.cpp" line="3808"/>
+        <location filename="../src/app/mainwindow.cpp" line="3841"/>
         <source>Optional stop</source>
         <translation>Valgfri stopp</translation>
     </message>
@@ -12416,7 +12697,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="752"/>
-        <location filename="../src/app/mainwindow.cpp" line="3960"/>
+        <location filename="../src/app/mainwindow.cpp" line="3993"/>
         <source>Show</source>
         <translation>Vis</translation>
     </message>
@@ -12471,7 +12752,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     <message>
         <location filename="../src/app/mainwindow.cpp" line="894"/>
         <location filename="../src/app/mainwindow.cpp" line="976"/>
-        <location filename="../src/app/mainwindow.cpp" line="2159"/>
+        <location filename="../src/app/mainwindow.cpp" line="2160"/>
         <source>Calculate the outdated operations</source>
         <translation>Beregn de utdaterte operasjonene</translation>
     </message>
@@ -13008,13 +13289,13 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="2000"/>
-        <location filename="../src/app/mainwindow.cpp" line="2130"/>
+        <location filename="../src/app/mainwindow.cpp" line="2131"/>
         <source>Save in the library…</source>
         <translation>Lagre i biblioteket…</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="2001"/>
-        <location filename="../src/app/mainwindow.cpp" line="2131"/>
+        <location filename="../src/app/mainwindow.cpp" line="2132"/>
         <source>Take from the library…</source>
         <translation>Hent fra biblioteket…</translation>
     </message>
@@ -13051,13 +13332,13 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="2109"/>
-        <location filename="../src/app/mainwindow.cpp" line="3815"/>
+        <location filename="../src/app/mainwindow.cpp" line="3848"/>
         <source>Activate</source>
         <translation>Aktiver</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="2109"/>
-        <location filename="../src/app/mainwindow.cpp" line="3815"/>
+        <location filename="../src/app/mainwindow.cpp" line="3848"/>
         <source>Deactivate</source>
         <translation>Deaktiver</translation>
     </message>
@@ -13092,13 +13373,13 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Valgfri stopp i simuleringen før denne</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2210"/>
+        <location filename="../src/app/mainwindow.cpp" line="2211"/>
         <source>Process %1: %2, with your start values</source>
         <translation>Prosess %1: %2, med dine startverdier</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="172"/>
-        <location filename="../src/app/mainwindow.cpp" line="2246"/>
+        <location filename="../src/app/mainwindow.cpp" line="2247"/>
         <source>%1 cannot do this. Choose another machine in the document, or another process.</source>
         <translation>%1 kan ikke gjøre dette. Velg en annen maskin i dokumentet, eller en annen prosess.</translation>
     </message>
@@ -13141,379 +13422,399 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>%1 av prosessene er på den andre spindelen, som har egne koordinatsystemer. De ble stående som de var.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2156"/>
+        <location filename="../src/app/mainwindow.cpp" line="2118"/>
+        <source>Mill what is left with a smaller tool</source>
+        <translation>Fres resten med et mindre verktøy</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="2157"/>
         <source>Moves the tiles together, so that there are no empty places between them. The holes in the part are not touched.</source>
         <translation>Flytter flisene sammen, så det ikke er tomme plasser mellom dem. Hullene i delen røres ikke.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2309"/>
+        <location filename="../src/app/mainwindow.cpp" line="2310"/>
         <source>All the tools for the holes that are selected at once: centre drill, drill, chamfer and tap.</source>
         <translation>Alle verktøyene til de markerte hullene på én gang: senterbor, bor, fasefres og gjengetapp.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2316"/>
+        <location filename="../src/app/mainwindow.cpp" line="2317"/>
         <source>Process groups</source>
         <translation>Prosessgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2317"/>
+        <location filename="../src/app/mainwindow.cpp" line="2318"/>
         <source>Fill the process list, and save it here as a group to use again.</source>
         <translation>Fyll prosesslisten, og lagre den her som en gruppe du kan bruke igjen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2333"/>
+        <location filename="../src/app/mainwindow.cpp" line="2334"/>
         <source>cannot be read</source>
         <translation>kan ikke leses</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2336"/>
+        <location filename="../src/app/mainwindow.cpp" line="2337"/>
         <source>Right-click to change the group.</source>
         <translation>Høyreklikk for å endre gruppen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2344"/>
+        <location filename="../src/app/mainwindow.cpp" line="2345"/>
         <source>Save the process list as a group…</source>
         <translation>Lagre prosesslisten som gruppe…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2344"/>
+        <location filename="../src/app/mainwindow.cpp" line="2345"/>
         <source>Folder…</source>
         <translation>Mappe…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2349"/>
+        <location filename="../src/app/mainwindow.cpp" line="2350"/>
         <source>Save as a process group</source>
         <translation>Lagre som prosessgruppe</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2352"/>
+        <location filename="../src/app/mainwindow.cpp" line="2353"/>
         <source>Folder with process groups</source>
         <translation>Mappe med prosessgrupper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2388"/>
+        <location filename="../src/app/mainwindow.cpp" line="2389"/>
         <source>2. Choose the tool for %1</source>
         <translation>2. Velg verktøy til %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2388"/>
+        <location filename="../src/app/mainwindow.cpp" line="2389"/>
         <source>No tool in the list can do this.</source>
         <translation>Ingen verktøy i listen kan gjøre dette.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2388"/>
+        <location filename="../src/app/mainwindow.cpp" line="2389"/>
         <source>%1 needs %2. Press New tool, or get one from the library.</source>
         <translation>%1 trenger %2. Trykk Nytt verktøy, eller hent det fra biblioteket.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2413"/>
+        <location filename="../src/app/mainwindow.cpp" line="2414"/>
         <source>Back</source>
         <translation>Tilbake</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2480"/>
+        <location filename="../src/app/mainwindow.cpp" line="2481"/>
         <source>Type a name without any of these characters: / \ : * ? &quot; &lt; &gt; |</source>
         <translation>Skriv et navn uten disse tegnene: / \ : * ? &quot; &lt; &gt; |</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2481"/>
+        <location filename="../src/app/mainwindow.cpp" line="2482"/>
         <source>There is already a group with this name.</source>
         <translation>Det finnes alt en gruppe med dette navnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2482"/>
+        <location filename="../src/app/mainwindow.cpp" line="2483"/>
         <source>The folder for process groups cannot be made: %1</source>
         <translation>Mappen for prosessgrupper kan ikke lages: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2490"/>
+        <location filename="../src/app/mainwindow.cpp" line="2491"/>
         <source>The group is empty.</source>
         <translation>Gruppen er tom.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2495"/>
+        <location filename="../src/app/mainwindow.cpp" line="2496"/>
         <source>There is no room for the group in the process list.</source>
         <translation>Det er ikke plass til gruppen i prosesslisten.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2519"/>
+        <location filename="../src/app/mainwindow.cpp" line="2520"/>
         <source>Replace with the process list</source>
         <translation>Erstatt med prosesslisten</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2520"/>
+        <location filename="../src/app/mainwindow.cpp" line="2521"/>
         <source>Rename…</source>
         <translation>Gi nytt navn…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2521"/>
+        <location filename="../src/app/mainwindow.cpp" line="2522"/>
         <source>Rename the process group</source>
         <translation>Gi prosessgruppen nytt navn</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2524"/>
+        <location filename="../src/app/mainwindow.cpp" line="2525"/>
         <source>The group cannot have this name.</source>
         <translation>Gruppen kan ikke ha dette navnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2530"/>
+        <location filename="../src/app/mainwindow.cpp" line="2531"/>
         <source>Delete the process group &quot;%1&quot;?</source>
         <translation>Slette prosessgruppen «%1»?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2531"/>
+        <location filename="../src/app/mainwindow.cpp" line="2532"/>
         <source>The group could not be deleted.</source>
         <translation>Gruppen kunne ikke slettes.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2684"/>
+        <location filename="../src/app/mainwindow.cpp" line="2685"/>
         <source>Select the shape to machine first.</source>
         <translation>Velg formen som skal bearbeides først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2696"/>
+        <location filename="../src/app/mainwindow.cpp" line="2697"/>
         <source>Move the end point to</source>
         <translation>Flytt sluttpunktet til</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2696"/>
+        <location filename="../src/app/mainwindow.cpp" line="2697"/>
         <source>Move the start point to</source>
         <translation>Flytt startpunktet til</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2696"/>
+        <location filename="../src/app/mainwindow.cpp" line="2697"/>
         <source>Past the end of the line</source>
         <translation>Forbi enden av linjen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2697"/>
+        <location filename="../src/app/mainwindow.cpp" line="2698"/>
         <source>A positive number continues the line or arc past its end. A negative number stops before the end. 0 is the end itself.</source>
         <translation>Et positivt tall forlenger linjen eller buen forbi enden. Et negativt tall stopper før enden. 0 er selve enden.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2743"/>
+        <location filename="../src/app/mainwindow.cpp" line="2744"/>
         <source>Direction of the cut</source>
         <translation>Kutteretning</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2751"/>
-        <location filename="../src/app/mainwindow.cpp" line="2761"/>
+        <location filename="../src/app/mainwindow.cpp" line="2752"/>
+        <location filename="../src/app/mainwindow.cpp" line="2762"/>
         <source>Side of the shape</source>
         <translation>Side av formen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2779"/>
+        <location filename="../src/app/mainwindow.cpp" line="2780"/>
         <source>This side needs an inside tool, and there is none in the tool list.</source>
         <translation>Denne siden trenger et innvendig verktøy, og det finnes ingen i verktøylisten.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2779"/>
+        <location filename="../src/app/mainwindow.cpp" line="2780"/>
         <source>This side needs an outside tool, and there is none in the tool list.</source>
         <translation>Denne siden trenger et utvendig verktøy, og det finnes ingen i verktøylisten.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3038"/>
+        <location filename="../src/app/mainwindow.cpp" line="3039"/>
         <source>Select a connected shape. Connect its features first.</source>
         <translation>Velg en sammenhengende form. Koble elementene først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3091"/>
+        <location filename="../src/app/mainwindow.cpp" line="3092"/>
         <source>Select the shape to mill along: connected geometry, or faces and edges on a model.</source>
         <translation>Marker formen det skal freses langs: sammenkoblet geometri, eller flater og kanter på en modell.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3199"/>
+        <location filename="../src/app/mainwindow.cpp" line="3200"/>
         <source>The tool %1 is wider than the holes that are selected.</source>
         <translation>Verktøyet %1 er bredere enn hullene som er valgt.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3220"/>
+        <location filename="../src/app/mainwindow.cpp" line="3221"/>
         <source>The faces stand on the coordinate plane, so the contour is milled from the surface of the stock and down to their foot.</source>
         <translation>Flatene står på koordinatplanet, så konturen freses fra overflaten av emnet og ned til foten av dem.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3223"/>
+        <location filename="../src/app/mainwindow.cpp" line="3224"/>
         <source>The contour is milled on the free side of the wall, down to its foot.</source>
         <translation>Konturen freses på den frie siden av veggen, ned til foten av den.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3224"/>
+        <location filename="../src/app/mainwindow.cpp" line="3225"/>
         <source>Shapes left out, because they are holes in the floor or too small for the tool: %1.</source>
         <translation>Former som er utelatt fordi de er hull i bunnen eller for små for verktøyet: %1.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3227"/>
+        <location filename="../src/app/mainwindow.cpp" line="3228"/>
         <source>The faces stand on the coordinate plane, so they are milled directly on the model, with the side of the tool.</source>
         <translation>Flatene står på koordinatplanet, så de freses direkte på modellen, med siden av verktøyet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3229"/>
+        <location filename="../src/app/mainwindow.cpp" line="3230"/>
         <source>Holes: %1</source>
         <translation>Hull: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3262"/>
+        <location filename="../src/app/mainwindow.cpp" line="3263"/>
         <source>The same operations were there already. They are made once more, as %1. Ctrl+Z takes it back.</source>
         <translation>De samme operasjonene var der fra før. De er laget en gang til, som %1. Ctrl+Z angrer.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3264"/>
+        <location filename="../src/app/mainwindow.cpp" line="3265"/>
         <source>Locked, and keeps its speed, feed, coolant and comment: %1</source>
         <translation>Låst, og beholder turtall, mating, kjølevæske og kommentar: %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3265"/>
+        <location filename="../src/app/mainwindow.cpp" line="3266"/>
         <source>The second spindle got a stock of its own. Its measures are in document control.</source>
         <translation>Motspindelen fikk et eget emne. Målene står i dokumentet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3371"/>
+        <location filename="../src/app/mainwindow.cpp" line="3291"/>
+        <source>There is no milling tool smaller than ⌀%1 in the part. Make one first.</source>
+        <translation>Det er ingen fres mindre enn ⌀%1 i delen. Lag en først.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="3294"/>
+        <source>Mill what is left</source>
+        <translation>Fres resten</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="3305"/>
+        <source>This mills only what ⌀%1 leaves. Press Do It to make it as an operation of its own.</source>
+        <translation>Denne freser bare det ⌀%1 lar stå igjen. Trykk Do It for å lage den som en egen operasjon.</translation>
+    </message>
+    <message>
+        <location filename="../src/app/mainwindow.cpp" line="3404"/>
         <source>The model this operation was made on is gone. Select another shape or model before Redo.</source>
         <translation>Modellen operasjonen ble laget på, finnes ikke lenger. Velg en annen form eller modell før Redo.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3372"/>
+        <location filename="../src/app/mainwindow.cpp" line="3405"/>
         <source>The geometry this operation was made on is gone. Select other geometry or a model before Redo.</source>
         <translation>Geometrien denne operasjonen ble laget på, er borte. Velg annen geometri eller en modell før Redo.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3379"/>
+        <location filename="../src/app/mainwindow.cpp" line="3412"/>
         <source>Only the toolpaths of turning can be made into geometry.</source>
         <translation>Bare verktøybanene for dreiing kan gjøres om til geometri.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3406"/>
+        <location filename="../src/app/mainwindow.cpp" line="3439"/>
         <source>Start marker here</source>
         <translation>Startmarkør her</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3407"/>
+        <location filename="../src/app/mainwindow.cpp" line="3440"/>
         <source>End marker here</source>
         <translation>Sluttmarkør her</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3408"/>
+        <location filename="../src/app/mainwindow.cpp" line="3441"/>
         <source>Move the start point to…</source>
         <translation>Flytt startpunktet til…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3409"/>
+        <location filename="../src/app/mainwindow.cpp" line="3442"/>
         <source>Move the end point to…</source>
         <translation>Flytt sluttpunktet til…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3410"/>
+        <location filename="../src/app/mainwindow.cpp" line="3443"/>
         <source>Markers around the whole shape</source>
         <translation>Markører rundt hele formen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3411"/>
+        <location filename="../src/app/mainwindow.cpp" line="3444"/>
         <source>Put the markers back</source>
         <translation>Sett markørene tilbake</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3429"/>
-        <location filename="../src/app/mainwindow.cpp" line="3503"/>
+        <location filename="../src/app/mainwindow.cpp" line="3462"/>
+        <location filename="../src/app/mainwindow.cpp" line="3536"/>
         <source>Copy to the other spindle</source>
         <translation>Kopier til den andre spindelen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3468"/>
+        <location filename="../src/app/mainwindow.cpp" line="3501"/>
         <source>The geometry is not there any more.</source>
         <translation>Geometrien finnes ikke lenger.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3578"/>
+        <location filename="../src/app/mainwindow.cpp" line="3611"/>
         <source>There is no angle there. Click a straight edge or a cone.</source>
         <translation>Der er det ingen vinkel. Klikk på en rett kant eller en kon.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3631"/>
+        <location filename="../src/app/mainwindow.cpp" line="3664"/>
         <source>Outdated: an operation before it, or something around it, has changed after it was calculated. Calculate it again before you trust it.</source>
         <translation>Utdatert: en operasjon før denne, eller noe rundt den, er endret etter at den ble beregnet. Beregn den på nytt før du stoler på den.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3679"/>
+        <location filename="../src/app/mainwindow.cpp" line="3712"/>
         <source>Trying the toolpath on the workpiece</source>
         <translation>Prøver verktøybanen på emnet</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3679"/>
+        <location filename="../src/app/mainwindow.cpp" line="3712"/>
         <source>Finding the toolpath</source>
         <translation>Finner verktøybanen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3680"/>
+        <location filename="../src/app/mainwindow.cpp" line="3713"/>
         <source>Operation %1 of %2</source>
         <translation>Operasjon %1 av %2</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3709"/>
+        <location filename="../src/app/mainwindow.cpp" line="3742"/>
         <source>Reading the model</source>
         <translation>Leser modellen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3770"/>
+        <location filename="../src/app/mainwindow.cpp" line="3803"/>
         <source>second spindle</source>
         <translation>motspindel</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3819"/>
+        <location filename="../src/app/mainwindow.cpp" line="3852"/>
         <source>Select the operations in the operation list first.</source>
         <translation>Velg operasjonene i operasjonslisten først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3824"/>
+        <location filename="../src/app/mainwindow.cpp" line="3857"/>
         <source>Stop before</source>
         <translation>Stopp før</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3830"/>
+        <location filename="../src/app/mainwindow.cpp" line="3863"/>
         <source>Every tool change</source>
         <translation>Hvert verktøyskift</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3830"/>
+        <location filename="../src/app/mainwindow.cpp" line="3863"/>
         <source>Every operation with a warning in red</source>
         <translation>Hver operasjon med advarsel i rødt</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3930"/>
+        <location filename="../src/app/mainwindow.cpp" line="3963"/>
         <source>There is no finished part to compare with. Choose one in View: Use as finished part.</source>
         <translation>Det er ingen ferdig del å sammenligne med. Velg en i Visning: Bruk som ferdig del.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3935"/>
+        <location filename="../src/app/mainwindow.cpp" line="3968"/>
         <source>too much is cut</source>
         <translation>kuttet for mye</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3935"/>
+        <location filename="../src/app/mainwindow.cpp" line="3968"/>
         <source>finished</source>
         <translation>ferdig</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3935"/>
+        <location filename="../src/app/mainwindow.cpp" line="3968"/>
         <source>more</source>
         <translation>mer</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3936"/>
+        <location filename="../src/app/mainwindow.cpp" line="3969"/>
         <source>Most left: %1 at %2</source>
         <translation>Mest igjen: %1 ved %2</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3936"/>
+        <location filename="../src/app/mainwindow.cpp" line="3969"/>
         <source>Nothing is left.</source>
         <translation>Ingenting er igjen.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3936"/>
+        <location filename="../src/app/mainwindow.cpp" line="3969"/>
         <source>Deepest cut into the part: %1 at %2</source>
         <translation>Dypeste kutt inn i delen: %1 ved %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/app/mainwindow.cpp" line="3969"/>
+        <location filename="../src/app/mainwindow.cpp" line="4002"/>
         <source>%n place(s) with a problem:</source>
         <translation>
             <numerusform>%n sted med et problem:</numerusform>
@@ -13521,37 +13822,37 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         </translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="4016"/>
+        <location filename="../src/app/mainwindow.cpp" line="4049"/>
         <source>The holder is not checked; its measures are missing in the tool.</source>
         <translation>Holderen kontrolleres ikke, for målene mangler i verktøyet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="4018"/>
+        <location filename="../src/app/mainwindow.cpp" line="4051"/>
         <source>The cut takes %1° of the tool along a straight wall, and up to %2° in corners and tight curves. The feed is lower there, and the toolpath is orange.</source>
         <translation>Kuttet tar %1° av verktøyet langs en rett vegg, og opptil %2° i hjørner og trange svinger. Der er matingen lavere, og banen er oransje.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="4018"/>
+        <location filename="../src/app/mainwindow.cpp" line="4051"/>
         <source>The cut takes %1° of the tool.</source>
         <translation>Kuttet tar %1° av verktøyet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="4019"/>
+        <location filename="../src/app/mainwindow.cpp" line="4052"/>
         <source>The comparison is only for what is turned.</source>
         <translation>Sammenligningen gjelder bare det som er dreid.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3967"/>
+        <location filename="../src/app/mainwindow.cpp" line="4000"/>
         <source>Previous</source>
         <translation>Forrige</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3968"/>
+        <location filename="../src/app/mainwindow.cpp" line="4001"/>
         <source>Next</source>
         <translation>Neste</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="4029"/>
+        <location filename="../src/app/mainwindow.cpp" line="4062"/>
         <source>Only a turned workpiece can be made into a model. Stop the simulation before the milling.</source>
         <translation>Bare et dreid emne kan gjøres om til modell. Stopp simuleringen før fresingen.</translation>
     </message>
@@ -13596,7 +13897,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="974"/>
         <location filename="../src/app/mainwindow.cpp" line="993"/>
         <location filename="../src/app/mainwindow.cpp" line="1328"/>
-        <location filename="../src/app/mainwindow.cpp" line="3255"/>
+        <location filename="../src/app/mainwindow.cpp" line="3256"/>
         <source>Redo</source>
         <translation>Gjør om</translation>
     </message>
@@ -13608,9 +13909,9 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="1959"/>
         <location filename="../src/app/mainwindow.cpp" line="1975"/>
         <location filename="../src/app/mainwindow.cpp" line="2072"/>
-        <location filename="../src/app/mainwindow.cpp" line="2127"/>
-        <location filename="../src/app/mainwindow.cpp" line="2529"/>
-        <location filename="../src/app/mainwindow.cpp" line="3440"/>
+        <location filename="../src/app/mainwindow.cpp" line="2128"/>
+        <location filename="../src/app/mainwindow.cpp" line="2530"/>
+        <location filename="../src/app/mainwindow.cpp" line="3473"/>
         <source>Delete</source>
         <translation>Slett</translation>
     </message>
@@ -13685,8 +13986,8 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="747"/>
         <location filename="../src/app/mainwindow.cpp" line="942"/>
         <location filename="../src/app/mainwindow.cpp" line="986"/>
-        <location filename="../src/app/mainwindow.cpp" line="3427"/>
-        <location filename="../src/app/mainwindow.cpp" line="3528"/>
+        <location filename="../src/app/mainwindow.cpp" line="3460"/>
+        <location filename="../src/app/mainwindow.cpp" line="3561"/>
         <source>Use as finished part</source>
         <translation>Bruk som ferdig del</translation>
     </message>
@@ -13729,22 +14030,22 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     <message>
         <location filename="../src/app/mainwindow.cpp" line="892"/>
         <location filename="../src/app/mainwindow.cpp" line="976"/>
-        <location filename="../src/app/mainwindow.cpp" line="3425"/>
-        <location filename="../src/app/mainwindow.cpp" line="3434"/>
+        <location filename="../src/app/mainwindow.cpp" line="3458"/>
+        <location filename="../src/app/mainwindow.cpp" line="3467"/>
         <source>Properties…</source>
         <translation>Egenskaper…</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="895"/>
         <location filename="../src/app/mainwindow.cpp" line="976"/>
-        <location filename="../src/app/mainwindow.cpp" line="2160"/>
+        <location filename="../src/app/mainwindow.cpp" line="2161"/>
         <source>Calculate all operations again</source>
         <translation>Beregn alle operasjonene på nytt</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="898"/>
         <location filename="../src/app/mainwindow.cpp" line="977"/>
-        <location filename="../src/app/mainwindow.cpp" line="3436"/>
+        <location filename="../src/app/mainwindow.cpp" line="3469"/>
         <source>Show everything</source>
         <translation>Vis alt</translation>
     </message>
@@ -13765,7 +14066,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="979"/>
         <location filename="../src/app/mainwindow.cpp" line="2018"/>
         <location filename="../src/app/mainwindow.cpp" line="2096"/>
-        <location filename="../src/app/mainwindow.cpp" line="2162"/>
+        <location filename="../src/app/mainwindow.cpp" line="2163"/>
         <source>Large tiles</source>
         <translation>Store fliser</translation>
     </message>
@@ -13777,7 +14078,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     <message>
         <location filename="../src/app/mainwindow.cpp" line="935"/>
         <location filename="../src/app/mainwindow.cpp" line="981"/>
-        <location filename="../src/app/mainwindow.cpp" line="3424"/>
+        <location filename="../src/app/mainwindow.cpp" line="3457"/>
         <source>Reverse arc</source>
         <translation>Snu bue</translation>
     </message>
@@ -13856,15 +14157,15 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     <message>
         <location filename="../src/app/mainwindow.cpp" line="950"/>
         <location filename="../src/app/mainwindow.cpp" line="988"/>
-        <location filename="../src/app/mainwindow.cpp" line="2118"/>
-        <location filename="../src/app/mainwindow.cpp" line="3403"/>
+        <location filename="../src/app/mainwindow.cpp" line="2119"/>
+        <location filename="../src/app/mainwindow.cpp" line="3436"/>
         <source>Redo the selected operations</source>
         <translation>Redo på de valgte operasjonene</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="952"/>
         <location filename="../src/app/mainwindow.cpp" line="990"/>
-        <location filename="../src/app/mainwindow.cpp" line="3271"/>
+        <location filename="../src/app/mainwindow.cpp" line="3272"/>
         <source>Clear the process list</source>
         <translation>Tøm prosesslisten</translation>
     </message>
@@ -13899,16 +14200,16 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <location filename="../src/app/mainwindow.cpp" line="748"/>
         <location filename="../src/app/mainwindow.cpp" line="943"/>
         <location filename="../src/app/mainwindow.cpp" line="986"/>
-        <location filename="../src/app/mainwindow.cpp" line="3428"/>
-        <location filename="../src/app/mainwindow.cpp" line="3543"/>
+        <location filename="../src/app/mainwindow.cpp" line="3461"/>
+        <location filename="../src/app/mainwindow.cpp" line="3576"/>
         <source>Use as stock</source>
         <translation>Bruk som emne</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="758"/>
         <location filename="../src/app/mainwindow.cpp" line="1641"/>
-        <location filename="../src/app/mainwindow.cpp" line="2349"/>
-        <location filename="../src/app/mainwindow.cpp" line="2521"/>
+        <location filename="../src/app/mainwindow.cpp" line="2350"/>
+        <location filename="../src/app/mainwindow.cpp" line="2522"/>
         <source>Name</source>
         <translation>Navn</translation>
     </message>
@@ -13938,7 +14239,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Verktøy?</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3479"/>
+        <location filename="../src/app/mainwindow.cpp" line="3512"/>
         <source>New workgroup</source>
         <translation>Ny arbeidsgruppe</translation>
     </message>
@@ -13961,14 +14262,14 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="1969"/>
-        <location filename="../src/app/mainwindow.cpp" line="2413"/>
+        <location filename="../src/app/mainwindow.cpp" line="2414"/>
         <source>New tool…</source>
         <translation>Nytt verktøy…</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="455"/>
         <location filename="../src/app/mainwindow.cpp" line="1660"/>
-        <location filename="../src/app/mainwindow.cpp" line="2438"/>
+        <location filename="../src/app/mainwindow.cpp" line="2439"/>
         <source>New tool</source>
         <translation>Nytt verktøy</translation>
     </message>
@@ -13985,8 +14286,8 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Bearbeiding</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2121"/>
         <location filename="../src/app/mainwindow.cpp" line="2122"/>
+        <location filename="../src/app/mainwindow.cpp" line="2123"/>
         <source>Duplicate</source>
         <translation>Dupliser</translation>
     </message>
@@ -14018,7 +14319,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="629"/>
-        <location filename="../src/app/mainwindow.cpp" line="4062"/>
+        <location filename="../src/app/mainwindow.cpp" line="4095"/>
         <source>Make model</source>
         <translation>Lag modell</translation>
     </message>
@@ -14052,18 +14353,18 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Lagret %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3519"/>
-        <location filename="../src/app/mainwindow.cpp" line="3535"/>
+        <location filename="../src/app/mainwindow.cpp" line="3552"/>
+        <location filename="../src/app/mainwindow.cpp" line="3568"/>
         <source>Select one model or one workgroup first.</source>
         <translation>Velg én modell eller én arbeidsgruppe først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3457"/>
+        <location filename="../src/app/mainwindow.cpp" line="3490"/>
         <source>Radius</source>
         <translation>Radius</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3456"/>
+        <location filename="../src/app/mainwindow.cpp" line="3489"/>
         <source>Angle</source>
         <translation>Vinkel</translation>
     </message>
@@ -14129,7 +14430,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="1925"/>
-        <location filename="../src/app/mainwindow.cpp" line="2205"/>
+        <location filename="../src/app/mainwindow.cpp" line="2206"/>
         <source>Move tiles</source>
         <translation>Flytt fliser</translation>
     </message>
@@ -14151,20 +14452,20 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     <message>
         <location filename="../src/app/mainwindow.cpp" line="1974"/>
         <location filename="../src/app/mainwindow.cpp" line="2071"/>
-        <location filename="../src/app/mainwindow.cpp" line="2125"/>
+        <location filename="../src/app/mainwindow.cpp" line="2126"/>
         <source>Move to…</source>
         <translation>Flytt til…</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="1974"/>
         <location filename="../src/app/mainwindow.cpp" line="2071"/>
-        <location filename="../src/app/mainwindow.cpp" line="2125"/>
+        <location filename="../src/app/mainwindow.cpp" line="2126"/>
         <source>Move to</source>
         <translation>Flytt til</translation>
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="1978"/>
-        <location filename="../src/app/mainwindow.cpp" line="2133"/>
+        <location filename="../src/app/mainwindow.cpp" line="2134"/>
         <source>Find…</source>
         <translation>Finn…</translation>
     </message>
@@ -14180,7 +14481,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="1982"/>
-        <location filename="../src/app/mainwindow.cpp" line="2139"/>
+        <location filename="../src/app/mainwindow.cpp" line="2140"/>
         <source>Not found.</source>
         <translation>Ikke funnet.</translation>
     </message>
@@ -14228,7 +14529,7 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     <message>
         <location filename="../src/app/mainwindow.cpp" line="2018"/>
         <location filename="../src/app/mainwindow.cpp" line="2096"/>
-        <location filename="../src/app/mainwindow.cpp" line="2162"/>
+        <location filename="../src/app/mainwindow.cpp" line="2163"/>
         <source>Small tiles</source>
         <translation>Små fliser</translation>
     </message>
@@ -14293,42 +14594,42 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
     </message>
     <message>
         <location filename="../src/app/mainwindow.cpp" line="2117"/>
-        <location filename="../src/app/mainwindow.cpp" line="3390"/>
+        <location filename="../src/app/mainwindow.cpp" line="3423"/>
         <source>Toolpath to geometry</source>
         <translation>Verktøybane til geometri</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2119"/>
+        <location filename="../src/app/mainwindow.cpp" line="2120"/>
         <source>Unlock the data</source>
         <translation>Lås opp dataene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2119"/>
+        <location filename="../src/app/mainwindow.cpp" line="2120"/>
         <source>Lock the data</source>
         <translation>Lås dataene</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2119"/>
+        <location filename="../src/app/mainwindow.cpp" line="2120"/>
         <source>Lock</source>
         <translation>Lås</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2134"/>
+        <location filename="../src/app/mainwindow.cpp" line="2135"/>
         <source>Find operation</source>
         <translation>Finn operasjon</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2134"/>
+        <location filename="../src/app/mainwindow.cpp" line="2135"/>
         <source>Tool number or comment</source>
         <translation>Verktøynummer eller kommentar</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2148"/>
+        <location filename="../src/app/mainwindow.cpp" line="2149"/>
         <source>Sort operations</source>
         <translation>Sorter operasjoner</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2156"/>
+        <location filename="../src/app/mainwindow.cpp" line="2157"/>
         <source>Remove the gaps</source>
         <translation>Fjern hullene</translation>
     </message>
@@ -14348,203 +14649,203 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>Tid</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2124"/>
+        <location filename="../src/app/mainwindow.cpp" line="2125"/>
         <source>Put new operations before this one</source>
         <translation>Legg nye operasjoner før denne</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2132"/>
+        <location filename="../src/app/mainwindow.cpp" line="2133"/>
         <source>Put new operations last</source>
         <translation>Legg nye operasjoner sist</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2158"/>
+        <location filename="../src/app/mainwindow.cpp" line="2159"/>
         <source>Sort by tool number</source>
         <translation>Sorter etter verktøynummer</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2181"/>
+        <location filename="../src/app/mainwindow.cpp" line="2182"/>
         <source>Tool in process</source>
         <translation>Verktøy i prosess</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2369"/>
+        <location filename="../src/app/mainwindow.cpp" line="2370"/>
         <source>a grooving tool</source>
         <translation>et stikkstål</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2370"/>
+        <location filename="../src/app/mainwindow.cpp" line="2371"/>
         <source>a threading tool</source>
         <translation>et gjengestål</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2371"/>
+        <location filename="../src/app/mainwindow.cpp" line="2372"/>
         <source>a drill</source>
         <translation>et bor</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2372"/>
+        <location filename="../src/app/mainwindow.cpp" line="2373"/>
         <source>a grooving tool for outside grooves</source>
         <translation>et utvendig stikkstål</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2373"/>
+        <location filename="../src/app/mainwindow.cpp" line="2374"/>
         <source>a drill, a tap or a milling tool</source>
         <translation>et bor, en gjengetapp eller en fres</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2374"/>
+        <location filename="../src/app/mainwindow.cpp" line="2375"/>
         <source>a thread mill</source>
         <translation>en gjengefres</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2375"/>
+        <location filename="../src/app/mainwindow.cpp" line="2376"/>
         <source>a milling tool</source>
         <translation>en fres</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2375"/>
+        <location filename="../src/app/mainwindow.cpp" line="2376"/>
         <source>a turning tool</source>
         <translation>et dreiestål</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3129"/>
+        <location filename="../src/app/mainwindow.cpp" line="3130"/>
         <source>Select the shape to machine, or choose a finished part first.</source>
         <translation>Velg formen som skal bearbeides, eller velg en ferdig del først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3230"/>
+        <location filename="../src/app/mainwindow.cpp" line="3231"/>
         <source>Put a tool and a machining function on the same place in the process list first.</source>
         <translation>Legg et verktøy og en bearbeidingsfunksjon på samme plass i prosesslisten først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3236"/>
+        <location filename="../src/app/mainwindow.cpp" line="3237"/>
         <source>Select the operations to replace first.</source>
         <translation>Velg operasjonene som skal erstattes først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3352"/>
+        <location filename="../src/app/mainwindow.cpp" line="3385"/>
         <source>Open operation</source>
         <translation>Åpne operasjon</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3391"/>
+        <location filename="../src/app/mainwindow.cpp" line="3424"/>
         <source>Toolpath %1</source>
         <translation>Verktøybane %1</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3415"/>
+        <location filename="../src/app/mainwindow.cpp" line="3448"/>
         <source>Connect / disconnect</source>
         <translation>Koble / koble fra</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3416"/>
+        <location filename="../src/app/mainwindow.cpp" line="3449"/>
         <source>Select the whole shape</source>
         <translation>Velg hele formen</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3417"/>
+        <location filename="../src/app/mainwindow.cpp" line="3450"/>
         <source>Change CS to</source>
         <translation>Bytt koordinatsystem til</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3419"/>
+        <location filename="../src/app/mainwindow.cpp" line="3452"/>
         <source>Change CS</source>
         <translation>Bytt koordinatsystem</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3420"/>
-        <location filename="../src/app/mainwindow.cpp" line="3420"/>
-        <location filename="../src/app/mainwindow.cpp" line="3459"/>
+        <location filename="../src/app/mainwindow.cpp" line="3453"/>
+        <location filename="../src/app/mainwindow.cpp" line="3453"/>
+        <location filename="../src/app/mainwindow.cpp" line="3492"/>
         <source>Wall</source>
         <translation>Vegg</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3421"/>
-        <location filename="../src/app/mainwindow.cpp" line="3421"/>
-        <location filename="../src/app/mainwindow.cpp" line="3459"/>
+        <location filename="../src/app/mainwindow.cpp" line="3454"/>
+        <location filename="../src/app/mainwindow.cpp" line="3454"/>
+        <location filename="../src/app/mainwindow.cpp" line="3492"/>
         <source>Air</source>
         <translation>Luft</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3423"/>
-        <location filename="../src/app/mainwindow.cpp" line="3423"/>
-        <location filename="../src/app/mainwindow.cpp" line="3460"/>
+        <location filename="../src/app/mainwindow.cpp" line="3456"/>
+        <location filename="../src/app/mainwindow.cpp" line="3456"/>
+        <location filename="../src/app/mainwindow.cpp" line="3493"/>
         <source>Rapid</source>
         <translation>Ilgang</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3430"/>
+        <location filename="../src/app/mainwindow.cpp" line="3463"/>
         <source>Turned outline to geometry</source>
         <translation>Dreid omriss til geometri</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3431"/>
+        <location filename="../src/app/mainwindow.cpp" line="3464"/>
         <source>Selection to geometry</source>
         <translation>Utvalg til geometri</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3438"/>
+        <location filename="../src/app/mainwindow.cpp" line="3471"/>
         <source>Document control…</source>
         <translation>Dokument…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3440"/>
+        <location filename="../src/app/mainwindow.cpp" line="3473"/>
         <source>Move and turn…</source>
         <translation>Flytt og drei…</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3446"/>
+        <location filename="../src/app/mainwindow.cpp" line="3479"/>
         <source>Select geometry or one model first.</source>
         <translation>Velg geometri eller én modell først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3458"/>
+        <location filename="../src/app/mainwindow.cpp" line="3491"/>
         <source>Depth</source>
         <translation>Dybde</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3459"/>
+        <location filename="../src/app/mainwindow.cpp" line="3492"/>
         <source>Side</source>
         <translation>Side</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3460"/>
+        <location filename="../src/app/mainwindow.cpp" line="3493"/>
         <source>Motion</source>
         <translation>Bevegelse</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3461"/>
+        <location filename="../src/app/mainwindow.cpp" line="3494"/>
         <source>Depth, side and motion for everything selected</source>
         <translation>Dybde, side og bevegelse for alt som er valgt</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3463"/>
+        <location filename="../src/app/mainwindow.cpp" line="3496"/>
         <source>Properties</source>
         <translation>Egenskaper</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3470"/>
+        <location filename="../src/app/mainwindow.cpp" line="3503"/>
         <source>The radius must be positive.</source>
         <translation>Radiusen må være større enn null.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3475"/>
+        <location filename="../src/app/mainwindow.cpp" line="3508"/>
         <source>Connected features are changed in Geometry Expert, or after they are disconnected.</source>
         <translation>Koblede elementer endres i Geometry Expert, eller etter at de er koblet fra.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="3944"/>
+        <location filename="../src/app/mainwindow.cpp" line="3977"/>
         <source>There are no toolpaths yet; this is the stock.</source>
         <translation>Det finnes ingen verktøybaner ennå; dette er emnet.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="4028"/>
+        <location filename="../src/app/mainwindow.cpp" line="4061"/>
         <source>Simulate the part first.</source>
         <translation>Simuler delen først.</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="4062"/>
+        <location filename="../src/app/mainwindow.cpp" line="4095"/>
         <source>Simulated stock</source>
         <translation>Simulert emne</translation>
     </message>
@@ -14777,17 +15078,17 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
         <translation>&lt;b&gt;Tiden i programmet&lt;/b&gt;&lt;br&gt;Hvor mye som har gått, og hvor lang tid alt tar. Simuleres bare én operasjon, er det tiden for den. Det er et anslag: maskinen bruker tid på å akselerere og bremse, og tiden for et verktøybytte kommer fra maskindefinisjonen (MDD).</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2708"/>
+        <location filename="../src/app/mainwindow.cpp" line="2709"/>
         <source>Way out</source>
         <translation>Vei ut</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2708"/>
+        <location filename="../src/app/mainwindow.cpp" line="2709"/>
         <source>Way in</source>
         <translation>Vei inn</translation>
     </message>
     <message>
-        <location filename="../src/app/mainwindow.cpp" line="2711"/>
+        <location filename="../src/app/mainwindow.cpp" line="2712"/>
         <source>X %1, Z %2. Press Redo to use the point.</source>
         <translation>X %1, Z %2. Trykk Redo for å bruke punktet.</translation>
     </message>
@@ -15443,32 +15744,32 @@ Slike koder er G61.1P# og G64 på Mazak, G5.1Q1R# og G5.1Q0 på Fanuc, og G187P#
 <context>
     <name>QPlatformTheme</name>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="392"/>
+        <location filename="../src/app/core_texts.cpp" line="400"/>
         <source>OK</source>
         <translation>OK</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="393"/>
+        <location filename="../src/app/core_texts.cpp" line="401"/>
         <source>Save</source>
         <translation>Lagre</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="394"/>
+        <location filename="../src/app/core_texts.cpp" line="402"/>
         <source>Cancel</source>
         <translation>Avbryt</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="395"/>
+        <location filename="../src/app/core_texts.cpp" line="403"/>
         <source>Discard</source>
         <translation>Forkast</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="396"/>
+        <location filename="../src/app/core_texts.cpp" line="404"/>
         <source>&amp;Yes</source>
         <translation>&amp;Ja</translation>
     </message>
     <message>
-        <location filename="../src/app/core_texts.cpp" line="397"/>
+        <location filename="../src/app/core_texts.cpp" line="405"/>
         <source>&amp;No</source>
         <translation>&amp;Nei</translation>
     </message>

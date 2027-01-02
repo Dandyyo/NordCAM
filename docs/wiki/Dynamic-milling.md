@@ -35,6 +35,19 @@ The area, the depth, the open sides, the way down and the rest milling are as in
 
 In a hole that is there, the tool goes down with the feed.
 
+## Corners and feed
+
+Everything on this tab is off from the start.
+
+| Field | What it is |
+|---|---|
+| **Feed follows the chip in small steps** | The feed is lowered in small steps where more of the tool cuts, instead of in three. The program gets longer. |
+| **Cut both ways from an open side** | Every other layer from an open side is cut on the way back. Those cuts are conventional milling, and can have a feed of their own in **Feed in those cuts**. |
+| **Circles in narrow slots** | A slot less than twice as wide as the tool is opened in circles that move along its middle |
+| **Longest way back down in the cut** | When the way back to the next cut is longer than this, the tool goes up and over the work instead. 0 always stays down. |
+
+**Keep the holder clear of the work**, **The way down**, the steps on a model and **In the cut** are as in [Rough milling](Rough-milling#corners-and-feed).
+
 ## Read the simulation
 
 - It tells how many degrees of the tool are in the material along a straight wall, and the most in corners and tight curves.

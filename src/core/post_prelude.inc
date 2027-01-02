@@ -200,7 +200,13 @@ local function station_body(op, s)
     if points then polar_points(s)
     else
       for i = 2, #s.moves do
-        local text = (post.mill_move or default_mill_move)(s.moves[i], M)
+        local k = s.moves[i]
+        if k.rpm then -- another speed in the way down, and the right one after it
+          if post.mill_speed == nil then error("the post processor has no mill_speed block, which another speed in the way down needs", 0) end
+          op.rpm, op.dwell_ms = k.rpm, k.dwell_ms
+          emit("mill_speed", op)
+        end
+        local text = (post.mill_move or default_mill_move)(k, M)
         if text and text ~= "" then state.out[#state.out + 1] = text end
       end
     end

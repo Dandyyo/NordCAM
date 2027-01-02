@@ -7,7 +7,6 @@
 
 namespace nc::clearing {
 
-namespace {
 bool within(const Region& r, Point p) { // much faster than strictlyInside, and near enough for a sum
     bool in = false;
     for (const Polyline& l : r) for (std::size_t i = 0, j = l.size() - 1; i < l.size(); j = i++)
@@ -41,6 +40,7 @@ double engaged(const Region& solid, Point c, Point way, double r) {
     }
     return sum * 180 / kPi;
 }
+namespace {
 Polyline thinned(const Polyline& l, double by) { // fewer points, and still within a distance of the line
     Polyline out{l.front()};
     for (std::size_t i = 1, from = 0; i < l.size(); ++i) {
@@ -56,6 +56,7 @@ Polyline thinned(const Polyline& l, double by) { // fewer points, and still with
     }
     return out;
 }
+} // namespace
 // The most at one of the places on a line, for the way there and the way on.
 double engaged(const Region& solid, const std::vector<Point>& line, std::size_t i, double r) {
     double most = 0;
@@ -66,6 +67,7 @@ double engaged(const Region& solid, const std::vector<Point>& line, std::size_t 
     if (distance(line[b], line[i]) > 1e-9) most = std::max(most, engaged(solid, line[i], line[b] - line[i], r));
     return most;
 }
+namespace {
 double inradius(const Region& r) { // of the largest circle that has room
     double lo = 0, hi = 1;
     while (hi < 1e5 && !grown(r, -hi).empty()) { lo = hi; hi *= 2; }
@@ -259,6 +261,7 @@ Point nearestOn(const Polyline& line, Point q) {
     }
     return out;
 }
+} // namespace
 // Once around, from one loop over to the next one. It starts at `at`, which is on the first of them.
 Polyline lap(const Polyline& loop, const Polyline& to, Point at, double step) {
     // The way over is seen from the loop that lies outside, because the nearest place on the other one then moves without a jump.
@@ -280,9 +283,10 @@ Polyline lap(const Polyline& loop, const Polyline& to, Point at, double step) {
     return std::move(*best);
 }
 
+namespace {
 // ---- The cuts ------------------------------------------------------------------------------------
 Point unit(Point d) { const double l = length(d); return l > 1e-12 ? d * (1 / l) : Point{1, 0}; }
-struct Turn { Point touch, way, centre; double radius; }; // a circle that touches the cut, on the open side
+struct Turn { Point touch, way, centre; double radius; bool ccw; }; // a circle that touches the cut, on the open side
 
 class Dynamic {
 public:
@@ -308,7 +312,9 @@ private:
     Planner& p;
     const Milling& m;
     const double r, d, step;
-    const bool forward; // the way round a loop, with the open on its left
+    bool forward; // the way round a loop, with the open on its left
+    double pace{1};               // of the feed, in a cut the other way
+    double quick{0};              // and where nothing is cut in a circle; 0 = not asked for
     Layers all{};
     std::optional<Point> at{};
     std::optional<Turn> leaves{}; // the circle that the last cut ended on
@@ -343,14 +349,14 @@ private:
 
     // A part of a circle that touches the cut: the first quarter after it, or the last one before it.
     [[nodiscard]] Segment arc(const Turn& t, double angle, bool exit) const {
-        const double a = std::atan2(t.touch.x - t.centre.x, t.touch.z - t.centre.z) + (exit == forward ? angle : -angle);
+        const double a = std::atan2(t.touch.x - t.centre.x, t.touch.z - t.centre.z) + (exit == t.ccw ? angle : -angle);
         const Point end = t.centre + Point{t.radius * std::cos(a), t.radius * std::sin(a)};
-        return exit ? Segment{t.touch, end, t.centre, forward} : Segment{end, t.touch, t.centre, forward};
+        return exit ? Segment{t.touch, end, t.centre, t.ccw} : Segment{end, t.touch, t.centre, t.ccw};
     }
     [[nodiscard]] std::optional<Turn> turnAt(const Region& open, Point q, Point way, bool exit) const {
         const Point n = forward ? Point{-way.x, way.z} : Point{way.x, -way.z}; // towards the open
         for (const double k : {0.35, 0.2, 0.12, 0.07}) {
-            const Turn t{q, way, q + n * (k * r), k * r};
+            const Turn t{q, way, q + n * (k * r), k * r, forward};
             if (clipped({toPolyline({arc(t, kPi / 2, exit)}, kFine)}, open, false).empty()) return t;
         }
         return std::nullopt;
@@ -360,13 +366,13 @@ private:
     // `near_` is the same as `ways` with what the cut has already begun to take, for the end of it.
     struct Bend { Profile first{}; Point touch{}, way{}, centre{}; double radius{0}, side{1}; };
     [[nodiscard]] std::array<Bend, 2> bends(const Turn& t, bool exit) const {
-        const double side = forward ? 1 : -1;
+        const double side = t.ccw ? 1 : -1;
         const Segment quarter = arc(t, kPi / 2, exit);
         const Point way = exit ? directionAt(quarter, 1) : directionAt(quarter, 0), end = exit ? quarter.b : quarter.a;
         return {Bend{{}, t.touch, t.way, t.centre, t.radius, side}, Bend{{quarter}, end, way, end + (end - t.centre), t.radius, -side}};
     }
     [[nodiscard]] bool swing(Layer& s, const Turn& from, const Turn& to, const Region& ways, const Region& near_) {
-        const auto smaller = [](const Turn& t, double by) { return Turn{t.touch, t.way, lerp(t.touch, t.centre, by), t.radius * by}; };
+        const auto smaller = [](const Turn& t, double by) { return Turn{t.touch, t.way, lerp(t.touch, t.centre, by), t.radius * by, t.ccw}; };
         for (const double by : {1.0, 0.6, 0.35, 0.2}) if (std::min(from.radius, to.radius) * by > 0.04 * r && swingOf(s, smaller(from, by), smaller(to, by), ways, near_)) return true;
         return false;
     }
@@ -436,7 +442,7 @@ private:
             const double w = engaged(p.solid, dots, i, r);
             all.most = std::max(all.most, w);
             const double f = w <= 1.12 * all.limit ? 1 : std::sin(radians(std::min(90.0, all.limit))) / std::sin(radians(std::min(90.0, w)));
-            parts.push_back(f > 0.9 ? 1 : f > 0.7 ? 0.8 : f > 0.5 ? 0.6 : 0.4);
+            parts.push_back(quick > 0 && w <= 0 ? quick : m.evenFeed ? (f > 0.97 ? 1 : std::max(0.3, std::round(20 * f) / 20)) : f > 0.9 ? 1 : f > 0.7 ? 0.8 : f > 0.5 ? 0.6 : 0.4);
         }
         // A little more in one place alone is over before the feed has changed.
         for (std::size_t i = 1; i + 1 < parts.size(); ++i) if (parts[i] == 0.8 && parts[i - 1] == 1) {
@@ -449,7 +455,7 @@ private:
         for (std::size_t i = 1; i < dots.size(); ++i) {
             if (i + 1 < dots.size() && (std::max(parts[i], parts[i + 1]) == parts[start] || i - start < 3)) { parts[start] = std::min(parts[start], std::max(parts[i - 1], parts[i])); continue; }
             Polyline piece(dots.begin() + static_cast<std::ptrdiff_t>(start), dots.begin() + static_cast<std::ptrdiff_t>(i) + 1);
-            s.cuts.emplace_back(withArcs(piece), parts[start]);
+            s.cuts.emplace_back(withArcs(piece), parts[start] * pace);
             start = i;
         }
         p.solid = simplified(subtract(p.solid, strip({thinned(line, 0.001)}, r)), 0.001);
@@ -462,6 +468,15 @@ private:
     }
     // One cut from open space to open space, or all the way round.
     void cut(Polyline line, const Region& before, const Region& after) {
+        if (m.bothWays && at && !closedLine(line) && distance(*at, forward ? line.back() : line.front()) < distance(*at, forward ? line.front() : line.back())) { // from the end where it is
+            forward = !forward;
+            pace = m.backFeed > 0 ? m.backFeed / (m.feed * (p.op.thinChips ? thinChipFactor(step, d) : 1)) : 1;
+            one(std::move(line), before, after);
+            pace = 1;
+            forward = !forward;
+        } else one(std::move(line), before, after);
+    }
+    void one(Polyline line, const Region& before, const Region& after) {
         if (!forward) std::ranges::reverse(line);
         const bool whole = closedLine(line); // then the arc goes in through the layer
         if (whole && at) line = from(line, *at);
@@ -614,7 +629,9 @@ private:
         free = opened(subtract(room, grown(p.solid, r - 0.005)), 0.02);
         part = 1;
         const bool closed = area(free) < 1e-3; // then to find the best way to begin takes half of the time
-        if (closed) {
+        if (m.circles && wide < 0.5 * d && circled(wide, closed)) {
+            round = std::min(round, 0.85 * wide);
+        } else if (closed) {
             round = std::min(round, 0.85 * wide);
             const Telling first(0, 0.5);
             if (!start(wide, round)) { all.left = true; return; } // it would leave a core
@@ -652,6 +669,73 @@ private:
         const Region after = unite(free, intersect(subtract(band, grown(stands, r - 0.005)), room));
         cut(std::move(line), free, after);
         free = simplified(after, 0.001);
+    }
+    // A slot that is not much wider than the tool: round and round in it, a little further for each time.
+    bool circled(double wide, bool closed) {
+        const double normal = m.spiralDiameter > 0 ? std::min(m.spiralDiameter / 2, 0.48 * d) : p.tool.mill.centre ? 0.3 * d : 0.48 * d, ring = std::min(normal, 0.9 * wide);
+        const bool hole = m.entry == RoughEntry::Hole;
+        if (closed && (hole || (!p.tool.mill.centre && ring < 0.4 * d))) return false;
+        const Region thin = grown(room, -0.9 * wide);
+        if (thin.size() != 1) return false;
+        // Folded together at the right place, the border of what is left is the middle of the slot.
+        constexpr int n = 240;
+        const Polyline loop = loops(thin)[0];
+        std::vector<Point> even;
+        const double all0 = lengthOf(loop);
+        for (std::size_t i = 1; i < loop.size(); ++i) { const double a = lengthOf(Polyline(loop.begin(), loop.begin() + static_cast<std::ptrdiff_t>(i))), b = a + distance(loop[i - 1], loop[i]); while (static_cast<int>(even.size()) < n && all0 * static_cast<double>(even.size()) / n <= b) even.push_back(lerp(loop[i - 1], loop[i], b > a ? std::clamp((all0 * static_cast<double>(even.size()) / n - a) / (b - a), 0.0, 1.0) : 0)); }
+        while (static_cast<int>(even.size()) < n) even.push_back(loop.front());
+        const auto dot = [&](int i) { return even[static_cast<std::size_t>(((i % n) + n) % n)]; };
+        int fold = 0;
+        double least = 1e18;
+        for (int a = 0; a < n / 2; ++a) { double sum = 0; for (int t = 1; t < n / 2; ++t) sum += distance(dot(a + t), dot(a - t)); if (sum < least) { least = sum; fold = a; } }
+        if (least / (n / 2) > 0.8 * wide) return false; // it is not long and narrow
+        Polyline way;
+        for (int t = 0; t <= n / 2; ++t) way.push_back(lerp(dot(fold + t), dot(fold - t), 0.5));
+        if (lengthOf(way) < wide) return false;
+        if (!closed) {
+            const auto away = [&](Point q) { double best = 1e18; for (const Polyline& l : loops(free)) best = std::min(best, distance(nearestOn(l, q), q)); return within(free, q) ? 0.0 : best; };
+            if (away(way.back()) < away(way.front())) std::ranges::reverse(way);
+        }
+        const auto space = [&](Point q) { double best = 1e18; for (const Polyline& l : loops(room)) best = std::min(best, distance(nearestOn(l, q), q)); return std::clamp(best - 1e-3, 0.02 * r, 1.2 * wide); };
+        const auto pitch = [&](double radius) { double lo = 0.02 * step, hi = step; if (engagedInHollow(radius, hi, r) <= 1.15 * all.limit) return hi; for (int i = 0; i < 20; ++i) { const double mid = (lo + hi) / 2; (engagedInHollow(radius, mid, r) <= 1.15 * all.limit ? lo : hi) = mid; } return lo; };
+        Layer s;
+        const double turn = forward ? 1 : -1, far_ = lengthOf(way);
+        const auto on = [&](double l) { for (std::size_t i = 1; i < way.size(); ++i) { const double k = distance(way[i - 1], way[i]); if (l <= k && k > 1e-12) return lerp(way[i - 1], way[i], std::max(0.0, l / k)); l -= k; } return way.back(); };
+        const auto place = [&](double l, double radius, double angle) { return on(l) + Point{radius * std::cos(angle), radius * std::sin(angle)}; };
+        double radius = space(way.front()), here = 0;
+        const Region before = closed ? Region{} : free;
+        Region reached = free;
+        std::vector<Polyline> rounds;
+        if (closed) { // down, and then out to the walls
+            s.way = Layer::Way::Spiral; s.at = way.front(); s.ring = std::min(ring, radius);
+            rounds.push_back(Planner::circle(s.at, s.ring));
+            p.solid = subtract(p.solid, grown({Planner::circle(s.at, s.ring)}, r));
+            radius = s.ring;
+        } else {
+            reach(s, place(0, radius, 0), std::nullopt, inside(free), inside(free, 0.03));
+        }
+        at = place(0, radius, 0);
+        quick = std::max(1.0, m.linkFeed / (m.feed * (p.op.thinChips ? thinChipFactor(step, d) : 1)));
+        Polyline last;
+        for (int guard = 0; guard < 20000; ++guard) {
+            const double most_ = space(on(here));
+            const bool grows = radius < most_ - 1e-3 && closed && here == 0, done = here >= far_ - 1e-6 && !grows;
+            const double to = grows ? std::min(most_, radius + pitch(radius)) : most_, next = grows || done ? here : std::min(far_, here + pitch(radius));
+            last = {*at};
+            constexpr int k = 72;
+            for (int i = 1; i <= k; ++i) { const double f = static_cast<double>(i) / k, l = here + (next - here) * f; last.push_back(place(l, grows ? radius + (to - radius) * f : std::min(space(on(l)), to + (space(on(next)) - to) * f), turn * 2 * kPi * f)); }
+            feed(s, last);
+            at = last.back();
+            rounds.push_back(Planner::circle(on(next), grows ? to : space(on(next))));
+            radius = grows ? to : space(on(next));
+            here = next;
+            if (done) break;
+        }
+        quick = 0;
+        free = simplified(intersect(unite(rounds, reached), room), 0.001);
+        leave(s, last, free);
+        all.list.push_back(std::move(s));
+        return true;
     }
     bool start(double wide, double round) {
         Layer s;

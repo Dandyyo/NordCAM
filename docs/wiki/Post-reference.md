@@ -105,6 +105,7 @@ Each spindle in `spindles` has:
 | `hole_next` | Each hole after that |
 | `hole_end` | When the holes at an angle are finished |
 | `mill_move` | For each milling move. Without the block, NordCAM writes G0, G1, G2 and G3 itself. Must be a function. |
+| `mill_speed` | When the speed is to be another one in the spiral down, and when the usual one comes back. Gets `rpm`, `turn` and `dwell_ms`. |
 | `mill_end` | After the last milling operation with the tool |
 | `mill_check` | Instead of `mill_end` when the tool is to be checked, see [Tool check](#tool-check) |
 | `sub_call` | Calls a subprogram. Without the block, the lines are written at each angle. |
@@ -296,6 +297,7 @@ Only there when the operation is a milling operation. X, Y and Z are in the plan
 | `mill.comp_centre` | The operation uses G41 or G42, and the program has the path of the centre |
 | `mill.comp_radius` | The radius the tool table must have when the program has the edge of the cutter |
 | `mill.dwell` | Seconds at the bottom |
+| `dwell_ms` | In `mill_speed`: how long the tool waits after the speed is written, in milliseconds (`G4P1500` is 1.5 s). Missing when it is not to wait. |
 | `mill.check` `mill.check_tolerance` | The tick for the tool check in this operation, and the difference typed there. Use `check` to know if the check is to be written. |
 | `mill.smooth_on` `mill.smooth_off` | The codes that smooth the path, with the number in place, when the operation has the tick. They come from the machine definition. NordCAM writes them itself on lines of their own: the first after the approach, the second after the last move. The post needs nothing for them. |
 | `mill.pitch` | The pitch of the tap, or of the thread that is milled |
@@ -680,6 +682,7 @@ The post is for an ordinary milling machine with three axes. It writes holes, co
 | `G41 and G42 in the front need polar interpolation when the C axis turns` | Turn off radius compensation, or set `polar = true` when the machine has G12.1 |
 | `the post processor has no blocks for milling` | The post is made for turning only. Copy `milling`, `cycles`, `mill_…`, `hole_…`, `sub_…` and `subprogram`, and the new codes in `spindles`, from the Mazak post. |
 | `the post processor has no cycle for …` | Add the code to `cycles` |
+| `the post processor has no mill_speed block …` | The post is older than the choice **Speed in the spiral**. Copy the block `mill_speed` from the post that comes with the program, or set the speed to **no change**. |
 | `the post processor has no mill_check block …` | The post is older than the tool check, or made for another machine. Copy the block `mill_check` from the Mazak post and correct it for the machine, or take away the tick in the operations. |
 | The machine has no tool check (MDD) | Take away the tick in the operations, or turn on **Tool check** in the MDD |
 | The code for the tool check is missing (MDD) | Write the code under **Tool check** in the MDD |

@@ -76,7 +76,7 @@ struct Hole {
 // Auto takes a face on a model as the bottom, up to the surface of the stock, and geometry as the surface.
 enum class MillTop { Shape, Below, Own, Auto };
 enum class RoughArea { Inside, Outside, Face, Model }; // a pocket, everything around the shape, a flat over all of it, or down to a model
-enum class RoughWay { Rings, Inwards, Rows, OneWay }; // from the middle and out, from the outside and in, both ways, one way
+enum class RoughWay { Rings, Inwards, Rows, OneWay, Spiral, Plunge }; // from the middle and out, from the outside and in, both ways, one way, rings in one line, straight down beside each other
 enum class RoughEntry { Auto, Spiral, Ramp, Straight, Hole };
 enum class SurfaceWork { Both, Pattern, Levels };     // levels where it is steep and a pattern on the rest, or one of them all over
 enum class BorderAt { Inside, On, Past };             // the tool stays inside the shape, or its centre does, or it goes past it
@@ -144,9 +144,19 @@ struct Milling {
     double spiralDiameter{0};   // of the centre of the tool; 0 = from the tool
     double holeX{0}, holeY{0};  // where there is a hole to go down in
     double before{0}, beforeStock{0}; // only what a tool of this diameter left, and what it left on the wall; 0 = everything
+    double slotFeed{100}, cornerFeed{100}; // percent of the feed where the whole width of the tool cuts, and where more of it cuts than on a straight line
+    double ringRadius{0};       // rings and turns between rows are rounded with this; 0 = sharp
+    bool rollIn{false};         // rows that come in from the open start on an arc, so that the chip is thin when an edge leaves the work
+    bool holderClear{false};    // the tool stays so far from the walls that the holder does not touch them
     // Dynamic: thin cuts at the full depth, and quick moves back with the tool lifted a little.
     double minRadius{0};        // of the way of the tool in corners; 0 = from the tool
     double lift{0.5}, linkFeed{5000};
+    bool circles{false};        // a slot less than twice as wide as the tool is opened in circles that move along its middle
+    double backFeed{0};         // mm/min in the cuts that go the other way, with `bothWays`; 0 = as the others
+    bool evenFeed{false};       // the feed follows the thickness of the chip in small steps, otherwise in three
+    double entryRpm{0}, entryDwell{0}; // the speed in the spiral down, and seconds to wait for the right one after it; 0 = not
+    double firstMore{0};        // the first cut starts to feed this much higher up, where the stock can be uneven
+    double stayDown{0};         // longer ways back than this go over the work; 0 = always down
     // Directly on the model of the operation: the faces of it that are milled, by their numbers, and how many it had when they
     // were picked. Empty = all of it. The shapes above are then the border around the work.
     std::vector<int> faces;
@@ -170,6 +180,7 @@ struct Milling {
     double leftOver{0.1};
     // Clearing down to a model goes up again in steps of this height after each deep cut, on what leans; 0 = not.
     double stepUp{0};
+    double stepFeed{100}, leastStep{0}; // percent of the feed on those steps, and steps lower than this are not cut
     // A thread at every hole, or around every boss, with the measures of a thread from the operation: the diameter is
     // the hole inside and the major one outside, and the depth is in radius. The length of the full thread is `depth`.
     bool threadOutside{false}, threadLeft{false};
@@ -342,6 +353,7 @@ struct MillMove {               // in the plane of the operation
     // With G41 and G42, the place on the edge of the cutter that is programmed instead of the centre.
     std::optional<Point3> edge{}, edgeCentre{};
     int compensation{0};        // turned on in this move: 1 = the tool is on the left, 2 = on the right; 3 = off
+    double rpm{0}, dwell{0};    // the spindle turns with this speed from here on, and seconds to wait first; 0 = as before, and not
     bool heavy{false};          // more of the tool is in the cut than on a straight wall, and the feed is lower
 };
 struct MillStation {            // everything that is done with the C axis at one angle

@@ -474,3 +474,128 @@ TEST(MillRough, EntryAndExitAlongTheWall) {
     EXPECT_EQ(all(after[0].problems), "");
     EXPECT_EQ(after[0].path.stations[0].moves.size(), before[0].path.stations[0].moves.size());
 }
+
+namespace {
+double lowest(const OperationResult& r, double from) { double f = 1e9; for (const auto& m : r.path.stations[0].moves) if (m.kind != MoveKind::Rapid && m.to.z < from) f = std::min(f, m.feed); return f; }
+int rapids(const OperationResult& r) { int n = 0; for (const auto& m : r.path.stations[0].moves) n += m.kind == MoveKind::Rapid; return n; }
+} // namespace
+// The first cut in the middle takes the whole width, and the corners of the rings more than the sides.
+TEST(MillRough, SlowerInAFullCutAndInCorners) {
+    Operation o = rough({rectangleOf(-30, -20, 30, 20)}, 5);
+    o.mill.sideStep = 4;
+    const auto before = calculate(plate({mill(10)}, {o}));
+    EXPECT_EQ(lowest(before[0], -4.9), 600);
+    o.mill.slotFeed = 50;
+    o.mill.cornerFeed = 70;
+    const auto r = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    double slow = 0, corner = 0, full = 0;
+    Point3 at{};
+    for (const auto& m : r[0].path.stations[0].moves) { if (m.to.z < -4.9 && m.kind != MoveKind::Rapid) { const double l = distance(at, m.to); (m.feed == 300 ? slow : m.feed == 420 ? corner : full) += l; } at = m.to; }
+    EXPECT_GT(slow, 15);
+    EXPECT_GT(corner, 15);
+    EXPECT_GT(full, 300);
+    EXPECT_NEAR(removed(r[0]), removed(before[0]), 20);
+}
+TEST(MillRough, SoftCornersInRingsAndRows) {
+    for (const RoughWay way : {RoughWay::Rings, RoughWay::Rows}) {
+        Operation o = rough({rectangleOf(-30, -20, 30, 20)}, 5);
+        o.mill.way = way;
+        o.mill.sideStep = 4;
+        const auto sharp = calculate(plate({mill(10)}, {o}));
+        o.mill.ringRadius = 2;
+        const auto r = calculate(plate({mill(10)}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        EXPECT_NEAR(removed(r[0]), removed(sharp[0]), 15) << static_cast<int>(way);
+        EXPECT_NEAR(nearest(r[0], {rectangleOf(-30, -20, 30, 20)}), 5, 0.01);
+        const auto arcs = [](const OperationResult& k) { int n = 0; for (const auto& m : k.path.stations[0].moves) n += m.centre && m.to.z < -4.9; return n; };
+        EXPECT_GT(arcs(r[0]), arcs(sharp[0]) + 8) << static_cast<int>(way);
+    }
+}
+TEST(MillRough, PocketInOneSpiral) {
+    Operation o = rough({rectangleOf(-30, -20, 30, 20)}, 5);
+    o.mill.way = RoughWay::Spiral;
+    o.mill.sideStep = 4;
+    const auto r = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems) + all(r[0].path.notes) + all(r[0].path.warnings), "");
+    const double want = (60 * 40 - corners(5, 4)) * 5;
+    EXPECT_NEAR(removed(r[0]), want, want * 0.01);
+    EXPECT_NEAR(nearest(r[0], {rectangleOf(-30, -20, 30, 20)}), 5, 0.01);
+    EXPECT_LE(rapids(r[0]), 4);
+    // One ring inside the cut along the wall is nothing to say anything about.
+    o.mill.sideStep = 9;
+    EXPECT_EQ(all(calculate(plate({mill(10)}, {o}))[0].path.notes).find("one spiral"), std::string::npos);
+    o.mill.sideStep = 4;
+    // An island splits it, and then it goes in rings as before.
+    o.mill.shapes.push_back(ring(6));
+    const auto two = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(two[0].error, "");
+    EXPECT_NE(all(two[0].path.notes).find("one spiral"), std::string::npos);
+    // A whole face goes from the outside and in.
+    Operation f = rough({}, 2);
+    f.mill.area = RoughArea::Face;
+    f.mill.way = RoughWay::Spiral;
+    f.mill.sideStep = 14;
+    const auto face = calculate(plate({mill(20)}, {f}));
+    ASSERT_EQ(face[0].error, "");
+    EXPECT_EQ(all(face[0].problems) + all(face[0].path.notes), "");
+    EXPECT_NEAR(removed(face[0]), 100 * 80 * 2, 60);
+    EXPECT_LE(rapids(face[0]), 4);
+}
+TEST(MillRough, RollsInToAFace) {
+    Operation o = rough({}, 2);
+    o.mill.area = RoughArea::Face;
+    o.mill.sideStep = 14;
+    for (const RoughWay way : {RoughWay::Rows, RoughWay::OneWay}) {
+        o.mill.way = way;
+        o.mill.rollIn = false;
+        const auto plain = calculate(plate({mill(20)}, {o}));
+        o.mill.rollIn = true;
+        const auto r = calculate(plate({mill(20)}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        EXPECT_NEAR(removed(r[0]), removed(plain[0]), 40) << static_cast<int>(way);
+        int arcs = 0;
+        for (const auto& m : r[0].path.stations[0].moves) if (m.centre) { ++arcs; EXPECT_FALSE(m.ccw); }
+        EXPECT_EQ(arcs, way == RoughWay::Rows ? 1 : 6);
+    }
+}
+TEST(MillRough, PlungesBesideEachOther) {
+    Operation o = rough({rectangleOf(-30, -20, 30, 20)}, 15);
+    o.mill.way = RoughWay::Plunge;
+    o.mill.sideStep = 3;
+    const auto r = calculate(plate({mill(10)}, {o}));
+    ASSERT_EQ(r[0].error, "");
+    EXPECT_EQ(all(r[0].problems), "");
+    const double want = (60 * 40 - corners(5, 4)) * 15;
+    EXPECT_NEAR(removed(r[0]), want, want * 0.02);
+    EXPECT_LT(removed(r[0]), want + 1);
+    for (const auto& m : r[0].path.stations[0].moves) if (m.kind != MoveKind::Rapid && m.to.z > -14.9) ADD_FAILURE() << m.to.z;
+    Tool insert = mill(10);
+    insert.mill.centre = false;
+    const auto warned = calculate(plate({insert}, {o}));
+    EXPECT_NE(all(warned[0].path.warnings).find("over its centre"), std::string::npos);
+}
+// A short tool in a deep pocket: the holder is wider, so the tool keeps away from the walls where it is deep.
+TEST(MillRough, KeepsTheHolderClear) {
+    Operation o = rough({rectangleOf(-35, -28, 35, 28)}, 18);
+    Tool t = mill(10);
+    t.mill.cut = 12;
+    t.edgeLength = 14; // out of the holder
+    t.fitHolder();
+    const auto hits = calculate(plate({t}, {o}));
+    ASSERT_NE(all(hits[0].problems).find("holder"), std::string::npos) << all(hits[0].problems);
+    o.mill.holderClear = true;
+    for (const Process k : {Process::MillRough, Process::MillDynamic}) {
+        o.process = k;
+        o.mill.sideStep = k == Process::MillRough ? 5 : 1.5;
+        const auto r = calculate(plate({t}, {o}));
+        ASSERT_EQ(r[0].error, "");
+        EXPECT_EQ(all(r[0].problems), "");
+        EXPECT_NE(all(r[0].path.notes).find("stays away"), std::string::npos);
+        EXPECT_GT(removed(r[0]), 0.7 * removed(hits[0]));
+    }
+}

@@ -9,7 +9,7 @@
 namespace nc {
 namespace {
 struct Unreadable {};
-constexpr std::uint32_t kForm = 2; // another number when something below changes
+constexpr std::uint32_t kForm = 3; // another number when something below changes
 
 template <class T> concept Plain = std::is_arithmetic_v<T> || std::is_enum_v<T>;
 
@@ -62,7 +62,7 @@ template <class A> void io(A& a, Point& v) { io(a, v.z, v.x); }
 template <class A> void io(A& a, Point3& v) { io(a, v.x, v.y, v.z); }
 template <class A> void io(A& a, Segment& v) { io(a, v.a, v.b, v.center, v.ccw); }
 template <class A> void io(A& a, Move& v) { io(a, v.kind, v.to, v.center, v.ccw, v.feed, v.rpm, v.newInsert); }
-template <class A> void io(A& a, MillMove& v) { io(a, v.kind, v.to, v.centre, v.ccw, v.feed, v.edge, v.edgeCentre, v.compensation, v.heavy); }
+template <class A> void io(A& a, MillMove& v) { io(a, v.kind, v.to, v.centre, v.ccw, v.feed, v.edge, v.edgeCentre, v.compensation, v.rpm, v.dwell, v.heavy); }
 template <class A> void io(A& a, Hole& v) { io(a, v.x, v.y, v.angle); }
 template <class A> void io(A& a, MillStation& v) { io(a, v.angle, v.moves, v.holes); }
 template <class A> void io(A& a, Toolpath& v) {

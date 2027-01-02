@@ -68,6 +68,12 @@ G0{X}{Y}
 
   mill_position = "G0{X}{Y}",
 
+  -- Another speed in the middle of an operation, and a wait for the spindle to reach it. P is in milliseconds.
+  mill_speed = [[
+S{rpm}{turn}
+{?dwell_ms}G4P{dwell_ms:0}
+]],
+
   hole_cycle = [[
 {?cycle.tap}M29S{rpm}
 {cycle.back}{cycle.code}{X}{Y}Z{cycle.bottom}R{cycle.retract}{cycle.q}{cycle.p}F{cycle.f}

@@ -4017,6 +4017,81 @@ private slots:
         QCOMPARE(doc.load(file), QString());
         QCOMPARE(doc.state().operations, made);
     }
+    // The corners, the feed and the holder in clearing, what the cut takes, and a smaller tool afterwards.
+    void cornersAndFeedInClearing() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            s.activePlane = 1;
+            Profile p;
+            const std::array<Point, 5> c{{{-25, -18}, {25, -18}, {25, 18}, {-25, 18}, {-25, -18}}};
+            for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+            s.pen().shape(p);
+            int n = 40;
+            for (const double d : {16.0, 8.0, 5.0}) { Tool end; end.number = end.tile = ++n; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = d; end.name = "END"; end.fitMill(); end.fitHolder(); s.tools.push_back(end); }
+            Tool fast; fast.number = fast.tile = 44; fast.kind = ToolKind::Mill; fast.setMillForm(MillForm::HighFeed); fast.diameter = 32; fast.name = "HIGH FEED"; fast.fitMill(); fast.fitHolder(); s.tools.push_back(fast);
+        });
+        const auto pick = [&](QWidget* form, const char* tab) { auto* t = form->findChild<QTabWidget*>("millTabs"); for (int i = 0; i < t->count(); ++i) if (t->widget(i)->isAncestorOf(form->findChild<QWidget*>(tab))) t->setCurrentIndex(i); QTest::qWait(300); };
+        w->placeProcess(Process::MillRough, 1, 44);
+        pick(w->processPalette(), "feedBox");
+        QVERIFY(w->processPalette()->findChild<QWidget*>("fastBox")->isVisible());
+        w->processPalette()->findChild<QPushButton*>("useFast")->click();
+        shot("grovfres_hoymating");
+        w->placeProcess(Process::MillRough, 1, 41);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { auto* b = form->findChild<QDoubleSpinBox*>(n); if (!b) qFatal("no field %s", n); return b; };
+        pick(form, "feedBox");
+        QVERIFY(!form->findChild<QWidget*>("fastBox")->isVisible());
+        box("slotFeed")->setValue(60);
+        box("cornerFeed")->setValue(80);
+        box("ringRadius")->setValue(2);
+        form->findChild<QCheckBox*>("holderClear")->setChecked(true);
+        QVERIFY(form->findChild<QLabel*>("cutSays")->text().contains("kW"));
+        shot("grovfres_hjorner");
+        form->findChild<QComboBox*>("way")->setCurrentIndex(static_cast<int>(RoughWay::Spiral));
+        w->processPalette()->close();
+        w->viewer()->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const Operation o = doc.state().operations[0];
+        QVERIFY(o.mill.slotFeed == 60 && o.mill.cornerFeed == 80 && o.mill.ringRadius == 2 && o.mill.holderClear && o.mill.way == RoughWay::Spiral);
+        QVERIFY2(w->results()[0].error.empty(), w->results()[0].error.c_str());
+        w->viewer()->clearSelection();
+        w->viewer()->setView(gp_Dir(0, 0, 1), gp_Dir(1, 0, 0));
+        w->viewer()->fitAll();
+        shot("grovfres_spiral");
+        // What it leaves, with the largest of the tools that are enough smaller.
+        w->restAfter(o.tile);
+        QCOMPARE(doc.state().processes[0].op.mill.before, 16.0);
+        QCOMPARE(doc.state().tools[static_cast<std::size_t>(doc.state().processes[0].op.toolId)].tile, 42);
+        w->processPalette()->close();
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        QCOMPARE(doc.state().operations.size(), 2u);
+        QVERIFY2(w->results()[1].error.empty(), w->results()[1].error.c_str());
+        QVERIFY(w->results()[1].cuttingTime < w->results()[0].cuttingTime);
+        shot("grovfres_rest");
+        w->placeProcess(Process::MillDynamic, 2, 42);
+        form = w->processPalette();
+        pick(form, "feedBox");
+        for (const char* n : {"evenFeed", "cutBothWays", "circles"}) form->findChild<QCheckBox*>(n)->setChecked(true);
+        box("backFeed")->setValue(900);
+        box("entryRpm")->setValue(3000);
+        box("entryDwell")->setValue(1);
+        box("firstMore")->setValue(1);
+        box("stayDown")->setValue(60);
+        QTest::qWait(300);
+        shot("dynamisk_hjorner");
+        w->commitForms();
+        const QString file = dir.filePath("hjorner.ncam");
+        const auto made = doc.state().operations;
+        const auto asked = doc.state().processes;
+        const Milling& m = asked.back().op.mill;
+        QVERIFY(m.evenFeed && m.bothWays && m.circles && m.backFeed == 900 && m.entryRpm == 3000 && m.entryDwell == 1 && m.firstMore == 1 && m.stayDown == 60);
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, made);
+        QCOMPARE(doc.state().processes.back().op, asked.back().op);
+    }
     void dynamicMilling() {
         doc.edit("part", [&](State& s) {
             s.setup.stockDiameter = 70; s.setup.partLength = 60; s.setup.faceAllowance = 0;
