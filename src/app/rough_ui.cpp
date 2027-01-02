@@ -223,7 +223,8 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     side->addWidget(cutting);
     auto* beside2 = named(new WayPicture, "wayBeside"); // beside the numbers that it is made with
     side->addWidget(beside2, 1);
-    auto* way = choice({Text::tr("Rings, from the middle and out"), Text::tr("Rings, from the wall and in"), Text::tr("Rows, back and forth"), Text::tr("Rows, one way")}, static_cast<int>(m.way), "way");
+    auto* way = choice({Text::tr("Rings, from the middle and out"), Text::tr("Rings, from the wall and in"), Text::tr("Rows, back and forth"), Text::tr("Rows, one way"), Text::tr("Rings in one spiral"), Text::tr("Straight down, side by side")}, static_cast<int>(m.way), "way");
+    way->setToolTip(Text::tr("One spiral goes from ring to ring without a step between them, where nothing stands in the middle. Straight down takes the area as holes beside each other, for deep places and long tools: the force goes along the tool. The edges have to cut at the bottom."));
     auto* climb = choice({Text::tr("Climb milling"), Text::tr("Conventional milling")}, m.climb ? 0 : 1, "climb");
     auto *beside = named(number(m.sideStep, 0.001, 1000), "sideStep"), *angle = named(takes(number(m.rowAngle, -360, 360, QStringLiteral("°"), 2), Takes::Angle), "rowAngle"), *past = named(number(m.overlap, 0.2, 500), "overlap");
     past->setToolTip(Text::tr("How far the edge of the tool goes past an open side. The tool goes down there when it can."));
@@ -298,6 +299,74 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
     rf->addRow(always);
     rf->addRow(Text::tr("More than"), more);
 
+    // The feed where the cut is not as usual, the corners, the holder, and what the cut takes
+    auto* third = new QWidget;
+    auto* halves = new QHBoxLayout(third);
+    auto *one = new QVBoxLayout, *two = new QVBoxLayout;
+    halves->addLayout(one, 1); halves->addLayout(two, 1);
+    const auto group = [](QVBoxLayout* in, const QString& title, const char* name) { auto* b = named(new QGroupBox(title), name); in->addWidget(b); return new QFormLayout(b); };
+    const QString percent = QStringLiteral(" %"), perMinute = Text::tr(" mm/min");
+    auto *slotFeed = named(number(m.slotFeed, 5, 200, percent, 0), "slotFeed"), *cornerFeed = named(number(m.cornerFeed, 5, 200, percent, 0), "cornerFeed"), *stepFeed = named(number(m.stepFeed, 5, 500, percent, 0), "stepFeed"), *leastStep = named(number(m.leastStep, 0, 100), "leastStep");
+    auto *ringRadius = named(takes(number(m.ringRadius, 0, 1000), Takes::Radius), "ringRadius"), *backFeed = named(number(m.backFeed, 0, 100000, perMinute, 0), "backFeed"), *stayDown = named(number(m.stayDown, 0, 10000), "stayDown");
+    auto *entryRpm = named(number(m.entryRpm, 0, 100000, Text::tr(" rpm"), 0), "entryRpm"), *entryDwell = named(number(m.entryDwell, 0, 60, QStringLiteral(" s"), 1), "entryDwell"), *firstMore = named(number(m.firstMore, 0, 100), "firstMore");
+    auto* rollIn = tick(Text::tr("Roll into the rows from outside"), m.rollIn, "rollIn");
+    rollIn->setToolTip(Text::tr("Rows that start outside the work come in on an arc, so that the chip is thin when an edge leaves the work. It is gentler for inserts. Only where nothing stands around the area."));
+    auto* evenFeed = tick(Text::tr("Feed follows the chip in small steps"), m.evenFeed, "evenFeed");
+    evenFeed->setToolTip(Text::tr("Without this the feed is lowered in three steps where more of the tool cuts. Small steps are closer to the right feed, and give a longer program."));
+    auto* backToo = tick(Text::tr("Cut both ways from an open side"), m.bothWays, "cutBothWays");
+    backToo->setToolTip(Text::tr("Every other layer from an open side is cut on the way back, so about half of the moves in the air are gone. Those cuts are conventional milling."));
+    auto* circles = tick(Text::tr("Circles in narrow slots"), m.circles, "circles");
+    circles->setToolTip(Text::tr("A slot less than twice as wide as the tool is opened in circles that move along its middle. Where nothing is cut, the tool goes as quickly as on the way back."));
+    auto* holderClear = tick(Text::tr("Keep the holder clear of the work"), m.holderClear, "holderClear");
+    holderClear->setToolTip(Text::tr("Where the holder would hit what stands beside, the tool stays that much away from the walls. What is left there has to be taken with a longer tool."));
+    backFeed->setSpecialValueText(Text::tr("as the others"));
+    ringRadius->setSpecialValueText(Text::tr("sharp"));
+    stayDown->setSpecialValueText(Text::tr("always down"));
+    entryRpm->setSpecialValueText(Text::tr("no change"));
+    auto* feedRows = group(one, Text::tr("Feed where the cut is different"), "feedBox");
+    feedRows->addRow(Text::tr("In a full cut"), slotFeed);
+    feedRows->addRow(Text::tr("In corners"), cornerFeed);
+    feedRows->addRow(evenFeed);
+    feedRows->addRow(backToo);
+    feedRows->addRow(Text::tr("Feed in those cuts"), backFeed);
+    feedRows->addRow(Text::tr("On the steps up"), stepFeed);
+    feedRows->addRow(Text::tr("Lowest step"), leastStep);
+    auto* wayRows = group(one, Text::tr("Way of the tool"), "cornerBox");
+    wayRows->addRow(Text::tr("Radius in the corners"), ringRadius);
+    wayRows->addRow(rollIn);
+    wayRows->addRow(circles);
+    wayRows->addRow(Text::tr("Longest way back down in the cut"), stayDown);
+    wayRows->addRow(holderClear);
+    auto* downRows = group(one, Text::tr("The way down"), "downBox");
+    downRows->addRow(Text::tr("Higher start for the first cut"), firstMore);
+    downRows->addRow(Text::tr("Speed in the spiral"), entryRpm);
+    downRows->addRow(Text::tr("Wait after it"), entryDwell);
+    one->addStretch(1);
+    for (QWidget* b : std::initializer_list<QWidget*>{slotFeed, cornerFeed}) feedRows->setRowVisible(b, !dynamic);
+    for (QWidget* b : std::initializer_list<QWidget*>{evenFeed, backToo, backFeed}) feedRows->setRowVisible(b, dynamic);
+    for (QWidget* b : std::initializer_list<QWidget*>{ringRadius, rollIn}) wayRows->setRowVisible(b, !dynamic);
+    for (QWidget* b : std::initializer_list<QWidget*>{circles, stayDown}) wayRows->setRowVisible(b, dynamic);
+    auto* cutBox = named(new QGroupBox(Text::tr("In the cut")), "cutBox");
+    auto* cutRows = new QVBoxLayout(cutBox);
+    auto *cutSays = named(new QLabel, "cutSays"), *cutHint = named(new QLabel, "cutHint");
+    for (QLabel* l : {cutSays, cutHint}) { l->setWordWrap(true); l->setTextInteractionFlags(Qt::TextSelectableByMouse); cutRows->addWidget(l); }
+    setLook(cutHint, "dim");
+    two->addWidget(cutBox);
+    auto* fastBox = named(new QGroupBox(Text::tr("High feed")), "fastBox");
+    auto* fastRows = new QVBoxLayout(fastBox);
+    auto* fastSays = named(new QLabel, "fastSays");
+    fastSays->setWordWrap(true);
+    auto* useFast = named(new QPushButton(Text::tr("Use this depth and feed")), "useFast");
+    fastRows->addWidget(fastSays);
+    fastRows->addWidget(useFast);
+    two->addWidget(fastBox);
+    auto* suits = named(new QLabel(dynamic ? Text::tr("Dynamic is for solid end mills with long edges: as deep as the edges reach, and 5 to 15 % of the diameter to the side. The heat goes out with the chip, and the whole edge wears. For shallow places, face mills and high feed cutters, Rough is better.")
+        : Text::tr("Rough is for wide cuts that are not deep: face mills, shoulder mills and high feed cutters, with 50 to 75 % of the diameter to the side. When an end mill can cut deeper than its own diameter, Dynamic usually takes more and is gentler to the tool.")), "suits");
+    suits->setWordWrap(true);
+    setLook(suits, "dim");
+    two->addWidget(suits);
+    two->addStretch(1);
+
     const FormPage rotation = rotationPage(op, machine, [=] { Operation n = op; if (const auto& made = worked.made()) n = *made; head.read(n); return n; });
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true, at.kept);
 
@@ -326,6 +395,9 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         o.before = rest->isChecked() && !model && !o.onlyLeft ? before->value() : 0; o.beforeStock = beforeStock->value();
         o.minRadius = radius->value(); o.lift = lift->value(); o.linkFeed = between->value();
         if (dynamic) n.thinChips = thin->isChecked();
+        o.slotFeed = slotFeed->value(); o.cornerFeed = cornerFeed->value(); o.stepFeed = stepFeed->value(); o.leastStep = leastStep->value(); o.ringRadius = ringRadius->value();
+        o.rollIn = rollIn->isChecked(); o.evenFeed = evenFeed->isChecked(); o.bothWays = backToo->isChecked(); o.backFeed = backFeed->value(); o.circles = circles->isChecked(); o.holderClear = holderClear->isChecked();
+        o.stayDown = stayDown->value(); o.entryRpm = entryRpm->value(); o.entryDwell = entryDwell->value(); o.firstMore = firstMore->value();
         return n;
     };
     const auto look = [=] {
@@ -339,7 +411,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         floor->setEnabled(!own);
         top->setEnabled(n.mill.height == MillTop::Own);
         angle->setEnabled(inRows);
-        climb->setEnabled(dynamic || n.mill.way != RoughWay::Rows);
+        climb->setEnabled(dynamic || (n.mill.way != RoughWay::Rows && n.mill.way != RoughWay::Plunge));
         spiral->setEnabled(n.mill.entry == RoughEntry::Auto || n.mill.entry == RoughEntry::Spiral);
         ramp->setEnabled(n.mill.entry != RoughEntry::Straight);
         for (QWidget* b : std::initializer_list<QWidget*>{hx, hy, fetch}) df->setRowVisible(b, drilled);
@@ -350,6 +422,26 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         cf->setRowVisible(edges, !model);
         for (QWidget* b : std::initializer_list<QWidget*>{rest, before, beforeStock, now}) rf->setRowVisible(b, !model);
         rf->setRowVisible(always, model);
+        for (QWidget* b : std::initializer_list<QWidget*>{stepFeed, leastStep}) feedRows->setRowVisible(b, model);
+        backFeed->setEnabled(n.mill.bothWays);
+        rollIn->setEnabled(inRows);
+        ringRadius->setEnabled(n.mill.way != RoughWay::Plunge);
+        entryDwell->setEnabled(n.mill.entryRpm > 0);
+        for (QWidget* b : {slotFeed, cornerFeed}) b->setEnabled(n.mill.way != RoughWay::Plunge);
+        // What the cut takes, worked out from the numbers.
+        {
+            const double d = k.largest(), ae = std::min(n.mill.sideStep, d), ap = heightsTyped && !millLevels(n, k).empty() && !own ? std::min(n.depthOfCut, n.depth) : n.depthOfCut;
+            const double thinner = dynamic && n.thinChips ? thinChipFactor(ae, d) : 1, feed = n.mill.feed * thinner, each = feed / std::max(1.0, n.rpm) / std::max(1, k.mill.teeth);
+            const double angle = degrees(std::acos(std::clamp(1 - 2 * ae / d, -1.0, 1.0))), lead = k.mill.form == MillForm::Face ? std::sin(radians(std::clamp(k.mill.angle, 5.0, 90.0))) : 1;
+            const double most = each * (angle >= 90 ? 1 : std::sin(radians(angle))) * lead, mean = each * lead * 2 * ae / d / std::max(0.01, radians(angle)), rate = ap * ae * feed / 1000;
+            const double force = materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].force * std::pow(std::clamp(mean, 0.01, 1.0), -0.25);
+            cutSays->setText(Text::tr("Angle of the tool in the cut: %1°\nThickest chip: %2 mm\nRemoved: %3 cm³ in a minute\nPower: about %4 kW").arg(num(angle, 0), QString::number(most, 'f', 3), num(rate, rate < 10 ? 1 : 0), QString::number(rate * force / 60000, 'f', rate * force < 600000 ? 1 : 0)));
+            cutHint->setText(Text::tr("For %1, along a straight line with a sharp tool. The power is an estimate, and the spindle needs some more.").arg(materials()[static_cast<std::size_t>(std::clamp(material, 0, 9))].name));
+            // A small lead angle makes the chip thin, so the feed can go up by 1 / sin.
+            const double lean = k.mill.form == MillForm::HighFeed ? 15 : k.mill.form == MillForm::Face && k.mill.angle < 35 ? k.mill.angle : 0;
+            fastBox->setVisible(!dynamic && lean > 0);
+            if (lean > 0) fastSays->setText(Text::tr("The edges lean %1° from level, so the chip is only %2 % of the feed for each tooth. Cut no deeper than %3, and %4 mm for each tooth gives a chip as thick as %5 mm does on a square edge. The force goes up along the tool, which is good for a long one.").arg(num(lean, 0), num(100 * std::sin(radians(lean)), 0), lenUnit(k.mill.cut), QString::number(0.15 / std::sin(radians(lean)), 'f', 2), QStringLiteral("0.15")));
+        }
         rest->setEnabled(!now->isChecked());
         before->setEnabled(n.mill.before > 0);
         beforeStock->setEnabled(n.mill.before > 0);
@@ -405,6 +497,15 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
         look();
     });
     for (auto* b : {hx, hy}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, [=] { if (b->hasFocus()) { *wide = 0; tell(); look(); } }); // typed is another place
+    QObject::connect(useFast, &QPushButton::clicked, w, [=] {
+        const Tool k = head.toolNow();
+        const double lean = k.mill.form == MillForm::HighFeed ? 15 : std::clamp(k.mill.angle, 5.0, 90.0);
+        step->setValue(k.mill.cut);
+        if (auto* each = data.widget->findChild<QDoubleSpinBox*>("toothFeed")) each->setValue(0.15 / std::sin(radians(lean)));
+        look();
+    });
+    for (auto* b : {slotFeed, cornerFeed, stepFeed, leastStep, ringRadius, backFeed, stayDown, entryRpm, entryDwell, firstMore}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
+    for (auto* b : {rollIn, evenFeed, backToo, circles, holderClear}) QObject::connect(b, &QCheckBox::toggled, w, later);
     for (auto* b : {above, depth, step, last, floor, stock, beside, angle, past, spiral, ramp, before, beforeStock, radius, lift, between, up, more}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, later);
     for (auto* b : {area, height, heights, head.aim.plane}) if (b) QObject::connect(b, &QComboBox::currentIndexChanged, w, ask); // these change what is shown
     for (auto* b : {head.aim.tilt, head.aim.angle}) if (b) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, ask);
@@ -431,6 +532,7 @@ Sheet<Operation> roughEditor(const Operation& op, const std::vector<Tool>& tools
 
     tabs->addTab(first, Text::tr("Area and depth"));
     tabs->addTab(second, Text::tr("Cuts and entry"));
+    tabs->addTab(third, Text::tr("Corners and feed"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
     explainNumbers(w, op.process);

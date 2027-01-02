@@ -454,11 +454,28 @@ På **Vegg og inngang** kan utvendige hjørner også kjøres **forbi og rundt i 
 - Bildet viser banen med tallene du har valgt.
 
 **Kutt og inngang**
-- **Bane:** ringer fra midten og ut, ringer fra veggen og inn, rader frem og tilbake, eller rader én vei. Radene kan ha en vinkel. **Rader, én vei** holder samme freseretning hele veien.
+- **Bane:** ringer fra midten og ut, ringer fra veggen og inn, rader frem og tilbake, rader én vei, ringer i én spiral, eller rett ned side om side. Radene kan ha en vinkel. **Rader, én vei** holder samme freseretning hele veien.
 - **Åpne sider** er sider uten vegg. Fresen går forbi dem og går helst ned der. I tegnet geometri er elementene som er merket som **Luft**, åpne, og fresen holder seg innenfor alle de andre. På en modell er sidene av en flate åpne der ingenting står ved siden av. Hak av for **Sider ved kanten av emnet er åpne** for å åpne dem også.
 - **Vei ned:** automatisk, spiral, rampe langs kuttet, rett ned, eller i et hull som er der. Hullet kan hentes: velg det i arbeidsområdet, og trykk **Fra det markerte**. Da står det også om verktøyet går ned i det. Er det flere rom, gjelder hullet bare for det rommet det ligger i, og fresen går ned i spiral i de andre. Automatisk starter fra en åpen side når det finnes en, ellers i spiral der det er plass, og ellers med rampe.
 - **Inngang og utgang langs veggen:** hak av når operasjonen også finfreser veggen. Det siste kuttet langs veggen starter og slutter da på en bue som tangerer den, på hver dybde. Du skriver radius, vinkel og linje. Fresen går inn der det er plass til begge, nærmest mulig der den er. Er det trangt, blir de mindre, og programmet sier fra. Uten hake går fresen rett til veggen. Velg **Ringer, fra midten og ut** når veggen skal bli fin, for da tas den til slutt. Skal du bruke G41 eller G42, bruker du **Kontur (fres)**.
 - **Restfresing:** haker du av for **Bare det et større verktøy lot stå**, og skriver diameteren på det verktøyet, freses bare hjørnene og de trange stedene det ikke nådde. **Bare der det står igjen emne** bruker simuleringen i stedet, og tar det som faktisk står igjen etter operasjonene foran. På vegger ser ikke simuleringen mindre enn omtrent 0,3 mm på et lite emne, og over 1 mm på et veldig stort, så det som er tynnere, blir stående der.
+
+- **Ringer i én spiral** går fra ring til ring uten trinn. Er det en øy, en åpen side eller et smalt sted der, kjøres det i ringer, og programmet sier fra.
+- **Rett ned, side om side** er stikkfresing, for dype steder og lange verktøy. Kraften går langs verktøyet. Skjærene må kutte i bunnen, og en fres som ikke skjærer over senter, trenger et hull eller en åpen side å starte fra.
+
+**Hjørner og mating** – alt her er av fra start
+- **I fullt kutt** og **I hjørner** setter ned matingen til en andel der det er mer inngrep.
+- **Radius i hjørnene** runder ringene og svingene mellom radene. Kuttet langs veggen beholder hjørnene.
+- **Rull inn i radene utenfra** lar rader som starter utenfor emnet, komme inn på en bue. Det er snillere mot vendeskjær.
+- **Hold holderen klar av emnet** holder verktøyet unna veggene der holderen ville truffet. Det som står igjen, må tas med et lengre verktøy, og programmet sier fra.
+- **Veien ned:** det første kuttet kan starte å mate høyere oppe når emnet er ujevnt. Spiralen ned kan ha et eget turtall, og verktøyet kan vente til spindelen har fått det vanlige igjen.
+- **På trinnene opp** og **Laveste trinn** gjelder når du freser direkte på modellen: mer mating på de tynne trinnene, og de laveste kan hoppes over.
+- **I kuttet** viser inngrepsvinkel, tykkeste spon, avvirkning og effekt. Effekten er anslått ut fra materialet.
+- Med en høymatingsfres viser **Høymating** hvor tykk sponen egentlig er, og hvilken dybde og mating som passer. **Bruk denne dybden og matingen** fyller dem inn.
+
+**Fres resten med et mindre verktøy** i menyen til en operasjon lager den neste prosessen for deg, med den største fresen som er liten nok. Se over, og trykk **Do It**.
+
+**Grov** passer til brede kutt som ikke er dype: planfreser, hjørnefreser og høymatingsfreser. **Dynamisk** passer til hele pinnefreser med lange skjær.
 
 Programmet varsler når verktøyet er for stort for en del av området, og når sideforflytningen er så bred at det blir stående rygger.
 
@@ -479,6 +496,13 @@ Områdene velges som i grovfresing: lommer med øyer, materialet rundt en form, 
 - **Minste radius** er hvor krapt banen svinger før hjørnene tas til slutt. **fra verktøyet** er halve diameteren på fresen. En større radius er snillere, men lar mer stå igjen til hjørnene.
 - **Løft** og **mating på vei tilbake** gjelder bevegelsene mellom kuttene.
 - **Vei ned:** fra en åpen side når det finnes en, ellers i spiral, eller i et hull som er der. I et hull går fresen ned med mating.
+
+**Hjørner og mating** – alt her er av fra start
+- **Matingen følger sponen i små trinn** setter matingen ned litt etter litt i stedet for i tre trinn. Programmet blir lengre.
+- **Kutt begge veier fra en åpen side** kutter annethvert lag på vei tilbake. De kuttene er motfres, og kan ha sin egen mating.
+- **Sirkler i smale slisser** åpner en sliss som er mindre enn dobbelt så bred som fresen, i sirkler langs midten.
+- **Lengste vei tilbake nede:** er veien til neste kutt lengre enn dette, går fresen opp og over i stedet.
+- Holderen, veien ned og **I kuttet** er som i [Grovfresing](#grovfresing).
 
 Simuleringen skriver hvor mange grader av fresen som er i materialet langs en rett vegg, og det meste i hjørner og trange svinger. Der er matingen satt ned, og banen er oransje. I et skarpt hjørne som er like trangt som fresen, blir det omtrent 90° uansett. Steder som er smalere enn 1,1 ganger fresen, blir stående, og programmet sier fra. Det gjelder også en trang passasje mellom to rom. Da tømmes hvert rom for seg.
 

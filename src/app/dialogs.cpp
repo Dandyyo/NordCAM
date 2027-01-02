@@ -175,9 +175,9 @@ QString toolKindName(ToolKind k) {
 // Cautious starting values for coated carbide; the insert maker's table wins.
 const std::vector<Material>& materials() {
     static std::vector<Material> m;
-    m = {{Text::tr("Unalloyed steel"), 220, 260, 120, 90, 0.3, 7.85}, {Text::tr("Alloyed steel"), 180, 220, 100, 75, 0.3, 7.85}, {Text::tr("Tool steel"), 130, 160, 70, 55, 0.25, 7.8},
-         {Text::tr("Stainless steel"), 130, 160, 80, 55, 0.25, 7.9}, {Text::tr("Cast iron"), 180, 220, 100, 85, 0.3, 7.2}, {Text::tr("Aluminium"), 500, 700, 200, 200, 0.3, 2.7},
-         {Text::tr("Brass and bronze"), 250, 320, 150, 120, 0.25, 8.5}, {Text::tr("Titanium"), 50, 65, 35, 30, 0.2, 4.43}, {Text::tr("Heat-resistant alloy"), 35, 45, 25, 20, 0.2, 8.2}, {Text::tr("Plastic"), 300, 400, 150, 120, 0.25, 1.2}};
+    m = {{Text::tr("Unalloyed steel"), 220, 260, 120, 90, 0.3, 7.85, 1600}, {Text::tr("Alloyed steel"), 180, 220, 100, 75, 0.3, 7.85, 1800}, {Text::tr("Tool steel"), 130, 160, 70, 55, 0.25, 7.8, 2000},
+         {Text::tr("Stainless steel"), 130, 160, 80, 55, 0.25, 7.9, 2000}, {Text::tr("Cast iron"), 180, 220, 100, 85, 0.3, 7.2, 1150}, {Text::tr("Aluminium"), 500, 700, 200, 200, 0.3, 2.7, 700},
+         {Text::tr("Brass and bronze"), 250, 320, 150, 120, 0.25, 8.5, 700}, {Text::tr("Titanium"), 50, 65, 35, 30, 0.2, 4.43, 1500}, {Text::tr("Heat-resistant alloy"), 35, 45, 25, 20, 0.2, 8.2, 2700}, {Text::tr("Plastic"), 300, 400, 150, 120, 0.25, 1.2, 150}};
     return m;
 }
 void suggest(Operation& op, int material) {

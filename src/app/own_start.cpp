@@ -101,6 +101,7 @@ void startAs(Operation& to, const Operation& from, const std::vector<CoolantType
         if (from.mill.entry != RoughEntry::Hole) milled(&M::entry); // the hole is a place on that part
         if (from.mill.area != RoughArea::Face || from.mill.way != RoughWay::Rows) milled(&M::way); // a face mill chose that
         milled(&M::climb, &M::floorStock, &M::lastCut, &M::overlap, &M::minRadius, &M::lift, &M::border, &M::leftOver, &M::innerFeed, &M::roundCorners);
+        milled(&M::slotFeed, &M::cornerFeed, &M::ringRadius, &M::rollIn, &M::holderClear, &M::stepFeed, &M::leastStep, &M::circles, &M::bothWays, &M::evenFeed, &M::firstMore, &M::stayDown);
         break;
     case Process::MillThread: milled(&M::evenChip, &M::sideCuts, &M::nullCuts, &M::compensation, &M::innerFeed); break;
     case Process::Mill3D:

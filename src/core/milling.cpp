@@ -473,7 +473,7 @@ double millMinutes(const Toolpath& path, std::size_t move, double rapid) {
         const Point3 from = move ? s.moves[move - 1].to : s.moves[0].to;
         const MillMove& m = s.moves[move];
         const double l = lengthOf(from, millPoints(from, m));
-        return m.kind == MoveKind::Rapid ? l / (1000 * std::max(0.1, path.turning() ? std::min(rapid, kTurningRapid) : rapid)) : m.feed > 0 ? l / m.feed : 0;
+        return m.kind == MoveKind::Rapid ? l / (1000 * std::max(0.1, path.turning() ? std::min(rapid, kTurningRapid) : rapid)) : m.feed > 0 ? l / m.feed + m.dwell / 60 : 0;
     }
     return 0;
 }

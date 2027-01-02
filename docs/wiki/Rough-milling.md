@@ -26,12 +26,16 @@ The depth fields, such as **The shape lies**, **Depth of each cut, at most** and
 
 | Field | What it is |
 |---|---|
-| **Way of the tool** | **Rings, from the middle and out**, **Rings, from the wall and in**, **Rows, back and forth** or **Rows, one way** |
+| **Way of the tool** | **Rings, from the middle and out**, **Rings, from the wall and in**, **Rows, back and forth**, **Rows, one way**, **Rings in one spiral** or **Straight down, side by side** |
 | **Angle of the rows** | 0 is along X |
 | **Milling direction** | Climb or conventional. **Rows, one way** keeps it all the way. |
 | **Stepover** | How far it is from one ring or row to the next |
 | **Past the open sides** | How far the edge of the tool goes past an [open side](#open-sides) |
 | **Clearance** | Where rapid changes to feed |
+
+**Rings in one spiral** goes from ring to ring without a step between them. With an island, an open side or a narrow place it is cut in rings, and the operation says so.
+
+**Straight down, side by side** is plunge milling: the area is taken as holes beside each other. It is for deep places and long tools, because the force goes along the tool. The edges have to cut at the bottom. A tool that does not cut over its centre needs a hole or an open side to start from. It needs a shape, and does not work directly on a model.
 
 ### The way down
 
@@ -73,6 +77,32 @@ An **open side** has no wall. The tool goes past it, and goes down there when it
 | **Only where stock is left** | What really stands there after the operations before, from the simulation. **More than** is how much must stand there. |
 
 On walls the simulation cannot see less than about 0.3 mm on a small workpiece, and over 1 mm on a very large one. What is thinner than that is left there.
+
+**Mill what is left with a smaller tool**, in the menu of an operation, makes the next process for you. It takes the largest milling tool that is enough smaller, and fills in what the larger one left. Look at it, and press **Do It**.
+
+## Corners and feed
+
+Everything on this tab is off from the start.
+
+| Field | What it is |
+|---|---|
+| **In a full cut** | A part of the feed, where the whole width of the tool is in the cut, as in the first cut in the middle |
+| **In corners** | A part of the feed, where a corner puts more of the tool in the cut than a straight line does |
+| **Radius in the corners** | Rounds the corners in the rings, and the turns from row to row. The cut along the wall keeps its corners. |
+| **Roll into the rows from outside** | Rows that start outside the work come in on an arc, so that the chip is thin when an edge leaves the work. Only where nothing stands around the area. |
+| **Keep the holder clear of the work** | Where the holder would hit what stands beside, the tool stays away from the walls. What is left there has to be taken with a longer tool, and the operation says so. |
+| **Higher start for the first cut** | The first cut starts to feed this much higher up, for uneven stock |
+| **Speed in the spiral** | Another speed of the spindle in the spiral down. **Wait after it** gives the spindle time to reach its usual speed at the bottom. |
+| **On the steps up**, **Lowest step** | Directly on a model: more feed on the thin steps on the way up, and the steps that are too low to be worth it |
+
+**In the cut** shows the angle of the tool in the material, the thickest chip, what is removed in a minute, and the power. The power is an estimate from the material.
+
+With a high feed cutter, **High feed** shows how thick the chip really is, how deep the tool can cut, and which feed fits. **Use this depth and feed** fills them in.
+
+## Rough or Dynamic
+
+- **Rough** is for wide cuts that are not deep: face mills, shoulder mills and high feed cutters, with 50 to 75 % of the diameter to the side.
+- **[Dynamic](Dynamic-milling)** is for solid end mills with long edges: as deep as the edges reach, and 5 to 15 % of the diameter to the side.
 
 ## Warnings
 

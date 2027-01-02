@@ -189,6 +189,7 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
             if (move.compensation) set(L, "comp", std::string(move.compensation == 3 ? "off" : (move.compensation == 1) != mirrored ? "left" : "right"));
             set(L, "z", move.to.z * u);
             if (move.feed > 0) set(L, "f", move.feed * u);
+            if (move.rpm > 0) { set(L, "rpm", static_cast<int>(std::lround(move.rpm))); set(L, "dwell_ms", static_cast<int>(std::lround(move.dwell * 1000))); }
             if (middle) {
                 set(L, "r", std::hypot(to.x - middle->x, to.y - middle->y) * u);
                 set(L, "ccw", move.ccw != mirrored);

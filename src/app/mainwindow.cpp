@@ -2115,6 +2115,7 @@ void MainWindow::operationMenu(int tile, QPoint at) {
         m.addAction(o.simulationStop ? tr("Take away the optional stop") : tr("Optional stop in the simulation before this one"), this, [=, this] { stopBefore(sel.contains(tile) ? sel : std::set{tile}, !o.simulationStop); });
         m.addSeparator();
         m.addAction(tr("Toolpath to geometry"), this, [=, this] { operationToGeometry(tile); })->setEnabled(!o.off);
+        if (clearsArea(o.process)) m.addAction(tr("Mill what is left with a smaller tool"), this, [=, this] { restAfter(tile); });
         m.addAction(tr("Redo the selected operations"), this, [this] { doIt(true); })->setEnabled(redoIt_->isEnabled());
         m.addAction(o.lockData ? tr("Unlock the data") : tr("Lock the data"), this, [=, this] { doc_.edit(tr("Lock"), [&](State& s) { for (Operation& p : s.operations) if (sel.contains(p.tile)) p.lockData = !o.lockData; }); });
         m.addSeparator();
@@ -3270,6 +3271,38 @@ void MainWindow::clearProcesses() {
     if (doc_.state().processes.empty()) return;
     doc_.edit(tr("Clear the process list"), [](State& s) { s.processes.clear(); });
     operations_->select({});
+}
+// A process for the corners and the narrow places that an operation leaves, with the next smaller tool there is.
+void MainWindow::restAfter(int tile) {
+    const int i = operationAt(tile);
+    if (i < 0) return;
+    const Operation o = doc_.state().operations[static_cast<std::size_t>(i)];
+    const Tool& was = doc_.state().tools[static_cast<std::size_t>(o.toolId)];
+    int best = -1;
+    const auto good = [&](double d) { return d <= 0.61 * was.largest(); }; // not much smaller is not worth a tool change
+    const auto& tools = doc_.state().tools;
+    for (int k = 0; k < static_cast<int>(tools.size()); ++k) {
+        const Tool& t = tools[static_cast<std::size_t>(k)];
+        if (!t.milling() || !toolFits(o.process, t) || t.mill.form == MillForm::Ball || t.mill.form == MillForm::Lollipop || t.largest() > was.largest() - 0.01) continue;
+        if (best < 0) { best = k; continue; }
+        const double d = t.largest(), b = tools[static_cast<std::size_t>(best)].largest();
+        if (good(d) != good(b) ? good(d) : good(d) ? d > b : d < b) best = k;
+    }
+    if (best < 0) return error(tr("There is no milling tool smaller than ⌀%1 in the part. Make one first.").arg(len(was.largest())));
+    openOperation(tile);
+    int first = 0;
+    doc_.edit(tr("Mill what is left"), [&](State& s) {
+        for (ProcessTile& p : s.processes) if (p.hasProcess && p.op.process == o.process && p.op.toolId == o.toolId) {
+            p.op.toolId = best;
+            p.op.comment.clear();
+            fitMillTool(p.op, s.tools[static_cast<std::size_t>(best)], machine_, s.setup.material);
+            if (p.op.mill.area != RoughArea::Model) { p.op.mill.before = was.largest(); p.op.mill.beforeStock = o.finishStock; p.op.mill.onlyLeft = false; if (p.op.mill.sideStep > s.tools[static_cast<std::size_t>(best)].largest() / 2) p.op.mill.sideStep = s.tools[static_cast<std::size_t>(best)].largest() / 2; }
+            if (!first) first = p.tile;
+        }
+    });
+    operations_->select({}); // it is not to replace the one it comes after
+    if (first) openProcess(first);
+    statusBar()->showMessage(tr("This mills only what ⌀%1 leaves. Press Do It to make it as an operation of its own.").arg(len(was.largest())), 12000);
 }
 void MainWindow::openOperation(int tile) {
     commitForms();

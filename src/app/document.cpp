@@ -1285,9 +1285,11 @@ template <class V> void fields(V&& f, Operation& o) {
             f("sideCuts", m.sideCuts); f("nullCuts", m.nullCuts); f("compensation", m.compensation); f("innerFeed", m.innerFeed);
         }
         if (clearsArea(o.process)) {
-            f.range("area", m.area, 4); f.range("way", m.way, 4); f("rowAngle", m.rowAngle); f("edgesOpen", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
+            f.range("area", m.area, 4); f.range("way", m.way, 6); f("rowAngle", m.rowAngle); f("edgesOpen", m.openEdges); f.range("entryKind", m.entry, 5); f("spiralDiameter", m.spiralDiameter);
             f("holeX", m.holeX); f("holeY", m.holeY); f("toolBefore", m.before); f("beforeStock", m.beforeStock);
             f("minRadius", m.minRadius); f("lift", m.lift); f("linkFeed", m.linkFeed);
+            f("slotFeed", m.slotFeed); f("cornerFeed", m.cornerFeed); f("ringRadius", m.ringRadius); f("rollIn", m.rollIn); f("holderClear", m.holderClear); f("stepFeed", m.stepFeed); f("leastStep", m.leastStep);
+            f("circles", m.circles); f("cutBothWays", m.bothWays); f("backFeed", m.backFeed); f("evenFeed", m.evenFeed); f("entryRpm", m.entryRpm); f("entryDwell", m.entryDwell); f("firstMore", m.firstMore); f("stayDown", m.stayDown);
             f("stepUp", m.stepUp); f("onlyLeft", m.onlyLeft); f("leftOver", m.leftOver); f.range("border", m.border, 3);
         }
     }

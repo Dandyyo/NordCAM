@@ -117,7 +117,7 @@ QString jawName(nc::JawKind k);
 std::optional<std::pair<nc::JawShape, int>> editJaw(QWidget* parent, const nc::JawShape& start, int step, int count);
 void drawJawEnd(QPainter& p, const nc::Held& h, const nc::HeldJaw& j, double k, const QColor& colour); // seen from the tool, the jaw up
 
-struct Material { QString name; double rough, finish, thread, drill, feed, density; }; // suggested m/min and mm/rev, and g/cm³
+struct Material { QString name; double rough, finish, thread, drill, feed, density, force; }; // suggested m/min and mm/rev, g/cm³, and N/mm² to cut a chip of 1 mm, about
 const std::vector<Material>& materials();
 void suggest(nc::Operation& op, int material);
 double grooveLayer(nc::GrooveRough r, double width); // the depth of a cut that is suggested for an insert

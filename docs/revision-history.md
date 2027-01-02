@@ -6,6 +6,7 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [68](#rev-68) | 2027-01-02 | Corners, feed, holder and one spiral in rough milling, and circles, both ways and the way down in dynamic milling | Yes | PR 57 |
 | [67](#rev-67) | 2027-01-02 | Finishing cut, order, sharp corners, thin and leaning walls in contour milling, and G61.1 in all milling | Yes | PR 56 |
 | [66](#rev-66) | 2027-01-02 | More ways to rough in turning, for round inserts and castings, and a stop for a new insert | Yes | PR 56 |
 | [65](#rev-65) | 2027-01-02 | Only the operation you work on is calculated, the toolpaths are kept in the file, and better start values on the floor of a pocket | Yes | PR 55 |
@@ -73,6 +74,22 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 68
+2027-01-02 · [PR 57](https://github.com/Dandyyo/NordCam/pull/57)
+
+Everything here is off from the start, so operations from before give the same program.
+
+- **Added:** **Rough (mill)** and **Dynamic (mill)** have a tab **Corners and feed**.
+- **Added:** In **Rough (mill)**: lower feed in a full cut and in corners, rounded corners in the rings and the rows, and rows that roll in from outside.
+- **Added:** Two new ways of the tool: **Rings in one spiral**, and **Straight down, side by side** for deep places.
+- **Added:** In **Dynamic (mill)**: circles in narrow slots, cuts both ways from an open side, feed in small steps, and a limit for how long the way back is down in the cut.
+- **Added:** In both: a tool that stays away from the walls where the holder would hit them, a higher start for the first cut, and another speed in the spiral down. The posts have a new block for the speed, `mill_speed`. Own copies of a post need the block before they can write it.
+- **Added:** On a model: more feed on the thin steps on the way up, and steps that are too low are left.
+- **Added:** The dialog shows the angle in the cut, the chip, what is removed and an estimate of the power. With a high feed cutter it suggests the depth and the feed.
+- **Added:** **Mill what is left with a smaller tool** in the menu of an operation.
+
+None of it has been tried on the machine, so dry-run the first programs that use it.
 
 ## Rev. 67
 2027-01-02 · [PR 56](https://github.com/Dandyyo/NordCam/pull/56)

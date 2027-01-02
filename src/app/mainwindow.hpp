@@ -110,6 +110,7 @@ public:
     void palettesBack();                 // the palettes and the lists, to how they were at first
     void clearProcesses();
     void openOperation(int tile);         // the operation and its companions, back as processes
+    void restAfter(int tile);             // a process for what it leaves, with a smaller tool
     void openTool(int tile);
     void keepNumbers();
     void startLike(int tile);
