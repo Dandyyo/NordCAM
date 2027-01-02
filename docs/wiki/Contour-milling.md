@@ -56,6 +56,28 @@ On an open face, such as the top of a part, the side and the depth in the dialog
 - With radius compensation, the entry must be made at every depth. The tool then mills its way to the next entry before it goes deeper.
 - A tool that does not cut over the centre needs a ramp, a spiral or a place to go down.
 
+## Order and finishing
+
+Everything here is off in a new process.
+
+| Field | What it is |
+|---|---|
+| **Finishing cut of its own** | The other cuts leave a little on the wall, and the finishing cut takes it with its own feed. **It is made** once at the full depth, or at every depth. |
+| **First** | **All the cuts sideways at each depth**, or **All the depths at each cut sideways** |
+| **Cut both ways along an open shape** | Every other cut goes back along the shape, so there are fewer moves in the air. Half of the cuts are then conventional milling. Not with G41 or G42. |
+| **Longer at the start**, **Longer at the end** | Makes an open shape longer, straight on |
+| **Only what a larger tool left** | Mills only the corners and the narrow places that a larger tool did not reach. Type its diameter, and what it left on the wall. |
+| **Thickness of the wall** | For a thin wall: the selected line is one side of it, and the other side is this far away. Both sides are cut at each depth before the next one, so the wall is held as long as possible. |
+| **The wall leans** | The number of degrees the wall leans out at the bottom. Every depth is a step, and the dialog tells how wide the steps are. It needs an end mill, a bull nose or a ball. |
+
+These are on the **Wall and entry** tab:
+
+- **Goes past them and round in the air**, for outside corners: the tool goes straight on past the corner, makes a loop, and comes in along the next side. The corner stays sharp. Where there is no room for the loop, it rolls.
+- **Feed on the way in** and **Feed on the way out**. 0 is the same feed as in the cut.
+- **Left on the wall** can be below 0. Then it cuts that much past the shape, such as -0.02, as when a correction is set in the operation.
+
+With a finishing cut at the full depth, the edge of the tool has to reach all the way down. NordCAM tells when the tool touches the wall over more than three times its diameter, because it bends easily there.
+
 ## Chamfer an edge
 
 1. Put a **chamfer mill** and **Contour (mill)** in the process list.

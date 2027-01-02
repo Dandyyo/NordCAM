@@ -1245,6 +1245,8 @@ template <class V> void fields(V&& f, Operation& o) {
     f("springPasses", o.springPasses); f("threadCycle", o.threadCycle); f.range("threadForm", o.threadForm, kThreadForms);
     f("threadFromShape", o.threadFromShape); f("flankInfeed", o.flankInfeed); f("threadStarts", o.threadStarts); f("threadRunOut", o.threadRunOut); f("depth", o.depth); f("peck", o.peck); f.range("drillStart", o.drillStart, kDrillStarts); f("startDepth", o.startDepth); f("cutOffX", o.cutOffX);
     f("threadRunIn", o.threadRunIn); f("smallestCut", o.smallestCut); f("flankFree", o.flankFree); f("peckShort", o.peckShort);
+    f.range("roughStyle", o.roughStyle, kRoughStyles); f("bothWays", o.bothWays); f("rampLayers", o.rampLayers); f("roundFeed", o.roundFeed);
+    f.range("insertChange", o.insertChange, kInsertChanges); f("insertLength", o.insertLength); f("insertTime", o.insertTime);
     f("chipBreak", o.chipBreak); f("chipLength", o.chipLength); f("chipRetract", o.chipRetract);
     f("cuts", o.cuts); f("cutStep", o.cutStep); f("springCuts", o.springCuts); f("measure", o.measure); f("part", o.part);
     f.range("corners", o.corners, kCorners); f("cornerSize", o.cornerSize);
@@ -1263,10 +1265,15 @@ template <class V> void fields(V&& f, Operation& o) {
         f.range("plane", m.plane, kMillPlanes); f("tilt", m.tilt); f("cTurns", m.turning); f("onCylinder", m.onCylinder); f("rolled", m.rolled); f("startAngle", m.angle); f("places", m.count); f("evenly", m.even); f("stepAngle", m.step); f("centreX", m.centreX); f("centreY", m.centreY);
         f("top", m.top); f("millFeed", m.feed); f("dwell", m.dwell); f("climb", m.climb); f.range("holeWork", m.work, kHoleWorks); f("holes", m.holes); f("typedPlaces", m.typedPlaces); f("holeDiameter", m.holeDiameter); f("toTip", m.toTip); f("depthOfHole", m.depthOfHole); f("pastHole", m.pastHole);
         f("ownAim", m.ownAim); f.range("aimPlane", m.aimPlane, kMillPlanes); f("aimAngle", m.aimAngle); f("aimTilt", m.aimTilt); f("aimName", m.aimName);
-        f("plungeFeed", m.plungeFeed); f("toolCheck", m.toolCheck); f("checkTolerance", m.checkTolerance); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount); f("modelParts", m.from); f("modelChanged", m.modelChanged);
+        f("plungeFeed", m.plungeFeed); f("smooth", m.smooth); f("smoothLevel", m.smoothLevel); f("toolCheck", m.toolCheck); f("checkTolerance", m.checkTolerance); f("modelFaces", m.faces); f("modelFaceCount", m.faceCount); f("modelParts", m.from); f("modelChanged", m.modelChanged);
         if (followsShape(o.process) || clearsArea(o.process)) {
             f.range("height", m.height, 4); f("shapeHeight", m.shapeHeight); f("shapeAngle", m.shapeAngle); f("startAbove", m.above); f("floorStock", m.floorStock); f("lastCut", m.lastCut); f("depths", m.depths); f("spiral", m.spiral);
             f("sideCuts", m.sideCuts); f("sideStep", m.sideStep); f("nullCuts", m.nullCuts); f("overlap", m.overlap); f("roundCorners", m.roundCorners); f("compensation", m.compensation);
+            if (followsShape(o.process)) {
+                f("finishCut", m.finishCut); f("finishStep", m.finishStep); f("finishFeed", m.finishFeed); f("finishWhole", m.finishWhole); f("depthFirst", m.depthFirst); f("bothWays", m.bothWays);
+                f("entryFeed", m.entryFeed); f("exitFeed", m.exitFeed); f("startMore", m.startMore); f("endMore", m.endMore); f("loopCorners", m.loopCorners); f("thickness", m.thickness); f("wallAngle", m.wallAngle);
+                f("toolBefore", m.before); f("beforeStock", m.beforeStock);
+            }
             f("ramp", m.ramp); f("rampAngle", m.rampAngle); f("innerFeed", m.innerFeed); f("millChamfer", m.chamfer); f("chamferBelow", m.chamferBelow);
         }
         if (followsModel(o.process)) {
@@ -1309,6 +1316,7 @@ template <class V> void fields(V&& f, Machine& m) { // what came with milling; t
     f.range("kind", m.kind, 3); f("travelX", m.travel[0]); f("travelY", m.travel[1]); f("travelZ", m.travel[2]); f("rapid", m.rapid); f("millRpm", m.millRpm); f("mainRpm", m.turnRpm[0]); f("secondRpm", m.turnRpm[1]);
     f("taper", m.taper); f("toolPlaces", m.toolPlaces); f("tableX", m.tableX); f("tableY", m.tableY); f("post", m.post);
     f("toolCheck", m.toolCheck.on); f("checkBefore", m.toolCheck.before); f("checkCode", m.toolCheck.code); f("checkAfter", m.toolCheck.after); f("checkTolerance", m.toolCheck.tolerance);
+    f("smoothing", m.smoothing.on); f("smoothingCode", m.smoothing.code); f("smoothingOff", m.smoothing.off); f("smoothingFirst", m.smoothing.first); f("smoothingLast", m.smoothing.last); f("smoothingUsual", m.smoothing.usual);
 }
 template <class V> void fields(V&& f, ChuckType& c) { f("id", c.id); f("name", c.name); f("diameter", c.diameter); f("height", c.height); f("bore", c.bore); f("main", c.main); f("second", c.second); f("maxRpm", c.maxRpm); }
 template <class V> void fields(V&& f, Element& e) {
@@ -1430,6 +1438,7 @@ std::optional<Machine> readMachine(const QString& file) {
     }
     fields(Reader{o}, m);
     if (!o.contains("toolCheck") && (m.kind != MachineKind::MillTurn || m.post != integrexMachine().post)) m.toolCheck = {}; // only known for this one
+    if (!o.contains("smoothing") && (m.kind != MachineKind::MillTurn || m.post != integrexMachine().post)) m.smoothing = {};
     for (const auto v : o["coolants"].toArray()) {
         const QJsonObject c = v.toObject();
         CoolantType t{text(c["id"]), text(c["name"]), text(c["code"]), {}, c["standard"].toBool(), text(c["standardLevel"])};

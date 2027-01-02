@@ -1,4 +1,5 @@
 #include "core/turning.hpp"
+#include "core/simulate.hpp"
 #include "core/groove_dynamic.hpp"
 #include "core/milling.hpp"
 #include "core/offset.hpp"
@@ -117,6 +118,7 @@ public:
         const Point tipWorld = tool.tipOffset();
         tip_ = frame_.map(tipWorld);
         r_ = tool.noseRadius;
+        towards_ = op.reverse;
         const Limits& l = op.limits;
         switch (op.approach) {
         case Approach::Outside: window_ = {l.zEnd.value_or(-kFar), l.zStart.value_or(kFar), l.xMin.value_or(-kFar), l.xMax.value_or(kFar)}; break;
@@ -384,6 +386,10 @@ private:
     mutable std::optional<Region> whole_; // .. and that with its other half
     Polyline insert_;
     std::size_t counted_{0};
+    double faster_{1};      // the feed is this many times the one of the operation
+    bool towards_{false};   // the cut that is made now goes towards +z
+    double worn_{0};        // metres or minutes since the insert was changed ..
+    std::size_t seen_{0};   // .. by the moves until this one
     bool told_{false};      // about stock outside the limit
     double chip_{0}, way_{0}; // how long the chip is now, and how far the insert has gone for it, in millimetres
     std::vector<std::size_t> back_; // the moves where it comes back to the work after a chip is broken
@@ -644,11 +650,11 @@ private:
         const Region hit = intersect(left_, sweepAlong({a, b}, insert_));
         return !hit.empty() && area(inflate(hit, -0.01)) > 0.004;
     }
-    void feed(Point p) { add(MoveKind::Feed, p, op_.feed); }
+    void feed(Point p) { add(MoveKind::Feed, p, op_.feed * faster_); }
     // How long the chip gets on the way, in millimetres. Each turn makes as much as the circumference.
     [[nodiscard]] double chip(Point a, Point b) const {
         const auto radius = [&](Point p) { return std::abs(op_.approach == Approach::Face ? p.z : p.x); };
-        return std::numbers::pi * (radius(a) + radius(b)) * distance(a, b) / op_.feed;
+        return std::numbers::pi * (radius(a) + radius(b)) * distance(a, b) / (op_.feed * faster_);
     }
     // How long the chip already is: what has been cut since the insert came to the work. There can be a wall behind it,
     // so the way it has gone is counted from here.
@@ -663,7 +669,7 @@ private:
     // The way from a place in the cut where the insert can let go: back and straight out from the surface, or else back over
     // what it has just cut. `cut` is the way to there from where the insert is now, and `way` its direction at the end.
     [[nodiscard]] std::optional<Point> wayOff(const Segment& cut, Point way, const Region& solid) {
-        const Point out = op_.reverse ? Point{-way.x, way.z} : Point{way.x, -way.z};
+        const Point out = towards_ ? Point{-way.x, way.z} : Point{way.x, -way.z};
         settle();
         Polyline line{cut.a};
         appendPoints(cut, 0.01, line);
@@ -773,7 +779,7 @@ private:
         }
         return out;
     }
-    [[nodiscard]] Profile fit(const Polyline& line) const {
+    [[nodiscard]] Profile fit(const Polyline& line, double off = 0) const {
         std::vector<Segment> arcs = arcs_;
         std::vector<Point> corners;
         for (const auto& p : part_) corners.insert(corners.end(), p.begin(), p.end());
@@ -790,7 +796,7 @@ private:
             for (std::size_t i = 0; i < nc; ++i)
                 for (const Point d : {Point{us, vs}, Point{us, 0}, Point{-us, vs}, Point{0, vs}}) corners.push_back(corners[i] + d);
         }
-        return fitArcs(line, arcs, corners, {r_ + extra()}, 0.0025);
+        return fitArcs(line, arcs, corners, {r_ + extra() + off}, 0.0025);
     }
     [[nodiscard]] Window centreWindow() const { return {window_.uEnd, window_.uStart, window_.vMin, window_.vMax}; }
 
@@ -823,7 +829,7 @@ private:
             for (std::size_t i = 0; i < moves.size();) {
                 std::size_t end = i;
                 while (end < moves.size() && moves[end].kind != MoveKind::Rapid) ++end;
-                if (end > i) cut({i, end, op_.reverse});
+                if (end > i) cut({i, end, op_.process == Process::Rough && !blade && (op_.bothWays || op_.roughStyle != RoughStyle::Layers) ? frame_.map(path_.moves[end].to).z > frame_.map(path_.moves[i].to).z : op_.reverse});
                 i = std::max(end, i + 1);
             }
         } else for (const Run& run : finished_) cut(run);
@@ -922,15 +928,20 @@ private:
         const Region shadowed = forbidden_.empty() ? Region{} : sweep(forbidden_, {{0, 0}, {-2 * kFar, 0}});
         const Region direct = subtract(open, shadowed);
         rapid(safe_);
-        if (const auto b = bounds(direct); b && b->xMax - b->xMin > 1e-3) {
-            levels(direct, *b, false);
+        // The other ways go behind a shoulder by themselves.
+        const bool layers = op_.roughStyle == RoughStyle::Layers, all = !layers && op_.undercuts;
+        const Region& solid = all ? forbidden_ : shadowed;
+        if (const auto b = bounds(all ? open : direct); b && b->xMax - b->xMin > 1e-3) {
+            if (layers) levels(direct, *b, false);
+            else if (op_.roughStyle == RoughStyle::Dynamic) rolled(all ? open : direct, *b, solid);
+            else offsets(all ? open : direct, *b, solid);
             outsideLimit(*b);
             // Nothing but the limit stops the cuts, so all of them end at the same Z.
-            if (leaning(tool_) && b->zMin < window_.uEnd + 1e-3 && b->xMax - b->xMin > op_.depthOfCut + 1e-6 && endsAtLimit(direct))
+            if (layers && leaning(tool_) && b->zMin < window_.uEnd + 1e-3 && b->xMax - b->xMin > op_.depthOfCut + 1e-6 && endsAtLimit(direct))
                 path_.notes.emplace_back("The front edge leans forward, so more and more of it cuts at the end of each pass. Use an insert with a larger lead angle, or a smaller depth of cut.");
-            if (op_.finishPass) cleanup(shadowed, *b);
+            if (op_.finishPass) cleanup(solid, *b);
         }
-        if (op_.undercuts && !shadowed.empty()) {
+        if (op_.undercuts && !all && !shadowed.empty()) {
             for (const auto& pocket : intersect(open, shadowed)) {
                 const Region one{pocket};
                 const auto b = bounds(one);
@@ -939,7 +950,7 @@ private:
                 levels(one, *b, true);
                 outsideLimit(*b);
             }
-        } else if (path_.moves.size() > 1) { // a small neck is for the finishing tool, but what is deeper has to be told
+        } else if (!all && path_.moves.size() > 1) { // a small neck is for the finishing tool, but what is deeper has to be told
             for (const auto& pocket : intersect(open, shadowed)) if (const auto b = bounds(Region{pocket}); b && b->xMax - b->xMin > 1.0 && area(Region{pocket}) > 2.0) {
                 path_.notes.emplace_back("There is material left behind a shoulder, where the cuts do not reach straight in from the front. Tick Rough undercuts, or rough it with another tool before the finishing cut.");
                 break;
@@ -963,15 +974,19 @@ private:
         path_.warnings.emplace_back("There is stock outside the limit where the cuts start, so the first cut is deeper than the depth of cut. Turn it off first, or move the limit.");
     }
     // One cut the other way: down to its end, along the wall when there is one, and out at the front.
-    void backwards(Point start, Point end, double from, double top) {
+    template <class Cut> void backwards(Point start, Point end, double from, double top, const Cut& thin) {
         Polyline wall = clip(chain(forbidden_), {-kFar, end.z + 1e-6, end.x, from}); // it runs from the front
         const Polyline entry = downWall(std::move(wall), end, from);
         rapid({at_.z, std::max(at_.x, top)});
-        rapid({entry.front().z, at_.x});
+        if (op_.bothWays) { // past the corner that the layer before this one left
+            settle();
+            const Point over{entry.front().z, at_.x};
+            if (meets(at_, over)) feed(over); else rapid(over);
+        } else rapid({entry.front().z, at_.x});
         rapid(entry.front());
         const Polyline up(entry.rbegin(), entry.rend());
         follow(turned(fit(up)));
-        feedInPieces(start);
+        thin(start, false);
     }
     // The way down to a point at the foot of a wall. `wall` starts there and goes away from it.
     static Polyline downWall(Polyline wall, Point foot, double from) {
@@ -987,39 +1002,160 @@ private:
         for (Segment& s : p) s = s.reversed();
         return p;
     }
+    // How much faster a round nose can go in a cut of this depth before the chip is as thick as the feed.
+    [[nodiscard]] double thinFeed(double depth) const {
+        const double x = std::clamp(depth / r_, 0.0, 1.0);
+        return std::clamp(std::floor(1 / std::sqrt(std::max(2 * x - x * x, 0.01)) * 20 + 1e-6) / 20, 1.0, 3.0);
+    }
+    // ---- A new insert on the way. What is counted is metres along the work, or minutes in the cut.
+    [[nodiscard]] double wear(Point a, Point b) const {
+        if (op_.insertChange == InsertChange::Length) return chip(a, b) / 1000;
+        return moveMinutes(op_, world(a), Move{MoveKind::Feed, world(b), {}, false, op_.feed * faster_}, 1);
+    }
+    [[nodiscard]] double wornOut() const { return op_.insertChange == InsertChange::Length ? op_.insertLength : op_.insertChange == InsertChange::Time ? op_.insertTime : kFar * kFar; }
+    // The tool goes out to where the program can stop, and comes back to the same place.
+    void changeInsert() {
+        const Point here = at_;
+        const bool inCut = quick_.to.empty() && cutting_;
+        Point off = here;
+        if (inCut) {
+            const double d = std::max(op_.pullOff, 0.2);
+            for (const Point way : {Point{towards_ ? -d : d, d}, Point{0, d}}) { off = here + way; if (free(here, off, forbidden_)) break; }
+            feed(off);
+        }
+        retreat();
+        quickly();
+        if (path_.moves.empty()) return;
+        path_.moves.back().newInsert = true;
+        rapid({off.z, at_.x});
+        rapid(off);
+        if (inCut) feed(here);
+    }
+    // All that has been cut with this insert.
+    [[nodiscard]] double worn() {
+        for (; seen_ < path_.moves.size(); ++seen_) {
+            const Move& m = path_.moves[seen_];
+            if (m.newInsert) worn_ = 0;
+            if (m.kind == MoveKind::Rapid || seen_ == 0) continue;
+            const Point from = path_.moves[seen_ - 1].to;
+            worn_ += op_.insertChange == InsertChange::Time ? moveMinutes(op_, from, m, 1)
+                   : std::numbers::pi * (std::abs(from.x) + std::abs(m.to.x)) * lengthOf(Segment{from, m.to, m.center, m.ccw}) / m.feed / 1000;
+        }
+        return worn_;
+    }
+    // Before a cut that is made in one: the insert is changed first when it would not last.
+    void beforeCut(const Profile& cut) {
+        if (op_.process != Process::Rough || op_.insertChange == InsertChange::Never || tool_.groove()) return;
+        double all = 0;
+        const Polyline line = toPolyline(cut, 0.02);
+        for (std::size_t i = 1; i < line.size(); ++i) all += wear(line[i - 1], line[i]);
+        if (const double now = worn(); now > 0.02 * wornOut() && now + all > wornOut()) changeInsert();
+        if (all > wornOut()) note("One cut is longer than an insert is to last, and it is not divided. Use a longer limit or more feed.");
+    }
+    // A cut along a shape, in parts that one insert each can make.
+    [[nodiscard]] std::vector<Profile> lasting(const Profile& cut) const {
+        if (op_.insertChange == InsertChange::Never) return {cut};
+        const double length = lengthOf(cut);
+        double all = 0;
+        const Polyline line = toPolyline(cut, 0.02);
+        for (std::size_t i = 1; i < line.size(); ++i) all += wear(line[i - 1], line[i]);
+        const int n = std::max(1, static_cast<int>(std::ceil(all / (0.9 * wornOut()))));
+        if (n == 1) return {cut};
+        std::vector<Profile> out;
+        double from = 0, part = 0, gone = 0;
+        for (std::size_t i = 1; i < line.size(); ++i) {
+            const double step = distance(line[i - 1], line[i]), w = wear(line[i - 1], line[i]);
+            for (double rest = 1; rest > 1e-9;) { // it can be several parts long
+                const double take = w > 0 ? std::min(rest, (all / n - part) / w) : rest;
+                part += take * w; gone += take * step; rest -= take;
+                if (part < all / n - 1e-9 || static_cast<int>(out.size()) == n - 1) continue;
+                out.push_back(stretch(cut, from, std::min(gone, length)));
+                from = gone; part = 0;
+            }
+        }
+        if (length - from > 1e-3) out.push_back(stretch(cut, from, length));
+        return out;
+    }
+    // A straight cut, which can be divided where the insert is worn out. Each piece makes an edge of its own.
+    void cutTo(Point to) {
+        if (op_.insertChange != InsertChange::Never) {
+            const double most = wornOut();
+            quickly();
+            if (const double all = wear(at_, to); worn() > 0.02 * most && worn() + all > most && all <= most) changeInsert();
+            while (distance(at_, to) > 1 && worn() + wear(at_, to) > most) {
+                double low = 0, high = 1;
+                while ((high - low) * distance(at_, to) > 0.05) { const double t = (low + high) / 2; (worn() + wear(at_, lerp(at_, to, t)) > most ? high : low) = t; }
+                const Point stop = lerp(at_, to, low);
+                if (distance(stop, to) < 1) break;
+                if (distance(at_, stop) < 0.5) { if (worn() <= 0.02 * most) break; changeInsert(); continue; }
+                feedInPieces(stop);
+                changeInsert();
+            }
+        }
+        feedInPieces(to);
+    }
     void levels(const Region& cut, const Box& b, bool pocket) {
         const double depth = b.xMax - b.xMin;
-        // Nose contact starts one radius above the stock surface.
-        const int n = std::max(1, static_cast<int>(std::ceil(depth / op_.depthOfCut - 1e-9)));
+        struct Layer { double front, back; };
+        std::vector<Layer> layers;
+        double thickest = 0;
+        if (op_.rampLayers && !pocket) {
+            // Two and two: one that slopes from half the depth to all of it, and a level one that takes what is left.
+            const int pairs = std::max(1, static_cast<int>(std::ceil(depth / (1.5 * op_.depthOfCut) - 1e-9)));
+            thickest = depth / (1.5 * pairs);
+            for (int k = 0; k < pairs; ++k) {
+                const double from = b.xMax - 1.5 * thickest * k, low = b.xMax - depth * (k + 1) / pairs;
+                layers.push_back({from - thickest / 2, from - thickest});
+                layers.push_back({low, low});
+            }
+        } else { // Nose contact starts one radius above the stock surface.
+            const int n = std::max(1, static_cast<int>(std::ceil(depth / op_.depthOfCut - 1e-9)));
+            thickest = depth / n;
+            for (int k = 1; k <= n; ++k) layers.push_back({b.xMax - depth * k / n, b.xMax - depth * k / n});
+        }
+        const double quicker = op_.roundFeed && tool_.insert == "R" ? thinFeed(thickest) : 1.0;
+        const auto thin = [&](Point to, bool wall) { // at the wall the nose meets the corner that the last layer left
+            if (quicker > 1 && distance(at_, to) > 1.5 * r_) {
+                faster_ = quicker;
+                cutTo(wall ? to + unit(at_ - to) * r_ : to);
+                faster_ = 1;
+            }
+            if (distance(at_, to) > 5e-5) cutTo(to);
+        };
         double previous = b.xMax;
         const auto lean = leaning(tool_);
         double reach = 0;
         for (const Point p : frame_.map(tool_.shape())) reach = std::max(reach, -p.z - r_);
-        for (int k = 1; k <= n; ++k) {
-            const double v = b.xMax - depth * k / n;
+        bool other = false;
+        for (const Layer& layer : layers) {
+            const double v = layer.back;
             const auto spans = scan(cut, v + 1e-4);
             if (spans.empty()) continue;
+            const bool back = op_.reverse != other;
+            towards_ = back;
+            if (op_.bothWays) other = !other;
             if (!pocket) {
+                const double first = layer.front == v ? spans.back().second : [&] { const auto s = scan(cut, layer.front + 1e-4); return s.empty() ? spans.back().second : s.back().second; }();
                 // An edge that leans forward is in front of the nose higher up, so it starts further out.
                 const double ahead = lean ? std::min(reach, (b.xMax - v) * std::abs(lean->z) / lean->x) : 0.0;
-                const Point start{spans.back().second + op_.clearance + ahead, v};
+                const Point start{first + op_.clearance + ahead, layer.front};
                 const Point end{spans.front().first, v};
-                if (op_.reverse) {
-                    backwards({spans.back().second + op_.pullOff, v}, end, previous + op_.pullOff, b.xMax + op_.clearance);
-                    rapid({at_.z, b.xMax + op_.clearance});
+                if (back) {
+                    backwards({first + op_.pullOff, layer.front}, end, previous + op_.pullOff, op_.bothWays ? at_.x : b.xMax + op_.clearance, thin);
+                    if (!op_.bothWays) rapid({at_.z, b.xMax + op_.clearance});
                     previous = v;
                     continue;
                 }
                 rapid({std::max(start.z, at_.z), at_.x});
-                rapid({at_.z, v});
+                rapid({at_.z, layer.front});
                 rapid(start);
-                feedInPieces(end);
+                thin(end, true);
                 add(MoveKind::Feed, end + Point{op_.pullOff, op_.pullOff}, op_.feed);
-                rapid({start.z, at_.x});
-            } else if (op_.reverse) {
+                if (!op_.bothWays) rapid({start.z, at_.x});
+            } else if (back) {
                 for (const auto& [low, high] : spans) {
                     if (high - low < 1e-3) continue;
-                    backwards({high, v}, {low, v}, previous + op_.pullOff, b.xMax + op_.clearance);
+                    backwards({high, v}, {low, v}, previous + op_.pullOff, b.xMax + op_.clearance, thin);
                     const Point off = at_ + Point{-op_.pullOff, op_.pullOff};
                     feed(free(at_, off, forbidden_) ? off : at_ + Point{0, op_.pullOff});
                     rapid({at_.z, b.xMax + op_.clearance});
@@ -1037,7 +1173,7 @@ private:
                     rapid({entry.front().z, at_.x});
                     rapid(entry.front());
                     follow(fit(entry));
-                    feedInPieces(end);
+                    thin(end, true);
                     const Point off{op_.pullOff, op_.pullOff};
                     feed(free(end, end + off, forbidden_) ? end + off : end + Point{0, op_.pullOff});
                     rapid({at_.z, b.xMax + op_.clearance});
@@ -1045,6 +1181,112 @@ private:
             }
             previous = v;
         }
+        towards_ = op_.reverse;
+    }
+    // Thin layers that roll in and out of the work, and the corners by themselves afterwards.
+    void rolled(const Region& cut, const Box& b, const Region& solid) {
+        const Window w = centreWindow();
+        const Box sb = *bounds(stock_);
+        const double left = std::max(w.uEnd, sb.zMin - r_), right = std::min(w.uStart, sb.zMax + r_), top = b.xMax + op_.clearance;
+        const double room = b.xMax + 1;
+        RollSettings s;
+        s.layer = op_.depthOfCut; s.radius = std::max(op_.rollRadius > 0 ? op_.rollRadius : 2.5 * r_, 0.1);
+        s.pull = std::max(op_.pullOff, 0.1); s.top = top; s.slim = kSlim; s.right = op_.reverse; s.bothWays = op_.bothWays;
+        Region free = subtract(rectangle({left - kSlim, right + kSlim, b.xMin, room}), solid);
+        const auto air = [&](double from, double to) { return solid.empty() || intersect(solid, rectangle({from, to, b.xMin + 0.05, kFar})).empty(); };
+        // Where the stock ends there is only air, and the tool goes straight out.
+        s.openLeft = w.uEnd < sb.zMin - r_ + 0.01 && air(left - 1, left);
+        s.openRight = w.uStart > sb.zMax + r_ - 0.01 && air(right, right + 1);
+        const auto level = [&](double at, double from, double to) { if (const auto e = bounds(intersect(free, rectangle({at - 0.01, at + 0.01, -kFar, kFar})))) free = subtract(free, rectangle({from, to, -kFar, e->xMin})); };
+        if (s.openLeft) level(sb.zMin, -kFar, sb.zMin);
+        if (s.openRight) level(sb.zMax, sb.zMax, kFar);
+        if (s.layer > 0.5 * r_ + 1e-6) note("The layers are deep for dynamic roughing. It is made for round inserts and layers of 5 to 15 % of their diameter.");
+        for (const RollStep& step : rollGroove(intersect(cut, free), free, s)) {
+            switch (step.kind) {
+            case RollStep::Kind::Rapid: for (const Point p : step.points) rapid(p); break;
+            case RollStep::Kind::Ease:
+                if (step.points.size() > 1) add(MoveKind::Feed, step.points.front(), op_.feed * 3);
+                roll({{at_, step.points.back(), {}, false}}, false, op_.thinChips);
+                break;
+            case RollStep::Kind::Layer: case RollStep::Kind::Corner:
+                towards_ = step.way.back().b.z > step.way.front().a.z;
+                beforeCut(step.way);
+                roll(step.way, step.kind == RollStep::Kind::Layer, op_.thinChips);
+                break;
+            case RollStep::Kind::Plunge: // too narrow for a layer
+                rapid({at_.z, std::max(at_.x, top)});
+                if (const auto rest = bounds(step.rest); rest && rest->xMax - rest->xMin > 1e-3) levels(step.rest, *rest, true);
+                break;
+            }
+        }
+        towards_ = op_.reverse;
+        rapid({at_.z, std::max(at_.x, top)});
+    }
+    // The quickest way to where a cut starts: from above, from the front, or from above and the last of it at the feed.
+    void reach(Point p, double top) {
+        settle();
+        rapid({at_.z, std::max(at_.x, top)});
+        const Point above{p.z, at_.x}, before{std::max(safe_.z, p.z), p.x};
+        if (!meets(above, p)) { rapid(above); return rapid(p); }
+        if (!meets(before, p)) { rapid({before.z, at_.x}); rapid(before); return rapid(p); }
+        rapid(above);
+        double clear = 0, hit = 1;
+        while ((hit - clear) * distance(above, p) > 0.05) { const double t = (clear + hit) / 2; (meets(above, lerp(above, p, t)) ? hit : clear) = t; }
+        rapid(lerp(above, p, std::max(0.0, clear - op_.clearance / distance(above, p))));
+        feed(p);
+    }
+    // Every layer follows the shape, a little further out than the one after it. The finish pass is the last of them.
+    void offsets(const Region& cut, const Box& b, const Region& solid) {
+        if (solid.empty()) return levels(cut, b, false); // there is no shape to follow
+        const auto around = [&](double off) { return off > 0 ? intersect(grown(solid, off), rectangle({-2 * kFar, kFar, floor_, kFar})) : solid; };
+        double low = 0, high = 1;
+        const auto covers = [&](double off) { return area(subtract(cut, around(off))) < 1e-3; };
+        while (!covers(high) && high < 1000) { low = high; high *= 2; }
+        while (high - low > 0.005) { const double m = (low + high) / 2; (covers(m) ? high : low) = m; }
+        const int n = std::max(1, static_cast<int>(std::ceil(high / op_.depthOfCut - 1e-3)));
+        Window w = centreWindow();
+        w.uEnd = std::max(w.uEnd, b.zMin); w.vMin = std::max(w.vMin, b.xMin); w.uStart = std::min(w.uStart, b.zMax + op_.clearance);
+        w.vMax = std::min(w.vMax, b.xMax + op_.clearance);
+        if (op_.approach == Approach::Inside) w.vMax = std::min(w.vMax, 0.0);
+        if (op_.approach == Approach::Outside) w.vMin = std::max(w.vMin, 0.0); // not past the centre on the front face
+        const double top = b.xMax + op_.clearance;
+        bool other = false;
+        // A flat face has no finish pass.
+        const auto level = bounds({clip(chain(solid), w)});
+        const bool finish = op_.finishPass && level && level->xMax - level->xMin > 1e-3;
+        for (int k = n - 1; k >= (finish ? 1 : 0); --k) {
+            const double off = high * k / n;
+            const Polyline line = clip(chain(around(off)), w);
+            if (line.size() < 2) continue;
+            settle();
+            // Only where there is something to cut, from a little before it to a little after it.
+            std::vector<Polyline> pieces;
+            for (Polyline& p : clipped({line}, grown(left_, r_ + std::min(op_.clearance, 1.0))))
+                if (p.size() > 1 && area(intersect(left_, sweepAlong(p, insert_))) > 0.05) pieces.push_back(std::move(p));
+            const bool back = op_.reverse != other;
+            if (op_.bothWays) other = !other;
+            std::ranges::sort(pieces, [&](const Polyline& p, const Polyline& q) { return back ? p.front().z < q.front().z : p.front().z > q.front().z; });
+            towards_ = back;
+            for (const Polyline& piece : pieces) {
+                Profile way = fit(piece, off);
+                if (way.empty()) continue;
+                if (way.front().a.z < way.back().b.z - 1e-6 != back && std::abs(way.front().a.z - way.back().b.z) > 1e-6) way = turned(std::move(way));
+                if (lasting(way).size() == 1) beforeCut(way); else if (worn() > 0.3 * wornOut()) changeInsert();
+                reach(way.front().a, top);
+                bool begun = false;
+                for (const Profile& part : lasting(way)) {
+                    if (std::exchange(begun, true)) changeInsert();
+                    if (op_.roundFeed && tool_.insert == "R") roll(part, false, true); else followInPieces(part, forbidden_);
+                }
+                settle();
+                const double d = std::max(op_.pullOff, 0.1), side = back ? -d : d;
+                Point away{0, d};
+                for (const Point p : {Point{side, d}, Point{0, d}, Point{-side, d}, Point{-side, 0}, Point{side, 0}}) if (!meets(at_, at_ + p) && free(at_, at_ + p, forbidden_)) { away = p; break; }
+                feed(at_ + away);
+            }
+        }
+        towards_ = op_.reverse;
+        rapid({at_.z, std::max(at_.x, top)});
     }
 
     void cleanup(const Region& shadowed, const Box& b) {
@@ -1233,6 +1475,7 @@ private:
         if (op_.entry.on && cut.size() > 1 && corner(cut.front())) cut.erase(cut.begin());
         if (op_.exit.on && cut.size() > 1 && corner(cut.back())) cut.pop_back();
         // The tool is to the right of the cut here, and to the left when it runs the other way.
+        beforeCut(cut);
         const Profile in = ownLead(op_.entry, cut, !op_.reverse, false), out = ownLead(op_.exit, cut, !op_.reverse, true);
         if (in.empty() && part.empty()) sink(cut.front().a, solid);
         else if (in.empty()) lead(cut.front().a, solid);
@@ -1277,7 +1520,7 @@ private:
     }
 
     // ---- Grooving. The position is the left nose centre; the insert reaches `span` further to the right.
-    [[nodiscard]] double span() const { return tool_.width - 2.0 * r_; }
+    [[nodiscard]] double span() const { return tool_.groove() ? tool_.width - 2.0 * r_ : 0.0; }
     struct Column { double low, high; }; // where the insert ends, and where it meets the stock
     struct Section { double left, right; }; // between two walls
     // Rough positions come from an insert that is this much slimmer on each side, so that a groove
@@ -1551,9 +1794,9 @@ private:
                 break;
             case RollStep::Kind::Ease: // through the air first, when there are two
                 if (step.points.size() > 1) add(MoveKind::Feed, step.points.front(), op_.feed * 3);
-                roll({{at_, step.points.back(), {}, false}}, false);
+                roll({{at_, step.points.back(), {}, false}}, false, op_.thinChips);
                 break;
-            case RollStep::Kind::Layer: case RollStep::Kind::Corner: roll(step.way, step.kind == RollStep::Kind::Layer); break;
+            case RollStep::Kind::Layer: case RollStep::Kind::Corner: roll(step.way, step.kind == RollStep::Kind::Layer, op_.thinChips); break;
             case RollStep::Kind::Plunge: // too narrow for a layer
                 rapid({at_.z, std::max(at_.x, s.top)});
                 turnLayers(step.rest, s.lift, s.top);
@@ -1564,7 +1807,7 @@ private:
         if (begun) rapid({at_.z, std::max(at_.x, s.top)});
     }
     // One cut, with a feed for every line and arc that keeps the chip as thick as it was asked for.
-    void roll(const Profile& way, bool layer) {
+    void roll(const Profile& way, bool layer, bool thin) {
         settle();
         const Box b = *bounds({toPolyline(way, 0.05)});
         const double reach = r_ + span() + 1;
@@ -1572,8 +1815,8 @@ private:
         for (std::size_t i = 0; i < way.size(); ++i) {
             const Segment& s = way[i];
             double most = 0;
-            if (op_.thinChips) for (const double t : {0.03, 0.25, 0.5, 0.75, 0.97}) most = std::max(most, bite(around, pointAt(s, t), directionAt(s, t)));
-            const double faster = !op_.thinChips ? 1 : std::max(1.0, std::floor(std::min(3.0, 1 / std::max(most, 0.1)) * 20 + 1e-6) / 20);
+            if (thin) for (const double t : {0.03, 0.25, 0.5, 0.75, 0.97}) most = std::max(most, bite(around, pointAt(s, t), directionAt(s, t)));
+            const double faster = !thin ? 1 : std::max(1.0, std::floor(std::min(3.0, 1 / std::max(most, 0.1)) * 20 + 1e-6) / 20);
             const bool in = layer && i == 0 && way.size() > 1 && s.center; // the arc into the cut
             add(s.center ? MoveKind::Arc : MoveKind::Feed, s.b, op_.feed * faster * (in ? op_.firstFeed / 100.0 : 1.0), s.center, s.ccw);
         }
@@ -2083,6 +2326,7 @@ std::expected<Toolpath, Error> makeToolpath(const Operation& op, const Tool& too
     if (const std::string p = tool.problem(); !p.empty()) return std::unexpected(p);
     if (op.feed <= 0) return std::unexpected("The feed must be positive.");
     if (op.process == Process::Contour && (op.cuts > 1 || op.part) && op.cutStep <= 0) return std::unexpected("The distance between the cuts must be positive.");
+    if (op.process == Process::Rough && !tool.groove() && ((op.insertChange == InsertChange::Length && op.insertLength <= 0) || (op.insertChange == InsertChange::Time && op.insertTime <= 0))) return std::unexpected("Give how long one insert is to last.");
     if (op.chipBreak && !tool.groove() && (op.process == Process::Rough || op.process == Process::Contour) && (op.chipLength <= 0 || op.chipRetract <= 0)) return std::unexpected("Give the longest chip and the retract that breaks it.");
     if (op.corners != Corners::Sharp && (op.process == Process::Rough || op.process == Process::Contour) && op.cornerSize <= 0) return std::unexpected("The size of the chamfer or the radius must be positive.");
     if ((op.css && (op.cuttingSpeed <= 0 || op.maxRpm <= 0)) || (!op.css && op.rpm <= 0)) return std::unexpected("The spindle speed must be positive.");
@@ -2130,6 +2374,15 @@ std::vector<std::string> doubts(const Operation& op, const Tool& tool) {
     const double feed = op.process == Process::Holes ? op.mill.feed / std::max(op.rpm, 1.0) : op.feed;
     if (const double most = mostFeed(op, tool); most > 0 && feed > most + 1e-9)
         out.emplace_back(tool.kind == ToolKind::Drill ? "The feed is high for a drill of this diameter. Check that it is typed right." : tool.groove() ? "The feed is high for the width of this insert. Check that it is typed right." : "The feed is high for the nose radius of this insert. Check that it is typed right.");
+    if (op.process == Process::Rough && tool.insert == "R" && !tool.groove() && op.roughStyle != RoughStyle::Dynamic && op.depthOfCut > tool.inscribed / 4 + 1e-9) out.emplace_back("The depth of cut is more than a quarter of the diameter of the round insert. The forces get high, and the chips are hard to break.");
+    if (op.process == Process::Rough && op.bothWays && !tool.groove() && tool.insert != "R" && 180 - tool.leadAngle - tool.tipAngle < 15) out.emplace_back("This insert has almost no clearance on the way back, so it should not cut both ways. Use a round or a neutral insert.");
+    if (op.process == Process::MillContour && tool.milling() && tool.mill.form != MillForm::Chamfer) {
+        const std::vector<double> levels = millLevels(op, tool);
+        double high = op.mill.finishCut && op.mill.finishWhole ? op.depth + op.mill.above : 0, before = -op.mill.above;
+        for (const double z : levels) { high = std::max(high, z - before); before = z; }
+        if (op.mill.spiral) high = op.depthOfCut;
+        if (high > 3 * tool.diameter + 1e-6) out.emplace_back("The tool touches the wall over more than three times its diameter, so it bends easily. About half the feed is usual there, and a thin cut.");
+    }
     if (op.process == Process::Rough && !tool.groove() && tool.edgeLength > 0 && op.depthOfCut > tool.edgeLength * 2 / 3 + 1e-9) out.emplace_back("The depth of cut is more than two thirds of the cutting edge. Check that it is typed right.");
     return out;
 }

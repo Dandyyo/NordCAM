@@ -6,6 +6,8 @@ What changed in NordCAM, from the first version until now. The newest revision i
 
 | Rev. | Date | Summary | NC code | Source |
 |---:|---|---|:---:|---|
+| [67](#rev-67) | 2027-01-02 | Finishing cut, order, sharp corners, thin and leaning walls in contour milling, and G61.1 in all milling | Yes | PR 56 |
+| [66](#rev-66) | 2027-01-02 | More ways to rough in turning, for round inserts and castings, and a stop for a new insert | Yes | PR 56 |
 | [65](#rev-65) | 2027-01-02 | Only the operation you work on is calculated, the toolpaths are kept in the file, and better start values on the floor of a pocket | Yes | PR 55 |
 | [64](#rev-64) | 2027-01-01 | The program can be built on Windows again | No | PR 54 |
 | [63](#rev-63) | 2027-01-01 | Milling tools can be checked for breakage before the tool change | Yes | PR 52 |
@@ -71,6 +73,34 @@ What changed in NordCAM, from the first version until now. The newest revision i
 | [3](#rev-3) | 2026-12-29 | Selecting geometry with the mouse | No | `685c517` |
 | [2](#rev-2) | 2026-12-29 | New interface, connected geometry, machine definition | Yes | `61aaea3` |
 | [1](#rev-1) | 2026-12-29 | First version | New | `87a410e` |
+
+## Rev. 67
+2027-01-02 · [PR 56](https://github.com/Dandyyo/NordCam/pull/56)
+
+Everything here is off from the start, so operations from before give the same program.
+
+- **Added:** **Smooth the path** in every milling process, with G61.1 and the number behind P on the Integrex. It ends with G64, and is never written in turning. The codes and the numbers are in the machine definition, on a tab **Smoothing**, so a machine with another control gets its own. Posts need nothing for it. A definition of the Integrex from before gets the codes by itself.
+- **Added:** **Contour (mill)** has a tab **Order and finishing**: a finishing cut with its own stock and feed, once at the full depth or at every depth, all the depths before the next cut sideways, cuts both ways along an open shape, and a longer start and end.
+- **Added:** Only the corners and narrow places that a larger tool left.
+- **Added:** Thin walls, cut alternately from each side, and walls that lean, without a model.
+- **Added:** Outside corners that stay sharp, with a loop in the air. Own feed on the way in and out. Less than 0 can be left on the wall.
+- **Added:** A yellow sign when the tool touches the wall over more than three times its diameter.
+
+None of it has been tried on the machine, so dry-run the first programs that use it.
+
+## Rev. 66
+2027-01-02 · [PR 56](https://github.com/Dandyyo/NordCam/pull/56)
+
+Everything here is off from the start, so operations from before give the same program.
+
+- **Added:** **Rough** in turning has a choice of how it cuts. **Dynamic** takes thin layers that roll in and out of the work, for round inserts. **Follows the shape** is for castings and forgings.
+- **Added:** **Cut both ways**, for round and neutral inserts.
+- **Added:** **Slope every other layer**, so that the insert does not get a notch where the surface of the work meets it.
+- **Added:** **Faster feed for thin chips** for round inserts, from the depth of cut.
+- **Added:** **Stop for a new insert** after a length or a time in the cut. The tool goes home, the program stops with M0, and the cut goes on from the same place. The Mazak post has a new block for it, `insert_change`. Own copies of the post need the block before they can write the stop.
+- **Added:** A yellow sign when a round insert cuts deeper than a quarter of its diameter, and when an insert without clearance on the way back is to cut both ways.
+
+None of it has been tried on the machine, so dry-run the first programs that use it.
 
 ## Rev. 65
 2027-01-02 · [PR 55](https://github.com/Dandyyo/NordCam/pull/55)

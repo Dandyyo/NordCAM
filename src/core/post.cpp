@@ -118,7 +118,7 @@ std::string missingCoolant(const Machine& m, const Operation& op) {
 
 // A milling operation: the heights, and for every angle of the C axis the moves and the holes.
 // The frame of the post is the one of the machine with G68, where Z points at the tool.
-void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Toolpath& path, double u, bool centre) {
+void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Toolpath& path, const Smoothing& smoothing, double u, bool centre) {
     const Milling& m = op.mill;
     const bool sub = op.side == Side::Sub, around = m.plane == MillPlane::Around;
     const double side = sub && around ? -1.0 : 1.0; // the second spindle holds the part the other way round
@@ -147,6 +147,10 @@ void buildMilling(lua_State* L, const Operation& op, const Tool* tool, const Too
     set(L, "comp_edge", path.tableRadius > 0 && !centre);
     set(L, "comp_radius", path.tableRadius * u);
     set(L, "dwell", m.dwell);
+    if (m.smooth && smoothing.on) {
+        set(L, "smooth_on", smoothing.with(m.smoothLevel));
+        if (!smoothing.off.empty()) set(L, "smooth_off", smoothing.off);
+    }
     set(L, "check", m.toolCheck);
     set(L, "check_tolerance", m.checkTolerance * u);
     set(L, "pitch", (op.process == Process::MillThread ? op.pitch : tool ? tool->pitchMax : 0) * u);
@@ -317,7 +321,7 @@ int buildJob(lua_State* L) {
             if (mills(op.process)) {
                 set(L, "b", sub ? 180.0 - toolTilt(op.mill) : toolTilt(op.mill));
                 set(L, "rpm", static_cast<int>(std::lround(op.rpm)));
-                buildMilling(L, op, t, r.path, u, job->cutterCentre);
+                buildMilling(L, op, t, r.path, job->machine.smoothing, u, job->cutterCentre);
             }
         }
         set(L, "sync", r.together && usesTool(op.process)); // the spindles turn together, with both chucks on the part
@@ -378,6 +382,7 @@ int buildJob(lua_State* L) {
             set(L, "z", m.to.z * zs * u);
             if (m.feed > 0) set(L, "f", m.feed * u);
             if (m.rpm > 0) set(L, "rpm", static_cast<int>(std::lround(m.rpm)));
+            if (m.newInsert) set(L, "new_insert", true);
             if (m.center) {
                 set(L, "r", distance(m.to, *m.center) * u);
                 set(L, "ccw", m.ccw != sub);
@@ -459,6 +464,10 @@ std::expected<PostResult, std::string> runPost(const std::string& source, const 
     if (const ToolCheck& c = job.machine.toolCheck; std::ranges::any_of(job.operations, [](const Operation& o) { return mills(o.process) && o.mill.toolCheck; })) {
         if (!c.on) return std::unexpected("The machine has no tool check (MDD).");
         if (c.code.empty()) return std::unexpected("The code for the tool check is missing (MDD).");
+    }
+    if (const Smoothing& s = job.machine.smoothing; std::ranges::any_of(job.operations, [](const Operation& o) { return mills(o.process) && o.mill.smooth; })) {
+        if (!s.on) return std::unexpected("The machine has no smoothing of the path (MDD).");
+        if (s.code.empty()) return std::unexpected("The code that smooths the path is missing (MDD).");
     }
     Limits_ limits;
 #if LUA_VERSION_NUM >= 505

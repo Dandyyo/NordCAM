@@ -19,6 +19,20 @@ const ChuckType* Machine::standardChuck(int spindle) const {
     return i == chucks.end() ? nullptr : &*i;
 }
 
+std::string Smoothing::word() const {
+    const auto i = code.find('#');
+    return i == std::string::npos || i == 0 ? std::string() : code.substr(i - 1, 1);
+}
+std::string Smoothing::name() const {
+    const auto i = code.find('#');
+    return i == std::string::npos ? code : code.substr(0, i ? i - 1 : 0);
+}
+std::string Smoothing::with(int number) const {
+    std::string out = code;
+    if (const auto i = out.find('#'); i != std::string::npos) out.replace(i, 1, std::to_string(number));
+    return out;
+}
+
 Machine integrexMachine() {
     CoolantType high{"high", "High-pressure pump", "M131", {}, true, "10 bar"};
     for (int i = 0; i <= 6; ++i) high.levels.push_back({std::to_string(10 * (i + 1)) + " bar", "M" + std::to_string(100 + i)});
@@ -28,6 +42,7 @@ Machine integrexMachine() {
     m.travel = {695, 300, 1585};
     m.millRpm = 12000;
     m.toolCheck = {true, "M283", "G136B1J9M1Q52", "M284", 0.5}; // as in a program that runs on the machine
+    m.smoothing = {true, "G61.1P#", "G64", 0, 99, 5};
     m.post = "mazak-integrex-i450hs.lua";
     return m;
 }

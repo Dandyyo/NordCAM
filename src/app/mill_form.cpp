@@ -287,6 +287,14 @@ void explainNumbers(QWidget* form, Process p) {
         {"holeY", Text::tr("Where the middle of the hole that the tool goes down in is, in the plane of the cut.")},
         {"before", Text::tr("The diameter of the tool that cleared the area first. Only what it could not reach is cut.")},
         {"beforeStock", Text::tr("What that tool left on the walls. It is taken now.")},
+        {"finishStep", Text::tr("What the other cuts leave on the wall for the finishing cut.")},
+        {"finishFeed", Text::tr("The feed of the finishing cut. 0 is the same as for the others.")},
+        {"entryFeed", Text::tr("The feed on the arc and the line into the cut. 0 is the same as in the cut.")},
+        {"exitFeed", Text::tr("The feed on the arc and the line out of the cut. 0 is the same as in the cut.")},
+        {"startMore", Text::tr("How much longer an open shape gets before its start, straight on.")},
+        {"endMore", Text::tr("How much longer an open shape gets after its end, straight on.")},
+        {"thickness", Text::tr("The selected line is one side of a thin wall, and the other side is this far away. Both sides are cut at each depth before the next one, so the wall is held as long as possible. 0 is for an ordinary wall.")},
+        {"wallAngle", Text::tr("How many degrees the wall leans from the tool, out at the bottom. The shape is measured at the height where it was drawn. Every depth is a step, so use small depths.")},
         {"leftOver", Text::tr("Places where less than this stands over the finished surface are not milled.")},
         {"slopeFrom", Text::tr("Only surfaces that lean at least this much are milled. 0 is level, and 90 is a wall.")},
         {"slopeTo", Text::tr("Only surfaces that lean at most this much are milled. 0 is level, and 90 is a wall.")},
@@ -417,6 +425,23 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     cf->addRow(Text::tr("Largest difference (E)"), differ);
     checks->setVisible(machine.toolCheck.on || m.toolCheck); // one that is on can always be turned off
     dl->addWidget(checks);
+    const Smoothing& smoothing = machine.smoothing;
+    auto* control = named(new QGroupBox(Text::tr("The control")), "smoothBox");
+    auto* sf = new QFormLayout(control);
+    auto* smooth = named(new QCheckBox(smoothing.name().empty() ? Text::tr("Smooth the path") : Text::tr("Smooth the path, %1").arg(QString::fromStdString(smoothing.name()))), "smooth");
+    smooth->setChecked(m.smooth);
+    smooth->setToolTip(Text::tr("The control keeps the feed better through corners and many short lines, and decides how much it rounds them. It is turned on after the approach, and off again after the last cut. The codes are in the machine definition (MDD)."));
+    auto* strategy = named(new WholeBox, "smoothLevel");
+    strategy->setRange(std::min(smoothing.first, m.smoothLevel), std::max(smoothing.last, m.smoothLevel)); // a number from before stays
+    strategy->setValue(m.smoothLevel);
+    strategy->setToolTip(Text::tr("It chooses one of the strategies that are set up in the control. The numbers there are, are in the machine definition (MDD)."));
+    strategy->setEnabled(m.smooth);
+    QObject::connect(smooth, &QCheckBox::toggled, strategy, &QWidget::setEnabled);
+    sf->addRow(smooth);
+    sf->addRow(Text::tr("Strategy (%1)").arg(QString::fromStdString(smoothing.word())), strategy);
+    sf->setRowVisible(strategy, smoothing.numbered());
+    control->setVisible(m.smooth || smoothing.on);
+    dl->addWidget(control);
     dl->addStretch(1);
     // rpm and mm/min are what is kept; the others are worked out from them.
     const auto follow = [=] {
@@ -465,7 +490,7 @@ SpeedPage speedPage(const Operation& op, const ToolNow& toolNow, const Machine& 
     QObject::connect(suggestion, &QPushButton::clicked, data, suggested);
     SpeedPage out;
     out.widget = data;
-    out.read = [=](Operation& n) { n.rpm = rpm->value(); n.mill.feed = feed->value(); n.mill.plungeFeed = down->value(); n.coolants = coolants(); n.mill.toolCheck = check->isChecked(); n.mill.checkTolerance = differ->value(); };
+    out.read = [=](Operation& n) { n.rpm = rpm->value(); n.mill.feed = feed->value(); n.mill.plungeFeed = down->value(); n.coolants = coolants(); n.mill.smooth = smooth->isChecked(); n.mill.smoothLevel = strategy->value(); n.mill.toolCheck = check->isChecked(); n.mill.checkTolerance = differ->value(); };
     out.follow = follow;
     out.suggest = suggested;
     follow(); // the cutting speed and the feed for each tooth are not kept in the operation

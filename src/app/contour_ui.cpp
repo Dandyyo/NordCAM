@@ -147,9 +147,11 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     auto* wf = new QFormLayout(wall);
     rows->addWidget(wall);
     auto *cuts = count(m.sideCuts, 1, 200, "sideCuts"), *nulls = count(m.nullCuts, 0, 50, "nullCuts");
-    auto *apart = named(number(m.sideStep, 0.001, 1000), "sideStep"), *stock = named(number(op.finishStock, 0, 1000), "wallStock"), *over = named(number(m.overlap, 0, 1000), "overlap");
+    auto *apart = named(number(m.sideStep, 0.001, 1000), "sideStep"), *stock = named(number(op.finishStock, -5, 1000), "wallStock"), *over = named(number(m.overlap, 0, 1000), "overlap");
     nulls->setToolTip(Text::tr("Extra rounds at the finished measure, without a new infeed."));
-    auto* corners = choice({Text::tr("Rolls around them"), Text::tr("Runs out to a point")}, m.roundCorners ? 0 : 1, "corners");
+    auto* corners = choice({Text::tr("Rolls around them"), Text::tr("Runs out to a point"), Text::tr("Goes past them and round in the air")}, !m.roundCorners ? 1 : m.loopCorners ? 2 : 0, "corners");
+    corners->setToolTip(Text::tr("Round in the air keeps the corner sharp: the tool goes straight on past it, makes a loop, and comes in along the next side. Where there is no room for the loop it rolls."));
+    stock->setToolTip(Text::tr("What is left on the walls for a later operation, straight out from them. Below 0 it cuts that much past the shape, as when a correction is set in the operation."));
     auto* inner = tick(Text::tr("Slower in hollow radii, so that the feed at the edge stays the same"), m.innerFeed, "innerFeed");
     auto* comp = tick(Text::tr("Radius compensation, G41 or G42"), m.compensation, "compensation");
     comp->setToolTip(Text::tr("Whether the program has the edge or the centre of the cutter is chosen for the whole part in Document > Machining preferences."));
@@ -176,7 +178,62 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
     down->addRow(ramp);
     down->addRow(Text::tr("Ramp angle"), angle);
     down->addRow(Text::tr("Clearance"), clear);
+    auto *inFeed = named(number(m.entryFeed, 0, 50000, Text::tr(" mm/min"), 0), "entryFeed"), *outFeed = named(number(m.exitFeed, 0, 50000, Text::tr(" mm/min"), 0), "exitFeed");
+    for (auto* b : {inFeed, outFeed}) b->setSpecialValueText(Text::tr("as in the cut"));
+    down->addRow(Text::tr("Feed on the way in"), inFeed);
+    down->addRow(Text::tr("Feed on the way out"), outFeed);
     right->addStretch(1);
+
+    // The finishing cut, the order, and walls that need more than one way around them
+    auto* third = new QWidget;
+    auto* halves = new QHBoxLayout(third);
+    auto *one = new QVBoxLayout, *two = new QVBoxLayout;
+    halves->addLayout(one, 1);
+    halves->addLayout(two, 1);
+    auto* fine = named(new QGroupBox(Text::tr("Finishing cut of its own")), "finishCut");
+    fine->setCheckable(true);
+    fine->setChecked(m.finishCut);
+    auto* ff = new QFormLayout(fine);
+    auto *leaves = named(number(m.finishStep, 0.001, 100), "finishStep"), *fineFeed = named(number(m.finishFeed, 0, 50000, Text::tr(" mm/min"), 0), "finishFeed");
+    fineFeed->setSpecialValueText(Text::tr("as the others"));
+    auto* whole = choice({Text::tr("Once, at the full depth"), Text::tr("At every depth")}, m.finishWhole ? 0 : 1, "finishWhole");
+    ff->addRow(Text::tr("The others leave"), leaves);
+    ff->addRow(Text::tr("Feed"), fineFeed);
+    ff->addRow(Text::tr("It is made"), whole);
+    one->addWidget(fine);
+    auto* order = new QGroupBox(Text::tr("Order"));
+    auto* of = new QFormLayout(order);
+    auto* sequence = choice({Text::tr("All the cuts sideways at each depth"), Text::tr("All the depths at each cut sideways")}, m.depthFirst ? 1 : 0, "depthFirst");
+    auto* turns = tick(Text::tr("Cut both ways along an open shape"), m.bothWays, "bothWays");
+    turns->setToolTip(Text::tr("Every other cut goes back along the shape, so there are fewer moves in the air. Half of the cuts are then conventional milling. G41 and G42 keep one direction."));
+    auto *early = named(number(m.startMore, 0, 1000), "startMore"), *late = named(number(m.endMore, 0, 1000), "endMore");
+    of->addRow(Text::tr("First"), sequence);
+    of->addRow(turns);
+    of->addRow(Text::tr("Longer at the start"), early);
+    of->addRow(Text::tr("Longer at the end"), late);
+    one->addWidget(order);
+    one->addStretch(1);
+    auto* rest = named(new QGroupBox(Text::tr("Only what a larger tool left")), "rest");
+    rest->setCheckable(true);
+    rest->setChecked(m.before > 0);
+    rest->setToolTip(Text::tr("Only the corners and the narrow places where the larger tool did not get to the wall are cut."));
+    auto* rf = new QFormLayout(rest);
+    auto *before = named(takes(number(m.before > 0 ? m.before : 20, 0.01, 1000), Takes::Diameter), "before"), *beforeStock = named(number(m.beforeStock, 0, 1000), "beforeStock");
+    rf->addRow(Text::tr("Diameter of that tool"), before);
+    rf->addRow(Text::tr("It left on the wall"), beforeStock);
+    two->addWidget(rest);
+    auto* special = new QGroupBox(Text::tr("Thin and leaning walls"));
+    auto* tf = new QFormLayout(special);
+    auto *thick = named(number(m.thickness, 0, 1000), "thickness"), *leanBy = named(takes(number(m.wallAngle, 0, 75, QStringLiteral("°"), 3), Takes::Angle), "wallAngle");
+    thick->setSpecialValueText(Text::tr("Not a thin wall"));
+    auto* ridges = named(new QLabel, "wallRidges");
+    ridges->setWordWrap(true);
+    setLook(ridges, "dim");
+    tf->addRow(Text::tr("Thickness of the wall"), thick);
+    tf->addRow(Text::tr("The wall leans"), leanBy);
+    tf->addRow(ridges);
+    two->addWidget(special);
+    two->addStretch(1);
 
     const FormPage rotation = rotationPage(op, machine, [=] { Operation n = op; if (const auto& made = heights.made()) n = *made; head.read(n); return n; });
     const SpeedPage data = speedPage(op, head.toolNow, machine, material, coolantRows, [] { return false; }, true, at.kept);
@@ -199,7 +256,12 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         o.lastCut = last->value(); o.floorStock = floor->value(); o.depths = list(); o.spiral = spiral->isChecked();
         if (!o.depths.empty() && !o.spiral) n.depth = o.depths.back() + o.floorStock;
         o.sideCuts = cuts->value(); o.sideStep = apart->value(); o.nullCuts = nulls->value(); o.overlap = over->value();
-        o.roundCorners = corners->currentIndex() == 0; o.innerFeed = inner->isChecked(); o.compensation = comp->isChecked();
+        o.finishCut = fine->isChecked(); o.finishStep = leaves->value(); o.finishFeed = fineFeed->value(); o.finishWhole = whole->currentIndex() == 0;
+        o.depthFirst = sequence->currentIndex() == 1; o.bothWays = turns->isChecked(); o.startMore = early->value(); o.endMore = late->value();
+        o.entryFeed = inFeed->value(); o.exitFeed = outFeed->value(); o.thickness = thick->value(); o.wallAngle = leanBy->value();
+        o.before = rest->isChecked() ? before->value() : 0; o.beforeStock = beforeStock->value();
+        o.loopCorners = corners->currentIndex() == 2;
+        o.roundCorners = corners->currentIndex() != 1; o.innerFeed = inner->isChecked(); o.compensation = comp->isChecked();
         o.ramp = ramp->isChecked(); o.rampAngle = angle->value(); o.chamfer = chamfer->value(); o.chamferBelow = below->value();
         return n;
     };
@@ -218,6 +280,9 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         top->setEnabled(n.mill.height == MillTop::Own);
         apart->setEnabled(n.mill.sideCuts > 1 && !n.onLine);
         for (QWidget* x : std::initializer_list<QWidget*>{cuts, stock, corners, inner, comp}) x->setEnabled(!n.onLine);
+        for (QWidget* x : std::initializer_list<QWidget*>{fine, rest, special}) x->setEnabled(!n.onLine && !flat);
+        spiral->setEnabled(n.mill.wallAngle <= 0 || n.mill.spiral);
+        tf->setRowVisible(ridges, n.mill.wallAngle > 0);
         angle->setEnabled(ramp->isChecked());
         ramp->setEnabled(!n.mill.spiral && !flat);
         Operation cut = n; // with the depth that it gets
@@ -226,6 +291,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
         picture->stock = n.finishStock; picture->floor = n.mill.floorStock; picture->above = flat ? 0 : n.mill.above; picture->radius = wallRadius(k, n.mill); picture->step = n.mill.sideStep; picture->cuts = n.mill.sideCuts;
         picture->spiral = n.mill.spiral; picture->onLine = n.onLine; picture->chamfer = flat ? n.mill.chamfer : 0; picture->below = n.mill.chamferBelow;
         picture->update();
+        if (n.mill.wallAngle > 0) ridges->setText(Text::tr("The steps in the wall are %1 wide. Smaller depths make it smoother.").arg(lenUnit((picture->levels.size() > 1 ? picture->levels[1] - picture->levels[0] : picture->levels[0]) * std::tan(radians(n.mill.wallAngle)))));
         QString line;
         if (flat) line = Text::tr("The tip goes %1 down, and the centre is %2 from the shape.").arg(lenUnit(picture->levels.back()), lenUnit(picture->radius));
         else if (n.mill.spiral) line = Text::tr("%1 rounds down, %2 for each.").arg(picture->levels.size()).arg(lenUnit(picture->levels.front() + n.mill.above));
@@ -238,7 +304,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
                       + Text::tr("Select the shape in the workspace: connected geometry, or faces and edges of a model. The markers there set the start, the end and the side."));
     };
     const auto ask = [=] { heights.ask(read()); look(); };
-    for (auto* b : {above, depth, step, last, floor, chamfer, below, apart, stock}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
+    for (auto* b : {above, depth, step, last, floor, chamfer, below, apart, stock, leanBy}) QObject::connect(b, &QDoubleSpinBox::valueChanged, w, look);
     for (auto* b : {cuts, nulls}) QObject::connect(b, &QSpinBox::valueChanged, w, look);
     QObject::connect(side, &QComboBox::currentIndexChanged, w, look);
     for (auto* b : {height, head.aim.plane}) if (b) QObject::connect(b, &QComboBox::currentIndexChanged, w, ask);
@@ -264,6 +330,7 @@ Sheet<Operation> contourEditor(const Operation& op, const std::vector<Tool>& too
 
     tabs->addTab(first, Text::tr("Shape and depth"));
     tabs->addTab(second, Text::tr("Wall and entry"));
+    tabs->addTab(third, Text::tr("Order and finishing"));
     tabs->addTab(rotation.widget, Text::tr("Rotation"));
     tabs->addTab(data.widget, Text::tr("Speed and coolant"));
     explainNumbers(w, op.process);

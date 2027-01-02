@@ -80,7 +80,22 @@ void TurnPicture::rough(QPainter& p, const Operation& o) {
     p.setPen(way());
     for (int i = 1; i <= layers; ++i) {
         const double d = end * i / layers, stop = i * end / layers > step - extra ? wall - beside : 1;
-        go(p, at(0, d) - on * 14, at(stop, d));
+        if (o.roughStyle == RoughStyle::Follow) { // the same shape, further out
+            const double off = (layers - i) * 0.12;
+            const QPointF foot = at(wall - beside - off * 0.6, end - off), top = at(wall - beside - off * 0.6, std::max(-0.1, step - extra - off));
+            p.drawPolyline(QPolygonF{at(0, end - off) - on * 14, foot, top});
+            if (step - extra - off > 0) go(p, top, at(1, step - extra - off)); else go(p, foot, top);
+            continue;
+        }
+        if (o.roughStyle == RoughStyle::Dynamic) { // in and out on an arc
+            QPainterPath roll(at(0, d) - on * 14);
+            const QPointF foot = at(stop, d), up = at(stop, std::max(0.0, d - 0.16));
+            roll.lineTo(foot - on * 22);
+            roll.quadTo(foot, up);
+            p.drawPath(roll);
+            continue;
+        }
+        go(p, at(0, o.rampLayers && i % 2 == 1 ? d - end / layers / 2 : d) - on * 14, at(stop, d));
         if (stop < 1) p.drawLine(at(stop, d), at(stop, d) - into * 9 - on * 9);
     }
     if (o.finishPass) {

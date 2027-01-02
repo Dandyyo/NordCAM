@@ -15,6 +15,7 @@
 #include "cad/triangles.hpp"
 #include "core/offset.hpp"
 #include "core/turning.hpp"
+#include <QGroupBox>
 #include <QClipboard>
 #include <QHeaderView>
 #include <QSizeGrip>
@@ -2115,6 +2116,62 @@ private slots:
         w->setPlayback(w->playbackLength() / 3);
         shot("dynamisk_simulering");
     }
+    // The other ways to rough, with a round insert, and the stop for a new one.
+    void waysToRough() {
+        doc.edit("shaft", [](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 90; s.setup.faceAllowance = 0;
+            s.part = normalized({{{0, 0}, {0, 20}, {-30, 20}, {-45, 30}, {-60, 30}, {-60, 40}, {-90, 40}, {-90, 0}}});
+            Tool& t = s.tools[0];
+            t.insert = "R"; t.inscribed = 8; t.noseRadius = 4; t.name = "RCMT 0803"; t.fitHolder();
+            ProcessTile a{1, true, true, {}};
+            a.op.process = Process::Rough; a.op.toolId = 0; a.op.limits.zEnd = -60; a.op.depthOfCut = 2;
+            s.processes = {a};
+        });
+        w->openProcess(1);
+        Palette* p = w->processPalette();
+        auto *style = p->findChild<QComboBox*>("roughStyle"), *stop = p->findChild<QComboBox*>("insertChange");
+        QVERIFY(style && stop);
+        QCOMPARE(style->count(), kRoughStyles);
+        QVERIFY(p->findChild<QDoubleSpinBox*>("rollRadius")->isHidden() && p->findChild<QDoubleSpinBox*>("insertLength")->isHidden() && p->findChild<QDoubleSpinBox*>("insertTime")->isHidden());
+        QVERIFY(!p->findChild<QCheckBox*>("roundFeed")->isHidden() && p->findChild<QLabel*>("roundFeedText")->text().contains("87"));
+        p->findChild<QCheckBox*>("rampLayers")->setChecked(true);
+        p->findChild<QCheckBox*>("roundFeed")->setChecked(true);
+        stop->setCurrentIndex(1);
+        QVERIFY(!p->findChild<QDoubleSpinBox*>("insertLength")->isHidden());
+        p->findChild<QDoubleSpinBox*>("insertLength")->setValue(60);
+        shot("grovdreiing_lag");
+        const auto made = [&] {
+            [&] { QVERIFY(w->doIt(!doc.state().operations.empty())); }();
+            w->waitForPaths();
+            const auto& r = w->results()[0];
+            return r.error.empty() && r.problems.empty() ? QString() : QString::fromStdString(r.error + (r.problems.empty() ? "" : r.problems[0]));
+        };
+        p->close();
+        QCOMPARE(made(), QString());
+        QVERIFY(std::ranges::any_of(w->results()[0].path.moves, &Move::newInsert));
+        const auto kept = doc.state().operations;
+        QVERIFY(kept[0].rampLayers && kept[0].roundFeed && kept[0].insertChange == InsertChange::Length && kept[0].insertLength == 60);
+        const QString file = dir.filePath("grov.ncam");
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, kept);
+        w->viewer()->lookAt(doc.state().plane());
+        for (const RoughStyle s : {RoughStyle::Dynamic, RoughStyle::Follow}) {
+            w->openOperation(1);
+            style = p->findChild<QComboBox*>("roughStyle");
+            style->setCurrentIndex(static_cast<int>(s));
+            emit style->activated(static_cast<int>(s));
+            QVERIFY(p->findChild<QDoubleSpinBox*>("rollRadius")->isHidden() == (s != RoughStyle::Dynamic));
+            p->findChild<QCheckBox*>("bothWays")->setChecked(true);
+            p->findChild<QComboBox*>("insertChange")->setCurrentIndex(0);
+            shot(s == RoughStyle::Dynamic ? "grovdreiing_dynamisk" : "grovdreiing_form");
+            p->close();
+            if (s == RoughStyle::Dynamic) QVERIFY(std::abs(doc.state().processes[0].op.depthOfCut - 0.8) < 1e-9);
+            QCOMPARE(made(), QString());
+            w->viewer()->fitAll();
+            shot(s == RoughStyle::Dynamic ? "grovdreiing_dynamisk_baner" : "grovdreiing_form_baner");
+        }
+    }
     // One operation by itself, and stops that are chosen before operations.
     void simulateOneAndStop() {
         draw({line(0, 40, -30, 40), line(-30, 40, -30, 60), line(-30, 60, -60, 60)});
@@ -3898,6 +3955,68 @@ private slots:
         shot("gjengefres_naer");
         w->simPalette()->close();
     }
+    // The order, the finishing cut, the corners and the walls of a milled contour, and G61.1.
+    void contourOrderAndFinishing() {
+        doc.edit("part", [&](State& s) {
+            s.setup.stockDiameter = 90; s.setup.partLength = 60; s.setup.faceAllowance = 0;
+            s.activePlane = 1;
+            Profile p;
+            const std::array<Point, 5> c{{{-20, -14}, {20, -14}, {20, 14}, {-20, 14}, {-20, -14}}};
+            for (std::size_t i = 1; i < c.size(); ++i) p.push_back({c[i - 1], c[i], {}, false});
+            s.pen().shape(p);
+            Tool end; end.number = end.tile = 41; end.kind = ToolKind::Mill; end.setMillForm(MillForm::End); end.diameter = 10; end.name = "D10 END"; end.fitMill(); end.fitHolder();
+            s.tools.push_back(end);
+        });
+        w->placeProcess(Process::MillContour, 1, 41);
+        QWidget* form = w->processPalette();
+        const auto box = [&](const char* n) { auto* b = form->findChild<QDoubleSpinBox*>(n); if (!b) qFatal("no field %s", n); return b; };
+        auto* tabs = form->findChild<QTabWidget*>("millTabs");
+        box("millDepth")->setValue(12);
+        box("depthOfCut")->setValue(4);
+        tabs->setCurrentIndex(1);
+        form->findChild<QComboBox*>("corners")->setCurrentIndex(2);
+        box("wallStock")->setValue(-0.02);
+        box("entryFeed")->setValue(200);
+        shot("freskontur_vegg");
+        tabs->setCurrentIndex(2);
+        QVERIFY(!form->findChild<QGroupBox*>("finishCut")->isChecked() && !form->findChild<QGroupBox*>("rest")->isChecked());
+        form->findChild<QGroupBox*>("finishCut")->setChecked(true);
+        box("finishStep")->setValue(0.15);
+        box("finishFeed")->setValue(350);
+        form->findChild<QComboBox*>("depthFirst")->setCurrentIndex(1);
+        QVERIFY(form->findChild<QLabel*>("wallRidges")->isHidden());
+        box("wallAngle")->setValue(5);
+        QVERIFY(!form->findChild<QLabel*>("wallRidges")->isHidden());
+        shot("freskontur_rekkefolge");
+        box("wallAngle")->setValue(0);
+        tabs->setCurrentIndex(tabs->count() - 1);
+        auto* smooth = form->findChild<QCheckBox*>("smooth");
+        QVERIFY(smooth && !smooth->isChecked() && !form->findChild<QGroupBox*>("smoothBox")->isHidden());
+        smooth->setChecked(true);
+        form->findChild<QSpinBox*>("smoothLevel")->setValue(3);
+        shot("fres_styringen");
+        w->processPalette()->close();
+        w->viewer()->select(doc.state().sketch.connected(1).features);
+        QVERIFY(w->doIt());
+        w->waitForPaths();
+        const auto made = doc.state().operations;
+        const Operation& o = made[0];
+        QVERIFY(o.finishStock == -0.02 && o.mill.loopCorners && o.mill.roundCorners && o.mill.finishCut && o.mill.finishStep == 0.15 && o.mill.finishFeed == 350 && o.mill.depthFirst && o.mill.entryFeed == 200 && o.mill.wallAngle == 0);
+        const OperationResult& r = w->results()[0];
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY2(r.problems.empty(), r.problems.empty() ? "" : r.problems[0].c_str());
+        w->viewer()->clearSelection();
+        w->viewer()->setView(gp_Dir(0, 0, 1), gp_Dir(1, 0, 0));
+        w->viewer()->fitAll();
+        shot("freskontur_slofyer");
+        const QString nc = dir.filePath("glatt.EIA"), file = dir.filePath("glatt.ncam");
+        QVERIFY(w->post(nc));
+        QFile f(nc);
+        QVERIFY(f.open(QIODevice::ReadOnly) && QString::fromUtf8(f.readAll()).contains("G61.1P3"));
+        QCOMPARE(doc.save(file), QString());
+        QCOMPARE(doc.load(file), QString());
+        QCOMPARE(doc.state().operations, made);
+    }
     void dynamicMilling() {
         doc.edit("part", [&](State& s) {
             s.setup.stockDiameter = 70; s.setup.partLength = 60; s.setup.faceAllowance = 0;
@@ -5400,7 +5519,7 @@ private slots:
         });
         w->placeProcess(Process::MillContour, 1, 41);
         QWidget* form = w->processPalette();
-        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(2);
+        form->findChild<QTabWidget*>("millTabs")->setCurrentIndex(3);
         auto* turns = form->findChild<QComboBox*>("cAxis");
         QVERIFY(turns && !turns->isHidden());
         QCOMPARE(turns->currentIndex(), 0);
@@ -6503,6 +6622,22 @@ private slots:
         code->setText("G136 B1 I-9. J-9. M1 R.2 Q52 S1");
         QVERIFY(!wrong->isVisible());
         code->setText("G136B1J9M1Q52");
+        // The codes that smooth the path are there too.
+        auto *smoothOn = mdd->findChild<QLineEdit*>("smoothingCode"), *smoothOff = mdd->findChild<QLineEdit*>("smoothingOff");
+        auto *smoothWrong = mdd->findChild<QLabel*>("smoothingProblem");
+        QVERIFY(smoothOn && smoothOff && mdd->findChild<QCheckBox*>("smoothing")->isChecked());
+        QCOMPARE(smoothOn->text() + " " + smoothOff->text(), QString("G61.1P# G64"));
+        for (int i = 0; i < tabs->count(); ++i) if (tabs->widget(i)->isAncestorOf(smoothOn)) tabs->setCurrentIndex(i);
+        QTest::qWait(50);
+        shot("mdd_glatting");
+        QVERIFY(!smoothWrong->isVisible());
+        smoothOn->setText("G5.1 Q1 R#");
+        QVERIFY(!smoothWrong->isVisible() && mdd->findChild<QSpinBox*>("smoothingLast")->isEnabled());
+        smoothOn->setText("G8P1");
+        QVERIFY(!smoothWrong->isVisible() && !mdd->findChild<QSpinBox*>("smoothingLast")->isEnabled());
+        smoothOn->setText("G61.1P##");
+        QVERIFY(smoothWrong->isVisible());
+        smoothOn->setText("G61.1P#");
         mdd->close();
         // An older file for this machine has the check too, and one for another machine has not.
         for (const bool mill : {false, true}) {
@@ -6513,7 +6648,7 @@ private slots:
             QVERIFY(f.open(QIODevice::ReadOnly));
             QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
             f.close();
-            for (const char* k : {"toolCheck", "checkBefore", "checkCode", "checkAfter", "checkTolerance"}) o.remove(QLatin1String(k));
+            for (const char* k : {"toolCheck", "checkBefore", "checkCode", "checkAfter", "checkTolerance", "smoothing", "smoothingCode", "smoothingOff", "smoothingFirst", "smoothingLast", "smoothingUsual"}) o.remove(QLatin1String(k));
             QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0);
             f.close();
             QCOMPARE(loadMachine("old.mdd"), std::optional(m));

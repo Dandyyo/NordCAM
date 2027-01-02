@@ -110,6 +110,24 @@ M250
   -- A lower speed in the last part of a cut-off. It is constant, and it stays until the next operation or the tool change.
   spindle_speed = "G97S{rpm}{spindle.r}",
 
+  -- In the middle of a roughing operation: home, a stop for a new insert, and back to where the tool was.
+  insert_change = [[
+G97
+{spindle.stop}
+{G0}G53X{home.x}Y0.
+G53Z{home.z}
+{coolant_off}
+M0
+( NEW INSERT IN T{tool:3}.{suffix:2} )
+{?css}G97S{rpm}{turn}
+{?css}G92S{max_rpm}{spindle.r}
+{?css}G96S{speed}{spindle.r}
+{!css}G97S{rpm}{turn}{spindle.r}
+G0G95{Z}{coolant}
+{X}
+{?coolant_more}{coolant_more}
+]],
+
   tool_end = [[
 G97
 {?stop_spindle}{spindle.stop}

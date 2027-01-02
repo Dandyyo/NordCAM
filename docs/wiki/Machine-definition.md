@@ -62,6 +62,20 @@ Every coolant the machine has is a row in the table. A process can use several a
 
 The **Tool check** tab has the codes that measure a milling tool after it has been used. See [Tool check](Tool-check#set-it-up-for-the-machine).
 
+## Smoothing
+
+The **Smoothing** tab has the codes that make the control round corners and keep the feed in milling. Every control has its own, so they are typed here, and every milling process then has a tick for it.
+
+| Field | i-450H S | What it is |
+|---|---|---|
+| **The control can smooth the path in milling** | Ticked | Without it, the choice is not in the processes |
+| **Code to turn it on** | `G61.1P#` | Comes after the approach. `#` is the number chosen in the operation. Leave it out when the control has no number. |
+| **Code to turn it off** | `G64` | Comes after the last cut. Can be empty. |
+| **Smallest number**, **Largest number** | 0, 99 | The numbers that can be chosen |
+| **New processes start with** | 5 | |
+
+Other controls have codes such as `G5.1Q1R#` and `G5.1Q0` on Fanuc, and `G187P#` and `G187` on Haas. Some of them are options, so look in the manual of the control. None of them have been tried on a machine from NordCAM.
+
 ## Add a machine
 
 1. Press **Document → New machine…**.

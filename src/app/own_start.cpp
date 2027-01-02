@@ -69,13 +69,13 @@ void startAs(Operation& to, const Operation& from, const std::vector<CoolantType
         known.push_back({c.id, c.level.empty() || std::ranges::any_of(i->levels, [&](const CoolantLevel& l) { return l.name == c.level; }) ? c.level : i->standardLevel});
     if (from.coolants.empty() || !known.empty()) to.coolants = std::move(known);
     if (from.clearance >= 0) take(&O::clearance);
-    if (mills(to.process)) { milled(&M::toolCheck); if (from.mill.toolCheck) milled(&M::checkTolerance); }
+    if (mills(to.process)) { milled(&M::toolCheck, &M::smooth, &M::smoothLevel); if (from.mill.toolCheck) milled(&M::checkTolerance); }
     if (choosesWay(to.process)) { // own points are places on that part
         take(&O::entry, &O::exit);
         for (const auto way : {&O::wayIn, &O::wayOut}) if ((from.*way).kind != WayKind::Points) to.*way = {(from.*way).kind, {}};
     }
     switch (to.process) {
-    case Process::Rough: take(&O::depthOfCut, &O::pullOff, &O::finishPass); [[fallthrough]];
+    case Process::Rough: take(&O::depthOfCut, &O::pullOff, &O::finishPass, &O::roughStyle, &O::bothWays, &O::rampLayers, &O::roundFeed, &O::insertChange, &O::insertLength, &O::insertTime, &O::rollRadius, &O::thinChips, &O::firstFeed); [[fallthrough]];
     case Process::Contour:
         take(&O::finishStock, &O::xStock, &O::zStock, &O::undercuts, &O::chipBreak, &O::chipLength, &O::chipRetract, &O::corners, &O::cornerSize);
         if (to.process == Process::Contour) take(&O::cuts, &O::cutStep, &O::springCuts, &O::measure);
@@ -92,7 +92,7 @@ void startAs(Operation& to, const Operation& from, const std::vector<CoolantType
         break;
     case Process::MillContour:
         take(&O::finishStock, &O::entry, &O::exit);
-        milled(&M::climb, &M::floorStock, &M::lastCut, &M::spiral, &M::sideCuts, &M::sideStep, &M::nullCuts, &M::overlap, &M::roundCorners, &M::compensation, &M::innerFeed);
+        milled(&M::climb, &M::floorStock, &M::lastCut, &M::spiral, &M::sideCuts, &M::sideStep, &M::nullCuts, &M::overlap, &M::roundCorners, &M::compensation, &M::innerFeed, &M::finishCut, &M::finishStep, &M::finishWhole, &M::depthFirst, &M::bothWays, &M::loopCorners);
         break;
     case Process::MillDynamic: take(&O::thinChips); [[fallthrough]];
     case Process::MillRough:
